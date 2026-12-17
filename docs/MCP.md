@@ -256,6 +256,9 @@ from free editions only.
 | `reorder_chain` | changes | `chain`, `memberIds[]` (every step once, ≤ 300) | New order of the steps (`undo.mcp.chain-reorder`). |
 | `review_memory_verse` | changes | `id`, `grade` (`again`/`hard`/`good`/`easy`) | Records one practice: the next state comes from `memory::review`, the Rust port of the panel's SM-2 (`sm2.ts` via `toReview`; pinned by the same states in `practice.test.ts` and `memory.rs`), stored with `memory::grade` (`undo.mcp.memory-review`, one entry per review). |
 | `remove_memory_verses` | changes | `ids[]` (≤ 100) | Removes memory verses with their state; unknown ids are reported (`undo.mcp.memory-remove`; `destructiveHint`). |
+| `add_run_sheet_cue` | changes | `documentId` (a sermon), `kind` (song/prayer/reading/point/illustration/announcement), `title`, `plannedSeconds?` (default by kind; ≤ 4 h), `notes?`, `references?` (≤ 12), `position?` | A cue of the sermon's run sheet (one is made when the sermon has none). The sermon document is saved through `model::update_document`, which checks the sheet again (`user::structured`, ≤ 200 cues) (`undo.mcp.cue-add`). |
+| `update_run_sheet_cue` | changes | `documentId`, `cueId`, any of `kind`, `title`, `plannedSeconds` (then `fixed`: kept when the app rebuilds the sheet, as `updateCue`), `notes`, `references`, `position` | Changes or moves a cue (`undo.mcp.cue-edit`). |
+| `remove_run_sheet_cue` | changes | `documentId`, `cueId` | Removes a cue (`undo.mcp.cue-remove`; `destructiveHint`). |
 | `mark_chapters_read` | changes | `reference` (≤ 50 passages, ≤ 1,189 chapters), `edition?` | Marks the chapters the passages touch as read now (`undo.mcp.reading-mark`). |
 | `unmark_chapters_read` | changes | `reference` | Removes every reading of those chapters (`undo.mcp.reading-unmark`; `destructiveHint`). |
 
@@ -264,8 +267,8 @@ Chains and own cross references sync (format 1.2): the chain tools change them t
 cycle sends them like a change made in the app.
 
 Not offered: editing or deleting existing topic paths, illustrations, preaching log entries and
-quizzes (the app does that), vocabulary trainer reviews (they are practice in the app), run sheet edits
-(the run sheet is built from the outline in the UI), and the start tasks and focus mode (window
+quizzes (the app does that), vocabulary trainer reviews (they are practice in the app), building a run sheet from the outline
+(the UI's timing model does that; cues can be added and changed), and the start tasks and focus mode (window
 state, not user data).
 
 **PDF export runs in Rust**, as in the app: `pdf::data::build` in `Mode::Export`, Typst, then the

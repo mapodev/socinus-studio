@@ -54,7 +54,7 @@ failures = []
 # (scripts/release/flows/coverage.test.mjs) checks this list against the Rust definitions and that
 # each tool has a valid (`expect`) and an invalid (`refused`) call below.
 READ_TOOLS = {"bible_passage", "bible_search", "compare_editions", "list_editions", "word_study", "lexicon_entry", "original_text", "cross_references", "passage_guide", "search_works", "get_quote", "meaning_search", "cited_answer", "socinians_on_verse", "dispute_dossier", "catechism_on_verse", "list_works", "list_authors", "my_notes", "my_highlights", "verse_list", "topic_paths", "illustrations", "sermon_outline", "preaching_log", "trainer_stats", "quizzes", "own_cross_references", "chain", "reading_progress", "library_echoes", "saved_searches", "memory_verses"}
-WRITE_TOOLS = {"list_highlight_colors", "my_lists", "highlight_verses", "remove_highlights", "add_note", "update_note", "create_note_document", "append_to_document", "add_bookmark", "create_verse_list", "add_to_verse_list", "create_study", "create_sermon", "create_slide_deck", "add_memory_verse", "add_prayer_item", "set_reading_plan_day", "open_in_app", "export_pdf", "set_verse_list_note", "add_verse_list_heading", "create_smart_list", "create_topic_path", "add_topic_path_station", "create_illustration", "add_preaching_log_entry", "create_quiz_draft", "create_cross_reference", "delete_cross_reference", "mark_chapters_read", "unmark_chapters_read", "create_chain", "update_chain", "delete_chain", "add_chain_passage", "update_chain_passage", "remove_chain_passage", "reorder_chain", "review_memory_verse", "remove_memory_verses"}
+WRITE_TOOLS = {"list_highlight_colors", "my_lists", "highlight_verses", "remove_highlights", "add_note", "update_note", "create_note_document", "append_to_document", "add_bookmark", "create_verse_list", "add_to_verse_list", "create_study", "create_sermon", "create_slide_deck", "add_memory_verse", "add_prayer_item", "set_reading_plan_day", "open_in_app", "export_pdf", "set_verse_list_note", "add_verse_list_heading", "create_smart_list", "create_topic_path", "add_topic_path_station", "create_illustration", "add_preaching_log_entry", "create_quiz_draft", "create_cross_reference", "delete_cross_reference", "mark_chapters_read", "unmark_chapters_read", "create_chain", "update_chain", "delete_chain", "add_chain_passage", "update_chain_passage", "remove_chain_passage", "reorder_chain", "review_memory_verse", "remove_memory_verses", "add_run_sheet_cue", "update_run_sheet_cue", "remove_run_sheet_cue"}
 
 
 # Public CI logs (GitHub Actions) get the check names only: a detail may quote a work or the RNT 1630.
@@ -365,6 +365,17 @@ def study(server, lst, sermon):
     if sermon:
         expect(server, "of the probe sermon", "sermon_outline", {"documentId": sermon["created"]["documentId"]}, lambda v: v["outline"]["items"] == 1)
     refused(server, "of an unknown document", "sermon_outline", {"documentId": 999999999})
+    if sermon:
+        sid = sermon["created"]["documentId"]
+        cue = expect(server, "song", "add_run_sheet_cue", {"documentId": sid, "kind": "song", "title": "Release probe hymn", "notes": "No. 1"}, lambda v: v["created"]["plannedSeconds"] == 240 and v["undoEntry"] is not None)
+        if cue:
+            cid = cue["created"]["cueId"]
+            expect(server, "length", "update_run_sheet_cue", {"documentId": sid, "cueId": cid, "plannedSeconds": 180}, lambda v: v["updated"]["plannedSeconds"] == 180 and v["updated"]["fixed"] is True)
+            expect(server, "of the probe sermon", "sermon_outline", {"documentId": sid, "part": "runSheet"}, lambda v: v["runSheet"]["rows"][0]["cueId"] == cid)
+            expect(server, "", "remove_run_sheet_cue", {"documentId": sid, "cueId": cid}, lambda v: v["cues"] == 0)
+    refused(server, "of an unknown kind", "add_run_sheet_cue", {"documentId": 999999999, "kind": "dance", "title": "x"})
+    refused(server, "without a change", "update_run_sheet_cue", {"documentId": 999999999, "cueId": "x"})
+    refused(server, "of an unknown document", "remove_run_sheet_cue", {"documentId": 999999999, "cueId": "x"})
     expect(server, "", "add_preaching_log_entry", {"title": "Release probe sermon", "date": "2026-12-06", "references": "Jas 1:19-27"}, lambda v: v["created"]["date"] == "2026-12-06")
     refused(server, "of an impossible date", "add_preaching_log_entry", {"title": "x", "date": "2026-02-30"}, "YYYY-MM-DD")
     expect(server, "on James 1:22", "preaching_log", {"reference": "Jas 1:22"}, lambda v: v["total"] >= 1)

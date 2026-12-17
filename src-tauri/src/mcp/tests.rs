@@ -466,7 +466,7 @@ const STUDY_READS: [(&str, &str); 12] = [
     ("memory_verses", "{}"),
 ];
 
-const STUDY_WRITES: [(&str, &str); 21] = [
+const STUDY_WRITES: [(&str, &str); 24] = [
     ("set_verse_list_note", r#"{"itemId": 1, "note": "x"}"#),
     ("add_verse_list_heading", r#"{"list": 1, "title": "x"}"#),
     ("create_smart_list", r#"{"name": "x", "rule": {"kind": "tag", "tag": "x"}}"#),
@@ -488,6 +488,9 @@ const STUDY_WRITES: [(&str, &str); 21] = [
     ("reorder_chain", r#"{"chain": 1, "memberIds": [1]}"#),
     ("review_memory_verse", r#"{"id": 1, "grade": "good"}"#),
     ("remove_memory_verses", r#"{"ids": [1]}"#),
+    ("add_run_sheet_cue", r#"{"documentId": 1, "kind": "song", "title": "x"}"#),
+    ("update_run_sheet_cue", r#"{"documentId": 1, "cueId": "c1", "title": "x"}"#),
+    ("remove_run_sheet_cue", r#"{"documentId": 1, "cueId": "c1"}"#),
 ];
 
 /// Reading needs "Notes and highlights" (as `my_notes`), writing "Allow changes to my data"; one
@@ -978,6 +981,61 @@ fn memory_verses_are_practised_and_removed() {
     undo_last(&dir, undo_rm);
     assert_eq!(count(&db(&dir), "memory_verse"), 2);
     assert!(super::write::annotations("remove_memory_verses").1 && !super::write::annotations("review_memory_verse").1);
+}
+
+/// Run sheet cues: added, changed, moved and removed in the sermon document through
+/// `model::update_document` (checked again by `user::structured`), one undo entry each.
+#[test]
+fn run_sheet_cues_are_added_changed_and_removed() {
+    let (dir, ctx) = studying("study-runsheet");
+    let d = ok(&ctx, "create_sermon", json!({ "title": "Hear", "reference": "Jas 1:19-27", "points": [{ "text": "Swift to hear" }] }));
+    let id = d["created"]["documentId"].as_i64().unwrap();
+    let sheet = |dir: &Path| crate::user::model::get_document(&db(dir), id).unwrap().doc["runSheet"].clone();
+    assert!(sheet(&dir).is_null(), "no run sheet yet");
+
+    let song = ok(&ctx, "add_run_sheet_cue", json!({ "documentId": id, "kind": "song", "title": "Opening hymn", "notes": "No. 12, verses 1–3" }));
+    let undo_song = assert_undoable(&dir, &song, "undo.mcp.cue-add");
+    assert_eq!(undo_entry(&db(&dir), undo_song).1["title"], "Hear");
+    assert_eq!(song["created"]["plannedSeconds"], 240, "default length of a song");
+    assert_eq!(song["created"]["fixed"], false);
+    let reading = ok(&ctx, "add_run_sheet_cue", json!({ "documentId": id, "kind": "reading", "title": "James 1", "plannedSeconds": 150, "references": "Jas 1:19-27", "position": 0 }));
+    assert_eq!(reading["created"]["position"], 0);
+    assert_eq!(reading["created"]["fixed"], true);
+    let s = sheet(&dir);
+    assert_eq!(s["cues"][0]["refs"][0], json!({ "canonFrom": 59_001_019, "canonTo": 59_001_027 }));
+    assert_eq!(s["cues"][1]["title"], "Opening hymn");
+    let read = ok(&ctx, "sermon_outline", json!({ "documentId": id, "part": "runSheet" }));
+    assert_eq!(read["runSheet"]["cues"], 2);
+    let song_id = song["created"]["cueId"].as_str().unwrap().to_string();
+    assert_eq!(read["runSheet"]["rows"][1]["cueId"], song_id);
+
+    let e = ok(&ctx, "update_run_sheet_cue", json!({ "documentId": id, "cueId": song_id, "title": "Hymn", "plannedSeconds": 180, "position": 0 }));
+    let undo_edit = assert_undoable(&dir, &e, "undo.mcp.cue-edit");
+    let s = sheet(&dir);
+    assert_eq!((s["cues"][0]["title"].as_str(), s["cues"][0]["plannedS"].as_i64(), s["cues"][0]["fixed"].as_bool()), (Some("Hymn"), Some(180), Some(true)));
+    assert_eq!(s["cues"][0]["notes"], "No. 12, verses 1–3", "fields not given stay");
+    undo_last(&dir, undo_edit);
+    assert_eq!(sheet(&dir)["cues"][1]["title"], "Opening hymn", "undo brings the old cue back");
+
+    let note = ok(&ctx, "create_note_document", json!({ "title": "n", "text": "x" }))["created"]["documentId"].as_i64().unwrap();
+    let before = count(&db(&dir), "undo_action");
+    assert!(err(&ctx, "update_run_sheet_cue", json!({ "documentId": id, "cueId": song_id })).contains("give at least one"));
+    assert!(err(&ctx, "update_run_sheet_cue", json!({ "documentId": id, "cueId": "nope", "title": "x" })).contains("no cue"));
+    assert!(err(&ctx, "add_run_sheet_cue", json!({ "documentId": id, "kind": "dance", "title": "x" })).contains("must be one of"));
+    assert!(err(&ctx, "add_run_sheet_cue", json!({ "documentId": id, "kind": "song", "title": "x", "plannedSeconds": 4 * 3600 + 1 })).contains("out of range"));
+    assert!(err(&ctx, "add_run_sheet_cue", json!({ "documentId": id, "kind": "song", "title": "x", "script": "<x>" })).contains("unknown argument"));
+    let many = (1..=13).map(|c| format!("Ps {c}")).collect::<Vec<_>>().join("; ");
+    assert!(err(&ctx, "add_run_sheet_cue", json!({ "documentId": id, "kind": "reading", "title": "x", "references": many })).contains("at most 12"));
+    assert!(err(&ctx, "add_run_sheet_cue", json!({ "documentId": note, "kind": "song", "title": "x" })).contains("not a sermon"));
+    assert!(err(&ctx, "remove_run_sheet_cue", json!({ "documentId": 999_999, "cueId": "x" })).contains("no document"));
+    assert_eq!(count(&db(&dir), "undo_action"), before, "nothing journaled");
+
+    let r = ok(&ctx, "remove_run_sheet_cue", json!({ "documentId": id, "cueId": song_id }));
+    let undo_rm = assert_undoable(&dir, &r, "undo.mcp.cue-remove");
+    assert_eq!(r["cues"], 1);
+    undo_last(&dir, undo_rm);
+    assert_eq!(sheet(&dir)["cues"].as_array().unwrap().len(), 2);
+    assert!(super::write::annotations("remove_run_sheet_cue").1);
 }
 
 #[cfg(has_material)]

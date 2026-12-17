@@ -37,7 +37,7 @@ use serde_json::{json, Value};
 
 use super::refs::{self, Lang, Passage};
 use super::tools::{self, cap, int_arg, lang_arg, lang_prop, need_str, object, str_arg, Args, Out, ToolDef, ToolError};
-use super::write::{self, bible_anchor, finish, journaled, open_rw, short, span_of, IdOrName};
+use super::write::{self, bible_anchor, finish, journaled, journaled_mut, open_rw, short, span_of, IdOrName};
 use super::Context;
 use crate::commands::{echoes, quiz as quizgen, search, semantic};
 use crate::content::{ContentStore, Db};
@@ -69,6 +69,13 @@ const MAX_CHAIN_PASSAGES: usize = 50;
 const MAX_MEMORY_REMOVE: usize = 100;
 /// Interval from which a memory verse counts as learned (`statusOf` in `src/panels/memory/practice.ts`).
 const LEARNED_DAYS: i64 = 21;
+/// Run sheet cues (as `src/panels/sermon/runsheet.ts`, checked again by `user::structured`):
+/// longest title and notes, most passages, the kinds and their default length in seconds.
+const CUE_TITLE: usize = 300;
+const CUE_NOTES: usize = 4_000;
+const CUE_REFS: usize = 12;
+const CUE_KINDS: [&str; 6] = ["song", "prayer", "reading", "point", "illustration", "announcement"];
+const CUE_DEFAULT_S: [u32; 6] = [240, 120, 90, 300, 90, 120];
 /// Quiz questions per call (`commands::quiz::MAX_GEN_COUNT`).
 const MAX_QUIZ: u32 = quizgen::MAX_GEN_COUNT;
 const NO_UPDATE: &str = "Socinus Studio has to update your data first. Start the app once, then try again.";
@@ -89,7 +96,7 @@ const READ_TOOLS: [&str; 12] = [
     "memory_verses",
 ];
 /// Tools that change the user's data ("Allow changes to my data").
-const WRITE_TOOLS: [&str; 21] = [
+const WRITE_TOOLS: [&str; 24] = [
     "set_verse_list_note",
     "add_verse_list_heading",
     "create_smart_list",
@@ -111,6 +118,9 @@ const WRITE_TOOLS: [&str; 21] = [
     "reorder_chain",
     "review_memory_verse",
     "remove_memory_verses",
+    "add_run_sheet_cue",
+    "update_run_sheet_cue",
+    "remove_run_sheet_cue",
 ];
 
 pub fn is_read(name: &str) -> bool {
@@ -128,7 +138,7 @@ pub fn is_study_tool(name: &str) -> bool {
 
 /// Tools that remove the user's data (`destructiveHint`).
 pub fn is_destructive(name: &str) -> bool {
-    matches!(name, "delete_cross_reference" | "unmark_chapters_read" | "delete_chain" | "remove_chain_passage" | "remove_memory_verses")
+    matches!(name, "delete_cross_reference" | "unmark_chapters_read" | "delete_chain" | "remove_chain_passage" | "remove_memory_verses" | "remove_run_sheet_cue")
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -467,6 +477,46 @@ pub fn definitions() -> Vec<ToolDef> {
             name: "remove_memory_verses",
             description: "Removes memory verses (ids from memory_verses, at most 100) with their practice state. Needs \"Allow changes to my data\"; undoable in the app.",
             schema: object(json!({ "ids": { "type": "array", "items": id("Memory verse id."), "minItems": 1, "maxItems": MAX_MEMORY_REMOVE } }), &["ids"]),
+        },
+        ToolDef {
+            name: "add_run_sheet_cue",
+            description: "Adds a cue to the run sheet of one of the user's sermons (documentId from my_notes; the order of the service with planned times, shown in the sermon editor and the prompter): a song, prayer, reading, point, illustration or announcement with a title, planned seconds (default by kind), own notes for the prompter and passages, at the end or at `position` (0-based). A sermon without a run sheet gets one. Needs \"Allow changes to my data\"; undoable in the app.",
+            schema: object(
+                json!({
+                    "documentId": id("Sermon document id."),
+                    "kind": { "type": "string", "enum": CUE_KINDS },
+                    "title": s(CUE_TITLE, "Title, e.g. a hymn's name."),
+                    "plannedSeconds": { "type": "integer", "minimum": 0, "maximum": structured::MAX_CUE_S, "description": "Planned length (default by kind: song 240, prayer 120, reading 90, point 300, illustration 90, announcement 120)." },
+                    "notes": s(CUE_NOTES, "Own notes for the prompter (optional)."),
+                    "references": s(1_000, "Passages read in this cue, separated by \";\" (at most 12)."),
+                    "position": { "type": "integer", "minimum": 0, "maximum": structured::MAX_CUES },
+                    "lang": lang_prop()
+                }),
+                &["documentId", "kind", "title"],
+            ),
+        },
+        ToolDef {
+            name: "update_run_sheet_cue",
+            description: "Changes one cue of a sermon's run sheet (cueId from sermon_outline with part runSheet): kind, title, planned seconds (then kept when the app rebuilds the sheet), notes, passages, or its place (`position`, 0-based). Needs \"Allow changes to my data\"; undoable in the app.",
+            schema: object(
+                json!({
+                    "documentId": id("Sermon document id."),
+                    "cueId": s(64, "Cue id."),
+                    "kind": { "type": "string", "enum": CUE_KINDS },
+                    "title": s(CUE_TITLE, "New title."),
+                    "plannedSeconds": { "type": "integer", "minimum": 0, "maximum": structured::MAX_CUE_S },
+                    "notes": s(CUE_NOTES, "New notes (empty removes them)."),
+                    "references": s(1_000, "New passages, separated by \";\" (at most 12; empty removes them)."),
+                    "position": { "type": "integer", "minimum": 0, "maximum": structured::MAX_CUES },
+                    "lang": lang_prop()
+                }),
+                &["documentId", "cueId"],
+            ),
+        },
+        ToolDef {
+            name: "remove_run_sheet_cue",
+            description: "Removes one cue from a sermon's run sheet (cueId from sermon_outline with part runSheet). Needs \"Allow changes to my data\"; undoable in the app.",
+            schema: object(json!({ "documentId": id("Sermon document id."), "cueId": s(64, "Cue id.") }), &["documentId", "cueId"]),
         },
     ]
 }
@@ -1662,6 +1712,155 @@ fn remove_memory_verses(dir: &Path, args: &Args) -> Out {
     Ok(finish(dir, &["memory"], json!({ "removed": n, "unknownIds": unknown }), undo_id))
 }
 
+// ---- run sheets ----
+
+/// A sermon document and its run sheet (empty when it has none).
+fn sermon_sheet(c: &Connection, id: i64) -> Result<(model::NoteDocument, structured::RunSheet), ToolError> {
+    let d = found(model::get_document(c, id), "document", id, " (see my_notes)")?;
+    if d.kind != "sermon" {
+        return Err(ToolError::new(format!("document {id} is a {}, not a sermon", d.kind)));
+    }
+    let sheet = match d.doc.get("runSheet") {
+        Some(v) if !v.is_null() => serde_json::from_value(v.clone()).map_err(|e| ToolError::new(format!("unreadable run sheet: {e}")))?,
+        _ => structured::RunSheet::default(),
+    };
+    Ok((d, sheet))
+}
+
+/// Stores `sheet` in the sermon as the sermon editor does (the whole document through
+/// `model::update_document`, which checks the sheet again with `user::structured`): one undo entry.
+fn save_sheet(mut c: Connection, d: &model::NoteDocument, sheet: &structured::RunSheet, key: &'static str) -> Result<Option<i64>, ToolError> {
+    let mut doc = d.doc.clone();
+    doc["runSheet"] = serde_json::to_value(sheet).map_err(|e| ToolError::new(e.to_string()))?;
+    let act = Act::new(key).arg("title", short(&d.title, 80));
+    let (_, undo_id) = journaled_mut(&mut c, act, |c| model::update_document(c, d.id, &d.title, &doc, &d.tags))?;
+    Ok(undo_id)
+}
+
+/// Passages of a cue (at most [`CUE_REFS`]); an empty text gives none.
+fn cue_refs(ctx: &Context, args: &Args, lang: Lang) -> Result<Vec<structured::Range>, ToolError> {
+    if str_arg(args, "references").is_none_or(|t| t.trim().is_empty()) {
+        return Ok(Vec::new());
+    }
+    Ok(ranges(ctx, &passages(args, "references", lang, CUE_REFS)?).into_iter().map(|[a, b]| structured::Range { canon_from: a, canon_to: b }).collect())
+}
+
+fn cue_kind(args: &Args) -> Result<Option<(structured::CueKind, u32)>, ToolError> {
+    let Some(k) = str_arg(args, "kind") else { return Ok(None) };
+    let i = CUE_KINDS.iter().position(|x| *x == k).ok_or_else(|| ToolError::new(format!("unknown cue kind {k}")))?;
+    let kind = serde_json::from_value(json!(k)).map_err(|_| ToolError::new(format!("unknown cue kind {k}")))?;
+    Ok(Some((kind, CUE_DEFAULT_S[i])))
+}
+
+/// A new cue id in the style of the editor's (`randomId`), unique in the sheet.
+fn new_cue_id(sheet: &structured::RunSheet) -> String {
+    let base = user::now_ms();
+    (0u32..)
+        .map(|n| format!("mcp-{}-{n}", radix36(base as u64)))
+        .find(|id| !sheet.cues.iter().any(|c| &c.id == id))
+        .unwrap_or_default()
+}
+
+fn radix36(mut n: u64) -> String {
+    let digits = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    let mut out = Vec::new();
+    loop {
+        out.push(digits[(n % 36) as usize]);
+        n /= 36;
+        if n == 0 {
+            break;
+        }
+    }
+    out.reverse();
+    String::from_utf8(out).unwrap_or_default()
+}
+
+fn cue_json(c: &structured::Cue, at: usize, lang: Lang) -> Value {
+    json!({
+        "cueId": c.id, "position": at, "kind": c.kind, "title": c.title, "plannedSeconds": c.planned_s, "fixed": c.fixed,
+        "passages": c.refs.iter().map(|r| range_label([r.canon_from, r.canon_to], lang)).collect::<Vec<_>>(), "notes": cap(&c.notes, ROW_TEXT),
+    })
+}
+
+fn add_run_sheet_cue(ctx: &Context, dir: &Path, args: &Args) -> Out {
+    let lang = lang_arg(args);
+    let id = int_arg(args, "documentId").ok_or_else(|| ToolError::new("argument \"documentId\" is required"))?;
+    let (kind, default_s) = cue_kind(args)?.ok_or_else(|| ToolError::new("argument \"kind\" is required"))?;
+    let title = need_str(args, "title")?;
+    let refs = cue_refs(ctx, args, lang)?;
+    let c = open_rw(dir)?;
+    let (d, mut sheet) = sermon_sheet(&c, id)?;
+    if sheet.cues.len() >= structured::MAX_CUES {
+        return Err(ToolError::new(format!("the run sheet has the most cues it can hold ({})", structured::MAX_CUES)));
+    }
+    let planned = int_arg(args, "plannedSeconds").map(|p| p.clamp(0, i64::from(structured::MAX_CUE_S)) as u32);
+    let cue = structured::Cue {
+        id: new_cue_id(&sheet),
+        kind,
+        title: title.trim().chars().take(CUE_TITLE).collect(),
+        planned_s: planned.unwrap_or(default_s),
+        refs,
+        notes: args.get("notes").and_then(Value::as_str).unwrap_or("").to_string(),
+        fixed: planned.is_some(),
+        ..Default::default()
+    };
+    let at = int_arg(args, "position").map_or(sheet.cues.len(), |p| (p.max(0) as usize).min(sheet.cues.len()));
+    sheet.cues.insert(at, cue.clone());
+    let undo_id = save_sheet(c, &d, &sheet, "undo.mcp.cue-add")?;
+    Ok(finish(dir, &["documents"], json!({ "created": cue_json(&cue, at, lang), "documentId": id, "cues": sheet.cues.len() }), undo_id))
+}
+
+fn find_cue(sheet: &structured::RunSheet, args: &Args) -> Result<usize, ToolError> {
+    let cue = need_str(args, "cueId")?;
+    sheet.cues.iter().position(|c| c.id == cue).ok_or_else(|| ToolError::new(format!("no cue \"{}\" in this run sheet (see sermon_outline with part runSheet)", short(&cue, 64))))
+}
+
+fn update_run_sheet_cue(ctx: &Context, dir: &Path, args: &Args) -> Out {
+    let lang = lang_arg(args);
+    let id = int_arg(args, "documentId").ok_or_else(|| ToolError::new("argument \"documentId\" is required"))?;
+    if !["kind", "title", "plannedSeconds", "notes", "references", "position"].iter().any(|k| args.get(*k).is_some_and(|v| !v.is_null())) {
+        return Err(ToolError::new("give at least one of kind, title, plannedSeconds, notes, references, position"));
+    }
+    let kind = cue_kind(args)?;
+    let refs = if args.contains_key("references") { Some(cue_refs(ctx, args, lang)?) } else { None };
+    let c = open_rw(dir)?;
+    let (d, mut sheet) = sermon_sheet(&c, id)?;
+    let i = find_cue(&sheet, args)?;
+    let mut cue = sheet.cues.remove(i);
+    if let Some((k, _)) = kind {
+        cue.kind = k;
+    }
+    if let Some(t) = str_arg(args, "title") {
+        cue.title = t.trim().chars().take(CUE_TITLE).collect();
+    }
+    if let Some(p) = int_arg(args, "plannedSeconds") {
+        // A length set by hand is kept when the app rebuilds the sheet (`updateCue`).
+        cue.planned_s = p.clamp(0, i64::from(structured::MAX_CUE_S)) as u32;
+        cue.fixed = true;
+    }
+    if let Some(n) = args.get("notes").and_then(Value::as_str) {
+        cue.notes = n.to_string();
+    }
+    if let Some(r) = refs {
+        cue.refs = r;
+    }
+    let at = int_arg(args, "position").map_or(i, |p| (p.max(0) as usize).min(sheet.cues.len()));
+    sheet.cues.insert(at, cue.clone());
+    let undo_id = save_sheet(c, &d, &sheet, "undo.mcp.cue-edit")?;
+    Ok(finish(dir, &["documents"], json!({ "updated": cue_json(&cue, at, lang), "documentId": id }), undo_id))
+}
+
+fn remove_run_sheet_cue(dir: &Path, args: &Args) -> Out {
+    let lang = lang_arg(args);
+    let id = int_arg(args, "documentId").ok_or_else(|| ToolError::new("argument \"documentId\" is required"))?;
+    let c = open_rw(dir)?;
+    let (d, mut sheet) = sermon_sheet(&c, id)?;
+    let i = find_cue(&sheet, args)?;
+    let cue = sheet.cues.remove(i);
+    let undo_id = save_sheet(c, &d, &sheet, "undo.mcp.cue-remove")?;
+    Ok(finish(dir, &["documents"], json!({ "removed": cue_json(&cue, i, lang), "documentId": id, "cues": sheet.cues.len() }), undo_id))
+}
+
 /// Chapters (KJV) the passages touch, each once, in canon order.
 fn chapters_of_passages(list: &[Passage]) -> Result<Vec<reading::ChapterRef>, ToolError> {
     let mut out: Vec<reading::ChapterRef> = Vec::new();
@@ -1791,6 +1990,9 @@ pub fn call(ctx: &Context, name: &str, args: &Args) -> Out {
         "memory_verses" => memory_verses(dir, args),
         "review_memory_verse" => review_memory_verse(dir, args),
         "remove_memory_verses" => remove_memory_verses(dir, args),
+        "add_run_sheet_cue" => add_run_sheet_cue(ctx, dir, args),
+        "update_run_sheet_cue" => update_run_sheet_cue(ctx, dir, args),
+        "remove_run_sheet_cue" => remove_run_sheet_cue(dir, args),
         "set_verse_list_note" => set_verse_list_note(dir, args),
         "add_verse_list_heading" => add_verse_list_heading(dir, args),
         "create_smart_list" => create_smart_list(dir, args),
