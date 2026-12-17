@@ -211,6 +211,17 @@ Not automated (stays in §6 and `docs/QA-CHECKLIST.md`): installing on a fresh a
 
 Every release build runs stages `source` and `ui` on each OS of the build matrix (Windows x64 natively, Linux amd64 and arm64 on the runner with WebKitGTK and Xvfb, macOS Apple silicon and Intel), in parallel to the installer builds, with the content package and key material the build jobs fetch (`ci.mjs material`, `fetch-content`) and `SOZZINI_RELEASE_NO_PRIVATE_DOCS=1` (the import matrix documents are private; the matrix step shows as SKIP). Stage `source` runs with `--no-perf`; the perf gate is the next step of the job, on an otherwise idle runner (see [Performance budgets](#performance-budgets)). The job `release` needs `tests`: a red test or a budget over its limit means no draft. Material, content and `dist-release-tests/` are removed at the end of the job, the Rust cache is pruned and scanned for the material like the build caches; the only upload of the job is the perf report (artifact `perf-<runner>`: case names and timings, no content), which the cleanup job keeps (30 days) while it deletes the installers of the run. The public log shows only the names of failed checks and steps (`ui-flows:`, `release-tests:`, `smoke:` lines; details stay in the log files on the runner); the run page summary lists every step and flow with its result. Added runtime: one job per runner of about 60–120 minutes on a cold tag run (release-profile Rust tests plus a debug build of the app; tag runs get no Rust cache, see `RELEASING.md`), parallel to the builds; the draft waits for the slowest (usually macOS Intel).
 
+### Dependency audit
+
+Job `audit` of `.github/workflows/release.yml` (audit 2026-12 F12) checks the dependencies that ship for known vulnerabilities, in parallel to the builds; the job `release` needs it, so a finding means no draft:
+
+- **Rust:** `cargo audit --file Cargo.lock` in `src-tauri/` with `cargo-audit` pinned (installed as a prebuilt, checksum-checked binary by `taiki-e/install-action`). It fails on every vulnerability advisory of the RustSec database; warnings (unmaintained, unsound, yanked) are shown but do not fail.
+- **npm:** `npm audit --omit=dev --audit-level=high`: production dependencies only (the dev tools never reach the installers), failing at severity high or critical.
+
+**Ignore list.** An advisory that does not apply (the vulnerable code is unreachable for us) goes into `src-tauri/.cargo/audit.toml` under `[advisories] ignore`, each id with a comment that says why it does not apply and when to drop it (a vitest wiring test, `scripts/release/audit.test.mjs`, requires the comment). Prefer updating the dependency; review the list at every release. npm has no ignore list: fix a finding with an update or an `overrides` entry in `package.json`.
+
+Locally: `cargo install cargo-audit --locked`, then `cd src-tauri && cargo audit`, and `npm audit --omit=dev --audit-level=high`.
+
 ### Performance budgets
 
 The D5 budgets (cold start, chapter switch, word study, search) and the other user paths with a budget are a gate of every release build, separate from the normal tests:

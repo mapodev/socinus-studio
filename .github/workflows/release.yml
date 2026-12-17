@@ -2,9 +2,9 @@
 #
 # Builds every installer of a release, Developer ID signs and notarises the macOS builds, runs the
 # package check and the release tests (stage bundle) on every runner, runs the release tests of
-# stages source and ui (job tests) on every OS, signs the updater packages
-# and leaves everything as a DRAFT release with latest.json and SHA256SUMS. It never publishes:
-# a person reviews and publishes the draft.
+# stages source and ui (job tests) on every OS, audits the dependencies (job audit), signs the
+# updater packages and leaves everything as a DRAFT release with latest.json and SHA256SUMS. It
+# never publishes: a person reviews and publishes the draft.
 #
 # Starts only by hand (scripts/release/ci-prepare.mjs) or by a pushed tag v*; never on pull
 # requests, whose code must not reach the release secrets. The secrets live in the environment
@@ -85,6 +85,35 @@ jobs:
             echo "::error::release $TAG is already published"
             exit 1
           fi
+
+  audit:
+    # Known vulnerabilities in the dependencies that ship (docs/RELEASE.md "Dependency audit"):
+    # cargo audit over src-tauri/Cargo.lock with the ignore list src-tauri/.cargo/audit.toml, and
+    # npm audit of the production dependencies at level high. A finding fails this job and so the
+    # release job: no draft.
+    name: Dependency audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Install cargo-audit
+        # prebuilt binary, checked against the checksum in the action's manifest
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: cargo-audit@0.23.0
+      - name: cargo audit
+        # run in src-tauri/: cargo-audit reads ./.cargo/audit.toml (the ignore list) from there
+        working-directory: src-tauri
+        run: cargo audit --file Cargo.lock
+      - name: npm audit (production dependencies)
+        run: npm audit --omit=dev --audit-level=high
 
   build:
     name: ${{ matrix.name }}
@@ -848,8 +877,9 @@ jobs:
 
   release:
     name: Draft release
-    # Every installer built and smoke-tested, and the release tests green on every OS (job tests).
-    needs: [plan, build, verify-macos, tests]
+    # Every installer built and smoke-tested, the release tests green on every OS (job tests) and
+    # no known vulnerability in the dependencies (job audit).
+    needs: [plan, audit, build, verify-macos, tests]
     runs-on: ubuntu-24.04
     environment: release
     timeout-minutes: 90
