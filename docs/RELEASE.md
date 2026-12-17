@@ -215,7 +215,7 @@ Every release build runs stages `source` and `ui` on each OS of the build matrix
 
 Job `audit` of `.github/workflows/release.yml` (audit 2026-12 F12) checks the dependencies that ship for known vulnerabilities, in parallel to the builds; the job `release` needs it, so a finding means no draft:
 
-- **Rust:** `cargo audit --file Cargo.lock` in `src-tauri/` with `cargo-audit` pinned (installed as a prebuilt, checksum-checked binary by `taiki-e/install-action`). It fails on every vulnerability advisory of the RustSec database; warnings (unmaintained, unsound, yanked) are shown but do not fail.
+- **Rust:** `cargo audit --file Cargo.lock` in `src-tauri/` with `cargo-audit` pinned (`cargo install cargo-audit --version … --locked`: the repository allows only GitHub-owned actions, so no installer action). It fails on every vulnerability advisory of the RustSec database; warnings (unmaintained, unsound, yanked) are shown but do not fail.
 - **npm:** `npm audit --omit=dev --audit-level=high`: production dependencies only (the dev tools never reach the installers), failing at severity high or critical.
 
 **Ignore list.** An advisory that does not apply (the vulnerable code is unreachable for us) goes into `src-tauri/.cargo/audit.toml` under `[advisories] ignore`, each id with a comment that says why it does not apply and when to drop it (a vitest wiring test, `scripts/release/audit.test.mjs`, requires the comment). Prefer updating the dependency; review the list at every release. npm has no ignore list: fix a finding with an update or an `overrides` entry in `package.json`.

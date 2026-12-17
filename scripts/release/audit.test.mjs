@@ -25,10 +25,14 @@ describe('dependency audit wiring', () => {
     expect(audit).toMatch(/working-directory: src-tauri\n\s+run: cargo audit --file Cargo\.lock\n/);
     expect(audit).toContain('run: npm audit --omit=dev --audit-level=high');
     // a pinned cargo-audit, and every action pinned to a commit
-    expect(audit).toMatch(/tool: cargo-audit@\d+\.\d+\.\d+\n/);
+    expect(audit).toMatch(/run: cargo install cargo-audit --version \d+\.\d+\.\d+ --locked\n/);
     for (const [, ref] of audit.matchAll(/uses: [^@\s]+@(\S+)/g)) expect(ref).toMatch(/^[0-9a-f]{40}$/);
     // nothing turns a finding into a pass
     expect(audit).not.toMatch(/continue-on-error|\|\| true/);
+  });
+
+  it('uses only GitHub-owned actions (the repository allows no others)', () => {
+    for (const [, owner] of yml.matchAll(/uses: ([^/\s]+)\//g)) expect(owner).toBe('actions');
   });
 
   it('gates the draft release', () => {
