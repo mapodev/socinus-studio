@@ -1045,30 +1045,45 @@ mod tests {
     }
 
     /// Audit 0.4.2: the quit-backup timer ends when the backup returned (no cancel, no exit);
-    /// only a backup that overruns is cancelled and, after the grace time, ended.
+    /// only a backup that overruns is cancelled and, after the grace time, ended. No sleep races
+    /// the timer: the timer reports cancel and exit on channels, and a channel whose closure the
+    /// timer dropped unused (its thread ended) is disconnected; the times it must not reach are an
+    /// hour away.
     #[test]
     fn the_quit_deadline_ends_with_the_backup() {
-        use std::sync::atomic::AtomicUsize;
-        use std::sync::Arc;
-        let run = |limit_ms: u64, grace_ms: u64, backup_ms: u64| {
-            let (cancels, exits) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
-            let (c, e) = (cancels.clone(), exits.clone());
+        use std::sync::mpsc::{channel, Receiver, RecvTimeoutError::Disconnected};
+        const HOUR: Duration = Duration::from_secs(3600);
+        let hang = crate::budget::scaled(Duration::from_secs(10));
+        let start = |limit: Duration, grace: Duration| -> (std::sync::mpsc::Sender<()>, Receiver<()>, Receiver<()>) {
+            let (cancel, cancelled) = channel();
+            let (exit, exited) = channel();
             let guard = quit_deadline(
-                Duration::from_millis(limit_ms),
-                Duration::from_millis(grace_ms),
-                move || void(c.fetch_add(1, Ordering::SeqCst)),
-                move || void(e.fetch_add(1, Ordering::SeqCst)),
+                limit,
+                grace,
+                move || {
+                    let _ = cancel.send(());
+                },
+                move || {
+                    let _ = exit.send(());
+                },
             );
-            std::thread::sleep(Duration::from_millis(backup_ms));
-            drop(guard);
-            std::thread::sleep(Duration::from_millis(limit_ms + grace_ms + 300));
-            (cancels.load(Ordering::SeqCst), exits.load(Ordering::SeqCst))
+            (guard, cancelled, exited)
         };
-        fn void(_: usize) {}
-        // Wide margins: the timer thread may start late on a loaded machine (CI, parallel builds).
-        assert_eq!(run(1500, 1500, 10), (0, 0), "returned in time: the timer does nothing");
-        assert_eq!(run(100, 4000, 1500), (1, 0), "cancelled, then returned within the grace time");
-        assert_eq!(run(50, 50, 2500), (1, 1), "a target that does not answer: the app ends anyway");
+        // The backup returned before the limit.
+        let (guard, cancelled, exited) = start(HOUR, HOUR);
+        drop(guard);
+        assert_eq!(cancelled.recv_timeout(hang), Err(Disconnected), "returned in time: the timer does nothing");
+        assert_eq!(exited.recv_timeout(hang), Err(Disconnected));
+        // The backup overran the limit, then returned within the grace time.
+        let (guard, cancelled, exited) = start(Duration::from_millis(10), HOUR);
+        assert_eq!(cancelled.recv_timeout(hang), Ok(()), "overrun: cancelled");
+        drop(guard);
+        assert_eq!(exited.recv_timeout(hang), Err(Disconnected), "returned within the grace time: no exit");
+        // A target that does not answer: the app ends anyway.
+        let (guard, cancelled, exited) = start(Duration::from_millis(10), Duration::from_millis(10));
+        assert_eq!(cancelled.recv_timeout(hang), Ok(()));
+        assert_eq!(exited.recv_timeout(hang), Ok(()), "a target that does not answer: the app ends anyway");
+        drop(guard);
     }
 
     /// QA 0.4.0 R2-N6: a backup path that is a FIFO fails at once instead of blocking.

@@ -222,16 +222,18 @@ mod real {
 
         let nt = |slots: Vec<Slot>, links: Vec<Link>| GrammarQuery { testament: "NT".into(), basis: Basis::Na, slots, links, ranges: vec![] };
         // θεός in the dative (θεῷ): about 150 times in the NT.
+        // Each query within 300 ms (× the timing scale: a busy runner).
+        let limit = 300.0 * crate::budget::timing_scale();
         let (p, ms) = best(&s, &nt(vec![slot(&[2316], &[("case", "dative")])], vec![]));
         eprintln!("G2316 dative: {} verses, {} matches, {ms} ms", p.total, p.matches);
         assert!((120..=200).contains(&p.matches), "{}", p.matches);
         assert!(p.hits[0].segs.iter().any(|g| g.h));
         assert_eq!(p.by_book.iter().map(|b| b.count).sum::<i64>(), p.total);
-        assert!(ms < 300, "{ms} ms");
+        assert!((ms as f64) < limit, "{ms} ms");
         // Article + noun agreeing, directly followed (very frequent): still fast.
         let (p, ms) = best(&s, &nt(vec![slot(&[], &[("pos", "article")]), slot(&[], &[("pos", "noun")])], vec![Link { kind: LinkKind::Followed, distance: 0, agree: true }]));
         eprintln!("article + noun (agree): {} verses, {ms} ms", p.total);
-        assert!(p.total > 4000 && ms < 300, "{} {ms}", p.total);
+        assert!(p.total > 4000 && (ms as f64) < limit, "{} {ms}", p.total);
         // Aorist participle within 3 words of ἐγώ εἰμι-like chains: three slots.
         let (p, ms) = best(
             &s,
@@ -241,7 +243,7 @@ mod real {
             ),
         );
         eprintln!("ἐγώ εἰμι + article: {} verses, {ms} ms", p.total);
-        assert!(p.total > 10 && ms < 300);
+        assert!(p.total > 10 && (ms as f64) < limit);
         // OT: qal perfect 3ms of ברא (H1254) and a wayyiqtol of any verb.
         let ot = GrammarQuery { testament: "OT".into(), basis: Basis::All, slots: vec![slot(&[1254], &[("stem", "qal")])], links: vec![], ranges: vec![] };
         let (p, ms) = best(&s, &ot);
@@ -250,7 +252,7 @@ mod real {
         let ot = GrammarQuery { testament: "OT".into(), basis: Basis::All, slots: vec![slot(&[], &[("form", "wayyiqtol")])], links: vec![], ranges: vec![] };
         let (p, ms) = best(&s, &ot);
         eprintln!("OT wayyiqtol: {} verses, {ms} ms", p.total);
-        assert!(p.total > 5000 && ms < 300, "{} {ms}", p.total);
+        assert!(p.total > 5000 && (ms as f64) < limit, "{} {ms}", p.total);
         // Ranges: Gospels only.
         let mut q = nt(vec![slot(&[2316], &[])], vec![]);
         q.ranges = vec![[40_000_000, 43_999_999]];

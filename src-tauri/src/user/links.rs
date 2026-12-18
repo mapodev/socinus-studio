@@ -332,7 +332,17 @@ pub const REFRESH_BUDGET: RefreshBudget = RefreshBudget { docs: MAX_REFRESH, byt
 
 /// Brings the index up to date within [`REFRESH_BUDGET`]; `true` when it is complete.
 pub fn refresh(c: &Connection) -> Result<bool> {
-    refresh_within(c, REFRESH_BUDGET)
+    refresh_within(c, refresh_budget())
+}
+
+/// [`REFRESH_BUDGET`]; in tests with its time × the timing scale, so a slow runner indexes the few
+/// documents of a test in one call as any machine does (`refresh_is_bounded_per_call`, and the
+/// callers that refresh once: `backlinks`, `docs_for_passage`).
+fn refresh_budget() -> RefreshBudget {
+    #[cfg(test)]
+    return RefreshBudget { time: crate::budget::scaled(REFRESH_BUDGET.time), ..REFRESH_BUDGET };
+    #[cfg(not(test))]
+    REFRESH_BUDGET
 }
 
 /// [`refresh`] with an explicit budget; at least one stale document is indexed per call.

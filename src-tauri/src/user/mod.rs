@@ -390,7 +390,7 @@ mod tests {
                     let (tx, rx) = std::sync::mpsc::channel();
                     let store = &store;
                     s.spawn(move || tx.send(store.snapshot("test")).unwrap());
-                    let done = rx.recv_timeout(std::time::Duration::from_secs(10)).expect("snapshot waited for the store mutex");
+                    let done = rx.recv_timeout(crate::budget::scaled(std::time::Duration::from_secs(10))).expect("snapshot waited for the store mutex");
                     done.unwrap();
                 });
                 Ok(())

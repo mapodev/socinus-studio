@@ -1007,7 +1007,7 @@ pub(crate) mod tests {
     /// disconnects.
     pub(crate) fn serve(mut s: TcpStream, mode: Mode) -> Seen {
         let mut seen = Seen::default();
-        s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        s.set_read_timeout(Some(crate::budget::scaled(Duration::from_secs(10)))).unwrap();
         let mut c0c1 = vec![0u8; 1 + HANDSHAKE_SIZE];
         s.read_exact(&mut c0c1).unwrap();
         assert_eq!(c0c1[0], 3);
@@ -1105,13 +1105,13 @@ pub(crate) mod tests {
     fn publishes_against_the_mock_server() {
         let (port, server) = mock_server(Mode::Accept);
         let target = Target::new(&format!("rtmp://127.0.0.1:{port}/live"), "test-key").unwrap();
-        let mut p = connect(&target, Duration::from_secs(5)).unwrap();
+        let mut p = connect(&target, crate::budget::scaled(Duration::from_secs(5))).unwrap();
         p.send(MSG_DATA_AMF0, 0, &[1, 2, 3]).unwrap();
         let big = vec![0x42u8; 10_000];
         p.send(MSG_VIDEO, 0, &big).unwrap();
         p.send(MSG_AUDIO, 23, &[0xAF, 1, 9]).unwrap();
         // Let the ping arrive and be answered.
-        let until = Instant::now() + Duration::from_secs(2);
+        let until = Instant::now() + crate::budget::scaled(Duration::from_secs(2));
         while Instant::now() < until {
             p.poll().unwrap();
             thread::sleep(Duration::from_millis(10));
@@ -1138,7 +1138,7 @@ pub(crate) mod tests {
     fn rejected_publish_reports_the_reason_without_the_key() {
         let (port, server) = mock_server(Mode::RejectPublish);
         let target = Target::new(&format!("rtmp://127.0.0.1:{port}/live"), "secret-key-123").unwrap();
-        let err = connect(&target, Duration::from_secs(5)).err().expect("publish must fail").to_string();
+        let err = connect(&target, crate::budget::scaled(Duration::from_secs(5))).err().expect("publish must fail").to_string();
         assert!(err.contains("NetStream.Publish.BadName"), "{err}");
         assert!(!err.contains("secret-key-123"), "{err}");
         drop(server);
@@ -1150,7 +1150,7 @@ pub(crate) mod tests {
         let port = listener.local_addr().unwrap().port();
         drop(listener);
         let target = Target::new(&format!("rtmp://127.0.0.1:{port}/live"), "k").unwrap();
-        assert!(matches!(open(&target, Instant::now() + Duration::from_secs(2)), Err(LiveError::Connect(_))));
+        assert!(matches!(open(&target, Instant::now() + crate::budget::scaled(Duration::from_secs(2))), Err(LiveError::Connect(_))));
     }
 
     #[test]

@@ -767,7 +767,7 @@ mod tests {
             let title: String = std::thread::scope(|s| {
                 let (tx, rx) = std::sync::mpsc::channel();
                 s.spawn(move || tx.send(shared.with(Db::Library, |c| Ok(c.query_row("SELECT title FROM work", [], |r| r.get(0))?))).unwrap());
-                rx.recv_timeout(std::time::Duration::from_secs(5)).expect("Library connection still held during the guard check")
+                rx.recv_timeout(crate::budget::scaled(std::time::Duration::from_secs(5))).expect("Library connection still held during the guard check")
             })?;
             assert_eq!(title, "Über die Obrigkeit");
             pass(r)

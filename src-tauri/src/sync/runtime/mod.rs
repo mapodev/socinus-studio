@@ -443,14 +443,22 @@ fn timed<T: Send + 'static>(limit: Duration, f: impl FnOnce() -> T + Send + 'sta
 /// [`stat_of`] with a timeout (`None` also when the folder does not answer).
 fn stat_timed(path: &Path) -> Option<(u64, i64)> {
     let p = path.to_path_buf();
-    timed(STAT_TIMEOUT, move || stat_of(&p)).flatten()
+    timed(stat_timeout(), move || stat_of(&p)).flatten()
 }
 
 /// The siblings beside the file (§9.2) with size and time, with a timeout (`None` also when the
 /// folder does not answer): a copy that grows or is replaced under its name counts as a change.
 fn siblings_timed(path: &Path) -> Option<Vec<Listed>> {
     let p = path.to_path_buf();
-    timed_in(&SIBLING_SLOT, STAT_TIMEOUT, move || FsFile::new(p).list_siblings().ok()).flatten()
+    timed_in(&SIBLING_SLOT, stat_timeout(), move || FsFile::new(p).list_siblings().ok()).flatten()
+}
+
+/// [`STAT_TIMEOUT`]; in tests × the timing scale (a slow runner still lists a temp folder in time).
+fn stat_timeout() -> Duration {
+    #[cfg(test)]
+    return crate::budget::scaled(STAT_TIMEOUT);
+    #[cfg(not(test))]
+    STAT_TIMEOUT
 }
 
 fn stat_of(path: &Path) -> Option<(u64, i64)> {

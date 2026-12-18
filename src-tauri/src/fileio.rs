@@ -79,13 +79,14 @@ pub(crate) mod test_support {
         p
     }
 
-    /// Runs `f` on a thread; `None` when it has not returned within two seconds (it blocks).
+    /// Runs `f` on a thread; `None` when it has not returned within two seconds × the timing scale
+    /// (it blocks).
     pub fn within_2s<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let _ = tx.send(f());
         });
-        rx.recv_timeout(Duration::from_secs(2)).ok()
+        rx.recv_timeout(crate::budget::scaled(Duration::from_secs(2))).ok()
     }
 }
 

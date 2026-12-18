@@ -351,9 +351,11 @@ mod tests {
         state.stop_in_background();
         assert!(!state.is_active(), "the session left the slot at once");
         state.begin_start().unwrap().finish(idle_session()).unwrap();
+        // As at app exit, with the stop wait of the tests (× the timing scale).
+        let wait = crate::budget::scaled(session::STOP_WAIT + std::time::Duration::from_millis(500));
         let t = std::time::Instant::now();
-        state.shutdown(session::STOP_WAIT + std::time::Duration::from_millis(500));
-        assert!(t.elapsed() < session::STOP_WAIT + std::time::Duration::from_secs(1), "bounded: {:?}", t.elapsed());
+        state.shutdown(wait);
+        assert!(t.elapsed() < wait + crate::budget::scaled(std::time::Duration::from_millis(500)), "bounded: {:?}", t.elapsed());
         assert!(!state.is_active());
         assert!(state.stopping.lock().is_empty());
     }

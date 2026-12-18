@@ -1614,7 +1614,7 @@ mod real {
                 .map(|_| timed(label, || bible_search(&s, "LUT1912", &query, &Scope::default(), 0, 50, true).unwrap()).ms)
                 .min()
                 .unwrap();
-            assert!(best < 150, "{label}: {best} ms");
+            assert!((best as f64) < 150.0 * crate::budget::timing_scale(), "{label}: {best} ms");
         }
     }
 

@@ -681,7 +681,7 @@ mod tests {
             let f = FsFile::new(m);
             let _ = tx.send((f.read().is_err(), f.read_sibling("Socinus Sync (1).sscloud").is_err()));
         });
-        assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(3)), Ok((true, true)), "FIFOs are refused at once");
+        assert_eq!(rx.recv_timeout(crate::budget::scaled(std::time::Duration::from_secs(3))), Ok((true, true)), "FIFOs are refused at once");
         fs::remove_dir_all(&dir).unwrap();
     }
 

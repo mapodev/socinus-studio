@@ -159,12 +159,20 @@ fn fill(c: &Connection, n: i64) {
 #[test]
 fn aggregation_is_bounded_and_fast() {
     let c = open_memory().unwrap();
+    let t = Instant::now();
     fill(&c, MAX_ROWS);
+    let filled = t.elapsed();
     let started = Instant::now();
     let all = coverage(&c, &Query { tz_offset_min: 60, ..Query::default() }, NOW).unwrap();
     let year = coverage(&c, &Query { from: Some(NOW - 365 * DAY), to: Some(NOW + 1), version: Some("KJV".into()), tz_offset_min: 60 }, NOW).unwrap();
     let elapsed = started.elapsed();
-    assert!(elapsed.as_millis() < 5_000, "two coverages of a full log took {elapsed:?}");
+    eprintln!("full log: written in {filled:?}, two coverages in {elapsed:?}");
+    // Linear, not quadratic; not a budget (that is `budget_reading_import`). Two coverages of the
+    // full log take about a third of the time it takes to write it with one statement (0.5 s
+    // against 1.5 s on a desktop; both sort and index the 200,000 rows). Held to that write on the
+    // same machine under the same load, not to a clock: a fixed 5 s failed on the slow Intel Mac
+    // runner amid the parallel tests, while quadratic work would take thousands of times longer.
+    assert!(elapsed < filled * 10, "two coverages of a full log took {elapsed:?}, writing it {filled:?}");
     assert_eq!(all.total, MAX_ROWS);
     assert_eq!(all.readings, MAX_ROWS);
     assert!(all.chapters.len() <= 1_189);

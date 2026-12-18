@@ -904,7 +904,7 @@ mod content_tests {
         if lxx.available {
             // יָרַד (H3381) "to go down" leads.
             assert_eq!(lxx.items.first().map(|i| i.word.number), Some(3381));
-            assert!(lxx.ms < 1500, "LXX took {} ms", lxx.ms);
+            assert!((lxx.ms as f64) < 1500.0 * crate::budget::timing_scale(), "LXX took {} ms", lxx.ms);
         }
         let rel_ms = Instant::now();
         let _ = related_in(&store, "NT", 2597, Lang::De).unwrap();

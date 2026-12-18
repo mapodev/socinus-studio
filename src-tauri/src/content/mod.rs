@@ -857,7 +857,7 @@ mod pool_tests {
             })
             .unwrap();
         });
-        held_rx.recv_timeout(Duration::from_secs(5)).expect("connection held");
+        held_rx.recv_timeout(crate::budget::scaled(Duration::from_secs(5))).expect("connection held");
         release_tx
     }
 
@@ -903,7 +903,7 @@ mod pool_tests {
             });
             assert!(done_rx.recv_timeout(Duration::from_millis(100)).is_err(), "all connections are busy");
             fast.send(()).unwrap();
-            assert_eq!(done_rx.recv_timeout(Duration::from_secs(5)), Ok(7), "the freed second connection serves the waiter");
+            assert_eq!(done_rx.recv_timeout(crate::budget::scaled(Duration::from_secs(5))), Ok(7), "the freed second connection serves the waiter");
             slow.send(()).unwrap();
         });
     }
@@ -913,7 +913,7 @@ mod pool_tests {
         std::thread::scope(|s| {
             let (tx, rx) = mpsc::channel();
             s.spawn(move || tx.send(f()).unwrap());
-            rx.recv_timeout(Duration::from_secs(secs)).expect("nested pool use deadlocked")
+            rx.recv_timeout(crate::budget::scaled(Duration::from_secs(secs))).expect("nested pool use deadlocked")
         })
     }
 
@@ -1021,7 +1021,7 @@ mod pool_tests {
             s.spawn(move || done_tx.send(pool.with(|_| Ok(3)).unwrap()).unwrap());
             assert!(done_rx.recv_timeout(Duration::from_millis(100)).is_err(), "a full pool makes the third caller wait");
             first.send(()).unwrap();
-            assert_eq!(done_rx.recv_timeout(Duration::from_secs(5)), Ok(3));
+            assert_eq!(done_rx.recv_timeout(crate::budget::scaled(Duration::from_secs(5))), Ok(3));
             second.send(()).unwrap();
         });
         assert_eq!(opened.load(Ordering::SeqCst), 1, "never more than the pool size");
@@ -1045,7 +1045,7 @@ mod pool_tests {
             s.spawn(move || done_tx.send(pool.with(|_| Ok(1)).unwrap()).unwrap());
             assert!(done_rx.recv_timeout(Duration::from_millis(100)).is_err());
             held.send(()).unwrap();
-            assert_eq!(done_rx.recv_timeout(Duration::from_secs(5)), Ok(1));
+            assert_eq!(done_rx.recv_timeout(crate::budget::scaled(Duration::from_secs(5))), Ok(1));
         });
     }
 

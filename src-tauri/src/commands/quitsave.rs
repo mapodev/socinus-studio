@@ -338,6 +338,7 @@ pub fn app_quit_cancel(webview: Webview) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::budget::scaled;
 
     fn round() -> Round {
         Round { waiting: parking_lot::const_mutex(None), answered: Condvar::new(), running: AtomicBool::new(false), done: AtomicBool::new(false) }
@@ -355,8 +356,8 @@ mod tests {
             r2.ready("w-2");
         });
         let t = Instant::now();
-        assert_eq!(r.wait(Duration::from_secs(5)), Outcome::Go(vec![]));
-        assert!(t.elapsed() < Duration::from_secs(2), "returned once both answered");
+        assert_eq!(r.wait(scaled(Duration::from_secs(5))), Outcome::Go(vec![]));
+        assert!(t.elapsed() < scaled(Duration::from_secs(2)), "returned once both answered");
         answers.join().unwrap();
         // the lane still drains after the windows answered: a request meanwhile is still held
         assert_eq!(r.start(HashSet::new()), Begin::Held, "a second ⌘Q during the round does not cut it short");
@@ -371,7 +372,7 @@ mod tests {
         r.ready("main");
         let t = Instant::now();
         assert_eq!(r.wait(Duration::from_millis(100)), Outcome::Go(vec!["hung".to_string()]));
-        assert!(t.elapsed() < Duration::from_secs(2));
+        assert!(t.elapsed() < scaled(Duration::from_secs(2)));
     }
 
     /// Audit 0.4.2: closing one window waits for that window's answer (its last edits), at most
@@ -384,13 +385,13 @@ mod tests {
         let other = closing.begin("w-8").expect("another window closes on its own");
         closing.ready("w-7");
         let t = Instant::now();
-        assert_eq!(Closing::wait(&rx, Duration::from_secs(5), Duration::from_secs(5)), Some(true), "answered");
-        assert!(t.elapsed() < Duration::from_secs(2));
+        assert_eq!(Closing::wait(&rx, scaled(Duration::from_secs(5)), scaled(Duration::from_secs(5))), Some(true), "answered");
+        assert!(t.elapsed() < scaled(Duration::from_secs(2)));
         closing.end("w-7");
         assert!(closing.begin("w-7").is_some(), "the answer ended the wait");
         let t = Instant::now();
-        assert_eq!(Closing::wait(&other, Duration::from_millis(100), Duration::from_secs(5)), Some(false), "a page that does not answer");
-        assert!(t.elapsed() < Duration::from_secs(2), "does not keep the window open");
+        assert_eq!(Closing::wait(&other, Duration::from_millis(100), scaled(Duration::from_secs(5))), Some(false), "a page that does not answer");
+        assert!(t.elapsed() < scaled(Duration::from_secs(2)), "does not keep the window open");
         closing.end("w-8");
         assert!(closing.begin("w-8").is_some());
     }
@@ -400,8 +401,8 @@ mod tests {
         let r = round();
         assert_eq!(r.start(HashSet::new()), Begin::Started);
         let t = Instant::now();
-        assert_eq!(r.wait(Duration::from_secs(5)), Outcome::Go(vec![]));
-        assert!(t.elapsed() < Duration::from_millis(500));
+        assert_eq!(r.wait(scaled(Duration::from_secs(5))), Outcome::Go(vec![]));
+        assert!(t.elapsed() < scaled(Duration::from_millis(500)));
     }
 
     /// Owner decision 2026-12-17 (quiz builder, no autosave): a window that asks about unsaved
@@ -412,13 +413,14 @@ mod tests {
         let r = std::sync::Arc::new(round());
         assert_eq!(r.start(["main".to_string(), "w-2".to_string()].into()), Begin::Started);
         r.ready("w-2");
-        r.hold("main", Duration::from_secs(5));
+        r.hold("main", scaled(Duration::from_secs(5)));
         let r2 = r.clone();
+        // Before the answering thread starts: the answer comes 150 ms after `t` at the earliest.
+        let t = Instant::now();
         let answer = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(150));
             r2.ready("main");
         });
-        let t = Instant::now();
         assert_eq!(r.wait(Duration::from_millis(20)), Outcome::Go(vec![]), "held past the window wait, then answered");
         assert!(t.elapsed() >= Duration::from_millis(100));
         answer.join().unwrap();
@@ -426,7 +428,7 @@ mod tests {
         // "Cancel": the round ends without quitting; a new request starts a new round.
         let r = std::sync::Arc::new(round());
         assert_eq!(r.start(["main".to_string()].into()), Begin::Started);
-        r.hold("main", Duration::from_secs(5));
+        r.hold("main", scaled(Duration::from_secs(5)));
         let r2 = r.clone();
         let answer = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(50));
@@ -447,10 +449,10 @@ mod tests {
         let r = round();
         assert_eq!(r.start(["main".to_string()].into()), Begin::Started);
         r.cancel("other");
-        r.hold("other", Duration::from_secs(5));
+        r.hold("other", scaled(Duration::from_secs(5)));
         let t = Instant::now();
         assert_eq!(r.wait(Duration::from_millis(50)), Outcome::Go(vec!["main".to_string()]));
-        assert!(t.elapsed() < Duration::from_secs(2));
+        assert!(t.elapsed() < scaled(Duration::from_secs(2)));
     }
 
     #[test]
@@ -473,7 +475,7 @@ mod tests {
         closing.answer("w-3", CloseAnswer::Hold);
         let t = Instant::now();
         assert_eq!(Closing::wait(&rx, Duration::from_millis(20), Duration::from_millis(60)), None);
-        assert!(t.elapsed() < Duration::from_secs(2));
+        assert!(t.elapsed() < scaled(Duration::from_secs(2)));
         closing.end("w-3");
     }
 }
