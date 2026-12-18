@@ -142,6 +142,22 @@ export function errorSignature(line) {
   return word ? `${level} ${target} ${word}` : `${level} ${target}`;
 }
 
+/**
+ * What the public CI log may say about why a step stopped (its error message is withheld, as
+ * every detail): the label of a wait that timed out, a missing click target, a window that did
+ * not answer – all written by the flows themselves – or else only the kind of script error, never
+ * its text. `null` when nothing can be shown.
+ */
+export function publicReason(message) {
+  const m = String(message ?? '');
+  let r;
+  if ((r = /^timed out waiting for [\w ,.:'()+\-…›]{1,80}$/.exec(m))) return r[0];
+  if ((r = /^(nothing to click|the app is not running|no answer from the window within \d+ ms)\b/.exec(m))) return r[1];
+  if ((r = /^(null is not an object|undefined is not an object|Cannot read properties of (?:null|undefined))/.exec(m))) return `script error: ${r[1]}`;
+  if ((r = / (is not a function|is not iterable)\b/.exec(m))) return `script error: … ${r[1]}`;
+  return null;
+}
+
 /** Where a debug build keeps its data and logs under the given home folder. */
 export function appDirs(home) {
   if (process.platform === 'darwin') {

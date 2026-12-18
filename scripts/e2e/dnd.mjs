@@ -555,7 +555,9 @@ try {
           }
         } catch (e) {
           failed += 1;
-          console.log(`FAIL  ${label}\n      ${process.env.E2E_VERBOSE ? String(e.stack ?? e) : String(e.message ?? e).split('\n')[0]}`);
+          // The reason goes on an `e2e:dnd:` line, which the public CI log keeps (scripts/release-tests.mjs
+          // publicLines): this test runs on a mock without content, its messages hold tab titles and calls.
+          console.log(`FAIL  ${label}\n${process.env.E2E_VERBOSE ? `      ${String(e.stack ?? e)}` : `e2e:dnd:   ${String(e.message ?? e).split('\n')[0].slice(0, 180)}`}`);
         } finally {
           if (SHOTS) await page.screenshot({ path: join(SHOTS, `${name}-${strategy}-${title.replace(/[^a-z0-9]+/gi, '-')}.png`) });
           await page.mouse.up().catch(() => undefined);

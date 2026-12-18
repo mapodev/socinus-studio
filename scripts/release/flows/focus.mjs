@@ -142,12 +142,16 @@ export default {
               if (def) click(def);
               key(menu, 'Escape', { code: 'Escape' });
               await sleep(200);
+              // What Esc closes first instead of leaving focus mode (FIRST_ESC in
+              // src/app/appearance/focusMode.ts), if anything is still open: selectors only.
+              const first = ['[aria-modal="true"]', '[role="dialog"]', '[role="menu"]', '.ctxm', '.rd-verse.selected', '.rd-il-verse.selected', '.rd-par-cell.selected'];
+              const open = first.filter((sel) => [...document.querySelectorAll(sel)].some((e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden'));
               key(document.body, 'Escape', { code: 'Escape' });
               const left = await waitFor(() => !document.querySelector('.app.focus-mode'), 5000, 'focus mode left').then(() => true).catch(() => false);
               await settle(3000, 300);
-              return { left, measure: document.querySelector('.app').style.getPropertyValue('--reader-measure'), saved: saved(), sections: sections() };
+              return { left, open, measure: document.querySelector('.app').style.getPropertyValue('--reader-measure'), saved: saved(), sections: sections() };
             `, 40000);
-            ctx.check('Esc leaves focus mode', r.left === true, r);
+            ctx.check('Esc leaves focus mode', r.left === true, r, `still open before Esc: ${r.open.join(' ') || 'nothing'}`);
             ctx.check('continuous scroll is off again: one chapter', r.saved.continuous === false && r.sections.length === 0, r);
             ctx.check('no typography preset applies outside focus mode', r.measure === '', r);
           },

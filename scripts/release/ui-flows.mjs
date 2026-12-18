@@ -15,15 +15,16 @@
  *
  * The flows live in scripts/release/flows/<area>.mjs (order: flows/index.mjs). Each file exports
  * { area, covers: { panels, mcp }, shallow, flows: [{ name, platforms?, steps: [{ name, run }] }] }.
- * A step calls `ctx.check(name, ok, detail)`; a step that throws fails its flow and skips the rest
- * of that flow. The summary lists every flow as PASS, FAIL or SKIP (platform). The gate
+ * A step calls `ctx.check(name, ok, detail, reason?)`; a step that throws fails its flow and skips
+ * the rest of that flow. In CI only `reason` (and for a thrown step `publicReason` of flows/lib.mjs)
+ * reaches the public log. The summary lists every flow as PASS, FAIL or SKIP (platform). The gate
  * scripts/release/flows/coverage.test.mjs (stage source) checks that every panel and MCP tool is
  * covered by a flow.
  */
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { App, QUIET, errorSignature } from './flows/lib.mjs';
+import { App, QUIET, errorSignature, publicReason } from './flows/lib.mjs';
 import { FLOW_FILES } from './flows/index.mjs';
 
 const argv = process.argv.slice(2);
@@ -56,10 +57,15 @@ const failures = [];
 /** Signatures of the app-log errors that failed checks (errorSignature), with their count. */
 const errorKinds = new Map();
 
-function check(name, ok, detail) {
+/**
+ * One check. `reason` is what the public CI log may show of a failure (references, flags, the
+ * flow's own labels – never app or work text); the detail stays in the runner's log file.
+ */
+function check(name, ok, detail, reason) {
   const full = current ? `${current.area} › ${current.flow} › ${name}` : name;
   const shown = detail === undefined ? '' : typeof detail === 'string' ? detail : JSON.stringify(detail);
-  console.log(`ui-flows:   ${name}: ${ok ? 'OK' : 'FAILED'}${!ok && shown && !QUIET ? ` - ${shown}` : ''}`);
+  const why = !ok && reason && QUIET ? ` (${reason})` : '';
+  console.log(`ui-flows:   ${name}: ${ok ? 'OK' : 'FAILED'}${why}${!ok && shown && !QUIET ? ` - ${shown}` : ''}`);
   // In CI the detail goes on its own line: it stays in the log file on the runner, the public
   // tail (scripts/release-tests.mjs) keeps only the `ui-flows:` lines.
   if (!ok && shown && QUIET) console.log(`    detail: ${shown.slice(0, 2000)}`);
@@ -166,7 +172,7 @@ for (const file of files) {
       try {
         await step.run(ctx);
       } catch (e) {
-        check(step.name, false, e.message);
+        check(step.name, false, e.message, publicReason(e.message));
         break;
       }
     }
