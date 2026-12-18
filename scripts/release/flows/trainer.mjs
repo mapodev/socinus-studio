@@ -114,7 +114,9 @@ export default {
               const vocab = tab('Vocabulary');
               vocab.focus();
               key(vocab, 'ArrowRight');
-              const selected = tab('Parsing')?.getAttribute('aria-selected');
+              // The selected tab renders after the key event (React flushes in a microtask).
+              const selected = await waitFor(() => tab('Parsing')?.getAttribute('aria-selected') === 'true', 3000, 'Parsing selected')
+                .then(() => 'true').catch(() => tab('Parsing')?.getAttribute('aria-selected') ?? null);
               const get = await waitFor(() => [...el().querySelectorAll('button')].find((b) => b.textContent.trim() === 'Get forms'), 5000, 'get forms');
               click(get);
               const form = await waitFor(() => el().querySelector('form.tr-parse'), 60000, 'parsing item');
