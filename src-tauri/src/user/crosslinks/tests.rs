@@ -447,7 +447,7 @@ fn an_oversized_chain_list_in_a_backup_is_cut_at_the_cap() {
     // the same file again: every chain is found by its title, nothing is added
     let again = backup::restore(&mut c, &data, ImportMode::Merge).unwrap();
     assert_eq!(again.chains, 0);
-    assert!(started.elapsed() < std::time::Duration::from_secs(60), "{:?}", started.elapsed());
+    assert!(started.elapsed() < crate::budget::scaled(std::time::Duration::from_secs(60)), "{:?}", started.elapsed());
 }
 
 #[test]

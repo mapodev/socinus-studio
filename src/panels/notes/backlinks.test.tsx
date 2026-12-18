@@ -3,6 +3,7 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { translate } from '../../app/i18n';
+import { timingScale } from '../../testing/budget';
 import { useSettings } from '../../app/store';
 import type { LinkedDoc } from '../../ipc/notelinks';
 
@@ -24,7 +25,7 @@ describe('Backlinks', () => {
     render(<Backlinks documentId={1} />);
     await screen.findByText(translate('en', 'backlinks.incomplete'));
     expect(screen.queryByText(translate('en', 'backlinks.none'), { exact: false })).toBeNull();
-    await waitFor(() => expect(screen.getByText('Linking note')).toBeTruthy(), { timeout: 4000 });
+    await waitFor(() => expect(screen.getByText('Linking note')).toBeTruthy(), { timeout: 4000 * timingScale() });
     expect(screen.queryByText(translate('en', 'backlinks.incomplete'))).toBeNull();
   });
 });

@@ -898,7 +898,8 @@ mod tests {
         heat_ms.sort_by(f64::total_cmp);
         eprintln!("context John 1:1 median {:.1} ms, heat John 1 median {:.1} ms", ctx_ms[2], heat_ms[2]);
         // Budget (FEATURES L45): 60 ms warm, already met by debug builds.
-        assert!(ctx_ms[2] < 60.0, "{ctx_ms:?}");
-        assert!(heat_ms[2] < 60.0, "{heat_ms:?}");
+        let limit = 60.0 * crate::budget::timing_scale();
+        assert!(ctx_ms[2] < limit, "{ctx_ms:?}");
+        assert!(heat_ms[2] < limit, "{heat_ms:?}");
     }
 }

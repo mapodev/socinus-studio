@@ -35,7 +35,6 @@ function Dialog({ onClose }: { onClose: () => void }) {
   const t = useT();
   const lang = useSettings((s) => s.uiLang);
   const request = useLinkDialog((s) => s.request)!;
-  const nonce = useLinkDialog((s) => s.nonce);
   const showNotice = useUi((s) => s.showNotice);
   const editing = request.editing ?? null;
   const from: CanonPair = editing?.from ?? request.from;
@@ -49,20 +48,6 @@ function Dialog({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const dialog = useRef<HTMLDivElement>(null);
   useDialogFocus(dialog, true, { onClose, modal: false });
-
-  // A new request (another verse, another link to edit) starts over.
-  useEffect(() => {
-    const r = useLinkDialog.getState().request;
-    if (!r) return;
-    const e = r.editing ?? null;
-    setTarget(e ? refLabel(e.to[0], e.to[1], useSettings.getState().uiLang) : '');
-    setPicked(e?.to ?? null);
-    setKind(e?.kind ?? '');
-    setLabel(e?.label ?? '');
-    setNote(e?.note ?? '');
-    setPicking(false);
-    setError(null);
-  }, [nonce]);
 
   // "Pick in a reader": the next verse clicked in any linked reader becomes the target.
   useEffect(() => {
@@ -189,6 +174,10 @@ function Dialog({ onClose }: { onClose: () => void }) {
 
 export function LinkDialog() {
   const open = useLinkDialog((s) => s.request !== null);
+  const nonce = useLinkDialog((s) => s.nonce);
   const close = useLinkDialog((s) => s.close);
-  return open ? <Dialog onClose={close} /> : null;
+  // A new request (another verse, another link to edit) starts over as a new dialog. Its fields
+  // start from the request; an effect that reset them after mounting would drop what was typed
+  // before it ran (the first open loads the dialog lazily, and its effects may run late).
+  return open ? <Dialog key={nonce} onClose={close} /> : null;
 }

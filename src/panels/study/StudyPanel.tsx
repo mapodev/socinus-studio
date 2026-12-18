@@ -215,7 +215,8 @@ function QuoteText({ q }: { q: ResolvedQuote | undefined }) {
 function StudyEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: number; group: ReturnType<typeof usePanelGroup>[0]; onDeleted: () => void; onRedirect: (copyId: number) => void; panelApi: PanelProps['api'] }) {
   const t = useT();
   const setPassage = useLinks((s) => s.setPassage);
-  const { docId, title, doc, folderId, status, error, setTitle, setDoc, flush, onBlur } = useTypedDocument(id, parseStudy, onRedirect);
+  // `setDoc` for typing, `step` for tool actions: each is one undo entry of its own (useDocument.ts).
+  const { docId, title, doc, folderId, status, error, setTitle, setDoc, step, flush, onBlur } = useTypedDocument(id, parseStudy, onRedirect);
   /** The document shown (the conflict copy after one): every action acts on it. */
   const shown = docId ?? id;
   const resolved = useResolved(doc);
@@ -324,7 +325,7 @@ function StudyEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numbe
                       />
                     </div>
                     <span className="study-q-tools">
-                      <button type="button" className="icon-btn" disabled={qi === 0} title={t('study.up')} aria-label={t('study.up')} onClick={() => setDoc((d) => moveQuestion(d, q.id, -1))}>
+                      <button type="button" className="icon-btn" disabled={qi === 0} title={t('study.up')} aria-label={t('study.up')} onClick={() => step((d) => moveQuestion(d, q.id, -1))}>
                         <ArrowUp size={13} />
                       </button>
                       <button
@@ -333,11 +334,11 @@ function StudyEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numbe
                         disabled={qi === s.questions.length - 1}
                         title={t('study.down')}
                         aria-label={t('study.down')}
-                        onClick={() => setDoc((d) => moveQuestion(d, q.id, 1))}
+                        onClick={() => step((d) => moveQuestion(d, q.id, 1))}
                       >
                         <ArrowDown size={13} />
                       </button>
-                      <button type="button" className="icon-btn" title={t('study.remove')} aria-label={t('study.remove')} onClick={() => setDoc((d) => removeQuestion(d, q.id))}>
+                      <button type="button" className="icon-btn" title={t('study.remove')} aria-label={t('study.remove')} onClick={() => step((d) => removeQuestion(d, q.id))}>
                         <X size={13} />
                       </button>
                     </span>
@@ -346,7 +347,7 @@ function StudyEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numbe
               })}
             </ol>
             {s.kind !== 'catechism' && (
-              <button type="button" className="study-add" onClick={() => setDoc((d) => addQuestion(d, si).doc)}>
+              <button type="button" className="study-add" onClick={() => step((d) => addQuestion(d, si).doc)}>
                 <Plus size={13} /> {t('study.addQuestion')}
               </button>
             )}
@@ -364,7 +365,7 @@ function StudyEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numbe
                     <cite>{q.label}</cite>
                   </blockquote>
                   <textarea rows={1} placeholder={t('study.quoteNote')} aria-label={t('study.quoteNote')} value={q.note} onChange={(e) => setDoc((d) => updateQuoteNote(d, i, e.target.value))} />
-                  <button type="button" className="icon-btn" title={t('study.remove')} aria-label={t('study.remove')} onClick={() => setDoc((d) => removeQuote(d, i))}>
+                  <button type="button" className="icon-btn" title={t('study.remove')} aria-label={t('study.remove')} onClick={() => step((d) => removeQuote(d, i))}>
                     <X size={13} />
                   </button>
                 </li>

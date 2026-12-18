@@ -1,7 +1,7 @@
 // The public CI log of a failed release-test step (scripts/release-tests.mjs, publicLines): which
 // test failed and where, never a message that could quote a protected work.
 import { describe, expect, it } from 'vitest';
-import { publicLines } from './release-tests.mjs';
+import { failureTail, publicLines } from './release-tests.mjs';
 
 describe('release tests: public log lines of a failed step', () => {
   it('names failed cargo, tsc, vitest and e2e tests but drops their messages', () => {
@@ -38,5 +38,25 @@ describe('release tests: public log lines of a failed step', () => {
       "thread 'a::b' panicked at src\\modules\\x.rs:2:3",
       'test a::b ... FAILED',
     ]);
+  });
+});
+
+describe('release tests: what a failed step shows', () => {
+  it('keeps an early failed check with its why: facts ahead of the last lines', () => {
+    const run = [
+      'ui-flows: crosslinks › own cross references',
+      'ui-flows:   link John 1:1 to a typed passage from the panel: FAILED',
+      'ui-flows:     why: threw=timeout waitingFor=stored-link',
+      'ui-flows:   the link is deleted: OK',
+      ...Array.from({ length: 50 }, (_, i) => `ui-flows:   PASS  area › flow ${i}`),
+    ];
+    const shown = failureTail(publicLines(run.join('\n')));
+    expect(shown.slice(0, 2)).toEqual(['ui-flows:   link John 1:1 to a typed passage from the panel: FAILED', 'ui-flows:     why: threw=timeout waitingFor=stored-link']);
+    expect(shown).toHaveLength(42);
+    expect(shown.at(-1)).toBe('ui-flows:   PASS  area › flow 49');
+  });
+
+  it('shows a short log whole', () => {
+    expect(failureTail(['a', 'FAIL b', 'ui-flows:     why: n=1'])).toEqual(['a', 'FAIL b', 'ui-flows:     why: n=1']);
   });
 });

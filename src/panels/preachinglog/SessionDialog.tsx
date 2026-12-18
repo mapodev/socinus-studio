@@ -61,11 +61,16 @@ export function SessionDialog({ entry: initial, onClose, onChange }: { entry: Pr
       return t('preaching.saved');
     });
 
-  const copy = (value: string) =>
-    run(async () => {
+  // A copy blocks nothing else (a clipboard that never answers must not disable the dialog); a
+  // refused write is said in the UI language, never as the web view's own message.
+  const copy = async (value: string) => {
+    try {
       await navigator.clipboard.writeText(value);
-      return t('preaching.copied');
-    });
+      setStatus({ text: t('preaching.copied'), error: false });
+    } catch {
+      setStatus({ text: t('preaching.copyFailed'), error: true });
+    }
+  };
 
   const toList = () =>
     run(async () => {

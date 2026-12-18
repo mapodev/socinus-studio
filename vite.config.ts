@@ -45,5 +45,7 @@ export default defineConfig(({ mode }) => ({
     // Node 25 enables its own Web Storage by default; without `--localstorage-file` its global
     // `localStorage` has no methods and shadows the happy-dom storage the tests use.
     execArgv: ['--no-experimental-webstorage'],
+    // Timeouts and Testing Library's waits × SOZZINI_TIMING_SCALE (src/testing/setup.ts).
+    setupFiles: ['src/testing/setup.ts'],
   },
 }));

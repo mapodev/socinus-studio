@@ -111,7 +111,8 @@ export default {
               const ta = await waitFor(() => el.querySelector('div.collection-entry textarea.entry-note'), 5000, 'note field');
               ta.focus();
               setValue(ta, ${JSON.stringify(NOTE)});
-              ta.blur();
+              // Saved when leaving the field: also in a window without focus (no blur event there).
+              leave(ta);
               const note = await waitFor(async () => { const i = await invoke('user_collection_items', { collectionId: c.id }); return i[0]?.note === ${JSON.stringify(NOTE)} ? i[0].note : null; }, 8000, 'stored note').catch(() => null);
               return { stored, shown, note };
             `);

@@ -153,6 +153,19 @@ export function isFocusEscape(
   return !Array.from(doc?.querySelectorAll(FIRST_ESC) ?? []).some(visible);
 }
 
+/**
+ * What Esc would close before leaving focus mode now, one word each (the first class, else the
+ * role or tag of a visible element; `palette`, `settings`): the release tests name it when Esc
+ * did not leave (`qa.escBlockers()`).
+ */
+export function escBlockers(doc: Pick<Document, 'querySelectorAll'> = document): string[] {
+  const ui = useUi.getState();
+  const open = Array.from(doc.querySelectorAll<HTMLElement>(FIRST_ESC))
+    .filter(visible)
+    .map((el) => el.classList[0] ?? el.getAttribute('role') ?? el.tagName.toLowerCase());
+  return [...(ui.palette.open ? ['palette'] : []), ...(ui.settings ? ['settings'] : []), ...open];
+}
+
 /** The serialised layout without focus mode's maximisation (sessions, saved layouts, restarts). */
 type Layout = ReturnType<DockviewApi['toJSON']>;
 export function withoutFocus(json: Layout): Layout {

@@ -131,6 +131,23 @@ describe('"Link to…" dialog', () => {
     await waitFor(() => expect(calls.find((c) => c.fn === 'create')?.args[0]).toMatchObject({ to: [GEN_1_1, GEN_1_1] }));
   });
 
+  it('keeps what is typed until a new request starts it over', async () => {
+    act(() => openLinkDialog({ from: [JOHN_1_1, JOHN_1_1] }));
+    const { container } = render(createElement(LinkDialog));
+    const label = () => screen.getByLabelText(tr('de', 'xlink.label')) as HTMLInputElement;
+    const target = () => screen.getByPlaceholderText(tr('de', 'xlink.toHint')) as HTMLInputElement;
+    fireEvent.change(target(), { target: { value: '1Mo 1,1' } });
+    fireEvent.change(label(), { target: { value: 'Anfang' } });
+    // other state of the app changes: the dialog stays as typed
+    act(() => useSettings.setState({ fontSize: (useSettings.getState().fontSize ?? 16) + 1 }));
+    expect([target().value, label().value]).toEqual(['1Mo 1,1', 'Anfang']);
+    act(() => openLinkDialog({ from: LINKS[0]!.from, editing: LINKS[0]! }));
+    expect(container.querySelector('.xl-from')?.textContent).toBe('Joh 1,1');
+    expect([target().value, label().value]).toEqual(['1Mo 1,1', 'Im Anfang']);
+    act(() => openLinkDialog({ from: [PHIL_2_6, PHIL_2_6] }));
+    expect([target().value, label().value]).toEqual(['', '']);
+  });
+
   it('edits an existing link', async () => {
     act(() => openLinkDialog({ from: LINKS[0]!.from, editing: LINKS[0]! }));
     render(createElement(LinkDialog));

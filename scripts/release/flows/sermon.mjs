@@ -12,8 +12,9 @@
  *    stored in the document and shorten the estimate.
  *  - structure: decimal numbering shows "1." … "3.", the star marks a main point (stored as
  *    `main`), "Move section down" moves the first section with its sub-item below the second,
- *    one Edit › Undo takes the move back (stored document and editor), collapsing hides the
- *    sub-item and expanding shows it again.
+ *    one Edit › Undo takes the move back (stored document and editor): a tool action is an undo
+ *    entry of its own without any focus change (the window of a CI runner may have none);
+ *    collapsing hides the sub-item and expanding shows it again.
  *  - library: the pane says it stays on this device; a new story with a tag and a passage is
  *    saved, found by tag and by passage, inserted as an illustration line that keeps its uid and
  *    names where it comes from; "Used" names this sermon; deleting it and Edit › Undo bring it back.
@@ -31,10 +32,7 @@ const PRE = `
   const items = () => [...(panel()?.querySelectorAll('li.sermon-item') ?? [])];
   const stored = async () => (await invoke('user_get_document', { id: S.doc })).doc;
   const label = (root, name) => root.querySelector('[aria-label="' + name + '"]');
-  const seal = async () => { document.activeElement?.blur?.(); await sleep(1600); };
-  // A tool button takes the focus with a real click (Windows, Linux), so leaving the editor
-  // afterwards seals the undo entry; a script click alone leaves the focus where it was.
-  const press = (b) => { b?.focus(); click(b); };
+  const seal = async () => { if (document.activeElement && document.activeElement !== document.body) leave(document.activeElement); await sleep(1600); };
   const undo = async () => { await seal(); await runAction('edit-undo'); };
   const words = (s) => s.split(/\\s+/u).filter((w) => /[\\p{L}\\p{N}]/u.test(w)).length;
 `;
@@ -139,33 +137,43 @@ export default {
               const numbering = panel().querySelector('.sermon-numbering select');
               setValue(numbering, 'decimal');
               out.numbers = await waitFor(() => { const n = items().map((li) => li.querySelector('.sermon-num').textContent.trim()); return n[0] === '1.' && n; }, 5000, 'decimal numbers').catch(() => items().map((li) => li.querySelector('.sermon-num').textContent.trim()));
-              press(label(items()[2], 'Mark as main point'));
+              click(label(items()[2], 'Mark as main point'));
               await waitFor(() => items()[2].classList.contains('main'), 5000, 'main point').catch(() => null);
               await seal();
               const d1 = await waitFor(async () => { const d = await stored(); return d.numbering === 'decimal' && d.items[2].main === true && d; }, 8000, 'stored marker').catch(() => null);
               out.storedMarker = !!d1;
               // Move the first section (with its passage line) below the second.
-              press(label(items()[0], 'Move section down (Alt+Shift+↓)'));
+              // A script click moves no focus, like a click in a CI runner's window without focus.
+              const active = document.activeElement;
+              click(label(items()[0], 'Move section down (Alt+Shift+↓)'));
               out.moved = await waitFor(() => items().map((li) => li.querySelector('textarea').value).join('|') === ['Nothing can separate us', 'God works all things together for good', 'Hear the gospel in short', 'More than conquerors'].join('|'), 5000, 'moved').then(() => true).catch(() => false);
-              await seal();
+              out.focusKept = document.activeElement === active;
               out.movedStored = await waitFor(async () => (await stored()).items[0].text === 'Nothing can separate us', 8000, 'stored move').then(() => true).catch(() => false);
               // One Edit › Undo takes the move back.
               await undo();
               out.undone = await waitFor(async () => (await stored()).items[0].text === 'God works all things together for good', 10000, 'move undone').then(() => true).catch(() => false);
               out.undoneShown = await waitFor(() => items()[0]?.querySelector('textarea').value === 'God works all things together for good', 8000, 'editor after undo').then(() => true).catch(() => false);
+              out.afterUndo = { items: items().length, stored: (await stored()).items.length };
+              out.hasFocus = document.hasFocus();
               // Collapse hides the sub-item, expanding shows it again.
-              click(items()[0].querySelector('.sermon-collapse'));
-              out.collapsed = await waitFor(() => items().length === 3, 5000, 'collapsed').then(() => true).catch(() => false);
-              click(items()[0].querySelector('.sermon-collapse'));
-              out.expanded = await waitFor(() => items().length === 4, 5000, 'expanded').then(() => true).catch(() => false);
+              const collapse = () => items()[0]?.querySelector('.sermon-collapse') ?? null;
+              out.collapseButton = !!collapse();
+              if (collapse()) {
+                click(collapse());
+                out.collapsed = await waitFor(() => items().length === 3, 5000, 'collapsed').then(() => true).catch(() => false);
+                click(collapse());
+                out.expanded = await waitFor(() => items().length === 4, 5000, 'expanded').then(() => true).catch(() => false);
+              }
               await seal();
               return out;
             `, 90000);
             ctx.check('decimal numbering numbers the main points 1. 2. 3.', JSON.stringify(r.numbers) === JSON.stringify(['1.', '', '2.', '3.']), r);
             ctx.check('the main-point marker is stored with the numbering style', r.storedMarker === true, r);
             ctx.check('"Move section down" moves a main point with its sub-item (editor and store)', r.moved && r.movedStored, r);
-            ctx.check('collapsing hides the sub-items, expanding shows them', r.collapsed && r.expanded, r);
-            ctx.check('Edit › Undo takes the section move back', r.undone && r.undoneShown, r);
+            ctx.check('collapsing hides the sub-items, expanding shows them', r.collapsed === true && r.expanded === true, r, { collapseButton: r.collapseButton, collapsed: r.collapsed ?? null, expanded: r.expanded ?? null });
+            ctx.check('Edit › Undo takes the section move back', r.undone && r.undoneShown, r, {
+              undone: r.undone, undoneShown: r.undoneShown, items: r.afterUndo.items, storedItems: r.afterUndo.stored, focusKept: r.focusKept, hasFocus: r.hasFocus,
+            });
           },
         },
         {
@@ -201,7 +209,8 @@ export default {
               search.requestSubmit();
               const entry = await waitFor(() => { const e = [...lib.querySelectorAll('li.sermon-lib-entry')]; return e.length === 1 && e[0].dataset.uid === S.uid && e[0]; }, 8000, 'found by tag').catch(() => null);
               out.found = !!entry;
-              items()[0].querySelector('textarea').focus();
+              // "Insert" goes after the line last entered (its focus event), also without window focus.
+              enter(items()[0].querySelector('textarea'));
               const before = items().length;
               click(entry.querySelector('.sermon-lib-actions .sermon-action'));
               await waitFor(() => items().length === before + 1, 5000, 'inserted line');

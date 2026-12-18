@@ -18,6 +18,7 @@ import { useUi } from '../ui';
 import { getDockApi, openPanel } from '../workspaceApi';
 import { PANELS, type PanelParams } from '../../panels/registry';
 import { resetWordHover } from '../../panels/reader/hover';
+import { escBlockers } from '../appearance/focusMode';
 
 export interface QaPanel {
   id: string;
@@ -63,6 +64,8 @@ export interface QaBridge {
   setWord(group: LinkGroup, w: WordFocus | null): void;
   /** Forgets the last hovered or clicked reader word (what Instant Details shows). */
   resetWordHover(): void;
+  /** What Esc would close before it leaves focus mode (one word each: class, role or tag). */
+  escBlockers(): string[];
   settings(): Record<string, unknown>;
   /** Ids of the registered actions (menus, palette, shortcuts). */
   actions(): string[];
@@ -113,6 +116,7 @@ export function installQaBridge(): QaBridge {
     },
     setWord: (group, w) => useLinks.getState().setWord(group, w),
     resetWordHover: () => resetWordHover(),
+    escBlockers: () => escBlockers(),
     settings: () => plain(useSettings.getState()),
     actions: () => listActions().map(([id]) => id),
     run: (action) => runAction(action),

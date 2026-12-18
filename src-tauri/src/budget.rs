@@ -133,6 +133,14 @@ pub fn timing_scale() -> f64 {
     parse_scale(std::env::var("SOZZINI_TIMING_SCALE").ok().as_deref())
 }
 
+/// `d` × [`timing_scale`]: the bound of every test that waits on the wall clock (a thread, a
+/// socket, a deadline of the code under test, "is fast"), so a slow or busy runner fails none of
+/// them. A bound that must stay below a fixed time of the code under test cannot be scaled: such a
+/// test checks an observable outcome instead (e.g. `windows::tests::write_timer_…`).
+pub fn scaled(d: Duration) -> Duration {
+    d.mul_f64(timing_scale())
+}
+
 /// One budget case at a time, in the whole test binary.
 static SERIAL: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 

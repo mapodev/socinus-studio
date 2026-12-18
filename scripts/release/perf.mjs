@@ -17,7 +17,8 @@
  * `dist-perf/perf-report.json`) lists every case with budget, limit, median, max, runs and OS; on
  * GitHub Actions a table goes into the step summary. Exit code 1 when a case is over its limit, a
  * test failed, or fewer cases ran than expected (`SOZZINI_RELEASE_REQUIRE_CONTENT=1`: the content
- * cases must be there).
+ * cases must be there). On the REPORT_ONLY runners (macOS Intel) cases over their limit are listed
+ * as reported and do not fail; a failed test or missing cases still do.
  *
  * The per-OS factors live here and nowhere else (PERF_SCALES). The normal test runs of a release
  * skip these tests and use LOAD_TOLERANT_SCALE for the remaining timing assertions
@@ -42,6 +43,21 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
  * in hand (docs/RELEASE.md "Performance budgets").
  */
 export const PERF_SCALES = Object.freeze({ linux: 1.5, macos: 1.5, 'macos-x64': 2, windows: 2 });
+/**
+ * Runners whose budgets are measured and reported but do not gate the release (owner decision
+ * 2026-12-18): the Intel Mac runners measured every case 4–6 times slower than the M-series ones
+ * and vary twofold between runs (chapter switch Psalm 119: 89.7 ms, then 184.9 ms on the same
+ * runner type with the chapter path unchanged), so their verdict says more about the runner than
+ * about the app. Their report still applies their factor and lists every case over its limit;
+ * a failed or missing test fails there as everywhere. Every other runner gates.
+ */
+export const REPORT_ONLY = Object.freeze(['macos-x64']);
+/**
+ * Scale the budget tests run with on a report-only runner: so high that no median fails its test
+ * (every case runs and prints its line; Rust measures each case once, without the attempts after
+ * a pause). The report then compares the medians with the runner's own factor (`withScale`).
+ */
+export const REPORT_ONLY_RUN_SCALE = 1000;
 /** Scale of the timing assertions in the normal (parallel, load-tolerant) test runs. */
 export const LOAD_TOLERANT_SCALE = 4;
 /** cargo test filter: test names that start with `budget_` (and not e.g. `the_budget_is_…`). */
@@ -63,6 +79,11 @@ export function osKey(platform = process.platform) {
 /** Key of PERF_SCALES for an OS key and a Node `process.arch`: Intel Macs have their own factor. */
 export function scaleKey(os, arch = process.arch) {
   return os === 'macos' && arch === 'x64' ? 'macos-x64' : os;
+}
+
+/** Does the perf gate only report (not fail on budgets) on this OS and architecture? */
+export function reportsOnly(os, arch = process.arch) {
+  return REPORT_ONLY.includes(scaleKey(os, arch));
 }
 
 export function perfScale(os, arch = process.arch) {
@@ -110,25 +131,39 @@ export function parseBudgetLines(text, source) {
   return cases;
 }
 
-/** The JSON report of one run of the gate. */
-export function buildReport({ cases, os, label = os, scale, profile, failures = [], arch = process.arch, commit = process.env.GITHUB_SHA ?? null, now = new Date() }) {
+/** The cases with the limits of `scale` (budget × scale), as measured at another scale. */
+export function withScale(cases, scale) {
+  return cases.map((c) => {
+    const limitMs = c.budgetMs * scale;
+    return { ...c, limitMs, ok: c.medianMs <= limitMs };
+  });
+}
+
+/**
+ * The JSON report of one run of the gate. `reportOnly` (REPORT_ONLY runners): cases over their
+ * limit go to `overBudget` instead of `failures` and leave `ok` alone.
+ */
+export function buildReport({ cases, os, label = os, scale, profile, failures = [], reportOnly = false, arch = process.arch, commit = process.env.GITHUB_SHA ?? null, now = new Date() }) {
   const over = cases.filter((c) => !c.ok).map((c) => `${c.source}: ${c.name}: median ${c.medianMs} ms over ${c.limitMs} ms`);
-  const all = [...failures, ...over];
-  return { schema: 1, ok: all.length === 0, os, arch, label, profile, scale, commit, generatedAt: now.toISOString(), failures: all, cases };
+  const all = reportOnly ? [...failures] : [...failures, ...over];
+  const report = { schema: 1, ok: all.length === 0, os, arch, label, profile, scale, commit, generatedAt: now.toISOString(), failures: all, cases };
+  return reportOnly ? { ...report, reportOnly: true, overBudget: over } : report;
 }
 
 const cell = (s) => String(s).replace(/\|/g, '/');
 
 /** Markdown table of a report (GitHub step summary). */
 export function summaryMarkdown(r) {
+  const verdict = !r.ok ? 'FAILED' : r.reportOnly ? `REPORTED, not gating (${r.overBudget.length} over budget)` : 'PASSED';
   const lines = [
-    `### Performance budgets ${r.label} (${r.os}, ${r.profile}, scale ×${r.scale}): ${r.ok ? 'PASSED' : 'FAILED'}`,
+    `### Performance budgets ${r.label} (${r.os}, ${r.profile}, scale ×${r.scale}): ${verdict}`,
     '',
     '| Case | Source | Median ms | Max ms | Runs | Budget ms | Limit ms | Use | Result |',
     '|---|---|---:|---:|---:|---:|---:|---:|---|',
-    ...r.cases.map((c) => `| ${cell(c.name)} | ${c.source} | ${c.medianMs.toFixed(1)} | ${c.maxMs.toFixed(1)} | ${c.runs ?? ''} | ${c.budgetMs.toFixed(0)} | ${c.limitMs.toFixed(0)} | ${Math.round((100 * c.medianMs) / c.limitMs)} % | ${c.ok ? 'ok' : '**OVER**'} |`),
+    ...r.cases.map((c) => `| ${cell(c.name)} | ${c.source} | ${c.medianMs.toFixed(1)} | ${c.maxMs.toFixed(1)} | ${c.runs ?? ''} | ${c.budgetMs.toFixed(0)} | ${c.limitMs.toFixed(0)} | ${Math.round((100 * c.medianMs) / c.limitMs)} % | ${c.ok ? 'ok' : r.reportOnly ? 'over (reported)' : '**OVER**'} |`),
   ];
   if (r.failures.length) lines.push('', ...r.failures.map((f) => `- ${cell(f)}`));
+  if (r.reportOnly) lines.push('', `Report only on this runner (REPORT_ONLY in scripts/release/perf.mjs): cases over their limit do not fail the gate.`, ...r.overBudget.map((f) => `- reported: ${cell(f)}`));
   return `\n${lines.join('\n')}\n`;
 }
 
@@ -177,6 +212,8 @@ function main(args) {
   const os = osKey();
   const scale = opt(args, '--scale', null) !== null ? parseScale(opt(args, '--scale')) : perfScale(os);
   const label = opt(args, '--label', os);
+  // `--gate` makes a report-only runner gate (to try the budgets there by hand).
+  const reportOnly = !args.includes('--gate') && reportsOnly(os);
   const release = !args.includes('--debug');
   const profile = release ? 'release' : 'debug';
   const out = resolve(opt(args, '--out', join(ROOT, 'dist-perf', 'perf-report.json')));
@@ -187,10 +224,11 @@ function main(args) {
 
   const contentDir = process.env.SOZZINI_CONTENT_DIR ?? join(ROOT, 'content');
   const requireContent = process.env.SOZZINI_RELEASE_REQUIRE_CONTENT === '1';
-  const env = { ...process.env, SOZZINI_TIMING_SCALE: String(scale), SOZZINI_CONTENT_DIR: contentDir };
+  const env = { ...process.env, SOZZINI_TIMING_SCALE: String(reportOnly ? REPORT_ONLY_RUN_SCALE : scale), SOZZINI_CONTENT_DIR: contentDir };
   const failures = [];
   const cases = [];
   console.log(`perf: ${label} (${os}), ${profile} profile, scale ×${scale}`);
+  if (reportOnly) console.log('perf: report only on this runner (REPORT_ONLY): every case is measured and listed with its limit; cases over it do not fail the gate, failed tests do');
 
   if (!args.includes('--skip-rust')) {
     const r = run('cargo', ['test', '--lib', ...(release ? ['--release'] : []), RUST_FILTER, '--', '--test-threads=1', '--nocapture'], {
@@ -218,15 +256,17 @@ function main(args) {
     if (r.status !== 0) for (const l of failureLines(r.text)) console.log(`    ${l}`);
   }
 
-  const report = buildReport({ cases, os, label, scale, profile, failures });
+  const report = buildReport({ cases: reportOnly ? withScale(cases, scale) : cases, os, label, scale, profile, failures, reportOnly });
   writeFileSync(out, `${JSON.stringify(report, null, 2)}\n`);
   const w = Math.max(4, ...cases.map((c) => c.name.length));
   console.log(`\n${'case'.padEnd(w)}  source  median ms  limit ms  runs`);
-  for (const c of cases) {
-    console.log(`${c.name.padEnd(w)}  ${c.source.padEnd(6)}  ${c.medianMs.toFixed(1).padStart(9)}  ${c.limitMs.toFixed(0).padStart(8)}  ${String(c.runs ?? '').padStart(4)}${c.ok ? '' : '  OVER'}`);
+  for (const c of report.cases) {
+    console.log(`${c.name.padEnd(w)}  ${c.source.padEnd(6)}  ${c.medianMs.toFixed(1).padStart(9)}  ${c.limitMs.toFixed(0).padStart(8)}  ${String(c.runs ?? '').padStart(4)}${c.ok ? '' : reportOnly ? '  OVER (reported)' : '  OVER'}`);
   }
   for (const f of report.failures) console.log(`perf: FAILED ${f}`);
-  console.log(`perf: ${cases.filter((c) => c.ok).length} of ${cases.length} cases within budget; report ${out}; logs ${logs}`);
+  for (const f of report.overBudget ?? []) console.log(`perf: REPORTED, not gating: ${f}`);
+  const only = reportOnly ? ` (report only: ${report.overBudget.length} over budget, not gating)` : '';
+  console.log(`perf: ${report.cases.filter((c) => c.ok).length} of ${report.cases.length} cases within budget${only}; report ${out}; logs ${logs}`);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summaryMarkdown(report));
   return report.ok ? 0 : 1;
 }

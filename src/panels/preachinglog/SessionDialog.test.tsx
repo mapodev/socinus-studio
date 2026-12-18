@@ -76,6 +76,16 @@ describe('SessionDialog', () => {
     await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(desc.value));
   });
 
+  it('says so when the clipboard refuses the text', async () => {
+    writeText.mockImplementationOnce(() => Promise.reject(new DOMException('denied', 'NotAllowedError')));
+    render(<SessionDialog entry={entry()} onClose={() => undefined} />);
+    const [copyChapters] = screen.getAllByRole('button', { name: 'Kopieren' });
+    fireEvent.click(copyChapters!);
+    expect((await screen.findByRole('alert')).textContent).toBe('Konnte nicht in die Zwischenablage kopieren.');
+    // the dialog stays usable
+    expect((screen.getByRole('button', { name: 'Als Versliste speichern' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it('warns when YouTube would not show chapters', () => {
     render(<SessionDialog entry={entry({ marks: [{ offsetS: 0, range: [43_003_016, 43_003_016], label: '' }] })} onClose={() => undefined} />);
     expect(screen.getByText('Zu wenige Kapitel für YouTube (mindestens 3).')).toBeTruthy();

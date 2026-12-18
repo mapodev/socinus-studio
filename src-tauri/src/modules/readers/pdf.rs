@@ -609,7 +609,17 @@ pub mod child {
     /// Most bytes read from one child run.
     const MAX_OUTPUT: u64 = 2 * 1024 * 1024 * 1024;
     /// Time a page (or opening the file) may take before the child is stopped and the page lost.
-    const STALL: Duration = if cfg!(test) { Duration::from_secs(5) } else { Duration::from_secs(60) };
+    #[cfg(not(test))]
+    const STALL: Duration = Duration::from_secs(60);
+
+    /// The stall time: 60 s; in tests 5 s × the timing scale (a slow runner's child still reads
+    /// its pages).
+    fn stall() -> Duration {
+        #[cfg(test)]
+        return crate::budget::scaled(Duration::from_secs(5));
+        #[cfg(not(test))]
+        STALL
+    }
     /// Child runs that may end early (crash, stall) before the file counts as damaged.
     const MAX_RESTARTS: usize = 8;
 
@@ -783,7 +793,7 @@ pub mod child {
             let Some(stdout) = child.0.stdout.take() else { return Err(ModuleError::new("corrupt", "PDF reader did not start")) };
             let rx = lines(stdout);
             loop {
-                match rx.recv_timeout(STALL) {
+                match rx.recv_timeout(stall()) {
                     Ok(Msg::Head(h)) => {
                         if pages.is_none() {
                             pages = Some(h.pages);

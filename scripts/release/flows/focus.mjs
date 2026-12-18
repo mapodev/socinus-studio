@@ -140,14 +140,21 @@ export default {
               if (cont.checked) click(cont);
               const def = menu.querySelector('.fm-seg button');
               if (def) click(def);
+              // The first Esc closes the menu; the next one, with nothing else open, leaves.
               key(menu, 'Escape', { code: 'Escape' });
-              await sleep(200);
+              const menuClosed = await waitFor(() => !document.querySelector('.fm-menu'), 3000, 'focus menu closed').then(() => true).catch(() => false);
+              await settle(2000, 200);
+              const blockers = q.escBlockers();
+              const active = document.activeElement;
               key(document.body, 'Escape', { code: 'Escape' });
               const left = await waitFor(() => !document.querySelector('.app.focus-mode'), 5000, 'focus mode left').then(() => true).catch(() => false);
+              // Focus mode is app-wide: the flows after this one start without it.
+              if (!left) q.run('focus-mode');
               await settle(3000, 300);
-              return { left, measure: document.querySelector('.app').style.getPropertyValue('--reader-measure'), saved: saved(), sections: sections() };
+              const why = { menuClosed, blockers, activeTag: active ? active.tagName.toLowerCase() : null, hasFocus: document.hasFocus() };
+              return { left, why, measure: document.querySelector('.app').style.getPropertyValue('--reader-measure'), saved: saved(), sections: sections() };
             `, 40000);
-            ctx.check('Esc leaves focus mode', r.left === true, r);
+            ctx.check('Esc leaves focus mode', r.left === true, r, r.why);
             ctx.check('continuous scroll is off again: one chapter', r.saved.continuous === false && r.sections.length === 0, r);
             ctx.check('no typography preset applies outside focus mode', r.measure === '', r);
           },

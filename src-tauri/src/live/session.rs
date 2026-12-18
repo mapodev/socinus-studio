@@ -556,7 +556,7 @@ impl Session {
     /// the threads; one still blocked in a connect or write finishes on its own.
     pub fn stop(mut self) {
         self.signal_stop();
-        let until = Instant::now() + STOP_WAIT;
+        let until = Instant::now() + stop_wait();
         let mut workers = std::mem::take(&mut self.workers);
         while !workers.is_empty() && Instant::now() < until {
             let (done, running): (Vec<_>, Vec<_>) = workers.into_iter().partition(JoinHandle::is_finished);
@@ -581,6 +581,15 @@ impl Drop for Session {
     fn drop(&mut self) {
         self.signal_stop();
     }
+}
+
+/// [`STOP_WAIT`]; in tests × the timing scale, so a slow runner's worker threads still leave
+/// within it (the tests compare with this, not with the constant).
+fn stop_wait() -> Duration {
+    #[cfg(test)]
+    return crate::budget::scaled(STOP_WAIT);
+    #[cfg(not(test))]
+    STOP_WAIT
 }
 
 fn sleep_unless_stopped(dest: &Dest, total: Duration) {
@@ -719,6 +728,7 @@ fn pump(dest: &Dest, p: &mut Publisher, conn: &mut Connection) -> Result<(), Liv
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::budget::scaled;
     use crate::live::flv::tests::{AVCC, WEBKIT_ESDS};
     use crate::live::rtmp::tests::{mock_server, Mode};
     use crate::live::rtmp::MSG_DATA_AMF0;
@@ -800,8 +810,8 @@ mod tests {
         let q = Queue::default();
         q.close();
         let t = Instant::now();
-        assert!(q.pop(Duration::from_secs(5)).is_none());
-        assert!(t.elapsed() < Duration::from_secs(1));
+        assert!(q.pop(scaled(Duration::from_secs(5))).is_none());
+        assert!(t.elapsed() < scaled(Duration::from_secs(1)));
     }
 
     #[test]
@@ -815,7 +825,7 @@ mod tests {
         let target = Target::new(&format!("rtmp://127.0.0.1:{port}/live"), "session-key").unwrap();
         let mut session = Session::start(&[(OutputFormat::Landscape, meta())], vec![DestinationSpec { id: "yt".into(), output: OutputFormat::Landscape, target }], hooks).unwrap();
         // Wait until the destination is live (connected and published).
-        let until = Instant::now() + Duration::from_secs(5);
+        let until = Instant::now() + scaled(Duration::from_secs(5));
         while session.status().destinations[0].state != DestState::Live {
             assert!(Instant::now() < until, "destination did not go live: {:?}", session.status().destinations[0]);
             std::thread::sleep(Duration::from_millis(10));
@@ -831,12 +841,18 @@ mod tests {
         entry(&mut b, TRACK_VIDEO_LANDSCAPE, 0, t0 + 33_333, &[0, 0, 0, 2, 0x41, 0x9A]);
         entry(&mut b, TRACK_AUDIO, 0, t0 + 22_333, &[0x21, 0x11]);
         session.push_batch(&b).unwrap();
-        let until = Instant::now() + Duration::from_secs(5);
+        let until = Instant::now() + scaled(Duration::from_secs(5));
         while session.status().destinations[0].bytes_sent < 100 {
             assert!(Instant::now() < until);
             std::thread::sleep(Duration::from_millis(10));
         }
-        std::thread::sleep(Duration::from_millis(200));
+        // `stop` ends the pump without draining the queue: wait until every packet was taken
+        // (a taken packet is sent before the pump looks at the stop flag), not a fixed time. The
+        // server's ping may still be unread then: `Publisher::close` reads it before unpublishing.
+        while !session.dests[0].queue.state.lock().items.is_empty() {
+            assert!(Instant::now() < until, "the queue was not sent");
+            std::thread::sleep(Duration::from_millis(10));
+        }
         let status = session.status();
         assert_eq!((status.video_frames, status.audio_frames), (2, 2));
         session.stop();
@@ -865,7 +881,7 @@ mod tests {
         let hooks = Hooks { connect: Box::new(|_| Err(LiveError::Rejected("NetStream.Publish.BadName: hidden-key-77".into()))), request_key: Box::new(|| {}) };
         let target = Target::new("rtmp://127.0.0.1:1/live", "hidden-key-77").unwrap();
         let session = Session::start(&[(OutputFormat::Landscape, meta())], vec![DestinationSpec { id: "x".into(), output: OutputFormat::Landscape, target }], hooks).unwrap();
-        let until = Instant::now() + Duration::from_secs(5);
+        let until = Instant::now() + scaled(Duration::from_secs(5));
         loop {
             let d = &session.status().destinations[0];
             if d.reconnects >= 1 {
@@ -878,14 +894,16 @@ mod tests {
         }
         let t = Instant::now();
         session.stop();
-        assert!(t.elapsed() < Duration::from_secs(2), "stop interrupts the backoff");
+        // A worker left in its backoff would hold `stop` for the whole stop wait.
+        assert!(t.elapsed() < stop_wait(), "stop interrupts the backoff");
     }
 
     #[test]
     fn stop_does_not_wait_for_a_hanging_connect() {
+        let hang = stop_wait() * 3;
         let hooks = Hooks {
-            connect: Box::new(|_| {
-                std::thread::sleep(Duration::from_secs(6));
+            connect: Box::new(move |_| {
+                std::thread::sleep(hang);
                 Err(LiveError::Timeout("connection".into()))
             }),
             request_key: Box::new(|| {}),
@@ -895,7 +913,7 @@ mod tests {
         std::thread::sleep(Duration::from_millis(50));
         let t = Instant::now();
         session.stop();
-        assert!(t.elapsed() < STOP_WAIT + Duration::from_secs(1), "took {:?}", t.elapsed());
+        assert!(t.elapsed() < stop_wait() + scaled(Duration::from_secs(1)), "took {:?}", t.elapsed());
     }
 
     #[test]
@@ -911,7 +929,7 @@ mod tests {
         };
         let target = Target::new("rtmp://127.0.0.1:1/live", "k").unwrap();
         let session = Session::start(&[(OutputFormat::Landscape, meta())], vec![DestinationSpec { id: "d".into(), output: OutputFormat::Landscape, target }], hooks).unwrap();
-        let until = Instant::now() + Duration::from_secs(2);
+        let until = Instant::now() + scaled(Duration::from_secs(2));
         while attempts.load(Ordering::SeqCst) == 0 {
             assert!(Instant::now() < until);
             std::thread::sleep(Duration::from_millis(5));
@@ -939,7 +957,7 @@ mod tests {
         let target = Target::new("rtmp://127.0.0.1:1/live", "secret-key-9").unwrap();
         let session = Session::start(&[(OutputFormat::Landscape, meta())], vec![DestinationSpec { id: "r".into(), output: OutputFormat::Landscape, target }], counting_rejecting_hooks(attempts.clone())).unwrap();
         // Backoff 1 s + 2 s between the three attempts.
-        let until = Instant::now() + Duration::from_secs(8);
+        let until = Instant::now() + scaled(Duration::from_secs(8));
         while session.status().destinations[0].state != DestState::Stopped {
             assert!(Instant::now() < until, "destination kept retrying: {:?}", session.status().destinations[0]);
             std::thread::sleep(Duration::from_millis(20));

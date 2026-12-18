@@ -1293,27 +1293,36 @@ mod tests {
     }
 
     /// A pending idle write is brought forward by a change that must be written soon, and never
-    /// pushed back by a later idle change.
+    /// pushed back by a later idle change. No race with the clock: the pending deadline is checked
+    /// before the writer runs, and the later deadlines lie an hour ahead, so a writer that kept
+    /// waiting for one of them shows as a missing wake-up (after a minute), never as a slow machine.
     #[test]
     fn write_timer_takes_the_earliest_deadline() {
         use std::time::{Duration, Instant};
+        const HOUR: Duration = Duration::from_secs(3600);
         let timer = std::sync::Arc::new(WriteTimer::default());
-        let start = Instant::now();
-        assert!(timer.schedule(start + Duration::from_secs(5)), "first change starts the writer");
+        let idle = Instant::now() + HOUR;
+        assert!(timer.schedule(idle), "first change starts the writer");
+        assert!(!timer.schedule(idle + HOUR), "a later change: no second writer");
+        assert_eq!(*timer.due.lock(), Some(idle), "and the pending write is not pushed back");
+        let (woke_tx, woke_rx) = std::sync::mpsc::channel();
         let waiter = {
             let timer = timer.clone();
             std::thread::spawn(move || {
                 timer.wait();
-                Instant::now()
+                let _ = woke_tx.send(Instant::now());
             })
         };
-        std::thread::sleep(Duration::from_millis(20));
-        assert!(!timer.schedule(start + Duration::from_millis(100)), "no second writer");
-        assert!(!timer.schedule(start + Duration::from_secs(10)));
-        let woke = waiter.join().unwrap();
-        assert!(woke.duration_since(start) < Duration::from_secs(2), "the earlier deadline was missed");
-        assert!(woke.duration_since(start) >= Duration::from_millis(100));
-        assert!(timer.schedule(Instant::now()), "after the write the next change starts a new writer");
+        // Mostly the writer waits for `idle` by now and is woken; a writer that starts later finds
+        // the earlier deadline itself. Either way it must write at `soon`, not in an hour.
+        std::thread::sleep(Duration::from_millis(50));
+        let soon = Instant::now() + Duration::from_millis(50);
+        assert!(!timer.schedule(soon), "an earlier change: no second writer");
+        let woke = woke_rx.recv_timeout(Duration::from_secs_f64(60.0 * crate::budget::timing_scale())).expect("the writer kept waiting for the later deadline");
+        assert!(woke >= soon, "the writer ran before its deadline");
+        waiter.join().unwrap();
+        assert_eq!(*timer.due.lock(), None, "the deadline is cleared before the write");
+        assert!(timer.schedule(Instant::now() + HOUR), "after the write the next change starts a new writer");
     }
 
     #[test]

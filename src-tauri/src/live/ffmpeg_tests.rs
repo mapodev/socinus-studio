@@ -159,7 +159,7 @@ fn publishes_h264_and_aac_that_ffmpeg_accepts() {
     let meta = StreamMeta { width: 1280, height: 720, fps: FPS as f64, video_kbps: 4500, audio_kbps: 128, sample_rate: 48_000, channels: 2 };
     let target = Target::new(&format!("rtmp://127.0.0.1:{port}/live"), "test-key").unwrap();
     let mut session = Session::start(&[(OutputFormat::Landscape, meta)], vec![DestinationSpec { id: "ffmpeg".into(), output: OutputFormat::Landscape, target }], Hooks::network(Box::new(|| {}))).unwrap();
-    let until = Instant::now() + Duration::from_secs(15);
+    let until = Instant::now() + crate::budget::scaled(Duration::from_secs(15));
     while session.status().destinations[0].state != super::session::DestState::Live {
         assert!(Instant::now() < until, "ffmpeg did not accept the stream: {:?}", session.status().destinations[0]);
         std::thread::sleep(Duration::from_millis(50));
@@ -190,9 +190,10 @@ fn publishes_h264_and_aac_that_ffmpeg_accepts() {
         session.push_batch(&b).unwrap();
         std::thread::sleep(Duration::from_millis(5));
     }
-    std::thread::sleep(Duration::from_millis(500));
+    // `stop` does not drain the queue: give the pump time to send the last frames.
+    std::thread::sleep(crate::budget::scaled(Duration::from_millis(500)));
     session.stop();
-    let until = Instant::now() + Duration::from_secs(20);
+    let until = Instant::now() + crate::budget::scaled(Duration::from_secs(20));
     loop {
         if let Some(status) = server.try_wait().unwrap() {
             assert!(status.success(), "ffmpeg server failed");

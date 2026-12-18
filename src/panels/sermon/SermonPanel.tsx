@@ -6,8 +6,8 @@
  *
  * Depth (sermon editor depth): speaking time per section and in total against a target, sections
  * moved and collapsed as a whole, numbering styles, a "main point" marker, the illustration library
- * and a pane with every cited passage. Every outline change is a document edit, so the undo
- * journal takes it like typing.
+ * and a pane with every cited passage. Every outline change is a document edit in the undo
+ * journal; a tool action (move, mark, indent, insert, remove, an option) is one entry of its own.
  *
  * Run sheet (FEATURES A5): a pane builds the service's run sheet from the outline, edits it, makes
  * its slides and opens the teleprompter.
@@ -267,7 +267,8 @@ function SermonEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numb
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const versions = useVersions();
-  const { docId, title, doc, folderId, status, error, setTitle, setDoc, flush, onBlur } = useTypedDocument(id, parseSermon, onRedirect);
+  // `setDoc` for typing, `step` for tool actions: each is one undo entry of its own (useDocument.ts).
+  const { docId, title, doc, folderId, status, error, setTitle, setDoc, step, flush, onBlur } = useTypedDocument(id, parseSermon, onRedirect);
   /** The document shown (the conflict copy after one): every action acts on it. */
   const shown = docId ?? id;
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
@@ -300,7 +301,7 @@ function SermonEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numb
 
   const insertFromLibrary = (it: Illustration) => {
     let newId = '';
-    setDoc((d) => {
+    step((d) => {
       const at = lastLine.current ? d.items.findIndex((x) => x.id === lastLine.current) : -1;
       const r = insertIllustration(d, at >= 0 ? at : d.items.length - 1, it);
       newId = r.id;
@@ -316,7 +317,7 @@ function SermonEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numb
       const firstLine = it.text.trim().split('\n')[0]!;
       const title = firstLine.length > 80 ? `${firstLine.slice(0, 79)}…` : firstLine;
       const saved = await illustrationApi.create({ kind: 'illustration', title, body: it.text, source: '', tags: [], passages: it.refs.map((r) => [r.canonFrom, r.canonTo]) });
-      setDoc((d) => linkIllustration(d, itemId, saved.uid));
+      step((d) => linkIllustration(d, itemId, saved.uid));
       setMessage({ text: t('sermon.libSaved'), error: false });
     } catch (e) {
       setMessage({ text: errorText(e, t), error: true });
@@ -326,7 +327,7 @@ function SermonEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numb
   /** A new line after `index`; `level` puts it at that level (after a collapsed item's hidden sub-items). */
   const add = (index: number, kind: ItemKind, level?: number) => {
     let newId = '';
-    setDoc((d) => {
+    step((d) => {
       const r = insertItem(d, index, kind);
       newId = r.id;
       return level == null ? r.doc : updateItem(r.doc, r.id, { level });
@@ -400,12 +401,12 @@ function SermonEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numb
       <div className="study-body sermon-body">
         <div className="sermon-head">
           {doc.passage && (
-            <Chip range={doc.passage} version={doc.version} lang={doc.lang} onRemove={() => setDoc((d) => ({ ...d, passage: null }))} />
+            <Chip range={doc.passage} version={doc.version} lang={doc.lang} onRemove={() => step((d) => ({ ...d, passage: null }))} />
           )}
-          <VersionSelect value={doc.version} versions={versions} onChange={(v) => setDoc((d) => ({ ...d, version: v }))} />
+          <VersionSelect value={doc.version} versions={versions} onChange={(v) => step((d) => ({ ...d, version: v }))} />
           <label className="sermon-numbering">
             <span className="muted small">{t('sermon.numbering')}</span>
-            <select value={doc.numbering ?? 'classic'} onChange={(e) => setDoc((d) => setDocOption(d, { numbering: e.target.value as NumberingStyle }))}>
+            <select value={doc.numbering ?? 'classic'} onChange={(e) => step((d) => setDocOption(d, { numbering: e.target.value as NumberingStyle }))}>
               {NUMBERING_STYLES.map((n) => (
                 <option key={n} value={n}>
                   {t(`sermon.numbering.${n}`)}
@@ -431,13 +432,13 @@ function SermonEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numb
           wpm={doc.wpm}
           defaultWpm={DEFAULT_WPM[uiLang]}
           targetMin={doc.targetMin}
-          onWpm={(v) => setDoc((d) => setDocOption(d, { wpm: v }))}
-          onTarget={(v) => setDoc((d) => setDocOption(d, { targetMin: v }))}
+          onWpm={(v) => step((d) => setDocOption(d, { wpm: v }))}
+          onTarget={(v) => step((d) => setDocOption(d, { targetMin: v }))}
         />
         {pane === 'passages' && <PassagePanel ranges={sermonRanges(doc)} readAloud={words} group={group} onClose={() => setPane(null)} />}
         {pane === 'library' && <IllustrationLibrary onInsert={insertFromLibrary} onClose={() => setPane(null)} />}
         {pane === 'runsheet' && (
-          <RunSheetPane doc={doc} title={title} docId={shown} wpm={wpm} words={words} versions={versions} group={group} setDoc={setDoc} flush={flush} onClose={() => setPane(null)} />
+          <RunSheetPane doc={doc} title={title} docId={shown} wpm={wpm} words={words} versions={versions} group={group} setDoc={setDoc} step={step} flush={flush} onClose={() => setPane(null)} />
         )}
         <ol className="sermon-items">
           {doc.items.map((it, i) => {
@@ -460,7 +461,7 @@ function SermonEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numb
                       aria-expanded={!it.collapsed}
                       title={t(it.collapsed ? 'sermon.expand' : 'sermon.collapse')}
                       aria-label={t(it.collapsed ? 'sermon.expand' : 'sermon.collapse')}
-                      onClick={() => setDoc((d) => toggleCollapsed(d, it.id))}
+                      onClick={() => step((d) => toggleCollapsed(d, it.id))}
                     >
                       {it.collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
                     </button>
@@ -473,7 +474,7 @@ function SermonEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numb
                       className="sermon-kind"
                       value={it.kind}
                       aria-label={t(`sermon.kind.${it.kind}`)}
-                      onChange={(e) => setDoc((d) => updateItem(d, it.id, { kind: e.target.value as ItemKind }))}
+                      onChange={(e) => step((d) => updateItem(d, it.id, { kind: e.target.value as ItemKind }))}
                     >
                       {ITEM_KINDS.map((k) => (
                         <option key={k} value={k}>
@@ -503,7 +504,7 @@ function SermonEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numb
                         if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
                           e.preventDefault();
                           const delta = e.key === 'ArrowUp' ? -1 : 1;
-                          setDoc((d) => (e.shiftKey ? moveBlock(d, it.id, delta) : moveItem(d, it.id, delta)));
+                          step((d) => (e.shiftKey ? moveBlock(d, it.id, delta) : moveItem(d, it.id, delta)));
                           setFocusId(it.id);
                         } else if (e.key === 'Enter' && !e.shiftKey) {
                           e.preventDefault();
@@ -512,11 +513,11 @@ function SermonEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numb
                           else add(i, it.kind === 'point' ? 'point' : it.kind);
                         } else if (e.key === 'Tab') {
                           e.preventDefault();
-                          setDoc((d) => shiftItem(d, it.id, e.shiftKey ? -1 : 1));
+                          step((d) => shiftItem(d, it.id, e.shiftKey ? -1 : 1));
                         } else if (e.key === 'Backspace' && it.text === '' && doc.items.length > 1) {
                           e.preventDefault();
                           setFocusId(doc.items[i - 1]?.id ?? doc.items[i + 1]?.id ?? null);
-                          setDoc((d) => removeItem(d, it.id));
+                          step((d) => removeItem(d, it.id));
                         }
                       }}
                     />
@@ -538,7 +539,7 @@ function SermonEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numb
                         aria-pressed={!!it.main}
                         title={t(it.main ? 'sermon.unmain' : 'sermon.main')}
                         aria-label={t(it.main ? 'sermon.unmain' : 'sermon.main')}
-                        onClick={() => setDoc((d) => toggleMain(d, it.id))}
+                        onClick={() => step((d) => toggleMain(d, it.id))}
                       >
                         <Star size={13} />
                       </button>
@@ -549,21 +550,21 @@ function SermonEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numb
                       )}
                       {section && (
                         <>
-                          <button type="button" className="icon-btn" title={t('sermon.sectionUp')} aria-label={t('sermon.sectionUp')} onClick={() => setDoc((d) => moveBlock(d, it.id, -1))}>
+                          <button type="button" className="icon-btn" title={t('sermon.sectionUp')} aria-label={t('sermon.sectionUp')} onClick={() => step((d) => moveBlock(d, it.id, -1))}>
                             <ChevronsUp size={13} />
                           </button>
-                          <button type="button" className="icon-btn" title={t('sermon.sectionDown')} aria-label={t('sermon.sectionDown')} onClick={() => setDoc((d) => moveBlock(d, it.id, 1))}>
+                          <button type="button" className="icon-btn" title={t('sermon.sectionDown')} aria-label={t('sermon.sectionDown')} onClick={() => step((d) => moveBlock(d, it.id, 1))}>
                             <ChevronsDown size={13} />
                           </button>
                         </>
                       )}
-                      <button type="button" className="icon-btn" title={t('sermon.outdent')} aria-label={t('sermon.outdent')} onClick={() => setDoc((d) => shiftItem(d, it.id, -1))}>
+                      <button type="button" className="icon-btn" title={t('sermon.outdent')} aria-label={t('sermon.outdent')} onClick={() => step((d) => shiftItem(d, it.id, -1))}>
                         <IndentDecrease size={13} />
                       </button>
-                      <button type="button" className="icon-btn" title={t('sermon.indent')} aria-label={t('sermon.indent')} onClick={() => setDoc((d) => shiftItem(d, it.id, 1))}>
+                      <button type="button" className="icon-btn" title={t('sermon.indent')} aria-label={t('sermon.indent')} onClick={() => step((d) => shiftItem(d, it.id, 1))}>
                         <IndentIncrease size={13} />
                       </button>
-                      <button type="button" className="icon-btn" disabled={i === 0} title={t('sermon.up')} aria-label={t('sermon.up')} onClick={() => setDoc((d) => moveItem(d, it.id, -1))}>
+                      <button type="button" className="icon-btn" disabled={i === 0} title={t('sermon.up')} aria-label={t('sermon.up')} onClick={() => step((d) => moveItem(d, it.id, -1))}>
                         <ArrowUp size={13} />
                       </button>
                       <button
@@ -572,18 +573,18 @@ function SermonEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numb
                         disabled={i === doc.items.length - 1}
                         title={t('sermon.down')}
                         aria-label={t('sermon.down')}
-                        onClick={() => setDoc((d) => moveItem(d, it.id, 1))}
+                        onClick={() => step((d) => moveItem(d, it.id, 1))}
                       >
                         <ArrowDown size={13} />
                       </button>
-                      <button type="button" className="icon-btn" title={t('sermon.remove')} aria-label={t('sermon.remove')} onClick={() => setDoc((d) => removeItem(d, it.id))}>
+                      <button type="button" className="icon-btn" title={t('sermon.remove')} aria-label={t('sermon.remove')} onClick={() => step((d) => removeItem(d, it.id))}>
                         <X size={13} />
                       </button>
                     </span>
                   </div>
                   <div className="sermon-chips">
                     {it.refs.map((r, k) => (
-                      <Chip key={`${r.canonFrom}-${r.canonTo}`} range={r} version={doc.version} lang={doc.lang} onRemove={() => setDoc((d) => removeChip(d, it.id, k))} />
+                      <Chip key={`${r.canonFrom}-${r.canonTo}`} range={r} version={doc.version} lang={doc.lang} onRemove={() => step((d) => removeChip(d, it.id, k))} />
                     ))}
                     {refInput?.id === it.id ? (
                       <input
@@ -596,7 +597,7 @@ function SermonEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numb
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') {
                             const chips = parseChips(refInput.text, lang);
-                            if (chips.length > 0) setDoc((d) => addChips(d, it.id, chips));
+                            if (chips.length > 0) step((d) => addChips(d, it.id, chips));
                             setRefInput(null);
                           }
                           if (e.key === 'Escape') setRefInput(null);

@@ -39,7 +39,7 @@ fn preferences_never_wait_for_a_running_cycle() {
     assert!(st.prefs_in(&user).is_none(), "a pull gives up while the cycle runs");
     assert_eq!(st.put_prefs_in(&user, &values(1), false, 1_000).unwrap(), 0, "parked");
     assert_eq!(st.put_prefs_in(&user, &values(3), false, 2_000).unwrap(), 0, "parked");
-    assert!(t.elapsed() < Duration::from_secs(2), "waited for the cycle: {:?}", t.elapsed());
+    assert!(t.elapsed() < crate::budget::scaled(Duration::from_secs(2)), "waited for the cycle: {:?}", t.elapsed());
     drop(cycle);
     let (n, pull) = st.record_parked_prefs(&user, 3_000);
     assert!(n >= 1 && pull, "recorded {n}, pull again {pull}");
@@ -137,12 +137,26 @@ fn start_over_names_are_never_taken_for_provider_copies() {
     }
 }
 
+/// `access` again until it gets the slot (the old worker thread frees it when its call returns),
+/// for at most two seconds × the timing scale.
+fn until_free<T>(mut access: impl FnMut() -> Option<T>) -> Option<T> {
+    let until = std::time::Instant::now() + crate::budget::scaled(Duration::from_secs(2));
+    loop {
+        let got = access();
+        if got.is_some() || std::time::Instant::now() >= until {
+            return got;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 /// A sync file on a folder that does not answer: every access hangs for a while.
 struct Hang(super::FsFile);
 
 impl Hang {
+    /// Longer than the bound `a_folder_that_does_not_answer_…` checks (both × the timing scale).
     fn wait() {
-        std::thread::sleep(Duration::from_millis(600));
+        std::thread::sleep(crate::budget::scaled(Duration::from_millis(600)));
     }
 }
 
@@ -201,7 +215,7 @@ fn a_folder_that_does_not_answer_stops_a_link_instead_of_blocking_it() {
     free_slots();
     let _ = std::fs::remove_dir_all(&dir);
     assert!(r.is_err(), "a link to a folder that does not answer fails");
-    assert!(took < Duration::from_millis(400), "it fails at the limit, not when the folder answers ({took:?})");
+    assert!(took < crate::budget::scaled(Duration::from_millis(400)), "it fails at the limit, not when the folder answers ({took:?})");
 }
 
 #[test]
@@ -215,14 +229,7 @@ fn a_hanging_file_access_is_not_started_again_while_it_hangs() {
     assert_eq!(timed(Duration::from_millis(50), move || { c.fetch_add(1, Ordering::SeqCst); 2 }), None, "still busy");
     assert_eq!(calls.load(Ordering::SeqCst), 1, "no second worker piles up behind a hanging mount");
     release.send(()).unwrap();
-    let mut got = None;
-    for _ in 0..100 {
-        got = timed(Duration::from_secs(1), || 3);
-        if got.is_some() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    let got = until_free(|| timed(crate::budget::scaled(Duration::from_secs(1)), || 3));
     assert_eq!(got, Some(3), "free again once the hanging access returned");
 }
 
@@ -247,7 +254,7 @@ impl super::SyncFile for SlowSibling {
         self.0.siblings()
     }
     fn read_sibling(&self, name: &str) -> std::io::Result<Vec<u8>> {
-        let _ = self.1.lock().recv_timeout(Duration::from_secs(30));
+        let _ = self.1.lock().recv_timeout(crate::budget::scaled(Duration::from_secs(30)));
         self.0.read_sibling(name)
     }
     fn retire_sibling(&self, from: &str, to: &str) -> std::io::Result<()> {
@@ -277,7 +284,7 @@ fn a_copy_that_still_downloads_does_not_stop_the_write_of_the_file() {
     // the copy's read hangs until it is let go (no race of a sleep against the limit); the main
     // file's accesses have limits no load reaches
     let (release, hold) = mpsc::channel();
-    let long = Duration::from_secs(30);
+    let long = crate::budget::scaled(Duration::from_secs(30));
     let file = super::TimedFile { inner: Arc::new(SlowSibling(super::FsFile::new(&main), parking_lot::Mutex::new(hold))), read: long, write: long, sibling_read: Duration::from_millis(50) };
     let r = super::service::cycle(&mut c, &mut e, &super::NoContent, &file, super::now_ms(), &super::CycleOpts { lists_siblings: true, ..Default::default() }).unwrap();
     release.send(()).unwrap();
@@ -327,14 +334,7 @@ fn a_failed_read_is_retried_and_offers_repair_only_for_invalid_files() {
 fn a_panicking_file_access_frees_its_slot_and_failures_back_off() {
     let _one = TIMED.lock();
     assert_eq!(timed(Duration::from_secs(2), || -> u8 { panic!("access failed") }), None);
-    let mut got = None;
-    for _ in 0..100 {
-        got = timed(Duration::from_secs(1), || 7);
-        if got.is_some() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    let got = until_free(|| timed(crate::budget::scaled(Duration::from_secs(1)), || 7));
     assert_eq!(got, Some(7), "the slot is free again after a panic");
     assert_eq!(super::sched::retry_delay(super::sched::Retry::Transient, 1), Duration::from_secs(15));
     assert_eq!(super::sched::retry_delay(super::sched::Retry::Transient, 3), Duration::from_secs(60));

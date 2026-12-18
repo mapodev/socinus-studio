@@ -314,7 +314,7 @@ mod tests {
         let mut again = Found::default();
         again.unknown.insert("future".into(), Value::Array((0..n + 1).map(Value::from).collect()));
         let kept = apply(kept, &[], again, Apply::Merge);
-        assert!(start.elapsed() < std::time::Duration::from_secs(20), "{:?}", start.elapsed());
+        assert!(start.elapsed() < crate::budget::scaled(std::time::Duration::from_secs(20)), "{:?}", start.elapsed());
         assert_eq!(kept.entries["searches"].as_array().unwrap().len(), n as usize, "the same entry once");
         assert_eq!(kept.entries["future"].as_array().unwrap().len(), n as usize + 1);
         assert_eq!(kept.entries["future"][n as usize], Value::from(n));

@@ -155,6 +155,7 @@ pub fn drain(timeout: std::time::Duration) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::budget::scaled;
     use std::sync::mpsc;
     use std::time::Duration;
 
@@ -225,7 +226,7 @@ mod tests {
                 tx.send(i).unwrap();
             });
         }
-        let got: Vec<i32> = (0..200).map(|_| rx.recv_timeout(Duration::from_secs(5)).unwrap()).collect();
+        let got: Vec<i32> = (0..200).map(|_| rx.recv_timeout(scaled(Duration::from_secs(5))).unwrap()).collect();
         assert_eq!(got, (0..200).collect::<Vec<_>>());
     }
 
@@ -235,7 +236,7 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         lane.run(|| panic!("boom"));
         lane.run(move || tx.send(7).unwrap());
-        assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), 7);
+        assert_eq!(rx.recv_timeout(scaled(Duration::from_secs(5))).unwrap(), 7);
     }
 
     /// Quitting waits for the saves already queued (behind a long job) before the process ends.
@@ -251,21 +252,32 @@ mod tests {
                 done.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             });
         }
-        assert!(lane.drain(Duration::from_secs(5)));
+        assert!(lane.drain(scaled(Duration::from_secs(5))));
         assert_eq!(done.load(std::sync::atomic::Ordering::SeqCst), 5, "every queued save ran before drain returned");
-        lane.run(|| std::thread::sleep(Duration::from_millis(500)));
+        // A job stuck until the test lets it go (not a sleep a slow runner could outlast).
+        let (release, stuck) = mpsc::channel::<()>();
+        lane.run(move || {
+            let _ = stuck.recv();
+        });
         assert!(!lane.drain(Duration::from_millis(50)), "bounded: a stuck job does not keep the app alive");
+        drop(release);
     }
 
-    /// A job waiting on a busy lane does not hold up the caller (the main thread in the app).
+    /// A job waiting on a busy lane does not hold up the caller (the main thread in the app). The
+    /// busy job waits for the test to let it go, which the test does only after `run()` returned:
+    /// a `run()` that waited for the lane would leave the job to give up on its own instead.
     #[test]
     fn a_slow_job_does_not_block_the_sender() {
         let lane = Lane::new("test-lane-slow");
         let (tx, rx) = mpsc::channel();
-        lane.run(|| std::thread::sleep(Duration::from_millis(300)));
-        let t = std::time::Instant::now();
+        let (release, held) = mpsc::channel::<()>();
+        let (outcome_tx, outcome) = mpsc::channel();
+        lane.run(move || {
+            let _ = outcome_tx.send(held.recv_timeout(scaled(Duration::from_secs(5))).is_ok());
+        });
         lane.run(move || tx.send(()).unwrap());
-        assert!(t.elapsed() < Duration::from_millis(100), "run() waited for the lane");
-        rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        let _ = release.send(());
+        assert!(outcome.recv_timeout(scaled(Duration::from_secs(10))).unwrap(), "run() waited for the lane");
+        rx.recv_timeout(scaled(Duration::from_secs(5))).unwrap();
     }
 }

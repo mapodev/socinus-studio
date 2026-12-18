@@ -2,7 +2,9 @@
  * Loading and debounced saving of a typed note document (Bible study, sermon outline). Edits go
  * into local state at once and are written after a short pause; `flush` writes pending edits
  * (before export, before switching documents). `onBlur` on the editor root ends its undo entry:
- * typing after focus came back is a new entry (as in the note editor).
+ * typing after focus came back is a new entry (as in the note editor). `step` makes a tool action
+ * (move, mark, insert, remove, an option) one undo entry of its own, whether or not focus ever
+ * leaves the editor.
  */
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type FocusEvent } from 'react';
 import { userApi } from '../ipc/api';
@@ -21,6 +23,13 @@ export interface TypedDocument<T> {
   error: string | null;
   setTitle: (title: string) => void;
   setDoc: (update: (doc: T) => T) => void;
+  /**
+   * A tool action (move, mark, insert, remove, an option): one undo entry of its own. Typing
+   * before it is written and closed first, and typing after it starts a new entry. Blur cannot
+   * be relied on for that: focus stays in the editor when a tool button inside it is clicked
+   * (WebKit does not even focus the button), and a window without focus gets no blur events.
+   */
+  step: (update: (doc: T) => T) => void;
   flush: () => Promise<void>;
   onBlur: (e: FocusEvent<HTMLElement>) => void;
 }
@@ -218,6 +227,24 @@ export function useTypedDocument<T extends object>(
     [schedule],
   );
 
+  const step = useCallback(
+    (update: (d: T) => T) => {
+      if (!current.current.doc) return;
+      // Typing still pending is written now, with the state it was typed in (`schedule` took it).
+      const typed = autosave.flush();
+      setDoc(update);
+      // In this order on the user-db lane (FIFO): the typing, a seal, the step, a seal.
+      void typed
+        .catch(() => undefined)
+        .then(() => {
+          sealUndo();
+          return autosave.flush();
+        })
+        .then(sealUndo, sealUndo);
+    },
+    [autosave, setDoc],
+  );
+
   const onBlur = useCallback(
     (e: FocusEvent<HTMLElement>) => {
       if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
@@ -226,5 +253,5 @@ export function useTypedDocument<T extends object>(
     [autosave],
   );
 
-  return { docId, title, doc, folderId, status, error, setTitle, setDoc, flush, onBlur };
+  return { docId, title, doc, folderId, status, error, setTitle, setDoc, step, flush, onBlur };
 }

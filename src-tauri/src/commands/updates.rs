@@ -436,11 +436,13 @@ mod tests {
         // As the plugin does before its first request (the same, deprecated, provider).
         #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
-        let client = |b| with_timeouts(b, Duration::from_secs(2), Duration::from_millis(300)).build().unwrap();
+        // Timeout and stall scale together (a busy runner may pause the serving thread).
+        let read = crate::budget::scaled(Duration::from_millis(300));
+        let client = |b| with_timeouts(b, crate::budget::scaled(Duration::from_secs(2)), read).build().unwrap();
         let url = slow_server(8, Duration::from_millis(100));
         let body = client(reqwest::ClientBuilder::new()).get(url).send().await.unwrap().bytes().await.unwrap();
-        assert_eq!(body.len(), 8, "800 ms in total, never 300 ms without data");
-        let url = slow_server(1, Duration::from_millis(1200));
+        assert_eq!(body.len(), 8, "800 ms in total, never the read timeout without data");
+        let url = slow_server(1, read * 4);
         let err = client(reqwest::ClientBuilder::new()).get(url).send().await.unwrap().bytes().await.unwrap_err();
         assert!(err.is_timeout(), "{err}");
         assert!(READ_TIMEOUT >= Duration::from_secs(30) && CONNECT_TIMEOUT >= Duration::from_secs(10));
@@ -497,6 +499,9 @@ mod tests {
     fn install_waits_for_every_open_window_to_confirm_its_flush() {
         let unflushed = Arc::new(Mutex::new(HashSet::from(["main".to_string(), "win-2".to_string(), "win-3".to_string()])));
         let other = unflushed.clone();
+        // Before the confirming thread starts: its last confirmation comes 200 ms after `start`
+        // at the earliest.
+        let start = Instant::now();
         let confirm = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(100));
             other.lock().remove("main");
@@ -504,15 +509,14 @@ mod tests {
             other.lock().remove("win-2");
         });
         // win-3 was closed meanwhile: not waited for.
-        let start = Instant::now();
-        assert!(wait_flushed(&unflushed, |l| l != "win-3", Duration::from_secs(5)));
+        assert!(wait_flushed(&unflushed, |l| l != "win-3", crate::budget::scaled(Duration::from_secs(5))));
         assert!(start.elapsed() >= Duration::from_millis(200), "waited for both confirmations");
         confirm.join().unwrap();
         // A window that never answers: give up after the timeout.
         let stuck = Mutex::new(HashSet::from(["main".to_string()]));
         let start = Instant::now();
         assert!(!wait_flushed(&stuck, |_| true, Duration::from_millis(150)));
-        assert!(start.elapsed() < Duration::from_secs(2));
+        assert!(start.elapsed() < crate::budget::scaled(Duration::from_secs(2)));
     }
 
     #[test]

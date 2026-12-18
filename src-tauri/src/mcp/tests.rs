@@ -35,7 +35,7 @@ async fn exchange(ctx: Arc<Context>, messages: Vec<Value>) -> Vec<Value> {
         if m.get("id").is_none() {
             continue;
         }
-        let line = tokio::time::timeout(std::time::Duration::from_secs(60), lines.next_line()).await.expect("response in time").unwrap().expect("a line");
+        let line = tokio::time::timeout(crate::budget::scaled(std::time::Duration::from_secs(60)), lines.next_line()).await.expect("response in time").unwrap().expect("a line");
         out.push(serde_json::from_str(&line).unwrap());
     }
     drop(client_write);

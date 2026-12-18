@@ -73,6 +73,36 @@ export const PAGE_HELPERS = `
       el.click();
     };
     /**
+     * Enters a field as a click into it does: focus(), and where the web view sends no focus
+     * events (a window without focus — WebView2 and WebKit then only move document.activeElement)
+     * the focusin and focus a real focus change would send.
+     */
+    const enter = (el) => {
+      if (!el) throw new Error('nothing to enter');
+      let sent = false;
+      const seen = () => { sent = true; };
+      el.addEventListener('focusin', seen);
+      el.focus();
+      el.removeEventListener('focusin', seen);
+      if (!sent) {
+        el.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: null }));
+        el.dispatchEvent(new FocusEvent('focus', { relatedTarget: null }));
+      }
+      return el;
+    };
+    /** Leaves a field as a click elsewhere does: the counterpart of \`enter\` (focusout, blur). */
+    const leave = (el) => {
+      if (!el) return;
+      let sent = false;
+      const seen = () => { sent = true; };
+      el.addEventListener('focusout', seen);
+      el.blur();
+      el.removeEventListener('focusout', seen);
+      if (sent) return;
+      el.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+      el.dispatchEvent(new FocusEvent('blur', { relatedTarget: null }));
+    };
+    /**
      * Runs an app action as the menu does. The app drops a repeat of the same action within 250 ms
      * (src/app/actions.ts runAction: a native menu accelerator and the keydown both fire), so a
      * second Undo right after the first waits that out instead of being swallowed.
@@ -140,6 +170,52 @@ export function errorSignature(line) {
   const [, level, target, message] = m;
   const word = (target === 'ui:ipc' ? /^([a-z][\w:|-]*)/ : /^([A-Z]\w*(?:Error|Exception))\b/).exec(message)?.[1];
   return word ? `${level} ${target} ${word}` : `${level} ${target}`;
+}
+
+/**
+ * Why a check failed, for the public CI log (`ui-flows:     why: …` under its ✗ line): facts
+ * that hold no app text — booleans, numbers, null, and single words such as an error name
+ * (`NotAllowedError`), a tag name or which code path was taken. Anything else (a string with a
+ * space, punctuation or more than 32 characters, an object) is withheld as `?`; arrays keep their
+ * first 8 facts. Keys are identifiers. `null` when there are no facts.
+ */
+export function publicFacts(facts) {
+  if (!facts || typeof facts !== 'object' || Array.isArray(facts)) return null;
+  const one = (v) => {
+    if (v === null || v === undefined) return 'null';
+    if (typeof v === 'boolean') return String(v);
+    if (typeof v === 'number') return Number.isFinite(v) ? String(Math.round(v * 100) / 100) : 'NaN';
+    if (typeof v === 'string' && /^[A-Za-z][\w.:#-]{0,31}$/.test(v)) return v;
+    return '?';
+  };
+  const parts = [];
+  for (const [k, v] of Object.entries(facts)) {
+    if (!/^[A-Za-z]\w{0,23}$/.test(k)) continue;
+    parts.push(`${k}=${Array.isArray(v) ? `[${v.slice(0, 8).map(one).join(',')}]` : one(v)}`);
+  }
+  return parts.length ? parts.join(' ') : null;
+}
+
+/** A flow's own label (of a `waitFor`) as one word for `publicFacts`: "Link to… button" → `Link-to-button`. */
+function labelWord(label) {
+  const w = String(label).normalize('NFKD').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32).replace(/-+$/, '');
+  return /^[A-Za-z]/.test(w) ? w : w ? `w-${w}`.slice(0, 32) : '?';
+}
+
+/**
+ * Why a step threw, for the public CI log (ctx.check `why`): the kind of failure and, for a wait
+ * that timed out, its label — written in the flow, never app text. A page error keeps only its
+ * type (`TypeError`), never its message.
+ */
+export function thrownFacts(error) {
+  const message = String(error?.message ?? error ?? '');
+  const wait = /^timed out waiting for (.+)$/s.exec(message);
+  if (wait) return { threw: 'timeout', waitingFor: labelWord(wait[1]) };
+  if (message === 'nothing to click') return { threw: 'nothingToClick' };
+  if (message.startsWith('no answer from the window within')) return { threw: 'pageTimeout' };
+  if (message === 'the app is not running') return { threw: 'appGone' };
+  const name = error?.pageError ?? error?.name;
+  return { threw: typeof name === 'string' && /^[A-Za-z]\w{0,31}$/.test(name) ? name : 'Error' };
 }
 
 /** Where a debug build keeps its data and logs under the given home folder. */
@@ -266,7 +342,7 @@ export class App {
     const emit = (p) => window.__TAURI_INTERNALS__.invoke('plugin:event|emit', { event: 'qa-result', payload: p });
     ${PAGE_HELPERS}
     try { emit({ id: ${id}, ok: true, value: await (async () => { ${body} })() }); }
-    catch (e) { emit({ id: ${id}, ok: false, error: String(e && e.message || e) }); }
+    catch (e) { emit({ id: ${id}, ok: false, error: String(e && e.message || e), name: e && typeof e.name === 'string' ? e.name : null }); }
   })();`;
     writeFileSync(join(this.qa, 'eval.js'), js);
     const results = join(this.qa, 'result.txt');
@@ -283,7 +359,8 @@ export class App {
           continue;
         }
         if (r.id === id) {
-          if (!r.ok) throw new Error(r.error);
+          // The type of a page error (TypeError, …) for thrownFacts; its message may quote the app.
+          if (!r.ok) throw Object.assign(new Error(r.error), { pageError: r.name ?? null });
           return r.value;
         }
       }

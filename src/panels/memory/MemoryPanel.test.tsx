@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Anchor, ResolvedQuote } from '../../ipc/api';
 import type { MemoryReview, MemoryVerse } from '../../ipc/memory';
 import type { PanelProps } from '../registry';
+import { timingScale } from '../../testing/budget';
 import { dayNumber } from '../plans/plans';
 
 const today = dayNumber(new Date());
@@ -169,7 +170,7 @@ describe('MemoryPanel', () => {
     await screen.findAllByText(/John/);
     fireEvent.click(screen.getByRole('button', { name: /Lückentext|Cloze|Luki/ }));
     fireEvent.click(screen.getByRole('button', { name: /\(2\)/ }));
-    await waitFor(() => expect(document.querySelectorAll('.mm-gap').length).toBe(1), { timeout: 2000 });
+    await waitFor(() => expect(document.querySelectorAll('.mm-gap').length).toBe(1), { timeout: 2000 * timingScale() });
     fireEvent.keyDown(document.querySelector('.mm-card')!, { key: ' ' });
     expect(screen.getByText('Jesus wept.')).toBeTruthy();
   });

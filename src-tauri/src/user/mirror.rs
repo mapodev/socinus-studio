@@ -971,7 +971,7 @@ mod tests {
             let mut st = state(&d);
             let _ = tx.send(sync(&c, &mut st).map(|_| md_files(&d)));
         });
-        let got = rx.recv_timeout(std::time::Duration::from_secs(10)).expect("the mirror hung on a named pipe");
+        let got = rx.recv_timeout(crate::budget::scaled(std::time::Duration::from_secs(10))).expect("the mirror hung on a named pipe");
         assert_eq!(got.unwrap(), vec!["Pipe (2).md", "Pipe.md"]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
