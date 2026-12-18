@@ -91,15 +91,18 @@ pub fn key(path: &Path) -> String {
     }
 }
 
-/// A path on this computer: no network share (`\\server\share`, `//server/share`) and no device or
-/// verbatim namespace. The file system is never asked about anything else: on Windows, merely
-/// looking at a share opens a network session with the user's credentials.
+/// A path on this computer: no network share (`\\server\share`, `//server/share`, `\\?\UNC\…`) and
+/// no device namespace. A verbatim drive path (`\\?\C:\…`, as [`std::fs::canonicalize`] returns
+/// on Windows) is a local drive. The file system is never asked about anything else: on Windows,
+/// merely looking at a share opens a network session with the user's credentials.
 pub fn local(path: &Path) -> bool {
-    let s = path.to_string_lossy();
-    if s.starts_with("\\\\") || s.starts_with("//") {
-        return false;
+    match path.components().next() {
+        Some(Component::Prefix(p)) => matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)),
+        _ => {
+            let s = path.to_string_lossy();
+            !(s.starts_with("\\\\") || s.starts_with("//"))
+        }
     }
-    !matches!(path.components().next(), Some(Component::Prefix(p)) if !matches!(p.kind(), Prefix::Disk(_)))
 }
 
 /// [`key`] of the last component alone (the file or folder name).
@@ -141,7 +144,8 @@ impl Approved {
     /// string, the same normalised [`key`], the same path once links are resolved, or the same file.
     /// The file system is consulted only for a local path ([`local`]) that matched nothing by its
     /// key but has the name of an approved file, so a script cannot make Rust touch a network share
-    /// or probe arbitrary paths; a path that names nothing matches nothing.
+    /// or probe arbitrary paths. A path whose folder names nothing matches nothing; its file name
+    /// counts by its key (as on a file system that keeps both Unicode forms apart).
     pub fn find(&self, path: &str, accept: impl Fn(&Path) -> bool) -> Option<(PathBuf, Match)> {
         let wanted = Path::new(path);
         if !wanted.is_absolute() {
@@ -169,7 +173,13 @@ impl Approved {
         if same_name.is_empty() {
             return None;
         }
-        let real = key(&std::fs::canonicalize(wanted).ok()?);
+        // Links are resolved in the folder; the name is compared by its key. A file system that
+        // keeps names as written (ext4: a name composed and decomposed are two names) has no file
+        // under the other Unicode form, so only the folder can be resolved for it.
+        let real = match std::fs::canonicalize(wanted) {
+            Ok(r) => key(&r),
+            Err(_) => key(&std::fs::canonicalize(wanted.parent()?).ok()?.join(wanted.file_name()?)),
+        };
         if let Some(g) = same_name.iter().find(|g| g.key == real || (local(&g.path) && std::fs::canonicalize(&g.path).is_ok_and(|r| key(&r) == real))) {
             return Some((g.path.clone(), Match::Canonical));
         }
@@ -649,6 +659,21 @@ mod tests {
             assert_eq!(list.find(real.to_str().unwrap(), |_| true), Some((linked.join("Predigt.docx"), Match::Canonical)));
             let _ = std::fs::remove_file(&linked);
         }
+        #[cfg(unix)]
+        {
+            // A decomposed name through a linked folder, asked composed: ext4 keeps the two forms
+            // apart (no file under the composed name), APFS does not; both find the approved file.
+            let nfd: String = "Trinität.docx".nfd().collect();
+            std::fs::write(dir.join(&nfd), b"x").unwrap();
+            let list = Approved::new(8);
+            list.approve(&[dir.join(&nfd)]);
+            let linked = dir.with_extension("nfc-link");
+            let _ = std::fs::remove_file(&linked);
+            std::os::unix::fs::symlink(&dir, &linked).unwrap();
+            assert_eq!(list.find(linked.join("Trinität.docx").to_str().unwrap(), |_| true), Some((dir.join(&nfd), Match::Canonical)));
+            assert!(list.find(linked.join("missing").join("Trinität.docx").to_str().unwrap(), |_| true).is_none(), "a folder that names nothing");
+            let _ = std::fs::remove_file(&linked);
+        }
         // Another file in the same folder, or a path that names nothing, stays unapproved.
         assert!(list.find(dir.join("Andere.docx").to_str().unwrap(), |_| true).is_none());
         assert!(list.find(dir.join("missing.docx").to_str().unwrap(), |_| true).is_none());
@@ -663,6 +688,9 @@ mod tests {
         {
             assert!(local(Path::new("C:\\Users\\t\\a.docx")));
             assert!(!local(Path::new("\\\\?\\UNC\\server\\share\\a.docx")));
+            assert!(!local(Path::new("\\\\.\\PhysicalDrive0")));
+            // What canonicalize returns for a local file (also behind an 8.3 short name).
+            assert!(local(Path::new("\\\\?\\C:\\Users\\t\\a.docx")));
         }
         let list = Approved::new(4);
         list.approve(&[PathBuf::from(abs("/Users/t/a.docx"))]);

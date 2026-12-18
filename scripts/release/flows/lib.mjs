@@ -98,6 +98,11 @@ export const PAGE_HELPERS = `
       target.dispatchEvent(new KeyboardEvent('keyup', init));
       return ev.defaultPrevented;
     };
+    /**
+     * Waits until the open data package (source words, cross references) is attached: after a
+     * first start the app checks it in the background and reads empty stand-ins until then.
+     */
+    const openDataReady = (timeout = 120000) => waitFor(async () => (await invoke('content_status')).openData === 'available', timeout, 'open data package checked');
     /** Closes every panel and opens one reader at John 3 (the layout each area starts from). */
     const resetLayout = async (passage = { book: 43, chapter: 3 }) => {
       const q = await qa();

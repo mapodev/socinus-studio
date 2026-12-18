@@ -32,6 +32,9 @@ const PRE = `
   const stored = async () => (await invoke('user_get_document', { id: S.doc })).doc;
   const label = (root, name) => root.querySelector('[aria-label="' + name + '"]');
   const seal = async () => { document.activeElement?.blur?.(); await sleep(1600); };
+  // A tool button takes the focus with a real click (Windows, Linux), so leaving the editor
+  // afterwards seals the undo entry; a script click alone leaves the focus where it was.
+  const press = (b) => { b?.focus(); click(b); };
   const undo = async () => { await seal(); await runAction('edit-undo'); };
   const words = (s) => s.split(/\\s+/u).filter((w) => /[\\p{L}\\p{N}]/u.test(w)).length;
 `;
@@ -136,13 +139,13 @@ export default {
               const numbering = panel().querySelector('.sermon-numbering select');
               setValue(numbering, 'decimal');
               out.numbers = await waitFor(() => { const n = items().map((li) => li.querySelector('.sermon-num').textContent.trim()); return n[0] === '1.' && n; }, 5000, 'decimal numbers').catch(() => items().map((li) => li.querySelector('.sermon-num').textContent.trim()));
-              click(label(items()[2], 'Mark as main point'));
+              press(label(items()[2], 'Mark as main point'));
               await waitFor(() => items()[2].classList.contains('main'), 5000, 'main point').catch(() => null);
               await seal();
               const d1 = await waitFor(async () => { const d = await stored(); return d.numbering === 'decimal' && d.items[2].main === true && d; }, 8000, 'stored marker').catch(() => null);
               out.storedMarker = !!d1;
               // Move the first section (with its passage line) below the second.
-              click(label(items()[0], 'Move section down (Alt+Shift+↓)'));
+              press(label(items()[0], 'Move section down (Alt+Shift+↓)'));
               out.moved = await waitFor(() => items().map((li) => li.querySelector('textarea').value).join('|') === ['Nothing can separate us', 'God works all things together for good', 'Hear the gospel in short', 'More than conquerors'].join('|'), 5000, 'moved').then(() => true).catch(() => false);
               await seal();
               out.movedStored = await waitFor(async () => (await stored()).items[0].text === 'Nothing can separate us', 8000, 'stored move').then(() => true).catch(() => false);
@@ -176,7 +179,7 @@ export default {
               out.local = lib.querySelector('.sermon-lib-local')?.textContent ?? '';
               click([...lib.querySelectorAll('.sermon-pane-head button')][0]);
               const form = await waitFor(() => lib.querySelector('form.sermon-lib-form'), 5000, 'new form');
-              const [, title, source, tags, passages] = form.querySelectorAll('input');
+              const [title, source, tags, passages] = form.querySelectorAll('input');
               setValue(form.querySelector('select'), 'story');
               setValue(title, ${JSON.stringify(STORY)});
               setValue(form.querySelector('textarea'), 'The weaver works from the back; we see only knots.');

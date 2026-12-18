@@ -138,7 +138,9 @@ export function SermonPanel(props: PanelProps) {
         </aside>
         <section className="study-main" {...FIND_ROOT}>
           {selected == null ? (
-            <NewSermon group={group} onCreated={setSelected} />
+            // The field takes the focus only in the panel in front: a task layout (L05) opens this panel
+            // beside the reader it puts in front, and an autofocus here would pull the front to it.
+            <NewSermon group={group} onCreated={setSelected} focus={props.api.isActive} />
           ) : (
             <SermonEditor key={editorKey} id={selected} group={group} onDeleted={() => setSelected(null)} onRedirect={followCopy} panelApi={props.api} />
           )}
@@ -148,7 +150,7 @@ export function SermonPanel(props: PanelProps) {
   );
 }
 
-function NewSermon({ group, onCreated }: { group: LinkGroup | null; onCreated: (id: number) => void }) {
+function NewSermon({ group, onCreated, focus }: { group: LinkGroup | null; onCreated: (id: number) => void; focus: boolean }) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const defaultVersion = useSettings((s) => s.defaultVersion);
@@ -192,7 +194,7 @@ function NewSermon({ group, onCreated }: { group: LinkGroup | null; onCreated: (
       <h2>{t('sermon.new')}</h2>
       <label>
         <span>{t('sermon.passage')}</span>
-        <input value={query} placeholder={t('sermon.passageHint')} onChange={(e) => setQuery(e.target.value)} autoFocus />
+        <input value={query} placeholder={t('sermon.passageHint')} onChange={(e) => setQuery(e.target.value)} autoFocus={focus} />
       </label>
       <label>
         <span>{t('sermon.edition')}</span>

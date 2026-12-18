@@ -45,13 +45,61 @@ const ONLY = opt('only', '');
 const SHOTS = opt('shots', '');
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
+/**
+ * Where the run is before and between its cases. A run that dies outside a case (no browser, no
+ * server, a page that never loads) says so in one `e2e:dnd:` line, which the public CI log keeps
+ * (`publicLines` in scripts/release-tests.mjs): the stage, the error type and a known cause, never
+ * the message itself (it may quote the page).
+ */
+let stage = 'import playwright';
+
+/** Known causes of a startup failure, by their message (the message itself is never printed). */
+const CAUSES = [
+  [/Executable doesn't exist|playwright install/i, 'browser not installed'],
+  [/missing dependencies|missing libraries|shared libraries/i, 'system libraries missing'],
+  [/EMFILE|too many open files/i, 'too many open files'],
+  [/EADDRINUSE|address already in use/i, 'port in use'],
+  [/ECONNREFUSED|ERR_CONNECTION_REFUSED|Could not connect/i, 'server not reachable'],
+  [/Timeout \d+ms exceeded/i, 'timeout'],
+  [/has been closed|disconnected|crash/i, 'browser closed or crashed'],
+  [/Cannot find (module|package)/i, 'module missing'],
+];
+
+/** Error type, Playwright call, system error code and known cause of `e` (no message text). */
+function cause(e) {
+  const msg = String(e?.message ?? e ?? '');
+  const parts = [e?.name ?? typeof e];
+  const call = /^([a-z][a-zA-Z]*\.[a-zA-Z]+):/.exec(msg)?.[1];
+  if (call) parts.push(`in ${call}`);
+  if (typeof e?.code === 'string' && /^[A-Z_]+$/.test(e.code)) parts.push(e.code);
+  const known = CAUSES.find(([re]) => re.test(msg))?.[1];
+  if (known) parts.push(`(${known})`);
+  return parts.join(' ');
+}
+
+const stopped = (e) => {
+  console.log(`e2e:dnd: stopped at ${stage}: ${cause(e)}`);
+  if (process.env.E2E_VERBOSE) console.error(e);
+};
+// An error outside the awaited chain (a server or browser event) ends the run with the same line.
+process.on('uncaughtException', (e) => {
+  stopped(e);
+  process.exit(1);
+});
+process.on('unhandledRejection', (e) => {
+  stopped(e);
+  process.exit(1);
+});
+
 let playwright;
 try {
   playwright = await import('playwright');
-} catch {
+} catch (e) {
+  stopped(e);
   console.error('e2e:dnd: Playwright is missing (npm ci; npx playwright install webkit chromium)');
   process.exit(2);
 }
+stage = 'import vite';
 const { createServer } = await import('vite');
 
 const freePort = () =>
@@ -229,6 +277,20 @@ const runUndo = (page, which, i) =>
   );
 
 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * The layout once `done(layout)` holds, or as it is after `ms`: a slow engine (WebKit on a Windows
+ * runner) applies an HTML5 drop a little after the release the drag waited for.
+ */
+async function settled(page, done, ms = 3000) {
+  const end = Date.now() + ms;
+  let got = await layout(page);
+  while (!(await done(got)) && Date.now() < end) {
+    await page.waitForTimeout(100);
+    got = await layout(page);
+  }
+  return got;
+}
 let lastPage = null;
 async function expectLayout(got, want, what) {
   if (eq(got, want)) return;
@@ -366,11 +428,15 @@ const CASES = {
     if (strategy !== 'html5') return 'HTML5 only';
     await tab(page, 'Bibel').click();
     const head = page.locator('.rd-rail .cx-head');
-    await head.waitFor({ timeout: 5000 });
+    const grip = head.locator('.cx-grip');
+    await grip.waitFor({ timeout: 5000 });
+    // The rail lays out after the reader's tab became active: drag from where it finally stands.
+    await page.waitForTimeout(200);
     const lex = await box(tab(page, 'Lexikon'));
-    await drag(page, centre(await box(head.locator('.cx-grip'))), { x: lex.x + lex.width - 2, y: lex.y + lex.height / 2 });
-    const got = await layout(page);
-    if (!eq(got[1], ['Streitstellen', 'Lexikon', 'Kontext'])) throw new Error(`expected Kontext after Lexikon: ${JSON.stringify(got)}`);
+    await drag(page, centre(await box(grip)), { x: lex.x + lex.width - 2, y: lex.y + lex.height / 2 });
+    const want = ['Streitstellen', 'Lexikon', 'Kontext'];
+    const got = await settled(page, async (l) => eq(l[1], want) && (await page.locator('.rd-rail').count()) === 0);
+    if (!eq(got[1], want)) throw new Error(`expected Kontext after Lexikon: ${JSON.stringify(got)}`);
     if ((await page.locator('.rd-rail').count()) !== 0) throw new Error('the rail is still open beside the reader');
     await page.evaluate(async () => {
       const { useRail } = await import('/src/panels/context/railStore.ts');
@@ -379,25 +445,41 @@ const CASES = {
   },
 };
 
-const server = await createServer({
-  root: ROOT,
-  configFile: join(ROOT, 'vite.config.ts'),
-  server: { port: await freePort(), strictPort: true },
-  logLevel: 'silent',
-});
-await server.listen();
-const base = server.resolvedUrls.local[0];
+stage = 'vite server';
+// On 127.0.0.1, not `localhost` (which may resolve to ::1 for the server and 127.0.0.1 for a
+// browser, or the other way round), and without a file watcher: the run edits no file, and
+// watching the whole checkout can exhaust the small file-descriptor limit of a macOS runner.
+const HOST = '127.0.0.1';
+const PORT = await freePort();
+let server;
+try {
+  server = await createServer({
+    root: ROOT,
+    configFile: join(ROOT, 'vite.config.ts'),
+    server: { host: HOST, port: PORT, strictPort: true, watch: null },
+    logLevel: 'silent',
+  });
+  await server.listen();
+} catch (e) {
+  stopped(e);
+  process.exit(1);
+}
+const base = `http://${HOST}:${PORT}/`;
 
 let failed = 0;
 let passed = 0;
 let skipped = 0;
 const t0 = Date.now();
+let fatal = false;
 try {
   for (const name of [...new Set(PAIRS.map(([b]) => b))]) {
+    stage = `${name} launch`;
     const browser = await playwright[name].launch();
+    stage = `${name} first page load`;
     const layout = await buildLayout(browser, base);
     for (const platform of PAIRS.filter(([b]) => b === name).map(([, p]) => p)) {
       const strategy = platform === 'windows' ? 'pointer' : 'html5';
+      stage = `${name}/${strategy} page load`;
       const context = await browser.newContext({ viewport: VIEWPORT });
       await context.addInitScript(tauriMock, layout);
       await context.addInitScript(() => localStorage.setItem('sozzini.contextRail', JSON.stringify({ state: { open: true }, version: 0 })));
@@ -407,6 +489,7 @@ try {
       await page.goto(`${base}?platform=${platform}&lang=de`, { timeout: LOAD_TIMEOUT });
       await waitForDock(page);
       page.setDefaultTimeout(6000);
+      stage = `${name}/${strategy} cases`;
       for (const [title, run] of Object.entries(CASES)) {
         if (ONLY && !title.includes(ONLY)) continue;
         const label = `${name}/${strategy}: ${title}`;
@@ -435,8 +518,12 @@ try {
     }
     await browser.close();
   }
+} catch (e) {
+  // Outside a case: the run cannot go on (cases catch their own errors).
+  fatal = true;
+  stopped(e);
 } finally {
-  await server.close();
+  await server.close().catch(() => undefined);
 }
-console.log(`e2e:dnd: ${passed} passed, ${failed} failed, ${skipped} skipped (${Math.round((Date.now() - t0) / 1000)}s)`);
-process.exit(failed ? 1 : 0);
+if (!fatal) console.log(`e2e:dnd: ${passed} passed, ${failed} failed, ${skipped} skipped (${Math.round((Date.now() - t0) / 1000)}s)`);
+process.exit(failed || fatal ? 1 : 0);

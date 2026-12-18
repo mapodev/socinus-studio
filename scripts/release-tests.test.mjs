@@ -17,6 +17,7 @@ describe('release tests: public log lines of a failed step', () => {
       'FAIL  webkit/html5: tab onto a group area splits it',
       '      page.reload: Timeout 6000ms exceeded.',
       'Error in 2nd command line argument: no such module: fts5',
+      'e2e:dnd: stopped at webkit launch: Error in browserType.launch (browser not installed)',
       'release-tests: done',
     ].join('\n');
     expect(publicLines(text)).toEqual([
@@ -27,6 +28,7 @@ describe('release tests: public log lines of a failed step', () => {
       'AssertionError: (message withheld in CI logs)',
       'FAIL  webkit/html5: tab onto a group area splits it',
       'Error in 2nd command line argument: (message withheld in CI logs)',
+      'e2e:dnd: stopped at webkit launch: Error in browserType.launch (browser not installed)',
       'release-tests: done',
     ]);
   });

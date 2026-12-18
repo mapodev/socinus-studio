@@ -935,7 +935,14 @@ fn a_module_that_failed_to_open_is_tried_again() {
     assert!(sections(&store, &m).unwrap_err().to_string().contains("[module:corrupt]"));
     rw.execute("UPDATE meta SET value = ?1 WHERE key = 'format_version'", [super::schema::FORMAT_VERSION]).unwrap();
     assert!(sections(&store, &m).is_err(), "the failure is answered from memory for a moment");
-    std::thread::sleep(super::REOPEN_AFTER + std::time::Duration::from_millis(30));
+    // The pause passes on the failure's clock, not the test's: a slow runner may take longer than
+    // any short pause between two calls (the Windows runner did), so no sleep decides the outcome.
+    {
+        let loaded = store.loaded.read().get(&m.id).cloned().unwrap();
+        let mut slot = loaded.slot.lock();
+        let (at, _) = slot.failed.as_mut().expect("the failure is remembered");
+        *at = at.checked_sub(super::REOPEN_AFTER).expect("an instant before the pause");
+    }
     assert_eq!(sections(&store, &m).unwrap(), 1, "opened again after the pause");
 }
 

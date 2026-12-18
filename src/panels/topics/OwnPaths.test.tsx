@@ -134,13 +134,14 @@ describe('topics panel: own paths', () => {
     useSettings.setState({ uiLang: 'en' });
     render(createElement(Harness, { initial: { own: 1, step: 0 } }));
     await screen.findByText(tr('en', 'topics.walk.progress', { n: 1, total: 3 }));
-    expect(screen.getByText('Gott liebt die Welt.')).toBeTruthy();
-    expect(screen.getByText('Was heißt das für dich?')).toBeTruthy();
-    expect(screen.getByText(tr('en', 'topics.own.question'))).toBeTruthy();
-    expect(useLinks.getState().passage.A).toEqual(readingPassage([43_003_016, 43_003_016]));
+    expect(await screen.findByText('Gott liebt die Welt.')).toBeTruthy();
+    expect(await screen.findByText('Was heißt das für dich?')).toBeTruthy();
+    expect(await screen.findByText(tr('en', 'topics.own.question'))).toBeTruthy();
+    // The reader follows the station in an effect after the render: wait for it on a slow runner.
+    await waitFor(() => expect(useLinks.getState().passage.A).toEqual(readingPassage([43_003_016, 43_003_016])));
     fireEvent.click(screen.getByRole('button', { name: tr('en', 'topics.walk.next') }));
     await screen.findByText(tr('en', 'topics.walk.progress', { n: 2, total: 3 }));
-    expect(useLinks.getState().passage.A).toEqual(readingPassage([45_008_028, 45_008_028]));
+    await waitFor(() => expect(useLinks.getState().passage.A).toEqual(readingPassage([45_008_028, 45_008_028])));
   });
 
   it('duplicates a curated path to edit, with its work passages', async () => {

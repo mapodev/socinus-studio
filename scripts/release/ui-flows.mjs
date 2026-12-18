@@ -113,6 +113,12 @@ async function finish() {
     const what = r.status === 'skip' ? r.why : `${r.checks} checks${r.failed.length ? `, failed: ${r.failed.join('; ')}` : ''}`;
     console.log(`ui-flows:   ${tag}  ${`${r.area} › ${r.flow}`.padEnd(52)} ${what}`);
   }
+  // The public CI log keeps only the last lines, each cut at 200 characters: name every failed
+  // check on a line of its own, after the table, so none is cut off.
+  for (const r of results.filter((x) => x.status === 'fail')) {
+    console.log(`ui-flows: FAIL ${r.area} › ${r.flow}`.slice(0, 190));
+    for (const c of r.failed) console.log(`ui-flows:   ✗ ${c}`.slice(0, 190));
+  }
   // The public CI log keeps only the last lines and no details: name what the error checks saw
   // (target and command or error type, never a message) where it is kept.
   if (errorKinds.size) {

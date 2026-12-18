@@ -119,7 +119,9 @@ export default {
               await waitFor(() => phase() === 'verse' || phase() === 'question', 5000, 'moved on');
               const after = phase();
               click(el().querySelector('.quiz-scores'));
-              const board = el().querySelector('.quiz-scores').getAttribute('aria-pressed');
+              // The pressed state renders after the click event (React flushes in a microtask).
+              const board = await waitFor(() => el().querySelector('.quiz-scores')?.getAttribute('aria-pressed') === 'true', 3000, 'score board')
+                .then(() => 'true').catch(() => el().querySelector('.quiz-scores')?.getAttribute('aria-pressed') ?? null);
               click(el().querySelector('.quiz-close'));
               await waitFor(() => !el().querySelector('.quiz-presenter'), 5000, 'presenter closed');
               return { title, clock1, clock2, scores, after, board };

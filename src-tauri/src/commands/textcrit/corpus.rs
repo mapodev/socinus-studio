@@ -3,11 +3,11 @@
 //! shared by the witness view and the construction finder.
 
 use std::collections::HashMap;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use super::witness::Witness;
 use crate::commands::wordstudy::morph;
-use crate::content::{ContentStore, Db, Result};
+use crate::content::{ContentStore, Db, OpenDataCache, Result};
 
 /// Decoded morphology of one word (Robinson/TAGNT code, main part).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -144,15 +144,12 @@ impl Corpus {
     }
 }
 
-static CORPUS: OnceLock<Arc<Corpus>> = OnceLock::new();
+static CORPUS: OpenDataCache<Corpus> = OpenDataCache::new();
 
-/// The shared corpus, loaded on first use.
+/// The shared corpus, loaded on first use and again once the open data package of a first start is
+/// attached (before that `src_word` has no rows).
 pub fn get(store: &ContentStore) -> Result<Arc<Corpus>> {
-    if let Some(c) = CORPUS.get() {
-        return Ok(c.clone());
-    }
-    let loaded = Arc::new(Corpus::load(store)?);
-    Ok(CORPUS.get_or_init(|| loaded).clone())
+    CORPUS.get_or_load(store, || Corpus::load(store))
 }
 
 #[cfg(test)]
