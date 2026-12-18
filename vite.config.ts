@@ -13,6 +13,10 @@ if (QA_BUILD && process.env.TAURI_ENV_DEBUG !== 'true') {
   throw new Error('SOZZINI_QA_BUILD=1 is for debug builds only (the test bridge must not ship in a release)');
 }
 
+/** SOZZINI_TIMING_SCALE read as `parseScale` (src/testing/budget.ts) does: a finite number ≥ 1, else 1. */
+const scaleRaw = Number(process.env.SOZZINI_TIMING_SCALE?.trim() || NaN);
+const TIMING_SCALE = Number.isFinite(scaleRaw) && scaleRaw >= 1 ? scaleRaw : 1;
+
 export default defineConfig(({ mode }) => ({
   plugins: [react()],
   define: { __SOZZINI_QA__: JSON.stringify(QA_BUILD) },
@@ -45,5 +49,11 @@ export default defineConfig(({ mode }) => ({
     // Node 25 enables its own Web Storage by default; without `--localstorage-file` its global
     // `localStorage` has no methods and shadows the happy-dom storage the tests use.
     execArgv: ['--no-experimental-webstorage'],
+    // The default limits scale with SOZZINI_TIMING_SCALE (4 in the release test runs) like every
+    // other timing limit: vitest takes 3–4× as long on the macOS x86_64 runner, where single tests
+    // outlast the 5 s default. The waits of Testing Library scale in src/testing/setup.ts.
+    testTimeout: 5000 * TIMING_SCALE,
+    hookTimeout: 10000 * TIMING_SCALE,
+    setupFiles: ['src/testing/setup.ts'],
   },
 }));
