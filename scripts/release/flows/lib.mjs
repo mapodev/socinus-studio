@@ -142,6 +142,30 @@ export function errorSignature(line) {
   return word ? `${level} ${target} ${word}` : `${level} ${target}`;
 }
 
+/**
+ * Why a check failed, for the public CI log (`ui-flows:     why: …` under its ✗ line): facts
+ * that hold no app text — booleans, numbers, null, and single words such as an error name
+ * (`NotAllowedError`), a tag name or which code path was taken. Anything else (a string with a
+ * space, punctuation or more than 32 characters, an object) is withheld as `?`; arrays keep their
+ * first 8 facts. Keys are identifiers. `null` when there are no facts.
+ */
+export function publicFacts(facts) {
+  if (!facts || typeof facts !== 'object' || Array.isArray(facts)) return null;
+  const one = (v) => {
+    if (v === null || v === undefined) return 'null';
+    if (typeof v === 'boolean') return String(v);
+    if (typeof v === 'number') return Number.isFinite(v) ? String(Math.round(v * 100) / 100) : 'NaN';
+    if (typeof v === 'string' && /^[A-Za-z][\w.:#-]{0,31}$/.test(v)) return v;
+    return '?';
+  };
+  const parts = [];
+  for (const [k, v] of Object.entries(facts)) {
+    if (!/^[A-Za-z]\w{0,23}$/.test(k)) continue;
+    parts.push(`${k}=${Array.isArray(v) ? `[${v.slice(0, 8).map(one).join(',')}]` : one(v)}`);
+  }
+  return parts.length ? parts.join(' ') : null;
+}
+
 /** Where a debug build keeps its data and logs under the given home folder. */
 export function appDirs(home) {
   if (process.platform === 'darwin') {

@@ -15,7 +15,8 @@
  *
  * The flows live in scripts/release/flows/<area>.mjs (order: flows/index.mjs). Each file exports
  * { area, covers: { panels, mcp }, shallow, flows: [{ name, platforms?, steps: [{ name, run }] }] }.
- * A step calls `ctx.check(name, ok, detail)`; a step that throws fails its flow and skips the rest
+ * A step calls `ctx.check(name, ok, detail, why)`: `why` (optional) holds facts without app text
+ * (lib.mjs publicFacts) that the public CI log prints under a failed check. A step that throws fails its flow and skips the rest
  * of that flow. The summary lists every flow as PASS, FAIL or SKIP (platform). The gate
  * scripts/release/flows/coverage.test.mjs (stage source) checks that every panel and MCP tool is
  * covered by a flow.
@@ -23,7 +24,7 @@
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { App, QUIET, errorSignature } from './flows/lib.mjs';
+import { App, QUIET, errorSignature, publicFacts } from './flows/lib.mjs';
 import { FLOW_FILES } from './flows/index.mjs';
 
 const argv = process.argv.slice(2);
@@ -49,14 +50,14 @@ mkdirSync(home, { recursive: true });
 
 const app = new App({ bin, content, home, qa });
 
-/** Results per flow: { area, flow, status: 'pass'|'fail'|'skip', checks, failed: [] }. */
+/** Results per flow: { area, flow, status: 'pass'|'fail'|'skip', checks, failed: [], facts: Map<check, public facts>, why: skip reason }. */
 const results = [];
 let current = null;
 const failures = [];
 /** Signatures of the app-log errors that failed checks (errorSignature), with their count. */
 const errorKinds = new Map();
 
-function check(name, ok, detail) {
+function check(name, ok, detail, why) {
   const full = current ? `${current.area} › ${current.flow} › ${name}` : name;
   const shown = detail === undefined ? '' : typeof detail === 'string' ? detail : JSON.stringify(detail);
   console.log(`ui-flows:   ${name}: ${ok ? 'OK' : 'FAILED'}${!ok && shown && !QUIET ? ` - ${shown}` : ''}`);
@@ -67,6 +68,9 @@ function check(name, ok, detail) {
   if (!ok) {
     failures.push(full);
     if (current) current.failed.push(name);
+    const facts = publicFacts(why);
+    if (current && facts) current.facts.set(name, facts);
+    if (facts) console.log(`ui-flows:     why: ${facts}`.slice(0, 190));
     if (Array.isArray(detail)) for (const e of detail) if (typeof e === 'string' && errorSignature(e)) errorKinds.set(errorSignature(e), (errorKinds.get(errorSignature(e)) ?? 0) + 1);
   }
   return ok;
@@ -117,7 +121,11 @@ async function finish() {
   // check on a line of its own, after the table, so none is cut off.
   for (const r of results.filter((x) => x.status === 'fail')) {
     console.log(`ui-flows: FAIL ${r.area} › ${r.flow}`.slice(0, 190));
-    for (const c of r.failed) console.log(`ui-flows:   ✗ ${c}`.slice(0, 190));
+    for (const c of r.failed) {
+      console.log(`ui-flows:   ✗ ${c}`.slice(0, 190));
+      // Facts without app text (ctx.check's `why`): what the failed check saw.
+      if (r.facts.has(c)) console.log(`ui-flows:     why: ${r.facts.get(c)}`.slice(0, 190));
+    }
   }
   // The public CI log keeps only the last lines and no details: name what the error checks saw
   // (target and command or error type, never a message) where it is kept.
@@ -148,7 +156,7 @@ if (!started) await finish();
 for (const file of files) {
   if (only && !only.includes(file.area)) continue;
   for (const flow of file.flows) {
-    const r = { area: file.area, flow: flow.name, status: 'pass', checks: 0, failed: [], why: '' };
+    const r = { area: file.area, flow: flow.name, status: 'pass', checks: 0, failed: [], facts: new Map(), why: '' };
     results.push(r);
     if (flow.platforms && !flow.platforms.includes(process.platform)) {
       r.status = 'skip';
