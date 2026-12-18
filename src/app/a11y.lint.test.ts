@@ -14,6 +14,7 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseAst } from 'rolldown/parseAst';
 import { describe, expect, it } from 'vitest';
+import { timingScale } from '../testing/budget';
 
 const SRC = fileURLToPath(new URL('..', import.meta.url));
 
@@ -96,7 +97,11 @@ function hasText(nodes: Node[]): boolean {
 /** Lucide icon components imported in the file being checked. */
 let ICONS = new Set<string>();
 
-function walk(node: unknown, visit: (n: Node, parents: Node[]) => void, parents: Node[] = []): void {
+/**
+ * Visits every node with its ancestors. `parents` is one stack for the whole walk (valid only during
+ * the `visit` call): a copy per node made the walk over all files ten times slower.
+ */
+function walk(node: unknown, visit: (n: Node, parents: readonly Node[]) => void, parents: Node[] = []): void {
   if (Array.isArray(node)) {
     for (const n of node) walk(n, visit, parents);
     return;
@@ -104,8 +109,9 @@ function walk(node: unknown, visit: (n: Node, parents: Node[]) => void, parents:
   if (!node || typeof node !== 'object' || typeof (node as Node).type !== 'string') return;
   const n = node as Node;
   visit(n, parents);
-  const next = [...parents, n];
-  for (const [k, v] of Object.entries(n)) if (k !== 'type' && v && typeof v === 'object') walk(v, visit, next);
+  parents.push(n);
+  for (const [k, v] of Object.entries(n)) if (k !== 'type' && v && typeof v === 'object') walk(v, visit, parents);
+  parents.pop();
 }
 
 function lint(text: string, rel: string): string[] {
@@ -174,7 +180,9 @@ describe('a11y lint (JSX)', () => {
     expect(files.length).toBeGreaterThan(50);
   });
 
-  it('finds no violations', () => {
+  // Parses and walks every TSX file: about 4 ms a file alone on a desktop, several times that on the
+  // slowest runner under the parallel run; the time limit grows with the files (× the timing scale).
+  it('finds no violations', { timeout: Math.max(5_000, files.length * 50) * timingScale() }, () => {
     expect(files.flatMap((p) => lint(readFileSync(p, 'utf8'), relative(SRC, p)))).toEqual([]);
   });
 

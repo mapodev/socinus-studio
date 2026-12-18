@@ -6,6 +6,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSettings } from '../../app/store';
+import { timingScale } from '../../testing/budget';
 import type { PanelProps } from '../registry';
 
 const h = vi.hoisted(() => ({ render: vi.fn(), pick: vi.fn(), save: vi.fn() }));
@@ -40,12 +41,12 @@ describe('PdfPanel', () => {
     render(<PdfPanel {...props()} />);
     const saveButton = (await screen.findByRole('button', { name: /Save as PDF/ })) as HTMLButtonElement;
     await waitFor(() => expect(saveButton.disabled).toBe(false));
-    await waitFor(() => expect(h.render).toHaveBeenCalledTimes(1), { timeout: 2000 });
+    await waitFor(() => expect(h.render).toHaveBeenCalledTimes(1), { timeout: 2000 * timingScale() });
     fireEvent.click(saveButton);
     await waitFor(() => expect(h.save).toHaveBeenCalledTimes(1));
     // An edit typesets a new preview, which finishes while the save still runs.
     fireEvent.click(screen.getByLabelText('Table of contents'));
-    await waitFor(() => expect(h.render.mock.calls.length).toBeGreaterThanOrEqual(2), { timeout: 2000 });
+    await waitFor(() => expect(h.render.mock.calls.length).toBeGreaterThanOrEqual(2), { timeout: 2000 * timingScale() });
     await act(async () => new Promise((r) => setTimeout(r, 0)));
     expect(saveButton.disabled).toBe(true);
     expect((screen.getByRole('button', { name: /Print/ }) as HTMLButtonElement).disabled).toBe(true);

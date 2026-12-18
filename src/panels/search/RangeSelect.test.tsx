@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { timingScale } from '../../testing/budget';
 
 const h = vi.hoisted(() => ({
   ranges: [{ id: 1, name: 'Paulus', spec: 'Röm', spans: [[45_000_000, 45_999_999]] }] as unknown[],
@@ -41,7 +42,7 @@ describe('range manager', () => {
     render(<RangeSelect value="" onChange={() => undefined} />);
     const select = screen.getByRole('combobox');
     fireEvent.change(select, { target: { value: '__manage' } });
-    fireEvent.change(await screen.findByLabelText('Name', {}, { timeout: 2000 }), { target: { value: 'Test' } });
+    fireEvent.change(await screen.findByLabelText('Name', {}, { timeout: 2000 * timingScale() }), { target: { value: 'Test' } });
     const spec = screen.getByLabelText(/^(Stellen|Passages)$/);
     fireEvent.change(spec, { target: { value: 'Röm; Xyzbuch 4' } });
     expect((screen.getByText(/^(Speichern|Save)$/).closest('button') as HTMLButtonElement).disabled).toBe(true);

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useLinks, useSettings } from '../../app/store';
 import type { ChapterRef, Coverage, CoverageQuery, PlanDayChapters } from '../../ipc/api';
 import type { PanelProps } from '../registry';
+import { timingScale } from '../../testing/budget';
 
 const calls: { fn: string; args: unknown[] }[] = [];
 let coverage: Coverage;
@@ -81,7 +82,10 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe('reading progress panel', () => {
+// Every test renders the whole grid (1,189 chapter cells) several times: about 1 s alone on a desktop,
+// over 5 s measured in the parallel full run beside a build; the limit leaves room for the slowest
+// runner (× the timing scale, the load-tolerant 4 in the release runs).
+describe('reading progress panel', { timeout: 10_000 * timingScale() }, () => {
   it.each([
     ['de', 'Lesefortschritt', '1 von 929 Kapiteln gelesen (0 %)', 'Serie: 2 Tage in Folge', 'Johannes 3: 1× gelesen'],
     ['en', 'Reading Progress', '1 of 929 chapters read (0 %)', 'Streak: 2 days in a row', 'John 3: read 1×'],
