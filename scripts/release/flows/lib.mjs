@@ -73,6 +73,36 @@ export const PAGE_HELPERS = `
       el.click();
     };
     /**
+     * Enters a field as a click into it does: focus(), and where the web view sends no focus
+     * events (a window without focus — WebView2 and WebKit then only move document.activeElement)
+     * the focusin and focus a real focus change would send.
+     */
+    const enter = (el) => {
+      if (!el) throw new Error('nothing to enter');
+      let sent = false;
+      const seen = () => { sent = true; };
+      el.addEventListener('focusin', seen);
+      el.focus();
+      el.removeEventListener('focusin', seen);
+      if (!sent) {
+        el.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: null }));
+        el.dispatchEvent(new FocusEvent('focus', { relatedTarget: null }));
+      }
+      return el;
+    };
+    /** Leaves a field as a click elsewhere does: the counterpart of \`enter\` (focusout, blur). */
+    const leave = (el) => {
+      if (!el) return;
+      let sent = false;
+      const seen = () => { sent = true; };
+      el.addEventListener('focusout', seen);
+      el.blur();
+      el.removeEventListener('focusout', seen);
+      if (sent) return;
+      el.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+      el.dispatchEvent(new FocusEvent('blur', { relatedTarget: null }));
+    };
+    /**
      * Runs an app action as the menu does. The app drops a repeat of the same action within 250 ms
      * (src/app/actions.ts runAction: a native menu accelerator and the keydown both fire), so a
      * second Undo right after the first waits that out instead of being swallowed.

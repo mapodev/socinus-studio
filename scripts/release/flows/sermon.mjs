@@ -32,7 +32,7 @@ const PRE = `
   const items = () => [...(panel()?.querySelectorAll('li.sermon-item') ?? [])];
   const stored = async () => (await invoke('user_get_document', { id: S.doc })).doc;
   const label = (root, name) => root.querySelector('[aria-label="' + name + '"]');
-  const seal = async () => { document.activeElement?.blur?.(); await sleep(1600); };
+  const seal = async () => { if (document.activeElement && document.activeElement !== document.body) leave(document.activeElement); await sleep(1600); };
   const undo = async () => { await seal(); await runAction('edit-undo'); };
   const words = (s) => s.split(/\\s+/u).filter((w) => /[\\p{L}\\p{N}]/u.test(w)).length;
 `;
@@ -209,7 +209,8 @@ export default {
               search.requestSubmit();
               const entry = await waitFor(() => { const e = [...lib.querySelectorAll('li.sermon-lib-entry')]; return e.length === 1 && e[0].dataset.uid === S.uid && e[0]; }, 8000, 'found by tag').catch(() => null);
               out.found = !!entry;
-              items()[0].querySelector('textarea').focus();
+              // "Insert" goes after the line last entered (its focus event), also without window focus.
+              enter(items()[0].querySelector('textarea'));
               const before = items().length;
               click(entry.querySelector('.sermon-lib-actions .sermon-action'));
               await waitFor(() => items().length === before + 1, 5000, 'inserted line');
