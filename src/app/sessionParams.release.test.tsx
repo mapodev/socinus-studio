@@ -20,6 +20,7 @@ import { join, relative } from 'node:path';
 import { act, cleanup, render } from '@testing-library/react';
 import { DockviewReact, type DockviewApi, type SerializedDockview } from 'dockview-react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { timingScale } from '../testing/budget';
 
 // ---------------------------------------------------------------------------------------------
 // 1. Static scan of the call sites
@@ -323,7 +324,7 @@ async function load() {
 beforeAll(async () => {
   modules = await load();
   modules.installMenuActions();
-}, 30_000);
+}, 30_000 * timingScale());
 
 const callsOf = (cmd: string) => ipc.invoke.mock.calls.filter(([c]) => c === cmd).map(([, a]) => a as Record<string, unknown>);
 const oneShotCalls = () => ipc.invoke.mock.calls.filter(([c]) => ONE_SHOT_COMMANDS.includes(c as string)).map(([c]) => c);

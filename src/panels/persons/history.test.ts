@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { PanelProps } from '../registry';
 import { historyItems } from './palette';
 import { MAP, PERSONS, PLACES, TIMELINE, editionFor, lifeEventText, lifeSpan, nameMatch, paragraphs, personById, portraitOf } from './history';
+import { timingScale } from '../../testing/budget';
 
 /** The panel in a UI language (server rendering reads the settings' initial state, set from the OS language). */
 async function renderer(lang: string) {
@@ -75,7 +76,7 @@ describe('persons panel', () => {
         else expect(html).toContain('person-monogram');
       }
     }
-  }, 60_000);
+  }, 60_000 * timingScale());
 
   it('lists all persons, the timeline and the map', async () => {
     const render = await renderer('de');
@@ -86,7 +87,7 @@ describe('persons panel', () => {
     expect((map.match(/class="map-place/g) ?? []).length).toBe(PLACES.length);
     expect(map).toContain('map-place on selected');
     expect(map).toContain(esc(PLACES.find((p) => p.id === 'rakow')!.text.de));
-  }, 60_000);
+  }, 60_000 * timingScale());
 });
 
 describe('one-box results (L13)', () => {

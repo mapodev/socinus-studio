@@ -7,11 +7,12 @@
 import { fileURLToPath } from 'node:url';
 import { ESLint } from 'eslint';
 import { describe, expect, it } from 'vitest';
+import { timingScale } from '../testing/budget';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
 describe('React hooks lint (ESLint)', () => {
-  it('finds no violations', { timeout: 60_000 }, async () => {
+  it('finds no violations', { timeout: 60_000 * timingScale() }, async () => {
     const eslint = new ESLint({ cwd: ROOT, cache: true, cacheLocation: 'node_modules/.cache/eslint/', cacheStrategy: 'content' });
     const results = await eslint.lintFiles(['src']);
     const problems = results.flatMap((r) =>
