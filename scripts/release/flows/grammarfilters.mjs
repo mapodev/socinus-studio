@@ -46,6 +46,15 @@ export default {
       name: 'preset and counts',
       steps: [
         {
+          // The flows compare the reader's marks with the backend's matches over the source words:
+          // both read the open data package, which a first start checks in the background.
+          name: 'the open data package is checked',
+          async run(ctx) {
+            const r = await ctx.page(`await openDataReady(150000); return (await invoke('content_status')).openData;`, 160000);
+            ctx.check('the open data package is available', r === 'available', r);
+          },
+        },
+        {
           name: 'preset and counts',
           async run(ctx) {
             const r = await ctx.page(`
