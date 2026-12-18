@@ -103,7 +103,9 @@ function step(name, cmd, cmdArgs, { cwd = ROOT, env = {}, count, min, scrub = SC
       console.log(`${ok ? 'ok' : 'FAILED'} (${fmt(ms)}${detail ? `, ${detail}` : ''})`);
       if (!ok) {
         const lines = process.env.GITHUB_ACTIONS === 'true' ? publicLines(text) : text.trimEnd().split('\n');
-        const tail = lines.slice(-40).join('\n');
+        // The last lines, and before them every earlier line naming a failure (up to 60).
+        const failing = lines.slice(0, -40).filter((l) => /FAIL|panicked/.test(l)).slice(0, 60);
+        const tail = [...failing, ...lines.slice(-40)].join('\n');
         console.log(`${tail.replace(/^/gm, '    ')}\n    full log: ${log}`);
       }
       done(ok);
