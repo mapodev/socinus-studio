@@ -12,7 +12,7 @@ const { useSettings } = await import('../store');
 const { recordSettingsChange, undoHandler } = await import('../undo');
 const model = await import('./model');
 const { APPEARANCE_DEFAULTS, applyReadingVars, readingVars, sanitizeAppearance } = model;
-const { connectFocusMode, enterFocus, exitFocus, isFocusEscape, useFocusMode, FOCUS_KINDS } = await import('./focusMode');
+const { connectFocusMode, enterFocus, escBlockers, exitFocus, isFocusEscape, useFocusMode, FOCUS_KINDS } = await import('./focusMode');
 const { actionDef } = await import('../actions');
 const { useUi } = await import('../ui');
 
@@ -248,6 +248,21 @@ describe('focus mode', () => {
     await vi.waitFor(() => expect(useFocusMode.getState().active).toBe(false));
     expect(f.state().maxId).toBeNull();
     off();
+  });
+
+  it('names what Esc would close first, one word each', () => {
+    const el = (cls: string[], role: string | null, tag: string, shown = true) => ({
+      classList: cls,
+      getAttribute: (n: string) => (n === 'role' ? role : null),
+      tagName: tag,
+      getClientRects: () => (shown ? [{}] : []) as unknown as DOMRectList,
+      checkVisibility: () => shown,
+    });
+    const doc = { querySelectorAll: () => [el(['xl-dialog'], 'dialog', 'DIV'), el([], 'menu', 'UL'), el([], null, 'SECTION'), el(['rd-verse', 'selected'], null, 'SPAN', false)] };
+    expect(escBlockers(doc as unknown as Document)).toEqual(['xl-dialog', 'menu', 'section']);
+    useUi.setState({ settings: 'reader' });
+    expect(escBlockers({ querySelectorAll: () => [] } as unknown as Document)).toEqual(['settings']);
+    useUi.setState({ settings: null });
   });
 
   it('warns when full screen is refused and stays in focus mode', async () => {
