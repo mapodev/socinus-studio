@@ -831,7 +831,8 @@ jobs:
       - name: Performance budgets (perf gate)
         id: perf
         # Also after a red stage source: one run shows every failure. Reuses the release-profile
-        # test binary of stage source; the scale factor per OS is PERF_SCALES in perf.mjs.
+        # test binary of stage source; the scale factor per OS is PERF_SCALES in perf.mjs. On macOS
+        # Intel the budgets are only reported (REPORT_ONLY in perf.mjs; a failed test still fails).
         if: ${{ !cancelled() && steps.material.outcome == 'success' && steps.content.outcome == 'success' }}
         env:
           SOZZINI_RELEASE_REQUIRE_CONTENT: '1'
