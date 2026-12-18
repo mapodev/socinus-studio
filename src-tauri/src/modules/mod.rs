@@ -216,7 +216,7 @@ const OPEN_MODULE_POOLS: usize = 12;
 
 /// How long a module file that failed to open answers with that error before it is tried again
 /// (a file locked by the indexer for a moment must not stay unreadable for the session).
-const REOPEN_AFTER: std::time::Duration = if cfg!(test) { std::time::Duration::from_millis(50) } else { std::time::Duration::from_secs(10) };
+const REOPEN_AFTER: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// The open read pool of a module, opened lazily and closed again when idle (see [`OPEN_MODULE_POOLS`]).
 #[derive(Default)]
