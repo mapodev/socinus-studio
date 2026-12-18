@@ -85,20 +85,22 @@ export default {
               await waitFor(() => sections().join() === '43:2,43:3,43:4', 15000, 'John 2, 3 and 4').catch(() => null);
               const start = { sections: sections(), titles: [...el.querySelectorAll('.rd-title')].map((t) => t.textContent.trim()), passage: q.passage('A') };
               // Scroll John 4 up to the top of the view: the reading line (a third down) is in it.
-              const four = el.querySelector('[data-cs="43:4"]');
-              const at = () => four.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
+              // John 4 is looked up by its key each time: as the new center chapter it is drawn by the
+              // reader's own chapter view, no longer by the neighbour element it had before.
+              const four = () => el.querySelector('[data-cs="43:4"]');
+              const at = () => { const f = four(); return f ? f.getBoundingClientRect().top - scroll.getBoundingClientRect().top : NaN; };
               scroll.scrollTop += at();
               scroll.dispatchEvent(new Event('scroll'));
               await waitFor(() => q.passage('A').chapter === 4, 10000, 'group A at John 4').catch(() => null);
               await waitFor(() => sections().includes('43:5'), 10000, 'John 5 added').catch(() => null);
               await settle(3000, 300);
-              return { start, after: { sections: sections(), passage: q.passage('A'), offset: Math.round(at()), connected: four.isConnected } };
+              return { start, after: { sections: sections(), passage: q.passage('A'), offset: Math.round(at()) } };
             `, 60000);
             ctx.check('John 2, 3 and 4 are drawn one after another', JSON.stringify(r.start.sections) === JSON.stringify(['43:2', '43:3', '43:4']), r.start);
             ctx.check('every chapter has its own heading', r.start.titles.length === 3 && r.start.titles.every((t) => /^John [234]$/.test(t)), r.start.titles);
             ctx.check('scrolling into John 4 moves link group A to John 4', r.after.passage.book === 43 && r.after.passage.chapter === 4, r.after);
             ctx.check('the window follows: John 5 is added, John 2 dropped (three chapters)', JSON.stringify(r.after.sections) === JSON.stringify(['43:3', '43:4', '43:5']), r.after);
-            ctx.check('John 4 stays where it was on screen', r.after.connected && Math.abs(r.after.offset) <= 4, r.after);
+            ctx.check('John 4 stays where it was on screen', Number.isFinite(r.after.offset) && Math.abs(r.after.offset) <= 4, r.after);
           },
         },
         {
