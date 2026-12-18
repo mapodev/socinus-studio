@@ -53,8 +53,16 @@ if (SHOTS) mkdirSync(SHOTS, { recursive: true });
  */
 let stage = 'import playwright';
 
+/** A page replaced while a script ran in it (navigation, Vite's reload). */
+const NAVIGATED = /Execution context was destroyed|navigat|Frame was detached/i;
+
 /** Known causes of a startup failure, by their message (the message itself is never printed). */
 const CAUSES = [
+  [/e2e: the dock has no panels/, 'dock without panels'],
+  [NAVIGATED, 'page replaced (navigation or reload)'],
+  [/null is not an object|undefined is not an object|Cannot read properties of (null|undefined)/, 'null value in the page'],
+  [/is not a function|is not defined|Can't find variable/i, 'missing function or variable in the page'],
+  [/Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i, 'module import failed in the page'],
   [/Executable doesn't exist|playwright install/i, 'browser not installed'],
   [/missing dependencies|missing libraries|shared libraries/i, 'system libraries missing'],
   [/EMFILE|too many open files/i, 'too many open files'],
@@ -71,6 +79,9 @@ function cause(e) {
   const parts = [e?.name ?? typeof e];
   const call = /^([a-z][a-zA-Z]*\.[a-zA-Z]+):/.exec(msg)?.[1];
   if (call) parts.push(`in ${call}`);
+  // The type of an error thrown in the page (`page.evaluate: TypeError: …`): a name, no text.
+  const inPage = /^[a-z][a-zA-Z]*\.[a-zA-Z]+: ([A-Z][A-Za-z]*Error)\b/.exec(msg)?.[1];
+  if (inPage) parts.push(`(page ${inPage})`);
   if (typeof e?.code === 'string' && /^[A-Z_]+$/.test(e.code)) parts.push(e.code);
   const known = CAUSES.find(([re]) => re.test(msg))?.[1];
   if (known) parts.push(`(${known})`);
@@ -178,10 +189,12 @@ const PANELS = [
 ];
 
 /** Left group: Bibel, Start; right group: Streitstellen, Lexikon (built once, without Tauri). */
-async function buildLayout(browser, base) {
+async function buildLayout(browser, base, name) {
   const page = await browser.newPage({ viewport: VIEWPORT });
   await page.goto(`${base}?lang=de`, { timeout: LOAD_TIMEOUT });
+  stage = `${name} first page dock`;
   await waitForDock(page);
+  stage = `${name} first page layout`;
   const layout = await page.evaluate(async (panels) => {
     const { getDockApi } = await import('/src/app/workspaceApi.ts');
     const api = getDockApi();
@@ -206,15 +219,38 @@ async function buildLayout(browser, base) {
  */
 const LOAD_TIMEOUT = 60_000;
 
-const waitForDock = (page) =>
-  page.waitForFunction(
-    async () => {
-      const { getDockApi } = await import('/src/app/workspaceApi.ts');
-      return (getDockApi()?.panels.length ?? 0) > 0;
-    },
-    undefined,
-    { timeout: LOAD_TIMEOUT },
-  );
+/** In-page message of a dock that got no panels in time (a known cause, see CAUSES). */
+const NO_DOCK = 'e2e: the dock has no panels';
+
+/**
+ * Until the app's dock has its panels. Polled inside the page: `page.waitForFunction` with an
+ * async predicate does not wait at all (it takes the returned promise as a truthy result), so the
+ * next step met a dock the app had not set up yet — WebKit on macOS lost that race every time
+ * (`getDockApi()` still null). A reload by Vite (newly optimised dependencies) replaces the page:
+ * then it waits again in the new one.
+ */
+async function waitForDock(page) {
+  const end = Date.now() + LOAD_TIMEOUT;
+  for (;;) {
+    try {
+      await page.evaluate(
+        async ([left, msg]) => {
+          const { getDockApi } = await import('/src/app/workspaceApi.ts');
+          const until = Date.now() + left;
+          while ((getDockApi()?.panels.length ?? 0) === 0) {
+            if (Date.now() > until) throw new Error(msg);
+            await new Promise((ok) => setTimeout(ok, 50));
+          }
+        },
+        [Math.max(0, end - Date.now()), NO_DOCK],
+      );
+      return;
+    } catch (e) {
+      if (!NAVIGATED.test(String(e?.message ?? '')) || Date.now() > end) throw e;
+      await page.waitForLoadState('load', { timeout: Math.max(1000, end - Date.now()) });
+    }
+  }
+}
 
 /** A fresh start of the window with the test layout. */
 async function setup(page) {
@@ -476,7 +512,7 @@ try {
     stage = `${name} launch`;
     const browser = await playwright[name].launch();
     stage = `${name} first page load`;
-    const layout = await buildLayout(browser, base);
+    const layout = await buildLayout(browser, base, name);
     for (const platform of PAIRS.filter(([b]) => b === name).map(([, p]) => p)) {
       const strategy = platform === 'windows' ? 'pointer' : 'html5';
       stage = `${name}/${strategy} page load`;
@@ -487,6 +523,7 @@ try {
       const errors = [];
       page.on('pageerror', (e) => errors.push(e.message));
       await page.goto(`${base}?platform=${platform}&lang=de`, { timeout: LOAD_TIMEOUT });
+      stage = `${name}/${strategy} page dock`;
       await waitForDock(page);
       page.setDefaultTimeout(6000);
       stage = `${name}/${strategy} cases`;
