@@ -4,12 +4,12 @@
 //! Loaded per testament on first use (NT ≈ 142,000 words, OT ≈ 305,000) and kept for the process.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use crate::commands::search::{index_fold, Fold};
 use crate::commands::textcrit::witness::Witness;
 use crate::commands::wordstudy::morph;
-use crate::content::{ContentStore, Db, Result};
+use crate::content::{ContentStore, Db, OpenDataCache, Result};
 
 /// Morphology dimensions a slot can constrain (same keys as `src/panels/lexicon/morphLabels.ts`).
 pub const DIMS: [&str; 11] = ["pos", "stem", "form", "tense", "voice", "mood", "case", "number", "gender", "person", "state"];
@@ -155,17 +155,14 @@ impl Index {
     }
 }
 
-static NT: OnceLock<Arc<Index>> = OnceLock::new();
-static OT: OnceLock<Arc<Index>> = OnceLock::new();
+static NT: OpenDataCache<Index> = OpenDataCache::new();
+static OT: OpenDataCache<Index> = OpenDataCache::new();
 
-/// The index of one testament (`"NT"` or `"OT"`), loaded on first use.
+/// The index of one testament (`"NT"` or `"OT"`), loaded on first use and again once the open data
+/// package of a first start is attached (before that `src_word` has no rows).
 pub fn get(store: &ContentStore, testament: &str) -> Result<Arc<Index>> {
-    let (cell, t) = if testament == "OT" { (&OT, "OT") } else { (&NT, "NT") };
-    if let Some(i) = cell.get() {
-        return Ok(i.clone());
-    }
-    let loaded = Arc::new(Index::load(store, t)?);
-    Ok(cell.get_or_init(|| loaded).clone())
+    let (cache, t) = if testament == "OT" { (&OT, "OT") } else { (&NT, "NT") };
+    cache.get_or_load(store, || Index::load(store, t))
 }
 
 #[cfg(test)]

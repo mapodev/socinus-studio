@@ -16,7 +16,7 @@ use crate::commands::guide::{is_content_word, outline_in, Outline};
 use crate::commands::library::{find_work, list_works_in, work_toc_in, TocEntry, WorkInfo, REF_MIN_CONFIDENCE};
 use crate::commands::wordstudy::text::{lang_of, LText, Lang, WordText};
 use crate::commands::blocking;
-use crate::content::{ContentError, ContentStore, Db, Result};
+use crate::content::{ContentError, ContentStore, Db, OpenDataCache, Result};
 use crate::AppState;
 
 /// Most-cited verses on a page.
@@ -425,7 +425,8 @@ pub struct BookStat {
 
 /// The packages never change while the program runs: whole-Bible aggregates are computed once.
 static BOOK_STATS: OnceLock<Vec<BookStat>> = OnceLock::new();
-static OT_NT_LINKS: OnceLock<Vec<BookLink>> = OnceLock::new();
+/// Built from `xref` (open data): again once the package of a first start is attached.
+static OT_NT_LINKS: OpenDataCache<Vec<BookLink>> = OpenDataCache::new();
 
 pub fn book_stats_in(store: &ContentStore) -> Result<Vec<BookStat>> {
     if let Some(cached) = BOOK_STATS.get() {
@@ -532,9 +533,10 @@ pub struct BookLink {
 
 /// OT ↔ NT book pairs linked by TSK cross references (both directions summed), most links first.
 pub fn ot_nt_links_in(store: &ContentStore) -> Result<Vec<BookLink>> {
-    if let Some(cached) = OT_NT_LINKS.get() {
-        return Ok(cached.clone());
-    }
+    OT_NT_LINKS.get_or_load(store, || ot_nt_links_uncached(store)).map(|links| links.as_ref().clone())
+}
+
+fn ot_nt_links_uncached(store: &ContentStore) -> Result<Vec<BookLink>> {
     let rows: Vec<(i64, i64, i64)> = store.with(Db::Bible, |c| {
         let mut stmt = c.prepare("SELECT canon_id / 1000000, target_from / 1000000, count(*) FROM xref GROUP BY 1, 2")?;
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
@@ -551,7 +553,6 @@ pub fn ot_nt_links_in(store: &ContentStore) -> Result<Vec<BookLink>> {
     }
     let mut out: Vec<BookLink> = pairs.into_iter().map(|((ot, nt), n)| BookLink { ot, nt, n }).collect();
     out.sort_by(|a, b| b.n.cmp(&a.n).then((a.ot, a.nt).cmp(&(b.ot, b.nt))));
-    let _ = OT_NT_LINKS.set(out.clone());
     Ok(out)
 }
 

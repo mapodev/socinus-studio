@@ -328,6 +328,44 @@ pub enum OpenData {
 
 static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
+/// A value derived from the open data (`src_word`, `xref`, …) and kept for the process. While the
+/// package of a first start is still being checked ([`OpenData::Pending`]) the Bible reads empty
+/// stand-ins; a value built then must not outlive the check. So the value is keyed by the store
+/// ([`ContentStore::generation`]) and by whether the package is attached, and built again when
+/// either changes.
+pub struct OpenDataCache<T> {
+    slot: Mutex<Option<((u64, bool), Arc<T>)>>,
+}
+
+impl<T> OpenDataCache<T> {
+    pub const fn new() -> Self {
+        OpenDataCache { slot: Mutex::new(None) }
+    }
+
+    /// The cached value for the current state of `store`, else `load()` (callers of the same cache
+    /// wait for one load instead of loading in parallel).
+    pub fn get_or_load(&self, store: &ContentStore, load: impl FnOnce() -> Result<T>) -> Result<Arc<T>> {
+        // Read before loading: a package attached during the load leaves the old key, so the next
+        // call loads again with the open data.
+        let key = (store.generation, store.open_data());
+        let mut slot = self.slot.lock();
+        if let Some((k, v)) = slot.as_ref() {
+            if *k == key {
+                return Ok(v.clone());
+            }
+        }
+        let v = Arc::new(load()?);
+        *slot = Some((key, v.clone()));
+        Ok(v)
+    }
+}
+
+impl<T> Default for OpenDataCache<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 const POOL_SIZE: usize = 3;
 /// Page cache of the 2nd and 3rd connection of a content pool (KiB; the first one has 32 MB).
 const OVERFLOW_CACHE_KIB: u32 = 8_000;
@@ -1034,6 +1072,42 @@ mod pool_tests {
             }
         });
         assert_eq!(served.load(std::sync::atomic::Ordering::Relaxed), 16 * 50);
+    }
+}
+
+#[cfg(test)]
+mod open_data_cache_tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+
+    /// A value built while the open data was still being checked (empty stand-ins) is built again
+    /// once the package is attached; then it is kept. Another store has its own value.
+    #[test]
+    fn a_value_from_the_stand_ins_is_built_again_once_the_package_is_attached() {
+        let cache: OpenDataCache<usize> = OpenDataCache::new();
+        let loads = AtomicUsize::new(0);
+        let load = |n: usize| {
+            loads.fetch_add(1, Ordering::SeqCst);
+            Ok(n)
+        };
+        let dir = std::env::temp_dir();
+        let store = ContentStore::from_connections(&dir, vec![], false);
+        assert_eq!(*cache.get_or_load(&store, || load(0)).unwrap(), 0, "pending: the stand-ins have no rows");
+        assert_eq!(*cache.get_or_load(&store, || load(99)).unwrap(), 0, "same state: cached");
+        store.open_data.store(true, Ordering::SeqCst);
+        assert_eq!(*cache.get_or_load(&store, || load(7)).unwrap(), 7, "attached: built again");
+        assert_eq!(*cache.get_or_load(&store, || load(99)).unwrap(), 7);
+        let other = ContentStore::from_connections(&dir, vec![], true);
+        assert_eq!(*cache.get_or_load(&other, || load(3)).unwrap(), 3, "another store");
+        assert_eq!(loads.load(Ordering::SeqCst), 3);
+    }
+
+    #[test]
+    fn a_failed_load_is_not_cached() {
+        let cache: OpenDataCache<usize> = OpenDataCache::new();
+        let store = ContentStore::from_connections(&std::env::temp_dir(), vec![], true);
+        assert!(cache.get_or_load(&store, || Err(ContentError::Other("x".into()))).is_err());
+        assert_eq!(*cache.get_or_load(&store, || Ok(5)).unwrap(), 5);
     }
 }
 
