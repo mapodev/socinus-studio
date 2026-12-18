@@ -168,7 +168,9 @@ export default {
               await sleep(100);
               click(bar.querySelector('.topic-primary'));
               const p = await waitFor(async () => { const x = await full(S.id); return x.stations.length === 3 && x; }, 10000, 'station added');
-              return { ok, last: p.stations[2].range, gone: !el().querySelector('.topic-pending') };
+              // The bar closes once the stored station has come back to the panel (onDone after the IPC).
+              const gone = await waitFor(() => !el()?.querySelector('.topic-pending'), 5000, 'bar closed').then(() => true).catch(() => false);
+              return { ok, last: p.stations[2].range, gone };
             `);
             ctx.check('the action is registered', r.ok, r);
             ctx.check('the reader chapter (Psalm 23) is added as the last station', JSON.stringify(r.last) === JSON.stringify([19023000, 19023999]), r);
