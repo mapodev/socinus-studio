@@ -1308,11 +1308,16 @@ mod tests {
             })
         };
         std::thread::sleep(Duration::from_millis(20));
-        assert!(!timer.schedule(start + Duration::from_millis(100)), "no second writer");
-        assert!(!timer.schedule(start + Duration::from_secs(10)));
+        // The later change goes first, while the 5 s deadline is surely pending: a loaded runner may
+        // oversleep the 20 ms by more than 100 ms, and a short deadline set before it would already
+        // have fired (and been cleared) by then.
+        assert!(!timer.schedule(start + Duration::from_secs(10)), "no second writer");
+        assert_eq!(*timer.due.lock(), Some(start + Duration::from_secs(5)), "a later deadline pushed the write back");
+        let soon = Instant::now() + Duration::from_millis(100);
+        assert!(!timer.schedule(soon), "no second writer");
         let woke = waiter.join().unwrap();
-        assert!(woke.duration_since(start) < Duration::from_secs(2), "the earlier deadline was missed");
-        assert!(woke.duration_since(start) >= Duration::from_millis(100));
+        assert!(woke >= soon);
+        assert!(woke.duration_since(soon) < Duration::from_secs(2), "the earlier deadline was missed");
         assert!(timer.schedule(Instant::now()), "after the write the next change starts a new writer");
     }
 

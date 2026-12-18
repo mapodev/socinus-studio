@@ -63,14 +63,21 @@ const CAUSES = [
   [/Timeout \d+ms exceeded/i, 'timeout'],
   [/has been closed|disconnected|crash/i, 'browser closed or crashed'],
   [/Cannot find (module|package)/i, 'module missing'],
+  [/Execution context was destroyed|because of a navigation/i, 'the page navigated during the call'],
+  [/Importing a module script failed|dynamically imported module/i, 'a module import in the page failed'],
 ];
 
-/** Error type, Playwright call, system error code and known cause of `e` (no message text). */
+/**
+ * Error type, Playwright call, the type of an error thrown by the page script (`page.evaluate:
+ * TypeError: …`), system error code and known cause of `e` (no message text).
+ */
 function cause(e) {
   const msg = String(e?.message ?? e ?? '');
   const parts = [e?.name ?? typeof e];
   const call = /^([a-z][a-zA-Z]*\.[a-zA-Z]+):/.exec(msg)?.[1];
   if (call) parts.push(`in ${call}`);
+  const thrown = /^[a-z][a-zA-Z]*\.[a-zA-Z]+: ([A-Z][a-zA-Z]*Error)\b/.exec(msg)?.[1];
+  if (thrown) parts.push(`(page threw ${thrown})`);
   if (typeof e?.code === 'string' && /^[A-Z_]+$/.test(e.code)) parts.push(e.code);
   const known = CAUSES.find(([re]) => re.test(msg))?.[1];
   if (known) parts.push(`(${known})`);
@@ -78,7 +85,7 @@ function cause(e) {
 }
 
 const stopped = (e) => {
-  console.log(`e2e:dnd: stopped at ${stage}: ${cause(e)}`);
+  console.log(`e2e:dnd: stopped at ${stage}: ${cause(e)}${e?.seen ? `; ${e.seen}` : ''}`);
   if (process.env.E2E_VERBOSE) console.error(e);
 };
 // An error outside the awaited chain (a server or browser event) ends the run with the same line.
@@ -177,26 +184,45 @@ const PANELS = [
   ['lexicon-1', 'lexicon', 'Lexikon', { group: 'A' }],
 ];
 
-/** Left group: Bibel, Start; right group: Streitstellen, Lexikon (built once, without Tauri). */
+/**
+ * Left group: Bibel, Start; right group: Streitstellen, Lexikon (built once, without Tauri). A
+ * failed first load is tried once more on a fresh page (a cold Vite server may still reload the
+ * page); the stop line then also says how often the page loaded and which error types it threw.
+ */
 async function buildLayout(browser, base) {
-  const page = await browser.newPage({ viewport: VIEWPORT });
-  await page.goto(`${base}?lang=de`, { timeout: LOAD_TIMEOUT });
-  await waitForDock(page);
-  const layout = await page.evaluate(async (panels) => {
-    const { getDockApi } = await import('/src/app/workspaceApi.ts');
-    const api = getDockApi();
-    api.clear();
-    const [[a, ac, at, ap], [b, bc, bt, bp], [c, cc, ct, cp], [d, dc, dt, dp]] = panels;
-    api.addPanel({ id: a, component: ac, title: at, params: ap });
-    api.addPanel({ id: b, component: bc, title: bt, params: bp, position: { referencePanel: a, direction: 'within' } });
-    api.addPanel({ id: c, component: cc, title: ct, params: cp, position: { referencePanel: a, direction: 'right' } });
-    api.addPanel({ id: d, component: dc, title: dt, params: dp, position: { referencePanel: c, direction: 'within' } });
-    api.getPanel(c).api.setActive();
-    api.getPanel(a).api.setActive();
-    return api.toJSON();
-  }, PANELS);
-  await page.close();
-  return layout;
+  for (let attempt = 1; ; attempt++) {
+    const page = await browser.newPage({ viewport: VIEWPORT });
+    let loads = 0;
+    const thrown = new Set();
+    page.on('framenavigated', (f) => {
+      if (f === page.mainFrame()) loads += 1;
+    });
+    page.on('pageerror', (e) => thrown.add(e?.name || 'Error'));
+    try {
+      await page.goto(`${base}?lang=de`, { timeout: LOAD_TIMEOUT });
+      await waitForDock(page);
+      const layout = await page.evaluate(async (panels) => {
+        const { getDockApi } = await import('/src/app/workspaceApi.ts');
+        const api = getDockApi();
+        api.clear();
+        const [[a, ac, at, ap], [b, bc, bt, bp], [c, cc, ct, cp], [d, dc, dt, dp]] = panels;
+        api.addPanel({ id: a, component: ac, title: at, params: ap });
+        api.addPanel({ id: b, component: bc, title: bt, params: bp, position: { referencePanel: a, direction: 'within' } });
+        api.addPanel({ id: c, component: cc, title: ct, params: cp, position: { referencePanel: a, direction: 'right' } });
+        api.addPanel({ id: d, component: dc, title: dt, params: dp, position: { referencePanel: c, direction: 'within' } });
+        api.getPanel(c).api.setActive();
+        api.getPanel(a).api.setActive();
+        return api.toJSON();
+      }, PANELS);
+      return layout;
+    } catch (e) {
+      const seen = `${loads} page load(s), page errors: ${[...thrown].join(', ') || 'none'}`;
+      if (attempt >= 2) throw Object.assign(e, { seen });
+      console.log(`e2e:dnd: first page load failed (${cause(e)}; ${seen}), trying once more`);
+    } finally {
+      await page.close().catch(() => undefined);
+    }
+  }
 }
 
 /**
@@ -263,6 +289,27 @@ async function drag(page, from, to, onHold) {
 }
 
 const centre = (b) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
+
+/**
+ * Does the browser's mouse land where Playwright points it? True, or why not. Playwright WebKit
+ * on a Mac with several displays was seen to deliver every mouse event far off the page (scaled
+ * and shifted by the display layout): then every drag case fails for the browser, not the app.
+ */
+async function mouseLands(page) {
+  const at = { x: 150, y: 150 };
+  await page.evaluate(() => {
+    window.__e2eMouse = null;
+    addEventListener('mousemove', (e) => (window.__e2eMouse = [e.clientX, e.clientY]), { capture: true, once: true });
+  });
+  await page.mouse.move(at.x, at.y);
+  const got = await page.waitForFunction(() => window.__e2eMouse, undefined, { timeout: 2000 }).then((h) => h.jsonValue(), () => null);
+  await page.mouse.move(0, 0);
+  if (!got) return `no mouse event reached the page at (${at.x}, ${at.y}): this browser misplaces mouse input here (off the page), so its drag cases cannot pass`;
+  if (Math.abs(got[0] - at.x) > 2 || Math.abs(got[1] - at.y) > 2) {
+    return `the mouse moved to (${at.x}, ${at.y}) arrived at (${Math.round(got[0])}, ${Math.round(got[1])}): this browser misplaces mouse input here, so its drag cases cannot pass`;
+  }
+  return true;
+}
 
 /** Runs the undo / redo handler of an entry the app recorded (what Edit › Undo does with it). */
 const runUndo = (page, which, i) =>
@@ -489,6 +536,8 @@ try {
       await page.goto(`${base}?platform=${platform}&lang=de`, { timeout: LOAD_TIMEOUT });
       await waitForDock(page);
       page.setDefaultTimeout(6000);
+      const lands = await mouseLands(page);
+      if (lands !== true) console.log(`e2e:dnd: ${name}/${strategy}: ${lands}`);
       stage = `${name}/${strategy} cases`;
       for (const [title, run] of Object.entries(CASES)) {
         if (ONLY && !title.includes(ONLY)) continue;

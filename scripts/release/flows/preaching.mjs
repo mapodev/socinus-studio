@@ -20,6 +20,7 @@
  *  - session dialog: title and place saved; both copy buttons put the shown text on the
  *    clipboard; "Save as verse list" makes a list with the passage, and one Undo removes it.
  */
+import { spawnSync } from 'node:child_process';
 
 /** Expected texts per UI language (src/panels/preachinglog/texts.ts, slides/texts.ts). */
 const TEXTS = {
@@ -364,7 +365,11 @@ export default {
               // what the clipboard then holds. WebKit (macOS, Linux) refuses navigator.clipboard
               // writes without a user gesture with NotAllowedError, and the flows click with script
               // events (never synthetic desktop input): there only the handed text is checked; any
-              // other refusal fails.
+              // other refusal fails. On macOS the script's clicks count as a gesture (WKWebView runs
+              // evaluated scripts as user actions), so the writes go through, but reading back in the
+              // page is up to WebKit's paste policy (refused on macOS 26; the macOS 15 runners failed the
+              // read-back): there the flow reads the system clipboard itself after the script.
+              const MAC = ${process.platform === 'darwin'};
               const clip = [];
               const writes = [];
               // Windows hands text back with CRLF line ends.
@@ -379,7 +384,7 @@ export default {
               });
               const areas = () => [...dialog.querySelectorAll('textarea')].map((t) => t.value);
               const [copyChapters, copyText] = dialog.querySelectorAll('.pl-output-head button');
-              const readBack = async (i) => writes[i] === 'ok' ? navigator.clipboard.readText().then(nl, () => null) : null;
+              const readBack = async (i) => !MAC && writes[i] === 'ok' ? navigator.clipboard.readText().then(nl, () => null) : null;
               click(copyChapters);
               await waitFor(() => writes.length >= 1, 5000, 'copied chapters').catch(() => null);
               const readBack1 = await readBack(0);
@@ -393,6 +398,7 @@ export default {
               out.copyChapters = clip[0] === chapters && chapters.length > 0 && taken(0);
               out.copyText = clip[1] === description && description.includes(${JSON.stringify(RENAMED)}) && description.includes(${JSON.stringify(PLACE)}) && taken(1);
               out.readBack = readBack1 == null && readBack2 == null ? 'not readable here' : (readBack1 == null || readBack1 === chapters) && (readBack2 == null || readBack2 === description);
+              out.description = description;
               out.readBackDiffers = out.readBack === false ? [readBack1 === chapters, readBack2 === description, (readBack1 ?? '').length, (readBack2 ?? '').length] : null;
               out.status = dialog.querySelector('.pl-status')?.getAttribute('role') ?? null;
 
@@ -415,6 +421,12 @@ export default {
               await resetLayout();
               return out;
             `, 60000);
+            if (process.platform === 'darwin' && r.writes?.[1] === 'ok') {
+              // The description was copied last: the system clipboard must hold it now.
+              const held = spawnSync('pbpaste', [], { encoding: 'utf8' });
+              r.readBack = held.status === 0 ? held.stdout.replace(/\r\n?/g, '\n') === r.description : 'pbpaste failed';
+              if (r.readBack === false) r.readBackDiffers = ['pbpaste', held.stdout.length, r.description.length];
+            }
             ctx.check('the dialog saves an edited title and place', r.saved === true, r);
             ctx.check('"Copy" of the chapters puts the chapter lines on the clipboard', r.copyChapters === true && r.readBack !== false, r);
             ctx.check('"Copy" of the description puts the description (with title and place) on the clipboard', r.copyText === true && r.readBack !== false, r);

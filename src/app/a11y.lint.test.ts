@@ -14,6 +14,7 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseAst } from 'rolldown/parseAst';
 import { describe, expect, it } from 'vitest';
+import { timingScale } from '../testing/budget';
 
 const SRC = fileURLToPath(new URL('..', import.meta.url));
 
@@ -174,7 +175,8 @@ describe('a11y lint (JSX)', () => {
     expect(files.length).toBeGreaterThan(50);
   });
 
-  it('finds no violations', () => {
+  // Parses every TSX file: on a slow runner (macOS x86_64) that outlasts the default 5 s.
+  it('finds no violations', { timeout: 5000 * timingScale() }, () => {
     expect(files.flatMap((p) => lint(readFileSync(p, 'utf8'), relative(SRC, p)))).toEqual([]);
   });
 
