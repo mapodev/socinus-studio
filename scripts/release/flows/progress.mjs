@@ -81,7 +81,10 @@ export default {
               const reader = q.panels().some((p) => p.kind === 'reader');
               await openPanel();
               click(el().querySelector('.progress-markmode'));
-              const pressed = el().querySelector('.progress-markmode').getAttribute('aria-pressed');
+              // Marking mode renders after the click (React flushes in a microtask); a grid click
+              // before that would still open the chapter instead of marking it.
+              const pressed = await waitFor(() => el().querySelector('.progress-markmode')?.getAttribute('aria-pressed') === 'true', 3000, 'marking mode')
+                .then(() => 'true').catch(() => el().querySelector('.progress-markmode')?.getAttribute('aria-pressed') ?? null);
               click(cell(1, 1));
               const gone = await waitFor(async () => (await count(1, 1)) === 0, 10000, 'unmarked').catch(() => false);
               await undo();

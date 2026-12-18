@@ -143,7 +143,9 @@ export default {
               const speed = () => Number(prompter().querySelector('.prompter-speed').textContent.replace(/[^0-9]/g, ''));
               const slow = speed();
               key(root, 'ArrowDown');
-              out.faster = speed() === slow + 1;
+              // React renders the new speed in a microtask after the key event, not inside dispatchEvent.
+              out.faster = await waitFor(() => speed() === slow + 1, 3000, 'faster').then(() => true).catch(() => false);
+              out.speeds = [slow, speed()];
               const before = stage.scrollTop;
               key(root, ' ');
               await sleep(1500);
