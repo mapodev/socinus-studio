@@ -2,7 +2,8 @@
  * Own cross references and chains (feature A1) in the cross-references panel and the reader.
  *
  *  - link from the panel: "Link to…" in the "Mine" section of John 1:1 opens the dialog; a typed
- *    target (Gen 1:1 in the UI language), a type and a label are stored as one link.
+ *    target (Gen 1:1 in the UI language), a type and a label are stored as one link. What is
+ *    typed right after the dialog opened stays (its first open loads it lazily).
  *  - both ends: at Genesis 1:1 the same link is listed as coming from there, and the reader marks
  *    verse 1 with the own-link marker.
  *  - pick in a reader: with "Pick in a reader" on, the verse link group B moves to (Phil 2:6)
@@ -31,6 +32,13 @@ const PRE = `
   const at = async (c) => (await invoke('crosslink_at', { from: c, to: c })).links;
   const undo = () => appUndo();
   const S = window.__qaXl ?? (window.__qaXl = {});
+  /** The dialog is app-wide (outside the panels): a step closes it also when it fails. */
+  const closeDialog = async () => {
+    const d = dialog();
+    if (!d) return;
+    click(d.querySelector('.xl-head .icon-btn'));
+    await waitFor(() => !dialog(), 3000, 'dialog closed').catch(() => null);
+  };
 `;
 
 export default {
@@ -51,27 +59,51 @@ export default {
               for (const c of [${JOHN_1_1}, ${GEN_1_1}, ${PHIL_2_6}]) for (const l of (await invoke('crosslink_at', { from: c, to: c })).links) await invoke('crosslink_delete', { id: l.id });
               for (const c of await invoke('chain_list')) if (c.title === ${JSON.stringify(CHAIN)}) await invoke('chain_delete', { id: c.id });
               ${PRE}
-              const pid = q.open('crossrefs', { group: 'A' }, { reuse: true });
-              q.activate(pid);
-              const add = await waitFor(() => el()?.querySelector('.xl-mine .xl-add'), 15000, 'Link to… button');
-              click(add);
-              const d = await waitFor(dialog, 5000, 'link dialog');
-              const lang = q.settings().uiLang;
-              setValue(d.querySelector('.xl-to'), lang === 'de' ? '1Mo 1,1' : lang === 'pl' ? 'Rdz 1,1' : 'Gen 1:1');
-              setValue(d.querySelector('.xl-kind'), 'parallel');
-              setValue(d.querySelector('.xl-labelinput'), ${JSON.stringify(LABEL)});
-              await sleep(100);
-              click(d.querySelector('.xl-save'));
-              const stored = await waitFor(async () => (await at(${JOHN_1_1})).find((l) => l.label === ${JSON.stringify(LABEL)}), 10000, 'stored link');
-              S.link = stored.id;
-              const shown = await waitFor(() => el().querySelector('.xl-item[data-xlink="' + stored.id + '"]'), 10000, 'link listed').then(() => true).catch(() => false);
-              // The dialog closes once the save call has answered, which may come after the listing.
-              const closed = await waitFor(() => !dialog(), 5000, 'dialog closed').then(() => true).catch(() => false);
-              return { from: stored.from, to: stored.to, kind: stored.kind, keys: Object.keys(stored).sort(), shown, closed };
+              const out = { stage: 'open' };
+              try {
+                const pid = q.open('crossrefs', { group: 'A' }, { reuse: true });
+                q.activate(pid);
+                const add = await waitFor(() => el()?.querySelector('.xl-mine .xl-add'), 15000, 'Link to… button');
+                click(add);
+                const d = await waitFor(dialog, 5000, 'link dialog');
+                // Type at once, as a user may: the fields must keep it (no reset after mounting).
+                out.stage = 'type';
+                const lang = q.settings().uiLang;
+                const typed = lang === 'de' ? '1Mo 1,1' : lang === 'pl' ? 'Rdz 1,1' : 'Gen 1:1';
+                setValue(d.querySelector('.xl-to'), typed);
+                setValue(d.querySelector('.xl-kind'), 'parallel');
+                setValue(d.querySelector('.xl-labelinput'), ${JSON.stringify(LABEL)});
+                await settle();
+                const now = dialog();
+                out.sameDialog = now === d;
+                out.typedKept = !!now && now.querySelector('.xl-to').value === typed && now.querySelector('.xl-kind').value === 'parallel' && now.querySelector('.xl-labelinput').value === ${JSON.stringify(LABEL)};
+                out.focusInDialog = !!now && now.contains(document.activeElement);
+                out.hasFocus = document.hasFocus();
+                out.stage = 'save';
+                click(now?.querySelector('.xl-save') ?? null);
+                // Stored, or the dialog says why not, or it closed without a link.
+                const find = async () => (await at(${JOHN_1_1})).find((l) => l.label === ${JSON.stringify(LABEL)});
+                const stored = await waitFor(async () => (await find()) || (dialog()?.querySelector('.xl-error') ? 'error' : null), 10000, 'stored link').catch(() => null);
+                out.dialogError = !!dialog()?.querySelector('.xl-error');
+                out.dialogOpen = !!dialog();
+                if (!stored || stored === 'error') return out;
+                out.stage = 'list';
+                S.link = stored.id;
+                Object.assign(out, { from: stored.from, to: stored.to, kind: stored.kind, keys: Object.keys(stored).sort() });
+                out.shown = await waitFor(() => el().querySelector('.xl-item[data-xlink="' + stored.id + '"]'), 10000, 'link listed').then(() => true).catch(() => false);
+                // The dialog closes once the save call has answered, which may come after the listing.
+                out.closed = await waitFor(() => !dialog(), 5000, 'dialog closed').then(() => true).catch(() => false);
+                out.stage = 'done';
+                return out;
+              } finally {
+                if (out.stage !== 'done') await closeDialog();
+              }
             `, 60000);
-            ctx.check('the link John 1:1 → Genesis 1:1 is stored with its type', JSON.stringify(r.from) === JSON.stringify([JOHN_1_1, JOHN_1_1]) && JSON.stringify(r.to) === JSON.stringify([GEN_1_1, GEN_1_1]) && r.kind === 'parallel', r);
-            ctx.check('a link holds references and own text only', JSON.stringify(r.keys) === JSON.stringify(['createdAt', 'from', 'id', 'kind', 'label', 'note', 'to', 'updatedAt']), r);
-            ctx.check('the panel lists it under "Mine" and the dialog closes', r.shown && r.closed, r);
+            const why = { stage: r.stage, sameDialog: r.sameDialog ?? null, typedKept: r.typedKept ?? null, dialogError: r.dialogError ?? null, dialogOpen: r.dialogOpen ?? null, focusInDialog: r.focusInDialog ?? null, hasFocus: r.hasFocus ?? null };
+            ctx.check('what is typed right after "Link to…" opens stays in the dialog', r.typedKept === true, r, why);
+            ctx.check('the link John 1:1 → Genesis 1:1 is stored with its type', JSON.stringify(r.from) === JSON.stringify([JOHN_1_1, JOHN_1_1]) && JSON.stringify(r.to) === JSON.stringify([GEN_1_1, GEN_1_1]) && r.kind === 'parallel', r, why);
+            ctx.check('a link holds references and own text only', JSON.stringify(r.keys) === JSON.stringify(['createdAt', 'from', 'id', 'kind', 'label', 'note', 'to', 'updatedAt']), r, { stage: r.stage, keys: r.keys?.length ?? null });
+            ctx.check('the panel lists it under "Mine" and the dialog closes', r.shown === true && r.closed === true, r, { stage: r.stage, shown: r.shown ?? null, closed: r.closed ?? null });
           },
         },
         {
@@ -96,16 +128,22 @@ export default {
           async run(ctx) {
             const r = await ctx.page(`
               ${PRE}
-              q.activate(panel().id);
-              click(await waitFor(() => el()?.querySelector('.xl-mine .xl-add'), 10000, 'Link to… button'));
-              const d = await waitFor(dialog, 5000, 'link dialog');
-              click(d.querySelector('.xl-pick'));
-              await waitFor(() => d.querySelector('.xl-hint'), 5000, 'picking');
-              q.setPassage('B', { book: 50, chapter: 2, verse: 6 });
-              await waitFor(() => d.querySelector('.xl-to').value !== '', 5000, 'picked target');
-              click(d.querySelector('.xl-save'));
-              const stored = await waitFor(async () => (await at(${GEN_1_1})).find((l) => l.to[0] === ${PHIL_2_6}), 10000, 'picked link');
-              return { from: stored.from, to: stored.to };
+              let done = false;
+              try {
+                q.activate(panel().id);
+                click(await waitFor(() => el()?.querySelector('.xl-mine .xl-add'), 10000, 'Link to… button'));
+                const d = await waitFor(dialog, 5000, 'link dialog');
+                click(d.querySelector('.xl-pick'));
+                await waitFor(() => d.querySelector('.xl-hint'), 5000, 'picking');
+                q.setPassage('B', { book: 50, chapter: 2, verse: 6 });
+                await waitFor(() => d.querySelector('.xl-to').value !== '', 5000, 'picked target');
+                click(d.querySelector('.xl-save'));
+                const stored = await waitFor(async () => (await at(${GEN_1_1})).find((l) => l.to[0] === ${PHIL_2_6}), 10000, 'picked link');
+                done = true;
+                return { from: stored.from, to: stored.to };
+              } finally {
+                if (!done) await closeDialog();
+              }
             `);
             ctx.check('the verse picked in link group B is the target', JSON.stringify(r.from) === JSON.stringify([GEN_1_1, GEN_1_1]) && JSON.stringify(r.to) === JSON.stringify([PHIL_2_6, PHIL_2_6]), r);
           },
