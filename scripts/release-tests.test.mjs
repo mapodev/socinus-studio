@@ -33,6 +33,21 @@ describe('release tests: public log lines of a failed step', () => {
     ]);
   });
 
+  it('names the module a vitest worker still loaded after its test file ended, not the message of other errors', () => {
+    const text = [
+      "EnvironmentTeardownError: Cannot load '/src/app/SettingsDialog.tsx' imported from /home/r/w/src/app/App.tsx after the environment was torn down. This is not a bug in Vitest.",
+      'EnvironmentTeardownError: [vitest-worker]: Closing rpc while "fetch" was pending',
+      'EnvironmentTeardownError: Also hat Gott die Welt geliebt',
+      'This error originated in "src/app/App.test.tsx" test file. It doesn\'t mean the error was thrown inside the file itself, but while it was running.',
+    ].join('\n');
+    expect(publicLines(text)).toEqual([
+      "EnvironmentTeardownError: Cannot load '/src/app/SettingsDialog.tsx' imported from /home/r/w/src/app/App.tsx",
+      'EnvironmentTeardownError: [vitest-worker]: Closing rpc while "fetch" was pending',
+      'EnvironmentTeardownError: (message withheld in CI logs)',
+      'This error originated in "src/app/App.test.tsx" test file',
+    ]);
+  });
+
   it('keeps Windows paths and CRLF line ends readable', () => {
     expect(publicLines("thread 'a::b' panicked at src\\modules\\x.rs:2:3:\r\ntest a::b ... FAILED\r\n")).toEqual([
       "thread 'a::b' panicked at src\\modules\\x.rs:2:3",

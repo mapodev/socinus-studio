@@ -125,7 +125,11 @@ export function publicLines(text) {
     const l = raw.replace(/\r$/, '');
     let m;
     if (/^(smoke[-a-z]*:|old-data[a-z_]*:|check-[a-z]+:|release-tests:|ui-flows:|e2e:dnd:|STARTUP\||==>|ci:|Traceback|  File ")/.test(l)) out.push(l);
+    // vitest teardown: which module still loaded after its test file ended – repo paths only.
+    else if ((m = /^EnvironmentTeardownError: (?:\[vitest-worker\]: Closing rpc while "\w+" was pending|Cannot load '[\w@./\\:~-]+'(?: imported from [\w@./\\:~-]+)?)/.exec(l))) out.push(m[0]);
     else if (/^[A-Za-z_.]*(Error|Exception)\b/.test(l)) out.push(l.replace(/:.*$/, ': (message withheld in CI logs)'));
+    // vitest unhandled errors: `This error originated in "src/x.test.tsx" test file.`
+    else if ((m = /^This error originated in "[\w./\\-]+" test file/.exec(l))) out.push(m[0]);
     // cargo test: `test a::b ... FAILED`, `thread 'a::b' (123) panicked at src/x.rs:1:2:`
     else if ((m = /^test [\w:]+ \.\.\. FAILED$/.exec(l))) out.push(m[0]);
     else if ((m = /^thread '[\w:]+'(?: \(\d+\))? panicked at [\w./\\-]+:\d+:\d+/.exec(l))) out.push(m[0]);
