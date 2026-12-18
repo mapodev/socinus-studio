@@ -65,8 +65,10 @@ export default {
               const stored = await waitFor(async () => (await at(${JOHN_1_1})).find((l) => l.label === ${JSON.stringify(LABEL)}), 10000, 'stored link');
               S.link = stored.id;
               const shown = await waitFor(() => el().querySelector('.xl-item[data-xlink="' + stored.id + '"]'), 10000, 'link listed').then(() => true).catch(() => false);
-              return { from: stored.from, to: stored.to, kind: stored.kind, keys: Object.keys(stored).sort(), shown, closed: !dialog() };
-            `);
+              // The dialog closes once the save call has answered, which may come after the listing.
+              const closed = await waitFor(() => !dialog(), 5000, 'dialog closed').then(() => true).catch(() => false);
+              return { from: stored.from, to: stored.to, kind: stored.kind, keys: Object.keys(stored).sort(), shown, closed };
+            `, 60000);
             ctx.check('the link John 1:1 → Genesis 1:1 is stored with its type', JSON.stringify(r.from) === JSON.stringify([JOHN_1_1, JOHN_1_1]) && JSON.stringify(r.to) === JSON.stringify([GEN_1_1, GEN_1_1]) && r.kind === 'parallel', r);
             ctx.check('a link holds references and own text only', JSON.stringify(r.keys) === JSON.stringify(['createdAt', 'from', 'id', 'kind', 'label', 'note', 'to', 'updatedAt']), r);
             ctx.check('the panel lists it under "Mine" and the dialog closes', r.shown && r.closed, r);
