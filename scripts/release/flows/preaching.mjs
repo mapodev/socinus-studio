@@ -17,9 +17,18 @@
  *    ~35 s (the recorder keeps sessions of at least 30 s; its clock is `Date.now`, bound when the
  *    app starts, so the wait is real) and ended: the log opens with the session dialog; chapters
  *    start at 00:00:00; the quote is logged as "author, work" and its text appears nowhere.
- *  - session dialog: title and place saved; both copy buttons put the shown text on the
- *    clipboard; "Save as verse list" makes a list with the passage, and one Undo removes it.
+ *  - session dialog: title and place saved; each copy button hands exactly the shown text to the
+ *    clipboard and the dialog says "copied"; a clipboard that refuses the write is said as an alert
+ *    and blocks nothing; "Save as verse list" makes a list with the passage, and one Undo removes it.
+ *    The clipboard is a stand-in (the text handed to `navigator.clipboard.writeText` is what the
+ *    button does): WebKit (macOS, Linux) refuses writes from script clicks (no user gesture),
+ *    WebView2 refuses them in a window without focus, and a CI runner has no clipboard to read back.
+ *    The system clipboard is read back only where that is proven: a local run on Windows with the
+ *    window focused (`ROUND_TRIP`).
  */
+
+/** Read the copied text back from the system clipboard: only in a local run on Windows (see above). */
+const ROUND_TRIP = process.platform === 'win32' && process.env.GITHUB_ACTIONS !== 'true';
 
 /** Expected texts per UI language (src/panels/preachinglog/texts.ts, slides/texts.ts). */
 const TEXTS = {
@@ -40,6 +49,9 @@ const TEXTS = {
     delete: 'Löschen',
     open: 'Öffnen',
     present: 'Vortragen',
+    saved: 'Gespeichert.',
+    copied: 'In die Zwischenablage kopiert.',
+    copyFailed: 'Konnte nicht in die Zwischenablage kopieren.',
   },
   en: {
     locale: 'en-GB',
@@ -58,6 +70,9 @@ const TEXTS = {
     delete: 'Delete',
     open: 'Open',
     present: 'Present',
+    saved: 'Saved.',
+    copied: 'Copied to the clipboard.',
+    copyFailed: 'Could not copy to the clipboard.',
   },
 };
 
@@ -360,41 +375,61 @@ export default {
               click(dialog.querySelector('form.pl-row button[type="submit"]'));
               out.saved = await waitFor(async () => { const e = await invoke('preaching_get', { id: S.session }); return e.title === ${JSON.stringify(RENAMED)} && e.place === ${JSON.stringify(PLACE)}; }, 8000, 'saved title and place').then(() => true).catch(() => false);
 
-              // The copy buttons: what they hand to the clipboard and, where the webview takes the write,
-              // what the clipboard then holds. WebKit (macOS, Linux) refuses navigator.clipboard
-              // writes without a user gesture with NotAllowedError, and the flows click with script
-              // events (never synthetic desktop input): there only the handed text is checked; any
-              // other refusal fails.
-              const clip = [];
-              const writes = [];
-              // Windows hands text back with CRLF line ends.
-              const nl = (t) => t.replace(/\\r\\n/g, '\\n');
-              const real = navigator.clipboard.writeText.bind(navigator.clipboard);
-              Object.defineProperty(navigator.clipboard, 'writeText', {
-                configurable: true,
-                value: async (v) => {
-                  clip.push(v);
-                  try { await real(v); writes.push('ok'); } catch (e) { writes.push(e?.name || String(e)); throw e; }
-                },
-              });
-              const areas = () => [...dialog.querySelectorAll('textarea')].map((t) => t.value);
+              // The copy buttons. The save above disables them until the dialog's own call returns,
+              // which can come after the store answered: wait for them, as a user would.
               const [copyChapters, copyText] = dialog.querySelectorAll('.pl-output-head button');
-              const readBack = async (i) => writes[i] === 'ok' ? navigator.clipboard.readText().then(nl, () => null) : null;
-              click(copyChapters);
-              await waitFor(() => writes.length >= 1, 5000, 'copied chapters').catch(() => null);
-              const readBack1 = await readBack(0);
-              click(copyText);
-              await waitFor(() => writes.length >= 2, 5000, 'copied description').catch(() => null);
-              const readBack2 = await readBack(1);
-              delete navigator.clipboard.writeText;
-              const [chapters, description] = areas();
-              const taken = (i) => writes[i] === 'ok' || writes[i] === 'NotAllowedError';
-              out.writes = writes;
-              out.copyChapters = clip[0] === chapters && chapters.length > 0 && taken(0);
-              out.copyText = clip[1] === description && description.includes(${JSON.stringify(RENAMED)}) && description.includes(${JSON.stringify(PLACE)}) && taken(1);
-              out.readBack = readBack1 == null && readBack2 == null ? 'not readable here' : (readBack1 == null || readBack1 === chapters) && (readBack2 == null || readBack2 === description);
-              out.readBackDiffers = out.readBack === false ? [readBack1 === chapters, readBack2 === description, (readBack1 ?? '').length, (readBack2 ?? '').length] : null;
-              out.status = dialog.querySelector('.pl-status')?.getAttribute('role') ?? null;
+              out.ready = await waitFor(() => !copyChapters.disabled && !copyText.disabled, 8000, 'copy buttons enabled').then(() => true).catch(() => false);
+              const [chapters, description] = [...dialog.querySelectorAll('textarea')].map((t) => t.value);
+              const status = () => dialog.querySelector('.pl-status');
+              const said = () => { const st = status(); return st?.textContent === T.copied ? 'copied' : st?.textContent === T.copyFailed ? 'failed' : st ? 'other' : 'none'; };
+              // A stand-in clipboard records what a button hands over; with refuse set it fails like
+              // WebKit without a user gesture (NotAllowedError).
+              const handed = [];
+              let refuse = false;
+              const api = navigator.clipboard;
+              const real = api ? Object.getPrototypeOf(api).writeText : null;
+              let writer = async (v) => {
+                handed.push(v);
+                if (refuse) throw new DOMException('refused by the flow', 'NotAllowedError');
+              };
+              out.clipboardApi = !!api;
+              if (api) Object.defineProperty(api, 'writeText', { configurable: true, value: (v) => writer(v) });
+              else Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (v) => writer(v) } });
+              const press = async (button, text, want) => {
+                const n = handed.length;
+                const disabled = button.disabled;
+                click(button);
+                const calls = await waitFor(() => handed.length > n && handed.length - n, 5000, 'text handed over').catch(() => handed.length - n);
+                const st = await waitFor(() => said() === want && status(), 5000, 'copy said').catch(() => status());
+                return { disabled, calls, same: n < handed.length ? handed[n] === text : null, said: said(), role: st?.getAttribute('role') ?? null };
+              };
+              try {
+                out.chapters = await press(copyChapters, chapters, 'copied');
+                refuse = true;
+                out.refused = await press(copyText, description, 'failed');
+                out.refused.usable = !copyChapters.disabled && !copyText.disabled && [...dialog.querySelectorAll('.pl-actions button')].every((b) => !b.disabled);
+                refuse = false;
+                out.description = await press(copyText, description, 'copied');
+                out.hasFocus = document.hasFocus();
+                // The system clipboard, only where reading it back is proven (ROUND_TRIP) and the
+                // window has the focus the web view asks for.
+                out.roundTrip = 'skipped';
+                if (${JSON.stringify(ROUND_TRIP)} && real && document.hasFocus()) {
+                  const writes = [];
+                  writer = async (v) => {
+                    try { await real.call(api, v); writes.push('ok'); } catch (e) { writes.push(e?.name || 'Error'); throw e; }
+                  };
+                  click(copyChapters);
+                  await waitFor(() => writes.length > 0, 5000, 'system clipboard written').catch(() => null);
+                  const back = writes[0] === 'ok' ? await api.readText().then((t) => t.replace(/\\r\\n/g, '\\n'), () => null) : null;
+                  out.roundTrip = back === chapters ? 'same' : back !== null ? 'differs' : writes[0] === 'ok' ? 'unreadable' : (writes[0] ?? 'noWrite');
+                }
+              } finally {
+                if (api) delete api.writeText;
+                else delete navigator.clipboard;
+              }
+              out.chapterLines = chapters.length > 0;
+              out.titlePlace = description.includes(${JSON.stringify(RENAMED)}) && description.includes(${JSON.stringify(PLACE)});
 
               // Save as verse list, then one undo removes it again.
               const lists = await invoke('user_list_collections');
@@ -416,8 +451,13 @@ export default {
               return out;
             `, 60000);
             ctx.check('the dialog saves an edited title and place', r.saved === true, r);
-            ctx.check('"Copy" of the chapters puts the chapter lines on the clipboard', r.copyChapters === true && r.readBack !== false, r);
-            ctx.check('"Copy" of the description puts the description (with title and place) on the clipboard', r.copyText === true && r.readBack !== false, r);
+            // Facts for the public log: no text, only what the buttons did and what the dialog said.
+            const why = (c) => ({ ready: r.ready, clipboardApi: r.clipboardApi, hasFocus: r.hasFocus, disabled: c?.disabled ?? null, calls: c?.calls ?? null, same: c?.same ?? null, said: c?.said ?? null, role: c?.role ?? null });
+            const copied = (c) => !!c && c.calls === 1 && c.same === true && c.said === 'copied' && c.role === 'status';
+            ctx.check('"Copy" of the chapters puts the chapter lines on the clipboard', r.ready === true && r.chapterLines && copied(r.chapters), r, why(r.chapters));
+            ctx.check('"Copy" of the description puts the description (with title and place) on the clipboard', r.ready === true && r.titlePlace && copied(r.description), r, { ...why(r.description), titlePlace: r.titlePlace });
+            ctx.check('a clipboard that refuses the copy is said as an alert and blocks nothing', r.refused?.calls === 1 && r.refused?.same === true && r.refused?.said === 'failed' && r.refused?.role === 'alert' && r.refused?.usable === true, r, { ...why(r.refused), usable: r.refused?.usable ?? null });
+            if (r.roundTrip !== 'skipped') ctx.check('the copied chapter lines arrive on the system clipboard (local Windows)', r.roundTrip === 'same', r, { roundTrip: r.roundTrip });
             ctx.check('"Save as verse list" makes a list with the session passage', r.list === true && JSON.stringify(r.items) === '[[45008028,45008028]]', r);
             ctx.check('one Undo removes the verse list and keeps the entry', r.undone === true && r.entryKept === true, r);
           },
