@@ -122,6 +122,11 @@ export function changeTouches(change: UserDataChange, ...docIds: (number | null 
   return docIds.some((d) => d != null && change.ids!.includes(d));
 }
 
+/** Whether the change deleted document `id` (a known delete; undo, sync and restore name no ids). */
+export function changeDeletes(change: UserDataChange, id: number | null | undefined): boolean {
+  return id != null && !!change.deleted?.includes(id);
+}
+
 /** Only an edit of the title, body or tags of documents: no document came, went or moved. */
 export function isDocumentEdit(change: UserDataChange): boolean {
   return change.area === 'documents' && change.edit === true;

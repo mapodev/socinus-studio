@@ -65,7 +65,7 @@ export default {
               q.activate(reader);
               document.body.focus();
               await sleep(300);
-              q.run('edit-undo');
+              await runAction('edit-undo');
               const stored = await waitFor(async () => (await invoke('user_highlights_bible', { canonFrom: 43003016, canonTo: 43003016, version: null })).every((x) => x.id !== h.id), 8000, 'undo').then(() => true).catch(() => false);
               const unmarked = await waitFor(() => !marked(), 8000, 'verse without colour').then(() => true).catch(() => false);
               await resetLayout();

@@ -69,7 +69,7 @@ export default {
             `, 60000);
             ctx.check('NT ≥ 50× lists about 300 lemmas, the article first', r.n >= 250 && r.n <= 400 && r.first === 3588 && !r.truncated, r);
             ctx.check('every word occurs at least 50 times, most frequent first', r.allFrequent && r.sorted, r);
-            ctx.check('λόγος comes with lemma, transliteration and gloss', r.logos?.lemma === 'λόγος' && !!r.logos?.translit && !!r.logos?.gloss?.text, r.logos);
+            ctx.check('λόγος comes with lemma, transliteration and gloss', r.logos?.lemma?.normalize('NFC') === 'λόγος'.normalize('NFC') && !!r.logos?.translit && !!r.logos?.gloss?.text, r.logos);
             ctx.check('John 3 as a chapter deck', r.john > 80 && r.john < 400, r.john);
             ctx.check('no field carries passage text', !r.keys.includes('text') && !r.keys.includes('segs'), r.keys);
           },
@@ -95,7 +95,7 @@ export default {
               const c = saved.cards[0];
               const counted = saved.days.filter((d) => d.day === today).reduce((n, d) => n + d.reviews, 0);
               document.activeElement?.blur?.();
-              q.run('edit-undo');
+              await runAction('edit-undo');
               const undone = await waitFor(async () => (await state()).cards.length === 0, 10000, 'undone practice').catch(() => false);
               return { deck: deck.name, spec: deck.spec, lemma, greek: /[\\u0370-\\u03ff\\u1f00-\\u1fff]/.test(lemma), gloss, card: c, today, counted, undone };
             `, 90000);

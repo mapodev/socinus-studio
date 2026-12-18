@@ -25,7 +25,7 @@ const PRE = `
   const panel = () => q.panels().find((x) => x.kind === 'topics');
   const stored = async () => (await invoke('topicpath_list')).find((p) => p.title === ${JSON.stringify(TITLE)}) ?? null;
   const full = async (id) => invoke('topicpath_get', { id });
-  const undo = () => { document.activeElement?.blur?.(); q.run('edit-undo'); };
+  const undo = () => appUndo();
   const S = window.__qaTopic ?? (window.__qaTopic = {});
 `;
 
@@ -136,11 +136,11 @@ export default {
               const before = (await full(S.id)).stations.map((s) => s.id);
               click(el().querySelector('.topic-own-station .topic-station-tools button:nth-child(2)'));
               const after = await waitFor(async () => { const x = (await full(S.id)).stations.map((s) => s.id); return x[0] !== before[0] && x; }, 10000, 'reordered');
-              undo();
+              await undo();
               const undone = await waitFor(async () => { const x = (await full(S.id)).stations.map((s) => s.id); return x[0] === before[0] && x; }, 10000, 'order undone').catch(() => null);
               click(el().querySelector('.topic-own-station .topic-remove-station'));
               const removed = await waitFor(async () => (await full(S.id)).stations.length === 1, 10000, 'removed').catch(() => false);
-              undo();
+              await undo();
               const back = await waitFor(async () => (await full(S.id)).stations.length === 2, 10000, 'removal undone').catch(() => false);
               return { before, after, undone, removed, back };
             `);

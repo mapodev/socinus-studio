@@ -32,7 +32,7 @@ const PRE = `
   const stored = async () => (await invoke('user_get_document', { id: S.doc })).doc;
   const label = (root, name) => root.querySelector('[aria-label="' + name + '"]');
   const seal = async () => { document.activeElement?.blur?.(); await sleep(1600); };
-  const undo = async () => { await seal(); q.run('edit-undo'); };
+  const undo = async () => { await seal(); await runAction('edit-undo'); };
   const words = (s) => s.split(/\\s+/u).filter((w) => /[\\p{L}\\p{N}]/u.test(w)).length;
 `;
 

@@ -72,6 +72,21 @@ export const PAGE_HELPERS = `
       }
       el.click();
     };
+    /**
+     * Runs an app action as the menu does. The app drops a repeat of the same action within 250 ms
+     * (src/app/actions.ts runAction: a native menu accelerator and the keydown both fire), so a
+     * second Undo right after the first waits that out instead of being swallowed.
+     */
+    const runAction = async (id) => {
+      const q = await qa();
+      const last = (window.__qaLastAction ??= {})[id] ?? -1e9;
+      const wait = 300 - (performance.now() - last);
+      if (wait > 0) await sleep(wait);
+      window.__qaLastAction[id] = performance.now();
+      q.run(id);
+    };
+    /** Edit › Undo of the app timeline (no text field keeps the focus). */
+    const appUndo = async () => { document.activeElement?.blur?.(); await runAction('edit-undo'); };
     const mac = navigator.platform.startsWith('Mac');
     /** keydown (+ keyup) on el; mod = the platform's command key (⌘ on macOS, Ctrl elsewhere). */
     const key = (el, k, opts = {}) => {
@@ -107,6 +122,20 @@ export const PAGE_HELPERS = `
       return p.entries.filter((e) => e.target === 'panic' || (e.target.startsWith('ui') && (e.level === 'error' || e.target === 'ui:ipc'))).map((e) => e.level + ' ' + e.target + ': ' + String(e.message).split('\\n')[0].slice(0, 160));
     };
 `;
+
+/**
+ * What an app-log error of `logErrors` ("<level> <target>: <message>") is, without its message
+ * (which may quote user or protected text): level and target, for a failed IPC call the command
+ * (`warn ui:ipc user_get_document`), for a window error the error type (`error ui:onerror
+ * TypeError`). `null` for anything else.
+ */
+export function errorSignature(line) {
+  const m = /^(error|warn|info) ((?:ui[:\w-]*)|panic): ?(.*)$/.exec(line);
+  if (!m) return null;
+  const [, level, target, message] = m;
+  const word = (target === 'ui:ipc' ? /^([a-z][\w:|-]*)/ : /^([A-Z]\w*(?:Error|Exception))\b/).exec(message)?.[1];
+  return word ? `${level} ${target} ${word}` : `${level} ${target}`;
+}
 
 /** Where a debug build keeps its data and logs under the given home folder. */
 export function appDirs(home) {

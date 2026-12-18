@@ -62,7 +62,7 @@ export default {
                 books: info.books.length, ids: info.books.map((b) => b.id).join(','), max: info.maxVerses, wholeNt: info.wholeNt, preface: info.hasPreface,
                 bounded: info.books.every((b) => b.verses > 0 && b.verses <= info.maxVerses), notes: info.hasNotes,
                 textFields: info.books.some((b) => 'text' in b),
-                wholeNt: await refused(req(all)),
+                wholeNtExport: await refused(req(all)),
                 otRefused: await refused(req([1])),
                 twiceRefused: await refused(req([43, 43])),
                 sqlRefused: await refused({ ...req([43]), sql: 'SELECT text FROM verse' }),
@@ -77,7 +77,7 @@ export default {
             ctx.check('the whole NT fits the explicit 8,000-verse bound and the front matter is offered', r.max === 8000 && r.bounded && r.wholeNt === true && r.preface === true, r);
             ctx.check('the book list carries counts, never text', !r.textFields, r);
             ctx.check('the edition has its marginal notes', r.notes === true, r);
-            ctx.check('the whole NT is built in one export, then refused only for the made-up ticket', r.wholeNt.includes('[save-ticket]'), r.wholeNt);
+            ctx.check('the whole NT is built in one export, then refused only for the made-up ticket', r.wholeNtExport.includes('[save-ticket]'), r.wholeNtExport);
             ctx.check('OT books and a book named twice are refused', r.otRefused.includes('[rnt-edition-scope]') && r.twiceRefused.includes('[rnt-edition-scope]'), r);
             ctx.check('unknown request fields (SQL, text) are refused', r.sqlRefused !== 'written' && r.textRefused !== 'written', r);
             ctx.check('a valid John EPUB is built, then refused for the made-up ticket (nothing written)', r.john.includes('[save-ticket]'), r.john);

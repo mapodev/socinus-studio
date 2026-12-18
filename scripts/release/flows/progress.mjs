@@ -24,7 +24,7 @@ const PRE = `
   const cov = async (query = {}) => invoke('reading_coverage', { query: { from: null, to: null, version: null, tzOffsetMin: 0, ...query } });
   const count = async (book, chapter) => ((await cov()).chapters.find((c) => c.book === book && c.chapter === chapter) || { count: 0 }).count;
   const cell = (book, chapter) => el()?.querySelector('[data-book="' + book + '"] [data-chapter="' + chapter + '"]');
-  const undo = () => { document.activeElement?.blur?.(); q.run('edit-undo'); };
+  const undo = () => appUndo();
   const openPanel = async () => {
     q.open('progress', {}, { reuse: true });
     return waitFor(() => el()?.querySelector('.progress-summary') && el(), 15000, 'progress panel');
@@ -84,7 +84,7 @@ export default {
               const pressed = el().querySelector('.progress-markmode').getAttribute('aria-pressed');
               click(cell(1, 1));
               const gone = await waitFor(async () => (await count(1, 1)) === 0, 10000, 'unmarked').catch(() => false);
-              undo();
+              await undo();
               const back = await waitFor(async () => (await count(1, 1)) === 1, 10000, 'undone').catch(() => false);
               click(el().querySelector('.progress-markmode'));
               return { reader, pressed, gone: !!gone, back: !!back };
@@ -149,7 +149,7 @@ export default {
               const stillThere = (await cov()).total;
               click(el().querySelector('.progress-danger'));
               const emptied = await waitFor(async () => (await cov()).total === 0, 10000, 'reset').catch(() => false);
-              undo();
+              await undo();
               const back = await waitFor(async () => (await cov()).total === total, 10000, 'undone').catch(() => false);
               const fails = async (cmd, args) => { try { await invoke(cmd, args); return false; } catch { return true; } };
               const bible = [];

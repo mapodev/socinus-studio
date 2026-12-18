@@ -1,0 +1,40 @@
+// The public CI log of a failed release-test step (scripts/release-tests.mjs, publicLines): which
+// test failed and where, never a message that could quote a protected work.
+import { describe, expect, it } from 'vitest';
+import { publicLines } from './release-tests.mjs';
+
+describe('release tests: public log lines of a failed step', () => {
+  it('names failed cargo, tsc, vitest and e2e tests but drops their messages', () => {
+    const text = [
+      'running 3 tests',
+      'test a::ok ... ok',
+      'test user::undo::tests::journal_is_cheap ... FAILED',
+      "thread 'user::undo::tests::journal_is_cheap' (4711) panicked at src/user/undo/tests.rs:311:5:",
+      'journal adds 7.10 ms: Also hat Gott die Welt geliebt',
+      "src/panels/quiz/QuizPanel.tsx(39,10): error TS2305: Module '\"./Presenter\"' has no exported member 'Presenter'.",
+      '\x1b[31m FAIL \x1b[39m src/app/x.test.ts > suite > keeps the name',
+      'AssertionError: expected "Also hat Gott" to be "x"',
+      'FAIL  webkit/html5: tab onto a group area splits it',
+      '      page.reload: Timeout 6000ms exceeded.',
+      'Error in 2nd command line argument: no such module: fts5',
+      'release-tests: done',
+    ].join('\n');
+    expect(publicLines(text)).toEqual([
+      'test user::undo::tests::journal_is_cheap ... FAILED',
+      "thread 'user::undo::tests::journal_is_cheap' (4711) panicked at src/user/undo/tests.rs:311:5",
+      'src/panels/quiz/QuizPanel.tsx(39,10): error TS2305',
+      'FAIL  src/app/x.test.ts > suite > keeps the name',
+      'AssertionError: (message withheld in CI logs)',
+      'FAIL  webkit/html5: tab onto a group area splits it',
+      'Error in 2nd command line argument: (message withheld in CI logs)',
+      'release-tests: done',
+    ]);
+  });
+
+  it('keeps Windows paths and CRLF line ends readable', () => {
+    expect(publicLines("thread 'a::b' panicked at src\\modules\\x.rs:2:3:\r\ntest a::b ... FAILED\r\n")).toEqual([
+      "thread 'a::b' panicked at src\\modules\\x.rs:2:3",
+      'test a::b ... FAILED',
+    ]);
+  });
+});

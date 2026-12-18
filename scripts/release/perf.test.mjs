@@ -30,12 +30,19 @@ describe('perf gate helpers', () => {
   });
 
   it('has one scale factor per OS of the runners, none below 1', () => {
-    expect(Object.keys(PERF_SCALES).sort()).toEqual(['linux', 'macos', 'windows']);
-    for (const os of Object.keys(PERF_SCALES)) expect(perfScale(os)).toBeGreaterThanOrEqual(1);
+    expect(Object.keys(PERF_SCALES).sort()).toEqual(['linux', 'macos', 'macos-x64', 'windows']);
+    for (const f of Object.values(PERF_SCALES)) expect(f).toBeGreaterThanOrEqual(1);
     // The gate must stay stricter than the normal runs, or it would catch nothing they miss.
     expect(Math.max(...Object.values(PERF_SCALES))).toBeLessThan(LOAD_TOLERANT_SCALE);
     expect(() => perfScale('beos')).toThrow();
     expect([osKey('win32'), osKey('darwin'), osKey('linux')]).toEqual(['windows', 'macos', 'linux']);
+  });
+
+  it('gives the Intel Mac runners the Windows factor, the M-series ones the macOS one', () => {
+    expect(perfScale('macos', 'x64')).toBe(PERF_SCALES.windows);
+    expect(perfScale('macos', 'arm64')).toBe(PERF_SCALES.macos);
+    expect([perfScale('linux', 'x64'), perfScale('linux', 'arm64')]).toEqual([PERF_SCALES.linux, PERF_SCALES.linux]);
+    expect(perfScale('windows', 'x64')).toBe(PERF_SCALES.windows);
   });
 
   it('reads scales like the tests do and never lowers the tolerant one', () => {

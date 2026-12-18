@@ -703,7 +703,7 @@ jobs:
     # of the app (QA hook) with the content package.
     # The private import-matrix documents are not on GitHub (SOZZINI_RELEASE_NO_PRIVATE_DOCS). A
     # failure here stops the release job: no draft is created. Logs stay on the runner
-    # (dist-release-tests/); the public log shows only check names (scripts/release-tests.mjs).
+    # (dist-release-tests/); the public log shows only check and failed test names (publicLines in scripts/release-tests.mjs).
     name: Tests ${{ matrix.name }}
     needs: plan
     runs-on: ${{ matrix.runner }}

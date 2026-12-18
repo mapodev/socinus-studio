@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WorkInfo } from '../../ipc/api';
-import { catalog, groupKey, type CatalogFilter } from './LibraryPanel';
+import { catalog, groupKey, showsMyBooks, type CatalogFilter } from './LibraryPanel';
 
 const work = (id: number, author: string, lang: string, title = `W${id}`): WorkInfo => ({ id, author, lang, title, yearOrig: null }) as unknown as WorkInfo;
 const all: CatalogFilter = { query: '', lang: '', author: '', year: '' };
@@ -21,5 +21,18 @@ describe('catalogue row keys', () => {
     expect(groupKey(b)).toBe(groupKey(a));
     const keys = catalog(works, all).map(groupKey);
     expect(new Set(keys).size).toBe(keys.length);
+  });
+});
+
+describe('"My books" above the catalogue', () => {
+  it('shows without a filter, with a search and with a language', () => {
+    expect(showsMyBooks(all)).toBe(true);
+    expect(showsMyBooks({ ...all, query: 'grace' })).toBe(true);
+    expect(showsMyBooks({ ...all, lang: 'de' })).toBe(true);
+  });
+
+  it('hides under an author or a year filter (own books have neither)', () => {
+    expect(showsMyBooks({ ...all, author: 'Fausto Sozzini' })).toBe(false);
+    expect(showsMyBooks({ ...all, year: '1609' })).toBe(false);
   });
 });

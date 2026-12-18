@@ -12,7 +12,7 @@ import { linkIndexApi } from '../../ipc/notelinks';
 import { plural, useT } from '../../app/i18n';
 import { useSettings } from '../../app/store';
 import { Floating } from '../../app/floating';
-import { LIST_DELAY_MS, errorText, isDocumentEdit, useUserData } from '../../app/userData';
+import { LIST_DELAY_MS, changeDeletes, errorText, isDocumentEdit, useUserData } from '../../app/userData';
 import type { UserDataChange } from '../../ipc/api';
 import { openDocument } from '../../app/workspaceApi';
 import { formatReference } from '../../core/bibleref';
@@ -211,6 +211,8 @@ export function WikiSuggestPopup({
  * (who links to it is decided by the other documents), every other document change can.
  */
 export function affectsBacklinks(change: UserDataChange, documentId: number): boolean {
+  // a deleted document has no backlinks to ask for (its panel leaves it)
+  if (changeDeletes(change, documentId)) return false;
   return !(isDocumentEdit(change) && change.ids?.length === 1 && change.ids[0] === documentId);
 }
 

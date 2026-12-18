@@ -28,7 +28,7 @@ const PRE = `
   const panel = () => q.panels().find((x) => x.kind === 'quiz');
   const el = () => { const p = panel(); return p ? q.element(p.id) : null; };
   const stored = async () => invoke('quiz_get', { id: S.id });
-  const undo = () => { document.activeElement?.blur?.(); q.run('edit-undo'); };
+  const undo = () => appUndo();
 `;
 
 export default {
@@ -170,7 +170,7 @@ export default {
               click(li.querySelector('.quiz-delete'));
               click(await waitFor(() => li.querySelector('.quiz-danger'), 5000, 'confirm'));
               const gone = await waitFor(async () => !(await invoke('quiz_list')).some((x) => x.id === S.id), 10000, 'deleted').catch(() => false);
-              undo();
+              await undo();
               const back = await waitFor(async () => (await invoke('quiz_list')).find((x) => x.id === S.id), 10000, 'undone').catch(() => null);
               return { gone, back: back ? back.questions : null };
             `);

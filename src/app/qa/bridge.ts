@@ -17,6 +17,7 @@ import { useLinks, useSettings, type LinkGroup, type Passage, type WordFocus } f
 import { useUi } from '../ui';
 import { getDockApi, openPanel } from '../workspaceApi';
 import { PANELS, type PanelParams } from '../../panels/registry';
+import { resetWordHover } from '../../panels/reader/hover';
 
 export interface QaPanel {
   id: string;
@@ -60,6 +61,8 @@ export interface QaBridge {
   /** The word (Strong number) of a link group, as a click on a word in the reader sets it. */
   word(group?: LinkGroup): WordFocus | null;
   setWord(group: LinkGroup, w: WordFocus | null): void;
+  /** Forgets the last hovered or clicked reader word (what Instant Details shows). */
+  resetWordHover(): void;
   settings(): Record<string, unknown>;
   /** Ids of the registered actions (menus, palette, shortcuts). */
   actions(): string[];
@@ -109,6 +112,7 @@ export function installQaBridge(): QaBridge {
       return w ? { ...w } : null;
     },
     setWord: (group, w) => useLinks.getState().setWord(group, w),
+    resetWordHover: () => resetWordHover(),
     settings: () => plain(useSettings.getState()),
     actions: () => listActions().map(([id]) => id),
     run: (action) => runAction(action),

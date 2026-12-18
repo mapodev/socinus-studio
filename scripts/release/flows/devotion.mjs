@@ -28,7 +28,7 @@ const PRE = `
   const panelOf = (kind) => q.panels().find((x) => x.kind === kind);
   const el = (kind) => { const p = panelOf(kind); return p ? q.element(p.id) : null; };
   const params = (kind) => panelOf(kind)?.params ?? {};
-  const undo = () => { document.activeElement?.blur?.(); q.run('edit-undo'); };
+  const undo = () => appUndo();
   const fails = async (cmd, args) => { try { await invoke(cmd, args); return false; } catch { return true; } };
   const byText = (root, sel, re) => [...root.querySelectorAll(sel)].find((b) => re.test(b.textContent.trim())) ?? null;
 `;
@@ -84,7 +84,7 @@ export default {
               const pressed = await waitFor(() => el('plans').querySelector('article.plan-card[data-plan="nt-90"] .plan-check')?.getAttribute('aria-pressed') === 'true', 5000, 'pressed').then(() => true).catch(() => false);
               const progress = el('plans').querySelector('article.plan-card[data-plan="nt-90"] > p.muted')?.textContent.trim();
               const read = await cov();
-              undo();
+              await undo();
               const unticked = await waitFor(async () => !(await done()).includes(1), 10000, 'undone').then(() => true).catch(() => false);
               const after = await cov();
               return { ticked, pressed, progress, before, read, unticked, after };
@@ -116,7 +116,7 @@ export default {
               const still = !!(await state());
               if (asked) click(asked);
               const ended = await waitFor(async () => !(await state()), 5000, 'ended').then(() => true).catch(() => false);
-              undo();
+              await undo();
               const back = await waitFor(async () => !!(await state()), 10000, 'undone').then(() => true).catch(() => false);
               return { days, boxes, paused, resumed, asked: !!asked, still, ended, back };
             `);
@@ -214,7 +214,7 @@ export default {
               click(suggested ?? root.querySelector('.mm-grades .mm-grade.g2'));
               const summary = await waitFor(() => root.querySelector('.mm-notice strong') && root.querySelector('.mm-notice').textContent, 5000, 'summary').catch(() => null);
               const graded = await waitFor(async () => (await stored())?.lastDay != null && (await stored()), 5000, 'graded').catch(() => null);
-              undo();
+              await undo();
               const back = await waitFor(async () => (await stored())?.lastDay == null, 10000, 'undone').then(() => true).catch(() => false);
               return { correct: m ? Number(m[1]) : null, total: m ? Number(m[2]) : null, grade, summary, graded: graded ? { reps: graded.reps, due: graded.dueDay, last: graded.lastDay } : null, back };
             `);
@@ -234,7 +234,7 @@ export default {
               const row = [...root.querySelectorAll('.mm-list li')].find((li) => /3:16/.test(li.querySelector('.mm-list-ref')?.textContent ?? ''));
               click(row.querySelector('.mm-icon'));
               const gone = await waitFor(async () => (await list()).length === 0, 5000, 'removed').then(() => true).catch(() => false);
-              undo();
+              await undo();
               const back = await waitFor(async () => (await list()).length === 1, 10000, 'undone').then(() => true).catch(() => false);
               const errors = await logErrors(window.__qaMemorySeq ?? 0);
               const add = (canonFrom, canonTo, deck = 'QA bad', version = 'KJV') => fails('memory_add', { anchor: { type: 'bible', version: null, canonFrom, canonTo }, version, deck, day: 20000 });
@@ -326,12 +326,12 @@ export default {
               form.requestSubmit();
               const answered = await waitFor(async () => (await item())?.status === 'answered' && (await item()), 5000, 'answered').catch(() => null);
               const tabs = await waitFor(() => { const t = [...root.querySelectorAll('.prayer-filters [role="tab"]')].map((x) => x.textContent.replace(/\\s+/g, ' ').trim()); return t[1] === 'Answered 1' && t; }, 5000, 'counts').catch(() => null);
-              undo();
+              await undo();
               const reopened = await waitFor(async () => (await item())?.status === 'open', 10000, 'undone').then(() => true).catch(() => false);
               await waitFor(() => root.querySelector('.prayer-items .prayer-card'), 5000, 'card back');
               click(root.querySelector('.prayer-items .prayer-card .prayer-actions [aria-label="Delete"]'));
               const gone = await waitFor(async () => (await item()) === null, 5000, 'deleted').then(() => true).catch(() => false);
-              undo();
+              await undo();
               const back = await waitFor(async () => (await item())?.title === 'QA request', 10000, 'undone').then(() => true).catch(() => false);
               return { answered: answered ? { note: answered.answerNote, at: answered.answeredAt != null } : null, tabs, reopened, gone, back };
             `);

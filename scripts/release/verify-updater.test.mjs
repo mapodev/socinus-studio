@@ -198,7 +198,9 @@ describe('verifyRelease on a generated release dir', () => {
   });
 
   it('the CLI exits 1 and prints named failures when the release is signed by an untrusted key', () => {
-    const r = spawnSync(process.execPath, [join(import.meta.dirname, 'verify-updater.mjs'), '--dir', makeRelease(), '--version', VERSION, '--pubkey-from', 'v0.4.0'], { encoding: 'utf8' });
+    // The trusted key from HEAD, not from a release tag: the release runners check out one commit
+    // without tags (a shallow clone), where `git show v0.4.0:…` fails before any check runs.
+    const r = spawnSync(process.execPath, [join(import.meta.dirname, 'verify-updater.mjs'), '--dir', makeRelease(), '--version', VERSION, '--pubkey-from', 'HEAD'], { encoding: 'utf8' });
     expect(r.status).toBe(1);
     expect(r.stdout).toMatch(/^FAIL {2}key-id +darwin-aarch64 +signed by [0-9A-F]{16}, installed copies trust 77FAB38024C94BC6$/m);
     expect(r.stdout).toMatch(/^PASS {2}pubkey /m);

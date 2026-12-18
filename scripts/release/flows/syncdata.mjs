@@ -96,7 +96,7 @@ export default {
               const s = await sentAfter(['readChapter'], since);
               await waitFor(() => state() === 'upToDate', 10000, 'up to date');
               const d = await details();
-              const named = /Chapters read\s*1/.test(d.querySelector('[data-testid="sync-sent"]')?.textContent ?? '');
+              const named = /Chapters read\\s*1/.test(d.querySelector('[data-testid="sync-sent"]')?.textContent ?? '');
               closeDetails();
               since = s.lastRun.at;
               await invoke('reading_unmark', { chapters: [{ book: 19, chapter: 23 }] });

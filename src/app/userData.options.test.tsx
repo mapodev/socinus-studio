@@ -14,7 +14,7 @@ vi.mock('../ipc/api', async (orig) => ({
   },
 }));
 
-const { changeTouches, isDocumentEdit, useUserData } = await import('./userData');
+const { changeDeletes, changeTouches, isDocumentEdit, useUserData } = await import('./userData');
 
 afterEach(() => {
   cleanup();
@@ -87,5 +87,10 @@ describe('useUserData options', () => {
     expect(changeTouches({ area: 'all' }, null)).toBe(true);
     expect(isDocumentEdit({ area: 'documents', ids: [1], edit: true })).toBe(true);
     expect(isDocumentEdit({ area: 'documents', ids: [1] })).toBe(false);
+    expect(changeDeletes({ area: 'documents', ids: [1], deleted: [1] }, 1)).toBe(true);
+    expect(changeDeletes({ area: 'documents', ids: [1, 2], deleted: [2] }, 1)).toBe(false);
+    expect(changeDeletes({ area: 'documents', ids: [1] }, 1)).toBe(false);
+    expect(changeDeletes({ area: 'all' }, 1)).toBe(false);
+    expect(changeDeletes({ area: 'documents', ids: [1], deleted: [1] }, null)).toBe(false);
   });
 });

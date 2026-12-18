@@ -35,10 +35,13 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 /**
  * Scale factor of the budgets per OS of the GitHub runners (limit = budget × factor). The budgets
  * themselves are set for an M-series Mac with a margin of 2.5–10×; the shared 4-vCPU runners are
- * slower, Windows most of all (file system, Defender). Change a factor only with the report of a
- * few release runs in hand (docs/RELEASE.md "Performance budgets").
+ * slower, Windows most of all (file system, Defender). The Intel Mac runners (macos-15-intel) are
+ * much slower than the M-series ones: the first release run (v0.5.0) measured chapter switch
+ * Psalm 119 at 89.7 ms there against 75 ms at ×1.5, while every other runner passed; so
+ * `macos-x64` gets the Windows factor. Change a factor only with the report of a few release runs
+ * in hand (docs/RELEASE.md "Performance budgets").
  */
-export const PERF_SCALES = Object.freeze({ linux: 1.5, macos: 1.5, windows: 2 });
+export const PERF_SCALES = Object.freeze({ linux: 1.5, macos: 1.5, 'macos-x64': 2, windows: 2 });
 /** Scale of the timing assertions in the normal (parallel, load-tolerant) test runs. */
 export const LOAD_TOLERANT_SCALE = 4;
 /** cargo test filter: test names that start with `budget_` (and not e.g. `the_budget_is_…`). */
@@ -57,8 +60,13 @@ export function osKey(platform = process.platform) {
   return 'linux';
 }
 
-export function perfScale(os) {
-  const f = PERF_SCALES[os];
+/** Key of PERF_SCALES for an OS key and a Node `process.arch`: Intel Macs have their own factor. */
+export function scaleKey(os, arch = process.arch) {
+  return os === 'macos' && arch === 'x64' ? 'macos-x64' : os;
+}
+
+export function perfScale(os, arch = process.arch) {
+  const f = PERF_SCALES[scaleKey(os, arch)];
   if (f === undefined) throw new Error(`no perf scale for OS ${os}`);
   return f;
 }

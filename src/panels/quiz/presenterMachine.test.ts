@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Quiz, QuizQuestion } from '../../ipc/api';
-import { clock, frameSlide, initialState, keyAction, ranking, reduce, streamCard, type PresenterAction, type PresenterLabels, type PresenterState } from './presenter';
+import { clock, frameSlide, initialState, keyAction, ranking, reduce, streamCard, type PresenterAction, type PresenterLabels, type PresenterState } from './presenterMachine';
 
 const q = (id: string, patch: Partial<QuizQuestion> = {}): QuizQuestion => ({
   id,

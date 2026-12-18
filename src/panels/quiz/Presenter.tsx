@@ -9,7 +9,7 @@ import { useSettings } from '../../app/store';
 import { errorText } from '../../app/userData';
 import { SlideCanvas } from '../slides/SlideCanvas';
 import { presenterLabels } from './labels';
-import { clock, frameSlide, ranking } from './presenter';
+import { clock, frameSlide, ranking } from './presenterMachine';
 import { startPresenting, startStreaming, stopPresenting, stopStreaming, useQuizSession } from './session';
 
 export function Presenter({ onClose, say }: { onClose: () => void; say: (text: string, error?: boolean) => void }) {

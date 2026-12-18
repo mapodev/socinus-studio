@@ -220,7 +220,7 @@ pub fn user_update_document(
 #[tauri::command]
 pub fn user_delete_document(app: AppHandle, store: State<'_, UserStore>, id: i64) -> Result<Option<i64>> {
     let act = Act::new("undo.doc.delete").arg("title", label_of(&store, DOC_TITLE, id));
-    undoable_entry_as(&app, &store, Change::documents(vec![id], false), act, |c| model::delete_document(c, id))
+    undoable_entry_as(&app, &store, Change::deleted_documents(vec![id]), act, |c| model::delete_document(c, id))
 }
 
 #[tauri::command]

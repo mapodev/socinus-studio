@@ -79,7 +79,7 @@ const PRE = `
   const items = () => [...(el()?.querySelectorAll('li.pl-entry') ?? [])];
   const entryLi = (title) => items().find((li) => li.querySelector('.pl-entry-title')?.textContent === title) ?? null;
   const dateOf = (ms) => new Intl.DateTimeFormat(T.locale, { day: 'numeric', month: 'numeric', year: 'numeric' }).format(new Date(ms));
-  const undo = () => { document.activeElement?.blur?.(); q.run('edit-undo'); };
+  const undo = () => appUndo();
   const fill = async (form, { title, day, place, refs }) => {
     const [t, d, p] = form.querySelectorAll('.pl-row input');
     const r = form.querySelector(':scope > label.pl-field input');
@@ -209,7 +209,7 @@ export default {
               click(form.querySelector('button[type="submit"]'));
               out.edited = await waitFor(async () => (await invoke('preaching_get', { id: S.first })).title === ${JSON.stringify(FIRST + ' (neu)')}, 8000, 'edited title').then(() => true).catch(() => false);
               out.editShown = await waitFor(() => entryLi(${JSON.stringify(FIRST + ' (neu)')}), 5000, 'edited title in the list').then(() => true).catch(() => false);
-              undo();
+              await undo();
               out.undoStore = await waitFor(async () => (await invoke('preaching_get', { id: S.first })).title === ${JSON.stringify(FIRST)}, 8000, 'old title').then(() => true).catch(() => false);
               out.undoShown = await waitFor(() => entryLi(${JSON.stringify(FIRST)}), 8000, 'old title in the list').then(() => true).catch(() => false);
 
@@ -218,7 +218,7 @@ export default {
               out.confirm = !!confirm;
               if (confirm) click(confirm);
               out.deleted = await waitFor(async () => !(await byTitle(${JSON.stringify(FIRST)})) && !entryLi(${JSON.stringify(FIRST)}), 8000, 'entry gone').then(() => true).catch(() => false);
-              undo();
+              await undo();
               const back = await waitFor(() => byTitle(${JSON.stringify(FIRST)}), 8000, 'entry back').catch(() => null);
               out.back = !!back && back.place === ${JSON.stringify(PLACE)} && back.passages.length === 2;
               if (back) S.first = back.id;
@@ -389,7 +389,7 @@ export default {
               const listItems = made ? await invoke('user_collection_items', { collectionId: made.id }) : [];
               out.list = !!made;
               out.items = listItems.map((i) => [i.anchor?.canonFrom, i.anchor?.canonTo]);
-              undo();
+              await undo();
               out.undone = made ? await waitFor(async () => !(await invoke('user_list_collections')).some((c) => c.id === made.id), 8000, 'verse list removed').then(() => true).catch(() => false) : false;
               out.entryKept = (await invoke('preaching_get', { id: S.session })).title === ${JSON.stringify(RENAMED)};
 

@@ -67,7 +67,8 @@ export default {
               const kindButtons = [...root.querySelectorAll('.tc-toolbar .tc-segmented')[1]?.querySelectorAll('button') ?? []];
               const na = kindButtons.find((b) => /NA only/.test(b.textContent));
               click(na);
-              const narrowed = await waitFor(() => params('witnesses').kind === 'na' && pair(root.querySelector('.tc-list-head')?.textContent), 5000, 'NA only').catch(() => null);
+              // The kind is in the params before the list renders again: wait for the list itself.
+              const narrowed = await waitFor(() => { const h = pair(root.querySelector('.tc-list-head')?.textContent); return params('witnesses').kind === 'na' && h && h[0] < h[1] && h[0] === root.querySelectorAll('.tc-list .tc-row').length && h; }, 5000, 'NA only').catch(() => pair(root.querySelector('.tc-list-head')?.textContent));
               const rows = root.querySelectorAll('.tc-list .tc-row').length;
               const pressed = na?.getAttribute('aria-pressed');
               click(kindButtons.find((b) => /All differences/.test(b.textContent)));

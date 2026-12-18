@@ -13,7 +13,7 @@ import { slideLabels } from '../slides/presentation';
 import { useSlides } from '../slides/store';
 import { EV_CLOSED, EV_FRAME, EV_KEY, EV_READY, PRESENT_WINDOW, type PresentFrame } from '../slides/sync';
 import { presenterLabels } from './labels';
-import { frameSlide, initialState, keyAction, reduce, streamCard, type PresenterAction, type PresenterState } from './presenter';
+import { frameSlide, initialState, keyAction, reduce, streamCard, type PresenterAction, type PresenterState } from './presenterMachine';
 
 /** Window label of the Live Studio (`live::WINDOW_LABEL`). */
 export const LIVE_WINDOW = 'live';

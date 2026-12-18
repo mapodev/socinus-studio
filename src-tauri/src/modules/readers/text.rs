@@ -400,8 +400,8 @@ mod tests {
         let took = started.elapsed();
         // Release builds take well under a second; debug builds and a loaded machine get room,
         // still far below the quadratic lookup (billions of block comparisons).
-        let bound = if cfg!(debug_assertions) { 30 } else { 1 };
-        assert!(took < std::time::Duration::from_secs(bound), "{n} headings took {took:?}");
+        let bound = if cfg!(debug_assertions) { 30.0 } else { 1.0 } * crate::budget::timing_scale();
+        assert!(took < std::time::Duration::from_secs_f64(bound), "{n} headings took {took:?}");
         assert_eq!(sections.len(), n, "every underlined heading opens a section");
         assert!(sections.iter().all(|(l, t)| *l == 1 && t == "ab"), "{:?}", &sections[..3]);
     }

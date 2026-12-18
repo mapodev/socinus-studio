@@ -78,11 +78,11 @@ export default {
               editor().blur();
               document.body.focus();
               await sleep(600);
-              q.run('edit-undo');
+              await runAction('edit-undo');
               const undone = await waitFor(async () => !(await stored()).text.includes(${JSON.stringify(PROBE)}), 8000, 'undo').then(() => true).catch(() => false);
               const editorUndone = await waitFor(() => !(editor()?.textContent || '').includes(${JSON.stringify(PROBE)}), 5000, 'editor after undo').then(() => true).catch(() => false);
               await sleep(400);
-              q.run('edit-redo');
+              await runAction('edit-redo');
               const redone = await waitFor(async () => (await stored()).text.includes(${JSON.stringify(PROBE)}), 8000, 'redo').then(() => true).catch(() => false);
               const editorRedone = await waitFor(() => (editor()?.textContent || '').includes(${JSON.stringify(PROBE)}), 5000, 'editor after redo').then(() => true).catch(() => false);
               return { undone, editorUndone, redone, editorRedone };

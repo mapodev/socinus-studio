@@ -2,7 +2,7 @@
 import { translate, type UiLang } from '../../app/i18n';
 import type { Quiz } from '../../ipc/api';
 import { passageLabel } from '../preachinglog/chapters';
-import type { PresenterLabels } from './presenter';
+import type { PresenterLabels } from './presenterMachine';
 import './texts';
 
 export function trueFalseLabels(lang: UiLang): [string, string] {

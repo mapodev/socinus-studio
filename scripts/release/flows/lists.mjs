@@ -132,7 +132,7 @@ export default {
               row.focus();
               key(row, 'ArrowUp', { alt: true, code: 'ArrowUp' });
               const moved = await waitFor(async () => (await kinds()) === 'heading,item', 8000, 'moved').then(() => true).catch(() => false);
-              q.run('edit-undo');
+              await runAction('edit-undo');
               const undone = await waitFor(async () => (await kinds()) === before, 8000, 'undone').then(() => true).catch(() => false);
               return { before, moved, undone };
             `);
@@ -171,7 +171,7 @@ export default {
               await sleep(100);
               form.requestSubmit();
               const stored = await waitFor(async () => (await invoke('smart_lists')).find((s) => s.name === ${JSON.stringify(SMART)}), 8000, 'stored smart list').catch(() => null);
-              const listed = await waitFor(() => [...el.querySelectorAll('.smart-items .entry-ref')].some((b) => /3\D+16/.test(b.textContent)), 10000, 'John 3:16 listed').then(() => true).catch(() => false);
+              const listed = await waitFor(() => [...el.querySelectorAll('.smart-items .entry-ref')].some((b) => /3\\D+16/.test(b.textContent)), 10000, 'John 3:16 listed').then(() => true).catch(() => false);
               click(await waitFor(() => el.querySelector('button.smart-freeze:not(:disabled)'), 5000, 'freeze button'));
               const frozen = await waitFor(async () => { const l = await mine(${JSON.stringify(SMART)}); if (!l) return null; const i = await invoke('user_collection_items', { collectionId: l.id }); return i.some((x) => x.anchor.canonFrom === 43003016) ? l : null; }, 8000, 'frozen list').catch(() => null);
               const smartGone = !(await invoke('smart_lists')).some((s) => s.name === ${JSON.stringify(SMART)});
@@ -181,7 +181,7 @@ export default {
               await waitFor(() => el.querySelector('.collection-title')?.textContent?.includes(${JSON.stringify(RENAMED)}), 5000, 'list selected again').catch(() => null);
               return { rule: stored?.rule ?? null, listed, frozen: !!frozen, smartGone };
             `);
-            ctx.check('"New smart list" stores the highlight rule', JSON.stringify(r.rule) === JSON.stringify({ kind: 'highlight', colors: ['violet'] }), r);
+            ctx.check('"New smart list" stores the highlight rule', r.rule?.kind === 'highlight' && JSON.stringify(r.rule.colors) === JSON.stringify(['violet']) && Object.keys(r.rule).length === 2, r);
             ctx.check('the smart list lists the highlighted John 3:16', r.listed === true, r);
             ctx.check('"Convert to a normal verse list" stores a verse list with the verse', r.frozen === true, r);
             ctx.check('the smart list is gone after converting', r.smartGone === true, r);

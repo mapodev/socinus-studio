@@ -170,11 +170,13 @@ export default {
               await waitFor(() => (el.querySelector('.ech-of-text')?.textContent ?? '').length > 0, 10000, 'selection shown');
               await cardsLoaded();
               await settle();
+              // Read the panel before resetLayout closes it (a closed panel has no cards left).
+              const shown = { cards: cards().length, authorChoice: !!el.querySelector('.ech-same input') };
               const ipc = await invoke('text_echoes', { text: 'Christ died for our sins and was raised by God from the dead.', lang: 'en', scope: { kind: 'all' }, cursor: 0, limit: 10 });
               await resetLayout();
               const errors = await logErrors(window.__qaEchoSeq ?? 0);
               return {
-                cards: cards().length, authorChoice: !!el.querySelector('.ech-same input'),
+                ...shown,
                 ipc: ipc.echoes.length, ipcSource: ipc.source, ipcMax: Math.max(0, ...ipc.echoes.map((e) => e.excerpt.text.length)), errors,
               };
             `);

@@ -881,7 +881,7 @@ mod md_tests {
         let links = "[](".repeat(100_000);
         let _ = markdown_to_rich(&brackets);
         let _ = markdown_to_rich(&links);
-        let bound = if cfg!(debug_assertions) { 20 } else { 1 };
-        assert!(started.elapsed() < std::time::Duration::from_secs(bound), "{:?}", started.elapsed());
+        let bound = if cfg!(debug_assertions) { 20.0 } else { 1.0 } * crate::budget::timing_scale();
+        assert!(started.elapsed() < std::time::Duration::from_secs_f64(bound), "{:?}", started.elapsed());
     }
 }

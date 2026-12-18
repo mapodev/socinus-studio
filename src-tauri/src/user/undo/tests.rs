@@ -307,7 +307,7 @@ fn autosave_of_a_200_kb_document_stays_fast() {
     let journaled = time(&mut c, true, &docs[20..]);
     eprintln!("200 KB autosave: plain {plain:.2} ms, journaled {journaled:.2} ms (median)");
     // Debug builds are several times slower than the release app; the budget is for release.
-    let budget = if cfg!(debug_assertions) { 25.0 } else { 5.0 };
+    let budget = if cfg!(debug_assertions) { 25.0 } else { 5.0 } * crate::budget::timing_scale();
     assert!(journaled - plain <= budget, "journal adds {:.2} ms", journaled - plain);
     assert_eq!(count(&c, "SELECT count(*) FROM undo_change"), 1);
 }
