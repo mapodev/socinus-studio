@@ -126,7 +126,7 @@ export function publicLines(text) {
   for (const raw of text.replace(/\x1b\[[0-9;]*m/g, '').trimEnd().split('\n')) {
     const l = raw.replace(/\r$/, '');
     let m;
-    if (/^(smoke[-a-z]*:|old-data[a-z_]*:|check-[a-z]+:|release-tests:|ui-flows:|STARTUP\||==>|ci:|Traceback|  File ")/.test(l)) out.push(l);
+    if (/^(smoke[-a-z]*:|old-data[a-z_]*:|check-[a-z]+:|release-tests:|ui-flows:|e2e:dnd:|STARTUP\||==>|ci:|Traceback|  File ")/.test(l)) out.push(l);
     else if (/^[A-Za-z_.]*(Error|Exception)\b/.test(l)) out.push(l.replace(/:.*$/, ': (message withheld in CI logs)'));
     // cargo test: `test a::b ... FAILED`, `thread 'a::b' (123) panicked at src/x.rs:1:2:`
     else if ((m = /^test [\w:]+ \.\.\. FAILED$/.exec(l))) out.push(m[0]);
