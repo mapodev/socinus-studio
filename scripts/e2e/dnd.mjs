@@ -460,8 +460,13 @@ const CASES = {
     });
   },
 
-  async 'the context rail is dragged by its head onto a tab bar'(page, { strategy }) {
+  async 'the context rail is dragged by its head onto a tab bar'(page, { strategy, browser }) {
     if (strategy !== 'html5') return 'HTML5 only';
+    // Playwright's WebKit on Windows hands a real drag's drop only text/plain, text/uri-list and
+    // text/html: the rail's NEW_PANEL_MIME payload never arrives, so the dock cannot take it (a
+    // probe with a bare draggable showed the same; Chromium there passes the type on). No app
+    // ships that pair (Windows has WebView2); WebKit on macOS and Linux runs this case.
+    if (browser === 'webkit' && process.platform === 'win32') return 'WebKit on Windows drops custom drag data types';
     await tab(page, 'Bibel').click();
     const head = page.locator('.rd-rail .cx-head');
     const grip = head.locator('.cx-grip');
