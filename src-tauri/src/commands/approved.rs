@@ -91,15 +91,18 @@ pub fn key(path: &Path) -> String {
     }
 }
 
-/// A path on this computer: no network share (`\\server\share`, `//server/share`) and no device or
-/// verbatim namespace. The file system is never asked about anything else: on Windows, merely
-/// looking at a share opens a network session with the user's credentials.
+/// A path on this computer: no network share (`\\server\share`, `//server/share`, `\\?\UNC\…`) and
+/// no device namespace. A verbatim drive path (`\\?\C:\…`, as [`std::fs::canonicalize`] returns
+/// on Windows) is a local drive. The file system is never asked about anything else: on Windows,
+/// merely looking at a share opens a network session with the user's credentials.
 pub fn local(path: &Path) -> bool {
-    let s = path.to_string_lossy();
-    if s.starts_with("\\\\") || s.starts_with("//") {
-        return false;
+    match path.components().next() {
+        Some(Component::Prefix(p)) => matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)),
+        _ => {
+            let s = path.to_string_lossy();
+            !(s.starts_with("\\\\") || s.starts_with("//"))
+        }
     }
-    !matches!(path.components().next(), Some(Component::Prefix(p)) if !matches!(p.kind(), Prefix::Disk(_)))
 }
 
 /// [`key`] of the last component alone (the file or folder name).
@@ -663,6 +666,9 @@ mod tests {
         {
             assert!(local(Path::new("C:\\Users\\t\\a.docx")));
             assert!(!local(Path::new("\\\\?\\UNC\\server\\share\\a.docx")));
+            assert!(!local(Path::new("\\\\.\\PhysicalDrive0")));
+            // What canonicalize returns for a local file (also behind an 8.3 short name).
+            assert!(local(Path::new("\\\\?\\C:\\Users\\t\\a.docx")));
         }
         let list = Approved::new(4);
         list.approve(&[PathBuf::from(abs("/Users/t/a.docx"))]);
