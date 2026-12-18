@@ -438,7 +438,7 @@ function SermonEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numb
         {pane === 'passages' && <PassagePanel ranges={sermonRanges(doc)} readAloud={words} group={group} onClose={() => setPane(null)} />}
         {pane === 'library' && <IllustrationLibrary onInsert={insertFromLibrary} onClose={() => setPane(null)} />}
         {pane === 'runsheet' && (
-          <RunSheetPane doc={doc} title={title} docId={shown} wpm={wpm} words={words} versions={versions} group={group} setDoc={setDoc} flush={flush} onClose={() => setPane(null)} />
+          <RunSheetPane doc={doc} title={title} docId={shown} wpm={wpm} words={words} versions={versions} group={group} setDoc={setDoc} step={step} flush={flush} onClose={() => setPane(null)} />
         )}
         <ol className="sermon-items">
           {doc.items.map((it, i) => {

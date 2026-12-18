@@ -12,6 +12,8 @@ import { useRun } from './run';
 
 const calls: { fn: string; args: unknown[] }[] = [];
 let stored: SermonDoc;
+/** Changes the run sheet made as tool actions (`step`, one undo entry each), not typing. */
+let steps = 0;
 
 const SERMON = (): SermonDoc => ({
   type: 'sermon',
@@ -162,6 +164,10 @@ describe.each(LANGS)('RunSheetPane (%s)', (l) => {
         versions={[]}
         group={null}
         setDoc={(fn) => setDoc((d) => fn(d))}
+        step={(fn) => {
+          steps++;
+          setDoc((d) => fn(d));
+        }}
         flush={() => Promise.resolve()}
         onClose={() => undefined}
       />
@@ -175,6 +181,8 @@ describe.each(LANGS)('RunSheetPane (%s)', (l) => {
     const rows = () => [...document.querySelectorAll('li.runsheet-cue')];
     await waitFor(() => expect(rows()).toHaveLength(3));
     expect(stored.runSheet!.cues.map((c) => c.kind)).toEqual(['reading', 'point', 'point']);
+    const built = steps;
+    expect(built).toBeGreaterThan(0);
     // sermon text 240 words at 120 wpm = 2:00, running clock 0:00 / 2:00 …
     expect(rows().map((r) => r.querySelector('.runsheet-at')!.textContent)).toEqual(['0:00', '2:00', '2:03']);
     expect(screen.getByText(t('runsheet.total', { t: clock(stored) }))).toBeTruthy();
@@ -184,6 +192,7 @@ describe.each(LANGS)('RunSheetPane (%s)', (l) => {
     fireEvent.change(duration, { target: { value: '5:30' } });
     fireEvent.keyDown(duration, { key: 'Enter' });
     await waitFor(() => expect(stored.runSheet!.cues[1]).toMatchObject({ plannedS: 330, fixed: true }));
+    expect(steps).toBe(built);
     fireEvent.change(duration, { target: { value: 'soon' } });
     fireEvent.blur(duration);
     expect(duration.getAttribute('aria-invalid')).toBe('true');
@@ -191,6 +200,7 @@ describe.each(LANGS)('RunSheetPane (%s)', (l) => {
     fireEvent.change(screen.getByRole('combobox', { name: t('runsheet.addKind') }), { target: { value: 'prayer' } });
     fireEvent.click(screen.getByRole('button', { name: new RegExp(t('runsheet.add')) }));
     await waitFor(() => expect(rows()).toHaveLength(4));
+    expect(steps).toBe(built + 1);
     expect(stored.runSheet!.cues[3]).toMatchObject({ kind: 'prayer', title: t('runsheet.kind.prayer'), plannedS: 120 });
     const start = document.querySelector('input.runsheet-start') as HTMLInputElement;
     fireEvent.change(start, { target: { value: '10:00' } });

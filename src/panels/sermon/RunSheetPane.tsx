@@ -46,11 +46,13 @@ export interface RunSheetPaneProps {
   versions: VersionInfo[];
   group: LinkGroup | null;
   setDoc: (update: (doc: SermonDoc) => SermonDoc) => void;
+  /** A tool action: one undo entry of its own (`useTypedDocument().step`). */
+  step: (update: (doc: SermonDoc) => SermonDoc) => void;
   flush: () => Promise<void>;
   onClose: () => void;
 }
 
-export function RunSheetPane({ doc, title, docId, wpm, words, versions, group, setDoc, flush, onClose }: RunSheetPaneProps) {
+export function RunSheetPane({ doc, title, docId, wpm, words, versions, group, setDoc, step, flush, onClose }: RunSheetPaneProps) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const [newKind, setNewKind] = useState<CueKind>('song');
@@ -58,8 +60,10 @@ export function RunSheetPane({ doc, title, docId, wpm, words, versions, group, s
   const [busy, setBusy] = useState(false);
   const sheet = doc.runSheet;
 
-  const build = () => setDoc((d) => ({ ...d, runSheet: mergeRunSheet(d.runSheet, buildRunSheet(d, wpm, words, uiLang)) }));
+  const build = () => step((d) => ({ ...d, runSheet: mergeRunSheet(d.runSheet, buildRunSheet(d, wpm, words, uiLang)) }));
+  // `edit` for typing into a cue, `act` for a tool action (move, remove, add, a kind).
   const edit = (fn: (s: RunSheet) => RunSheet) => setDoc((d) => (d.runSheet ? { ...d, runSheet: fn(d.runSheet) } : d));
+  const act = (fn: (s: RunSheet) => RunSheet) => step((d) => (d.runSheet ? { ...d, runSheet: fn(d.runSheet) } : d));
 
   const toSlides = async () => {
     if (!sheet) return;
@@ -138,7 +142,7 @@ export function RunSheetPane({ doc, title, docId, wpm, words, versions, group, s
                 <span className="runsheet-at muted small" title={t('runsheet.clock')}>
                   {sheet.start ? timeOfDay(sheet.start, times!.starts[i]!) : clock(times!.starts[i]!)}
                 </span>
-                <select className="runsheet-kind" value={c.kind} aria-label={t('runsheet.kindLabel')} onChange={(e) => edit((s) => updateCue(s, c.id, { kind: e.target.value as CueKind }))}>
+                <select className="runsheet-kind" value={c.kind} aria-label={t('runsheet.kindLabel')} onChange={(e) => act((s) => updateCue(s, c.id, { kind: e.target.value as CueKind }))}>
                   {CUE_KINDS.map((k) => (
                     <option key={k} value={k}>
                       {t(`runsheet.kind.${k}`)}
@@ -168,13 +172,13 @@ export function RunSheetPane({ doc, title, docId, wpm, words, versions, group, s
                 {c.src && <span className="runsheet-src muted small" title={t('runsheet.fromSermon')}>§</span>}
                 <DurationField seconds={c.plannedS} fixed={!!c.fixed} label={t('runsheet.duration')} fixedLabel={t('runsheet.fixed')} bad={t('runsheet.badDuration')} onChange={(v) => edit((s) => updateCue(s, c.id, { plannedS: v }))} />
                 <span className="runsheet-tools">
-                  <button type="button" className="icon-btn" disabled={i === 0} title={t('runsheet.up')} aria-label={t('runsheet.up')} onClick={() => edit((s) => moveCue(s, c.id, -1))}>
+                  <button type="button" className="icon-btn" disabled={i === 0} title={t('runsheet.up')} aria-label={t('runsheet.up')} onClick={() => act((s) => moveCue(s, c.id, -1))}>
                     <ArrowUp size={13} />
                   </button>
-                  <button type="button" className="icon-btn" disabled={i === sheet.cues.length - 1} title={t('runsheet.down')} aria-label={t('runsheet.down')} onClick={() => edit((s) => moveCue(s, c.id, 1))}>
+                  <button type="button" className="icon-btn" disabled={i === sheet.cues.length - 1} title={t('runsheet.down')} aria-label={t('runsheet.down')} onClick={() => act((s) => moveCue(s, c.id, 1))}>
                     <ArrowDown size={13} />
                   </button>
-                  <button type="button" className="icon-btn" title={t('runsheet.remove')} aria-label={t('runsheet.remove')} onClick={() => edit((s) => removeCue(s, c.id))}>
+                  <button type="button" className="icon-btn" title={t('runsheet.remove')} aria-label={t('runsheet.remove')} onClick={() => act((s) => removeCue(s, c.id))}>
                     <X size={13} />
                   </button>
                 </span>
@@ -189,7 +193,7 @@ export function RunSheetPane({ doc, title, docId, wpm, words, versions, group, s
                 </option>
               ))}
             </select>
-            <button type="button" className="study-add runsheet-add" onClick={() => edit((s) => addCue(s, s.cues.length - 1, newKind, t(`runsheet.kind.${newKind}`)).sheet)}>
+            <button type="button" className="study-add runsheet-add" onClick={() => act((s) => addCue(s, s.cues.length - 1, newKind, t(`runsheet.kind.${newKind}`)).sheet)}>
               <Plus size={13} /> {t('runsheet.add')}
             </button>
             <span className="runsheet-total">
