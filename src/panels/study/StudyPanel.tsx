@@ -93,7 +93,9 @@ export function StudyPanel(props: PanelProps) {
         </aside>
         <section className="study-main">
           {selected == null ? (
-            <NewStudy group={group} onCreated={setSelected} />
+            // The field takes the focus only in the panel in front: a task layout (L05) opens this panel
+            // beside the reader it puts in front, and an autofocus here would pull the front to it.
+            <NewStudy group={group} onCreated={setSelected} focus={props.api.isActive} />
           ) : (
             <StudyEditor key={editorKey} id={selected} group={group} onDeleted={() => setSelected(null)} onRedirect={followCopy} panelApi={props.api} />
           )}
@@ -103,7 +105,7 @@ export function StudyPanel(props: PanelProps) {
   );
 }
 
-function NewStudy({ group, onCreated }: { group: ReturnType<typeof usePanelGroup>[0]; onCreated: (id: number) => void }) {
+function NewStudy({ group, onCreated, focus }: { group: ReturnType<typeof usePanelGroup>[0]; onCreated: (id: number) => void; focus: boolean }) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const defaultVersion = useSettings((s) => s.defaultVersion);
@@ -148,7 +150,7 @@ function NewStudy({ group, onCreated }: { group: ReturnType<typeof usePanelGroup
       <h2>{t('study.new')}</h2>
       <label>
         <span>{t('study.passage')}</span>
-        <input value={query} placeholder={t('study.passageHint')} onChange={(e) => setQuery(e.target.value)} autoFocus />
+        <input value={query} placeholder={t('study.passageHint')} onChange={(e) => setQuery(e.target.value)} autoFocus={focus} />
       </label>
       <label>
         <span>{t('study.edition')}</span>
