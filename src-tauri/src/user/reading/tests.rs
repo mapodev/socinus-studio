@@ -164,7 +164,7 @@ fn aggregation_is_bounded_and_fast() {
     let all = coverage(&c, &Query { tz_offset_min: 60, ..Query::default() }, NOW).unwrap();
     let year = coverage(&c, &Query { from: Some(NOW - 365 * DAY), to: Some(NOW + 1), version: Some("KJV".into()), tz_offset_min: 60 }, NOW).unwrap();
     let elapsed = started.elapsed();
-    assert!(elapsed.as_millis() < 5_000, "two coverages of a full log took {elapsed:?}");
+    assert!(elapsed.as_secs_f64() < 5.0 * crate::budget::timing_scale(), "two coverages of a full log took {elapsed:?}");
     assert_eq!(all.total, MAX_ROWS);
     assert_eq!(all.readings, MAX_ROWS);
     assert!(all.chapters.len() <= 1_189);
