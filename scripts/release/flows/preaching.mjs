@@ -360,25 +360,39 @@ export default {
               click(dialog.querySelector('form.pl-row button[type="submit"]'));
               out.saved = await waitFor(async () => { const e = await invoke('preaching_get', { id: S.session }); return e.title === ${JSON.stringify(RENAMED)} && e.place === ${JSON.stringify(PLACE)}; }, 8000, 'saved title and place').then(() => true).catch(() => false);
 
-              // The copy buttons: what they hand to the clipboard (and, where the webview allows, read back).
+              // The copy buttons: what they hand to the clipboard and, where the webview takes the write,
+              // what the clipboard then holds. WebKit (macOS, Linux) refuses navigator.clipboard
+              // writes without a user gesture with NotAllowedError, and the flows click with script
+              // events (never synthetic desktop input): there only the handed text is checked; any
+              // other refusal fails.
               const clip = [];
+              const writes = [];
               // Windows hands text back with CRLF line ends.
               const nl = (t) => t.replace(/\\r\\n/g, '\\n');
               const real = navigator.clipboard.writeText.bind(navigator.clipboard);
-              Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: async (v) => { await real(v); clip.push(v); } });
+              Object.defineProperty(navigator.clipboard, 'writeText', {
+                configurable: true,
+                value: async (v) => {
+                  clip.push(v);
+                  try { await real(v); writes.push('ok'); } catch (e) { writes.push(e?.name || String(e)); throw e; }
+                },
+              });
               const areas = () => [...dialog.querySelectorAll('textarea')].map((t) => t.value);
               const [copyChapters, copyText] = dialog.querySelectorAll('.pl-output-head button');
+              const readBack = async (i) => writes[i] === 'ok' ? navigator.clipboard.readText().then(nl, () => null) : null;
               click(copyChapters);
-              await waitFor(() => clip.length >= 1, 5000, 'copied chapters').catch(() => null);
-              const readBack1 = await navigator.clipboard.readText().then(nl, () => null);
+              await waitFor(() => writes.length >= 1, 5000, 'copied chapters').catch(() => null);
+              const readBack1 = await readBack(0);
               click(copyText);
-              await waitFor(() => clip.length >= 2, 5000, 'copied description').catch(() => null);
-              const readBack2 = await navigator.clipboard.readText().then(nl, () => null);
+              await waitFor(() => writes.length >= 2, 5000, 'copied description').catch(() => null);
+              const readBack2 = await readBack(1);
               delete navigator.clipboard.writeText;
               const [chapters, description] = areas();
-              out.copyChapters = clip[0] === chapters && chapters.length > 0;
-              out.copyText = clip[1] === description && description.includes(${JSON.stringify(RENAMED)}) && description.includes(${JSON.stringify(PLACE)});
-              out.readBack = readBack1 == null && readBack2 == null ? 'not readable here' : readBack1 === chapters && readBack2 === description;
+              const taken = (i) => writes[i] === 'ok' || writes[i] === 'NotAllowedError';
+              out.writes = writes;
+              out.copyChapters = clip[0] === chapters && chapters.length > 0 && taken(0);
+              out.copyText = clip[1] === description && description.includes(${JSON.stringify(RENAMED)}) && description.includes(${JSON.stringify(PLACE)}) && taken(1);
+              out.readBack = readBack1 == null && readBack2 == null ? 'not readable here' : (readBack1 == null || readBack1 === chapters) && (readBack2 == null || readBack2 === description);
               out.readBackDiffers = out.readBack === false ? [readBack1 === chapters, readBack2 === description, (readBack1 ?? '').length, (readBack2 ?? '').length] : null;
               out.status = dialog.querySelector('.pl-status')?.getAttribute('role') ?? null;
 
