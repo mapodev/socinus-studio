@@ -5,14 +5,18 @@ import { join } from 'node:path';
 import {
   LOAD_TOLERANT_SCALE,
   PERF_SCALES,
+  REFERENCE_SPEED,
   RUST_FILTER,
+  SPEED_CALIBRATED,
   budgetTestFiles,
   buildReport,
+  calibratedScale,
   median,
   osKey,
   parseBudgetLines,
   parseScale,
   perfScale,
+  speedIndex,
   summaryMarkdown,
   tolerantScale,
 } from './perf.mjs';
@@ -43,6 +47,33 @@ describe('perf gate helpers', () => {
     expect(perfScale('macos', 'arm64')).toBe(PERF_SCALES.macos);
     expect([perfScale('linux', 'x64'), perfScale('linux', 'arm64')]).toEqual([PERF_SCALES.linux, PERF_SCALES.linux]);
     expect(perfScale('windows', 'x64')).toBe(PERF_SCALES.windows);
+  });
+
+  it('measures a runner by the median of its Rust cases over their budgets', () => {
+    const rust = (ratios) => ratios.map((r, i) => ({ name: `c${i}`, source: 'rust', medianMs: r * 200, budgetMs: 200 }));
+    // one case far over its budget moves the median by one place, not by its size
+    expect(speedIndex(rust([0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.09, 0.5, 30]))).toBeCloseTo(0.06);
+    expect(speedIndex(rust([0.02, 0.02, 0.02]))).toBeNull();
+    const vitest = Array.from({ length: 20 }, (_, i) => ({ name: `v${i}`, source: 'vitest', medianMs: 1, budgetMs: 10 }));
+    expect(speedIndex([...rust(Array(9).fill(0.02)), ...vitest])).toBeNull();
+  });
+
+  it('calibrates only the Intel Mac factor, to the numbers of the v0.5.0 release runs', () => {
+    expect(SPEED_CALIBRATED).toEqual(['macos-x64']);
+    // speed index of the three Intel runs and their Psalm 119 median (budget 50 ms): ×2 failed the
+    // third; calibrated, each uses about 60 % of its limit, like Linux arm64 at its fixed factor
+    for (const [speed, psalm] of [[0.0448, 89.7], [0.0497, 99.1], [0.091, 184.9]]) {
+      const use = psalm / (50 * calibratedScale('macos-x64', speed));
+      expect(use).toBeGreaterThan(0.55);
+      expect(use).toBeLessThan(0.65);
+    }
+    // a case twice as slow is still over its limit on the slowest of them
+    expect(2 * 184.9).toBeGreaterThan(50 * calibratedScale('macos-x64', 0.091));
+    // never below the fixed floor, even on a fast Intel runner
+    expect(calibratedScale('macos-x64', REFERENCE_SPEED)).toBe(PERF_SCALES['macos-x64']);
+    expect(calibratedScale('macos-x64', 0.001)).toBe(PERF_SCALES['macos-x64']);
+    const r = buildReport({ cases: [], os: 'macos', scale: 5.94, speed: 0.091, profile: 'release', now: new Date(0) });
+    expect([r.scale, r.speed]).toEqual([5.94, 0.091]);
   });
 
   it('reads scales like the tests do and never lowers the tolerant one', () => {
