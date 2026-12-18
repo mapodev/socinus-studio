@@ -806,8 +806,12 @@ impl Publisher {
         Ok(())
     }
 
-    /// Ends publishing cleanly (`FCUnpublish`, `deleteStream`) and closes the connection.
+    /// Ends publishing cleanly (`FCUnpublish`, `deleteStream`) and closes the connection. Input
+    /// that came in since the last poll (a ping, a status) is read first: a socket closed with
+    /// unread input is reset instead of closed, and the server may then drop the last commands it
+    /// has not read yet, `deleteStream` among them (seen on Windows: 2 of 40 test runs).
     pub fn close(mut self) {
+        let _ = self.poll();
         let key = self.key.clone();
         let id = f64::from(self.stream_id);
         let _ = self.command(0, "FCUnpublish", Amf0::Null, &[Amf0::String(key)]);
