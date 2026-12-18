@@ -17,11 +17,10 @@
  * `dist-perf/perf-report.json`) lists every case with budget, limit, median, max, runs and OS; on
  * GitHub Actions a table goes into the step summary. Exit code 1 when a case is over its limit, a
  * test failed, or fewer cases ran than expected (`SOZZINI_RELEASE_REQUIRE_CONTENT=1`: the content
- * cases must be there).
+ * cases must be there). On the REPORT_ONLY runners (macOS Intel) cases over their limit are listed
+ * as reported and do not fail; a failed test or missing cases still do.
  *
- * The per-OS factors live here and nowhere else (PERF_SCALES). On an Intel Mac the factor follows
- * the runner's measured speed (SPEED_CALIBRATED): a first pass of the Rust cases with a high scale
- * measures it, the gate itself runs second. The normal test runs of a release
+ * The per-OS factors live here and nowhere else (PERF_SCALES). The normal test runs of a release
  * skip these tests and use LOAD_TOLERANT_SCALE for the remaining timing assertions
  * (scripts/release-tests.mjs), so a busy runner fails no ordinary test while a real regression
  * still fails this gate. Logs: dist-release-tests/perf-<time>/ (the public CI log only shows case
@@ -37,32 +36,28 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 /**
  * Scale factor of the budgets per OS of the GitHub runners (limit = budget × factor). The budgets
  * themselves are set for an M-series Mac with a margin of 2.5–10×; the shared 4-vCPU runners are
- * slower, Windows most of all (file system, Defender). Change a factor only with the report of a
- * few release runs in hand (docs/RELEASE.md "Performance budgets"). For `macos-x64` the factor is
- * only the floor: see SPEED_CALIBRATED.
+ * slower, Windows most of all (file system, Defender). The Intel Mac runners (macos-15-intel) are
+ * much slower than the M-series ones: the first release run (v0.5.0) measured chapter switch
+ * Psalm 119 at 89.7 ms there against 75 ms at ×1.5, while every other runner passed; so
+ * `macos-x64` gets the Windows factor. Change a factor only with the report of a few release runs
+ * in hand (docs/RELEASE.md "Performance budgets").
  */
 export const PERF_SCALES = Object.freeze({ linux: 1.5, macos: 1.5, 'macos-x64': 2, windows: 2 });
 /**
- * Runners whose factor follows their measured speed. The Intel Mac runners (macos-15-intel) differ
- * by 2× from run to run, the others by at most a third: in the v0.5.0 release runs their speed
- * index (`speedIndex`) was 0.045, 0.050 and 0.091, chapter switch Psalm 119 89.7, 99.1 and
- * 184.9 ms, so no fixed factor both catches a regression and passes the slow runs (at ×2 the
- * second passed by 1 %, the third failed by 85 %).
- * Relative to its runner's speed, Psalm 119 cost the same on all 15 reports of those runs (29–41
- * times the index, Intel included): the slow runs were slow runners, not slow code. Here the factor
- * is that of the M-series Macs times the runner's speed over theirs; the other four runners keep
- * their fixed factors and still catch a change that makes every case slower.
+ * Runners whose budgets are measured and reported but do not gate the release (owner decision
+ * 2026-12-18): the Intel Mac runners measured every case 4–6 times slower than the M-series ones
+ * and vary twofold between runs (chapter switch Psalm 119: 89.7 ms, then 184.9 ms on the same
+ * runner type with the chapter path unchanged), so their verdict says more about the runner than
+ * about the app. Their report still applies their factor and lists every case over its limit;
+ * a failed or missing test fails there as everywhere. Every other runner gates.
  */
-export const SPEED_CALIBRATED = Object.freeze(['macos-x64']);
+export const REPORT_ONLY = Object.freeze(['macos-x64']);
 /**
- * Speed index of the M-series runners (the machines the budgets are set for): 0.022, 0.023 and
- * 0.018 in the v0.5.0 release runs. The upper value, so the calibrated limits stay strict.
+ * Scale the budget tests run with on a report-only runner: so high that no median fails its test
+ * (every case runs and prints its line; Rust measures each case once, without the attempts after
+ * a pause). The report then compares the medians with the runner's own factor (`withScale`).
  */
-export const REFERENCE_SPEED = 0.023;
-/** Scale of the calibration pass: high enough that every case passes at its first attempt. */
-export const CALIBRATION_SCALE = 1000;
-/** Fewest Rust cases a speed index is taken from (the content cases; without them no calibration). */
-export const MIN_CALIBRATION_CASES = 10;
+export const REPORT_ONLY_RUN_SCALE = 1000;
 /** Scale of the timing assertions in the normal (parallel, load-tolerant) test runs. */
 export const LOAD_TOLERANT_SCALE = 4;
 /** cargo test filter: test names that start with `budget_` (and not e.g. `the_budget_is_…`). */
@@ -86,6 +81,11 @@ export function scaleKey(os, arch = process.arch) {
   return os === 'macos' && arch === 'x64' ? 'macos-x64' : os;
 }
 
+/** Does the perf gate only report (not fail on budgets) on this OS and architecture? */
+export function reportsOnly(os, arch = process.arch) {
+  return REPORT_ONLY.includes(scaleKey(os, arch));
+}
+
 export function perfScale(os, arch = process.arch) {
   const f = PERF_SCALES[scaleKey(os, arch)];
   if (f === undefined) throw new Error(`no perf scale for OS ${os}`);
@@ -96,21 +96,6 @@ export function perfScale(os, arch = process.arch) {
 export function parseScale(raw) {
   const f = raw == null || String(raw).trim() === '' ? NaN : Number(String(raw).trim());
   return Number.isFinite(f) && f >= 1 ? f : 1;
-}
-
-/**
- * Speed of a runner: the median over its Rust cases of median ÷ budget (null with fewer than
- * MIN_CALIBRATION_CASES). The median of 30 cases moves little when a few of them get slower.
- */
-export function speedIndex(cases) {
-  const r = cases.filter((c) => c.source === 'rust' && c.budgetMs > 0).map((c) => c.medianMs / c.budgetMs);
-  return r.length < MIN_CALIBRATION_CASES ? null : median(r);
-}
-
-/** Factor of a SPEED_CALIBRATED runner with speed index `speed`: never below its PERF_SCALES floor. */
-export function calibratedScale(key, speed) {
-  const f = (PERF_SCALES.macos * speed) / REFERENCE_SPEED;
-  return Math.max(PERF_SCALES[key], Math.ceil(f * 100) / 100);
 }
 
 /** Scale for the normal test runs: the load-tolerant factor, or a larger one from the environment. */
@@ -146,26 +131,39 @@ export function parseBudgetLines(text, source) {
   return cases;
 }
 
-/** The JSON report of one run of the gate. */
-export function buildReport({ cases, os, label = os, scale, speed = null, profile, failures = [], arch = process.arch, commit = process.env.GITHUB_SHA ?? null, now = new Date() }) {
+/** The cases with the limits of `scale` (budget × scale), as measured at another scale. */
+export function withScale(cases, scale) {
+  return cases.map((c) => {
+    const limitMs = c.budgetMs * scale;
+    return { ...c, limitMs, ok: c.medianMs <= limitMs };
+  });
+}
+
+/**
+ * The JSON report of one run of the gate. `reportOnly` (REPORT_ONLY runners): cases over their
+ * limit go to `overBudget` instead of `failures` and leave `ok` alone.
+ */
+export function buildReport({ cases, os, label = os, scale, profile, failures = [], reportOnly = false, arch = process.arch, commit = process.env.GITHUB_SHA ?? null, now = new Date() }) {
   const over = cases.filter((c) => !c.ok).map((c) => `${c.source}: ${c.name}: median ${c.medianMs} ms over ${c.limitMs} ms`);
-  const all = [...failures, ...over];
-  // `speed`: the measured speed index the scale was calibrated from (SPEED_CALIBRATED runners only)
-  return { schema: 1, ok: all.length === 0, os, arch, label, profile, scale, ...(speed === null ? {} : { speed }), commit, generatedAt: now.toISOString(), failures: all, cases };
+  const all = reportOnly ? [...failures] : [...failures, ...over];
+  const report = { schema: 1, ok: all.length === 0, os, arch, label, profile, scale, commit, generatedAt: now.toISOString(), failures: all, cases };
+  return reportOnly ? { ...report, reportOnly: true, overBudget: over } : report;
 }
 
 const cell = (s) => String(s).replace(/\|/g, '/');
 
 /** Markdown table of a report (GitHub step summary). */
 export function summaryMarkdown(r) {
+  const verdict = !r.ok ? 'FAILED' : r.reportOnly ? `REPORTED, not gating (${r.overBudget.length} over budget)` : 'PASSED';
   const lines = [
-    `### Performance budgets ${r.label} (${r.os}, ${r.profile}, scale ×${r.scale}): ${r.ok ? 'PASSED' : 'FAILED'}`,
+    `### Performance budgets ${r.label} (${r.os}, ${r.profile}, scale ×${r.scale}): ${verdict}`,
     '',
     '| Case | Source | Median ms | Max ms | Runs | Budget ms | Limit ms | Use | Result |',
     '|---|---|---:|---:|---:|---:|---:|---:|---|',
-    ...r.cases.map((c) => `| ${cell(c.name)} | ${c.source} | ${c.medianMs.toFixed(1)} | ${c.maxMs.toFixed(1)} | ${c.runs ?? ''} | ${c.budgetMs.toFixed(0)} | ${c.limitMs.toFixed(0)} | ${Math.round((100 * c.medianMs) / c.limitMs)} % | ${c.ok ? 'ok' : '**OVER**'} |`),
+    ...r.cases.map((c) => `| ${cell(c.name)} | ${c.source} | ${c.medianMs.toFixed(1)} | ${c.maxMs.toFixed(1)} | ${c.runs ?? ''} | ${c.budgetMs.toFixed(0)} | ${c.limitMs.toFixed(0)} | ${Math.round((100 * c.medianMs) / c.limitMs)} % | ${c.ok ? 'ok' : r.reportOnly ? 'over (reported)' : '**OVER**'} |`),
   ];
   if (r.failures.length) lines.push('', ...r.failures.map((f) => `- ${cell(f)}`));
+  if (r.reportOnly) lines.push('', `Report only on this runner (REPORT_ONLY in scripts/release/perf.mjs): cases over their limit do not fail the gate.`, ...r.overBudget.map((f) => `- reported: ${cell(f)}`));
   return `\n${lines.join('\n')}\n`;
 }
 
@@ -212,9 +210,10 @@ function failureLines(text) {
 
 function main(args) {
   const os = osKey();
-  const fixed = opt(args, '--scale', null) !== null;
-  let scale = fixed ? parseScale(opt(args, '--scale')) : perfScale(os);
+  const scale = opt(args, '--scale', null) !== null ? parseScale(opt(args, '--scale')) : perfScale(os);
   const label = opt(args, '--label', os);
+  // `--gate` makes a report-only runner gate (to try the budgets there by hand).
+  const reportOnly = !args.includes('--gate') && reportsOnly(os);
   const release = !args.includes('--debug');
   const profile = release ? 'release' : 'debug';
   const out = resolve(opt(args, '--out', join(ROOT, 'dist-perf', 'perf-report.json')));
@@ -225,23 +224,18 @@ function main(args) {
 
   const contentDir = process.env.SOZZINI_CONTENT_DIR ?? join(ROOT, 'content');
   const requireContent = process.env.SOZZINI_RELEASE_REQUIRE_CONTENT === '1';
-  const cargoArgs = ['test', '--lib', ...(release ? ['--release'] : []), RUST_FILTER, '--', '--test-threads=1', '--nocapture'];
-  const rustDir = join(ROOT, 'src-tauri');
-  let speed = null;
-  if (!fixed && !args.includes('--skip-rust') && SPEED_CALIBRATED.includes(scaleKey(os))) {
-    const env = { ...process.env, SOZZINI_TIMING_SCALE: String(CALIBRATION_SCALE), SOZZINI_CONTENT_DIR: contentDir };
-    const r = run('cargo', cargoArgs, { cwd: rustDir, env, log: join(logs, 'rust-calibration.log') });
-    speed = speedIndex(parseBudgetLines(r.stdout, 'rust'));
-    if (speed !== null) scale = calibratedScale(scaleKey(os), speed);
-    console.log(`perf: runner speed ${speed === null ? 'not measured (too few cases)' : `${speed.toFixed(4)}, M-series ${REFERENCE_SPEED}`}`);
-  }
-  const env = { ...process.env, SOZZINI_TIMING_SCALE: String(scale), SOZZINI_CONTENT_DIR: contentDir };
+  const env = { ...process.env, SOZZINI_TIMING_SCALE: String(reportOnly ? REPORT_ONLY_RUN_SCALE : scale), SOZZINI_CONTENT_DIR: contentDir };
   const failures = [];
   const cases = [];
   console.log(`perf: ${label} (${os}), ${profile} profile, scale ×${scale}`);
+  if (reportOnly) console.log('perf: report only on this runner (REPORT_ONLY): every case is measured and listed with its limit; cases over it do not fail the gate, failed tests do');
 
   if (!args.includes('--skip-rust')) {
-    const r = run('cargo', cargoArgs, { cwd: rustDir, env, log: join(logs, 'rust.log') });
+    const r = run('cargo', ['test', '--lib', ...(release ? ['--release'] : []), RUST_FILTER, '--', '--test-threads=1', '--nocapture'], {
+      cwd: join(ROOT, 'src-tauri'),
+      env,
+      log: join(logs, 'rust.log'),
+    });
     const found = parseBudgetLines(r.stdout, 'rust');
     cases.push(...found);
     const min = requireContent ? MIN_RUST_CASES_WITH_CONTENT : MIN_RUST_CASES_WITHOUT_CONTENT;
@@ -262,15 +256,17 @@ function main(args) {
     if (r.status !== 0) for (const l of failureLines(r.text)) console.log(`    ${l}`);
   }
 
-  const report = buildReport({ cases, os, label, scale, speed, profile, failures });
+  const report = buildReport({ cases: reportOnly ? withScale(cases, scale) : cases, os, label, scale, profile, failures, reportOnly });
   writeFileSync(out, `${JSON.stringify(report, null, 2)}\n`);
   const w = Math.max(4, ...cases.map((c) => c.name.length));
   console.log(`\n${'case'.padEnd(w)}  source  median ms  limit ms  runs`);
-  for (const c of cases) {
-    console.log(`${c.name.padEnd(w)}  ${c.source.padEnd(6)}  ${c.medianMs.toFixed(1).padStart(9)}  ${c.limitMs.toFixed(0).padStart(8)}  ${String(c.runs ?? '').padStart(4)}${c.ok ? '' : '  OVER'}`);
+  for (const c of report.cases) {
+    console.log(`${c.name.padEnd(w)}  ${c.source.padEnd(6)}  ${c.medianMs.toFixed(1).padStart(9)}  ${c.limitMs.toFixed(0).padStart(8)}  ${String(c.runs ?? '').padStart(4)}${c.ok ? '' : reportOnly ? '  OVER (reported)' : '  OVER'}`);
   }
   for (const f of report.failures) console.log(`perf: FAILED ${f}`);
-  console.log(`perf: ${cases.filter((c) => c.ok).length} of ${cases.length} cases within budget; report ${out}; logs ${logs}`);
+  for (const f of report.overBudget ?? []) console.log(`perf: REPORTED, not gating: ${f}`);
+  const only = reportOnly ? ` (report only: ${report.overBudget.length} over budget, not gating)` : '';
+  console.log(`perf: ${report.cases.filter((c) => c.ok).length} of ${report.cases.length} cases within budget${only}; report ${out}; logs ${logs}`);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summaryMarkdown(report));
   return report.ok ? 0 : 1;
 }

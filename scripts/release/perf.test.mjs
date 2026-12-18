@@ -5,20 +5,20 @@ import { join } from 'node:path';
 import {
   LOAD_TOLERANT_SCALE,
   PERF_SCALES,
-  REFERENCE_SPEED,
+  REPORT_ONLY,
+  REPORT_ONLY_RUN_SCALE,
   RUST_FILTER,
-  SPEED_CALIBRATED,
   budgetTestFiles,
   buildReport,
-  calibratedScale,
   median,
   osKey,
   parseBudgetLines,
   parseScale,
   perfScale,
-  speedIndex,
+  reportsOnly,
   summaryMarkdown,
   tolerantScale,
+  withScale,
 } from './perf.mjs';
 
 const ROOT = join(import.meta.dirname, '../..');
@@ -36,8 +36,12 @@ describe('perf gate helpers', () => {
   it('has one scale factor per OS of the runners, none below 1', () => {
     expect(Object.keys(PERF_SCALES).sort()).toEqual(['linux', 'macos', 'macos-x64', 'windows']);
     for (const f of Object.values(PERF_SCALES)) expect(f).toBeGreaterThanOrEqual(1);
-    // The gate must stay stricter than the normal runs, or it would catch nothing they miss.
-    expect(Math.max(...Object.values(PERF_SCALES))).toBeLessThan(LOAD_TOLERANT_SCALE);
+    // Where it gates, the gate must stay stricter than the normal runs, or it would catch nothing
+    // they miss. The report-only runners keep a factor too: their report compares with it.
+    const gating = Object.keys(PERF_SCALES).filter((k) => !REPORT_ONLY.includes(k));
+    expect(gating.sort()).toEqual(['linux', 'macos', 'windows']);
+    expect(Math.max(...gating.map((k) => PERF_SCALES[k]))).toBeLessThan(LOAD_TOLERANT_SCALE);
+    for (const k of REPORT_ONLY) expect(PERF_SCALES[k]).toBeGreaterThanOrEqual(1);
     expect(() => perfScale('beos')).toThrow();
     expect([osKey('win32'), osKey('darwin'), osKey('linux')]).toEqual(['windows', 'macos', 'linux']);
   });
@@ -49,31 +53,39 @@ describe('perf gate helpers', () => {
     expect(perfScale('windows', 'x64')).toBe(PERF_SCALES.windows);
   });
 
-  it('measures a runner by the median of its Rust cases over their budgets', () => {
-    const rust = (ratios) => ratios.map((r, i) => ({ name: `c${i}`, source: 'rust', medianMs: r * 200, budgetMs: 200 }));
-    // one case far over its budget moves the median by one place, not by its size
-    expect(speedIndex(rust([0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.09, 0.5, 30]))).toBeCloseTo(0.06);
-    expect(speedIndex(rust([0.02, 0.02, 0.02]))).toBeNull();
-    const vitest = Array.from({ length: 20 }, (_, i) => ({ name: `v${i}`, source: 'vitest', medianMs: 1, budgetMs: 10 }));
-    expect(speedIndex([...rust(Array(9).fill(0.02)), ...vitest])).toBeNull();
+  it('only reports on the Intel Mac runners; macOS on Apple silicon, Windows and Linux gate', () => {
+    expect(REPORT_ONLY).toEqual(['macos-x64']);
+    expect(reportsOnly('macos', 'x64')).toBe(true);
+    expect([reportsOnly('macos', 'arm64'), reportsOnly('windows', 'x64'), reportsOnly('linux', 'x64'), reportsOnly('linux', 'arm64')]).toEqual([false, false, false, false]);
+    // A report-only run measures with a scale no median reaches, so every case runs and prints.
+    expect(REPORT_ONLY_RUN_SCALE).toBeGreaterThanOrEqual(100 * Math.max(...Object.values(PERF_SCALES)));
   });
 
-  it('calibrates only the Intel Mac factor, to the numbers of the v0.5.0 release runs', () => {
-    expect(SPEED_CALIBRATED).toEqual(['macos-x64']);
-    // speed index of the three Intel runs and their Psalm 119 median (budget 50 ms): ×2 failed the
-    // third; calibrated, each uses about 60 % of its limit, like Linux arm64 at its fixed factor
-    for (const [speed, psalm] of [[0.0448, 89.7], [0.0497, 99.1], [0.091, 184.9]]) {
-      const use = psalm / (50 * calibratedScale('macos-x64', speed));
-      expect(use).toBeGreaterThan(0.55);
-      expect(use).toBeLessThan(0.65);
-    }
-    // a case twice as slow is still over its limit on the slowest of them
-    expect(2 * 184.9).toBeGreaterThan(50 * calibratedScale('macos-x64', 0.091));
-    // never below the fixed floor, even on a fast Intel runner
-    expect(calibratedScale('macos-x64', REFERENCE_SPEED)).toBe(PERF_SCALES['macos-x64']);
-    expect(calibratedScale('macos-x64', 0.001)).toBe(PERF_SCALES['macos-x64']);
-    const r = buildReport({ cases: [], os: 'macos', scale: 5.94, speed: 0.091, profile: 'release', now: new Date(0) });
-    expect([r.scale, r.speed]).toEqual([5.94, 0.091]);
+  it('reports a case over its limit on a report-only runner without failing; a failed test still fails', () => {
+    const now = new Date('2026-12-18T11:00:00Z');
+    // Measured at the run scale (limit 50 × 1000), judged with the runner's factor 2.
+    const measured = parseBudgetLines('BUDGET|chapter switch Psalm 119|184.9|190.0|50000.0|5|50.0\nBUDGET|cold open (all content files)|9.2|9.9|250000.0|5|250.0', 'rust');
+    expect(measured.every((c) => c.ok)).toBe(true);
+    const cases = withScale(measured, 2);
+    expect(cases.map((c) => [c.limitMs, c.ok])).toEqual([[100, false], [500, true]]);
+    const intel = buildReport({ cases, os: 'macos', arch: 'x64', label: 'macOS-x86_64', scale: 2, profile: 'release', reportOnly: true, now });
+    expect(intel.ok).toBe(true);
+    expect(intel.failures).toEqual([]);
+    expect(intel.reportOnly).toBe(true);
+    expect(intel.overBudget).toEqual(['rust: chapter switch Psalm 119: median 184.9 ms over 100 ms']);
+    const md = summaryMarkdown(intel);
+    expect(md).toContain('### Performance budgets macOS-x86_64 (macos, release, scale ×2): REPORTED, not gating (1 over budget)');
+    expect(md).toContain('| chapter switch Psalm 119 | rust | 184.9 | 190.0 | 5 | 50 | 100 | 185 % | over (reported) |');
+    expect(md).toContain('- reported: rust: chapter switch Psalm 119: median 184.9 ms over 100 ms');
+    // A failed or incomplete run fails a report-only runner as well.
+    const broken = buildReport({ cases, os: 'macos', arch: 'x64', scale: 2, profile: 'release', reportOnly: true, failures: ['rust: 3 budget cases ran, expected at least 25'], now });
+    expect(broken.ok).toBe(false);
+    expect(broken.failures).toEqual(['rust: 3 budget cases ran, expected at least 25']);
+    // The same numbers on a gating runner fail.
+    const arm = buildReport({ cases, os: 'macos', arch: 'arm64', scale: 2, profile: 'release', now });
+    expect(arm.ok).toBe(false);
+    expect(arm.failures).toEqual(['rust: chapter switch Psalm 119: median 184.9 ms over 100 ms']);
+    expect(arm.reportOnly).toBeUndefined();
   });
 
   it('reads scales like the tests do and never lowers the tolerant one', () => {
@@ -171,8 +183,11 @@ describe('perf gate wiring', () => {
     expect(perf).toContain("if: ${{ !cancelled() && steps.material.outcome == 'success' && steps.content.outcome == 'success' }}");
     expect(perf).toContain("SOZZINI_RELEASE_REQUIRE_CONTENT: '1'");
     expect(perf).toMatch(/run: node scripts\/release\/perf\.mjs --label "\$\{\{ matrix\.name \}\}" --out "\$RUNNER_TEMP\/perf\/perf-report-\$\{\{ matrix\.name \}\}\.json"/);
-    // No scale in the workflow: the factors live in perf.mjs only.
+    // No scale in the workflow: the factors live in perf.mjs only, and so does the report-only
+    // rule: the step itself never tolerates a failure, so a red gate stops the release everywhere.
     expect(tests).not.toContain('SOZZINI_TIMING_SCALE');
+    expect(perf).not.toContain('continue-on-error');
+    expect(perf).not.toContain('--gate');
     expect(tests).not.toMatch(/--scale\b/);
     const upload = step(tests, 'Upload the performance report');
     expect(upload).toContain("if: ${{ !cancelled() && steps.perf.outcome != 'skipped' }}");
