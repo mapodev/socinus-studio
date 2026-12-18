@@ -385,9 +385,15 @@ export default {
               const areas = () => [...dialog.querySelectorAll('textarea')].map((t) => t.value);
               const [copyChapters, copyText] = dialog.querySelectorAll('.pl-output-head button');
               const readBack = async (i) => !MAC && writes[i] === 'ok' ? navigator.clipboard.readText().then(nl, () => null) : null;
+              // The dialog's buttons stay disabled while an action runs: the save above is stored
+              // (what the wait saw) before its answer reaches the dialog, and a copy keeps them
+              // disabled until its write settled. A click on a disabled button does nothing, as for a user.
+              const enabled = (b, what) => waitFor(() => !b.disabled, 5000, what);
+              await enabled(copyChapters, 'chapters copy button enabled');
               click(copyChapters);
               await waitFor(() => writes.length >= 1, 5000, 'copied chapters').catch(() => null);
               const readBack1 = await readBack(0);
+              await enabled(copyText, 'description copy button enabled');
               click(copyText);
               await waitFor(() => writes.length >= 2, 5000, 'copied description').catch(() => null);
               const readBack2 = await readBack(1);
@@ -404,7 +410,9 @@ export default {
 
               // Save as verse list, then one undo removes it again.
               const lists = await invoke('user_list_collections');
-              click([...dialog.querySelectorAll('.pl-actions button')].find((b) => !b.classList.contains('pl-primary')));
+              const toList = [...dialog.querySelectorAll('.pl-actions button')].find((b) => !b.classList.contains('pl-primary'));
+              await enabled(toList, 'verse list button enabled');
+              click(toList);
               const made = await waitFor(async () => (await invoke('user_list_collections')).find((c) => c.name === ${JSON.stringify(RENAMED)} && !lists.some((l) => l.id === c.id)), 8000, 'verse list').catch(() => null);
               const listItems = made ? await invoke('user_collection_items', { collectionId: made.id }) : [];
               out.list = !!made;
