@@ -103,9 +103,7 @@ function step(name, cmd, cmdArgs, { cwd = ROOT, env = {}, count, min, scrub = SC
       console.log(`${ok ? 'ok' : 'FAILED'} (${fmt(ms)}${detail ? `, ${detail}` : ''})`);
       if (!ok) {
         const lines = process.env.GITHUB_ACTIONS === 'true' ? publicLines(text) : text.trimEnd().split('\n');
-        // The last lines, and before them every earlier line naming a failure (up to 60).
-        const failing = lines.slice(0, -40).filter((l) => /FAIL|panicked/.test(l)).slice(0, 60);
-        const tail = [...failing, ...lines.slice(-40)].join('\n');
+        const tail = failureTail(lines).join('\n');
         console.log(`${tail.replace(/^/gm, '    ')}\n    full log: ${log}`);
       }
       done(ok);
@@ -137,6 +135,17 @@ export function publicLines(text) {
     else if (/^ ?FAIL {2}\S/.test(l)) out.push(l.trim());
   }
   return out.map((l) => l.slice(0, 200));
+}
+
+/**
+ * What the log shows of a failed step: the last `tail` lines, and before them every earlier line
+ * naming a failure (up to 60) with the `why:` facts a failed flow check printed under it
+ * (`ui-flows:     why: …`, scripts/release/ui-flows.mjs), so a failure from early in a long
+ * run still explains itself.
+ */
+export function failureTail(lines, tail = 40) {
+  const failing = lines.slice(0, -tail).filter((l) => /FAIL|panicked|^ui-flows: +why: /.test(l)).slice(0, 60);
+  return [...failing, ...lines.slice(-tail)];
 }
 
 function skipped(name, why) {
