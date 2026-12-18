@@ -166,6 +166,28 @@ export function publicFacts(facts) {
   return parts.length ? parts.join(' ') : null;
 }
 
+/** A flow's own label (of a `waitFor`) as one word for `publicFacts`: "Link to… button" → `Link-to-button`. */
+function labelWord(label) {
+  const w = String(label).normalize('NFKD').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32).replace(/-+$/, '');
+  return /^[A-Za-z]/.test(w) ? w : w ? `w-${w}`.slice(0, 32) : '?';
+}
+
+/**
+ * Why a step threw, for the public CI log (ctx.check `why`): the kind of failure and, for a wait
+ * that timed out, its label — written in the flow, never app text. A page error keeps only its
+ * type (`TypeError`), never its message.
+ */
+export function thrownFacts(error) {
+  const message = String(error?.message ?? error ?? '');
+  const wait = /^timed out waiting for (.+)$/s.exec(message);
+  if (wait) return { threw: 'timeout', waitingFor: labelWord(wait[1]) };
+  if (message === 'nothing to click') return { threw: 'nothingToClick' };
+  if (message.startsWith('no answer from the window within')) return { threw: 'pageTimeout' };
+  if (message === 'the app is not running') return { threw: 'appGone' };
+  const name = error?.pageError ?? error?.name;
+  return { threw: typeof name === 'string' && /^[A-Za-z]\w{0,31}$/.test(name) ? name : 'Error' };
+}
+
 /** Where a debug build keeps its data and logs under the given home folder. */
 export function appDirs(home) {
   if (process.platform === 'darwin') {
@@ -290,7 +312,7 @@ export class App {
     const emit = (p) => window.__TAURI_INTERNALS__.invoke('plugin:event|emit', { event: 'qa-result', payload: p });
     ${PAGE_HELPERS}
     try { emit({ id: ${id}, ok: true, value: await (async () => { ${body} })() }); }
-    catch (e) { emit({ id: ${id}, ok: false, error: String(e && e.message || e) }); }
+    catch (e) { emit({ id: ${id}, ok: false, error: String(e && e.message || e), name: e && typeof e.name === 'string' ? e.name : null }); }
   })();`;
     writeFileSync(join(this.qa, 'eval.js'), js);
     const results = join(this.qa, 'result.txt');
@@ -307,7 +329,8 @@ export class App {
           continue;
         }
         if (r.id === id) {
-          if (!r.ok) throw new Error(r.error);
+          // The type of a page error (TypeError, …) for thrownFacts; its message may quote the app.
+          if (!r.ok) throw Object.assign(new Error(r.error), { pageError: r.name ?? null });
           return r.value;
         }
       }

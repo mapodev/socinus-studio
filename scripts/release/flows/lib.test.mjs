@@ -3,7 +3,7 @@
  * (scripts/release/ui-flows.mjs): level, target and command or error type, never the message.
  */
 import { describe, expect, it } from 'vitest';
-import { errorSignature, publicFacts } from './lib.mjs';
+import { errorSignature, publicFacts, thrownFacts } from './lib.mjs';
 
 describe('errorSignature', () => {
   it('names the command of a failed IPC call and the type of a window error', () => {
@@ -41,5 +41,23 @@ describe('publicFacts', () => {
     expect(publicFacts(undefined)).toBeNull();
     expect(publicFacts({})).toBeNull();
     expect(publicFacts(['a'])).toBeNull();
+  });
+});
+
+describe('thrownFacts', () => {
+  it('names a wait that timed out by its label, as one public word', () => {
+    const facts = thrownFacts(new Error('timed out waiting for Link to… button'));
+    expect(facts).toEqual({ threw: 'timeout', waitingFor: 'Link-to-button' });
+    expect(publicFacts(facts)).toBe('threw=timeout waitingFor=Link-to-button');
+    expect(thrownFacts(new Error('timed out waiting for "Copy" of 3 lines and a very long label behind it')).waitingFor).toBe('Copy-of-3-lines-and-a-very-long');
+  });
+
+  it('keeps the kind of other failures and only the type of a page error', () => {
+    expect(thrownFacts(new Error('nothing to click'))).toEqual({ threw: 'nothingToClick' });
+    expect(thrownFacts(new Error('no answer from the window within 60000 ms (is this a debug build with the QA hook?)'))).toEqual({ threw: 'pageTimeout' });
+    expect(thrownFacts(new Error('the app is not running'))).toEqual({ threw: 'appGone' });
+    expect(thrownFacts(Object.assign(new Error("Cannot read properties of null (reading 'Im Anfang')"), { pageError: 'TypeError' }))).toEqual({ threw: 'TypeError' });
+    expect(thrownFacts(Object.assign(new Error('x'), { pageError: 'not a name' }))).toEqual({ threw: 'Error' });
+    expect(thrownFacts('plain')).toEqual({ threw: 'Error' });
   });
 });

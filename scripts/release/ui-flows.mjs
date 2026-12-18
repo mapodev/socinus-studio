@@ -16,15 +16,16 @@
  * The flows live in scripts/release/flows/<area>.mjs (order: flows/index.mjs). Each file exports
  * { area, covers: { panels, mcp }, shallow, flows: [{ name, platforms?, steps: [{ name, run }] }] }.
  * A step calls `ctx.check(name, ok, detail, why)`: `why` (optional) holds facts without app text
- * (lib.mjs publicFacts) that the public CI log prints under a failed check. A step that throws fails its flow and skips the rest
- * of that flow. The summary lists every flow as PASS, FAIL or SKIP (platform). The gate
- * scripts/release/flows/coverage.test.mjs (stage source) checks that every panel and MCP tool is
- * covered by a flow.
+ * (lib.mjs publicFacts) that the public CI log prints under a failed check. A step that throws
+ * fails its flow and skips the rest of that flow; the public log names how it threw (lib.mjs
+ * thrownFacts: a wait that timed out, a page error's type). The summary lists every flow as PASS,
+ * FAIL or SKIP (platform). The gate scripts/release/flows/coverage.test.mjs (stage source) checks
+ * that every panel and MCP tool is covered by a flow.
  */
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { App, QUIET, errorSignature, publicFacts } from './flows/lib.mjs';
+import { App, QUIET, errorSignature, publicFacts, thrownFacts } from './flows/lib.mjs';
 import { FLOW_FILES } from './flows/index.mjs';
 
 const argv = process.argv.slice(2);
@@ -174,7 +175,8 @@ for (const file of files) {
       try {
         await step.run(ctx);
       } catch (e) {
-        check(step.name, false, e.message);
+        // The public log learns how it threw (a wait that timed out names its label), not the message.
+        check(step.name, false, e.message, thrownFacts(e));
         break;
       }
     }
