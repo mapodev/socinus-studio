@@ -1,6 +1,6 @@
 # ADR 0011 — Audiobooks with resume, phone sync and read-along
 
-- Status: proposed (2026-12-19)
+- Status: accepted in part (2026-12-19). Decisions 12 and 13 (read-along for audiobooks) were withdrawn by the owner on 2026-12-19; see PLAN-1.0.0-FEATURES §11.
 - Decision by: owner (scope, 2026-12-19: "audiobooks complete in 1.0.0", import of every common format, resume like the phone app, Payhip shop link where store rules allow it, word highlighting as "sugar on top"); design by the planning agent
 - Plan: [`docs/PLAN-1.0.0-FEATURES.md`](../PLAN-1.0.0-FEATURES.md) §2
 - Related: Socinus Bible ADR 0049 (audiobooks), ADR 0098 (listening statistics), ADR 0027/0030 (read aloud), ADR 0102 (sync file); Studio ADR 0001 (export rule v2), ADR 0002 (dossier package pattern), ADR 0005 (sync), `docs/sync/SPEC.md` §7.3 (`audiobookState`, `audiobookBookmark`, `listeningDay`, `listeningBook`)

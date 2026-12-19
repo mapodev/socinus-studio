@@ -2,7 +2,7 @@
 
 - **Status:** plan, 2026-12-19. Nothing below is implemented yet unless the "current state" says so.
 - **Scope (owner decisions of 2026-12-19, binding):** everything in this plan ships in **1.0.0**, next to the Live Studio of [`docs/livestream/PLAN.md`](livestream/PLAN.md) §12.
-  1. Audiobooks, complete: import of every common format, resume, bookmarks, speed, sleep timer, media keys, position synced with the phone app, catalogue with shop link where store rules allow it, optional Downloads watch, listening statistics, **read-along with sentence and word highlighting** for the owner's audiobooks, and word highlighting for the system-voice read-aloud.
+  1. Audiobooks, complete: import of every common format, resume, bookmarks, speed, sleep timer, media keys, position synced with the phone app, catalogue with shop link where store rules allow it, optional Downloads watch, listening statistics, and word highlighting for the system-voice read-aloud. (Read-along with sentence and word highlighting for audiobooks was planned here and **dropped by the owner on 2026-12-19**, see §11.)
   2. Parallel panes inside one reader panel, **side by side and stacked** (also mixed grids), synchronised verse by verse, each pane decoupled on its own.
   3. Command palette for every action, work and passage, with the shortcut overview; workspace templates (Study, Sermon preparation, Live).
   4. Translation comparison with highlighted differences; Strong word-study report.
@@ -515,3 +515,23 @@ Each with the recommendation the plan assumes until decided.
 | Q9 | Work panes in the split view (PC4) in 1.0.0, or after? | After, unless an agent is free in wave F3. |
 | Q10 | The catalogue lacks newer editions (e.g. *Über die Obrigkeit*, Diogenes). Update the app's `catalog.json` first (one source), or keep a Studio supplement? | Studio supplement now; merge into the app catalogue with its next release. |
 | Q11 | "Open with": register Studio for `.m4b` only, or also for MP3 and other audio files? | `.m4b` only, as a viewer (never the default app); other formats come in by dialog, drag and drop or the Downloads watch. |
+
+---
+
+## 11. Owner decisions (2026-12-19)
+
+The owner answered the open questions of §10 on 2026-12-19. These decisions override the package tables, waves and acceptance items above where they differ.
+
+- **Q1, Q2, Q3: read-along for audiobooks is dropped from 1.0.0.** No forced alignment runs, locally or on rented machines, and no `readalong.szdb` is built.
+  - **AB6** (read-along runtime) and **AB7** (read-along data production, all steps including the repo guard of step 0) are removed. Their hotspots in §7.3 (`content/mod.rs`, `studio-pack.rs`, `WorkPanel.tsx`, `scripts/check-repo.mjs`) are no longer claimed by these packages.
+  - Acceptance items 19, 20, 23 and 25 of §2.3, the read-along part of item 24, and decisions 12 and 13 of ADR 0011 do not apply.
+  - The critical path becomes AB0 → AB1 → AB2 → AB3. The effort drops by AB6 (5 d) and AB7 (7 d plus machine time).
+- **AB8 stays.** It marks the current word while the system voice reads aloud. It needs no alignment and uses the speech engine's `boundary` events.
+- **Q4–Q9 and Q11: the recommendations of §10 are accepted as written.**
+  - Imported audiobooks are copied by default. "Keep in place" is an option in the website and Microsoft Store builds.
+  - Shop and product links appear in the website and Microsoft Store builds, without prices. A Mac App Store build shows a hint only.
+  - The Downloads watch is off until turned on and is offered once after the first import.
+  - Studio's own reading plans on the phone wait for the next app version.
+  - Work panes in the split view (PC4) are built only if an agent is free in F3.
+  - "Open with" is registered for `.m4b` only, as a viewer.
+- **Q10: no Studio catalogue supplement.** Studio uses the app's catalogue as it is. Editions missing there are imported like foreign audiobooks.
