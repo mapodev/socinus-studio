@@ -39,6 +39,9 @@ const MIN_VISIBLE: f64 = 0.02;
 
 const SOURCE_KINDS: &[&str] = &["camera", "screen", "image", "slideshow", "video", "colour", "text", "verse", "slide", "quiz"];
 const FIT_MODES: &[&str] = &["fit", "fill", "stretch"];
+/// `model.ts::SCREEN_SURFACES` and `SCREEN_MAX_HEIGHTS` (screen sources, `sources/screen.ts`).
+const SCREEN_SURFACES: &[&str] = &["any", "monitor", "window"];
+const SCREEN_MAX_HEIGHTS: &[u32] = &[0, 720, 1080, 1440, 2160];
 
 /// Folder of the show files in the app data folder.
 pub const DIR_NAME: &str = "live-shows";
@@ -200,7 +203,12 @@ fn clean_source(v: &Value) -> Option<Value> {
     let mut s = json!({ "id": id, "name": text(o.get("name"), MAX_NAME), "kind": kind });
     let extra = match kind {
         "camera" => json!({ "deviceId": text(o.get("deviceId"), 256), "mirror": boolean(o.get("mirror"), true) }),
-        "screen" => json!({ "cursor": boolean(o.get("cursor"), true) }),
+        "screen" => json!({
+            "cursor": boolean(o.get("cursor"), true),
+            "surface": one_of(o.get("surface"), SCREEN_SURFACES, "any"),
+            "fps": js_round(num(o.get("fps"), 1.0, 60.0, 30.0)) as u32,
+            "maxHeight": o.get("maxHeight").and_then(Value::as_f64).and_then(|h| SCREEN_MAX_HEIGHTS.iter().copied().find(|m| *m as f64 == h)).unwrap_or(1080),
+        }),
         "image" => json!({ "mediaId": id_or_null(o.get("mediaId")) }),
         "slideshow" => {
             let ids: Vec<&str> = match o.get("mediaIds") {
@@ -721,6 +729,8 @@ mod tests {
         assert_eq!(constant("MAX_SIDE"), MAX_SIDE as u64);
         assert!(ts.contains("const MAX_EXTENT = 10;") && ts.contains("const MIN_FRACTION = 1e-4;"));
         assert!(include_str!("../../../src/live/scene/transform.ts").contains("export const MIN_VISIBLE = 0.02;"));
+        assert!(ts.contains("export const SCREEN_SURFACES: readonly ScreenSurface[] = ['any', 'monitor', 'window'];"));
+        assert!(ts.contains("export const SCREEN_MAX_HEIGHTS: readonly number[] = [0, 720, 1080, 1440, 2160];"));
     }
 
     #[test]

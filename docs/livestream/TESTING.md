@@ -23,7 +23,7 @@ The warning "Unencrypted RTMP" is expected for `rtmp://`.
 Open the Live Studio from the one box ("Open Live Studio") or from the context menu of a verse ("Show on stream").
 
 1. **Permissions (W0).** Opening the Live Studio starts camera and microphone (system default devices): macOS asks once for the camera and once for the microphone, with the text in the system language (German, Polish or English, `src-tauri/locales/*.lproj/InfoPlist.strings`). Note whether a second prompt appears (wry #1195). The app must not crash. In System Settings › Privacy, Socinus Studio is listed under Camera and Microphone. No other Studio window can use the camera (the handler denies them).
-2. **`getDisplayMedia` probe (W0).** Click "Test screen capture". Write down what the Studio shows: success with the screen name and size, an error text, or the 20 s timeout. This decides whether the macOS screen source (W8) can use the webview or needs the native ScreenCaptureKit bridge. Record the result in PLAN.md §5.
+2. **Screen capture (package G, `SCREEN.md`).** Side bar "Screen capture" → "Add screen or window …". macOS shows its system picker (windows and screens); choose a window: it appears over the whole canvas on top of the scene, the panel says "Capturing" with name, size and frame rate. Note **whether and when macOS asks for "Screen & System Audio Recording"** (and the text it shows). Then, while live to the local server ("Local server by hand"): "Pick another …" a different window (the stream goes on, the picture changes); close the captured window ("Ended", the last picture stays); pick again and stop sharing with the menu-bar icon (same); Options 15 fps / 720p (size line changes at once); "Remove" (the layer goes). Once: open the picker and wait over a minute without choosing (the panel says to cancel the picker; press "Cancel" there). Windows: the same with WebView2's picker, and "Show mouse pointer" off. Write the results into `SCREEN.md`.
 3. **YouTube (W3 acceptance).** In YouTube Studio create an *unlisted* broadcast ("Go live" → "Stream"), copy server URL (`rtmps://a.rtmps.youtube.com/live2`) and stream key. In the Live Studio: Platform YouTube, paste the key → Save key ("The key is in the keychain" appears, the field is empty again) → Go live.
    - YouTube Studio shows the stream within ~10 s; health "Excellent" or "Good".
    - Load "Joh 3,16" in the verse box → Show: the lower third appears in the preview at once and on YouTube after the stream delay.
@@ -39,5 +39,5 @@ Open the Live Studio from the one box ("Open Live Studio") or from the context m
 ## Not covered yet
 
 - Dual output 16:9 + 9:16 (prepared in the formats; second encoder in W10).
-- Screen capture, scenes, recording, multistreaming UI (W4–W11).
+- Scenes, recording, multistreaming UI (W4–W11); screen capture: choosing a real surface in the system picker (owner's consent; the rest ran in the real app with a stand-in track, `SCREEN.md`).
 - Windows (WebView2) and Linux (greyed out, O3).

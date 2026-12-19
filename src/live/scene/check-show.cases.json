@@ -1041,7 +1041,10 @@
             "id": "scr",
             "name": "",
             "kind": "screen",
-            "cursor": true
+            "cursor": true,
+            "surface": "any",
+            "fps": 30,
+            "maxHeight": 1080
           },
           {
             "id": "img",
@@ -2617,6 +2620,188 @@
         "formats: none, 16:9 added",
         "programSceneId: unknown, first scene used"
       ]
+    }
+  },
+  {
+    "name": "screen sources: picker hint, frame rate and size caps",
+    "input": {
+      "schema": 1,
+      "formats": [
+        {
+          "id": "landscape",
+          "name": "",
+          "base": {
+            "w": 1920,
+            "h": 1080
+          },
+          "output": {
+            "w": 1280,
+            "h": 720
+          },
+          "fps": 30,
+          "videoKbps": 4500,
+          "active": true
+        }
+      ],
+      "sources": [
+        {
+          "id": "s1",
+          "kind": "screen"
+        },
+        {
+          "id": "s2",
+          "kind": "screen",
+          "name": "Slides",
+          "cursor": false,
+          "surface": "window",
+          "fps": 15,
+          "maxHeight": 0
+        },
+        {
+          "id": "s3",
+          "kind": "screen",
+          "cursor": 1,
+          "surface": "tab",
+          "fps": 120.6,
+          "maxHeight": 1000
+        },
+        {
+          "id": "s4",
+          "kind": "screen",
+          "surface": "monitor",
+          "fps": 0.2,
+          "maxHeight": "720"
+        },
+        {
+          "id": "s5",
+          "kind": "screen",
+          "fps": 24.5,
+          "maxHeight": 2160
+        },
+        {
+          "id": "s6",
+          "kind": "screen",
+          "fps": null,
+          "maxHeight": null,
+          "surface": null,
+          "cursor": null
+        }
+      ],
+      "scenes": [
+        {
+          "id": "scene-1",
+          "name": "",
+          "items": [
+            {
+              "id": "i1",
+              "sourceId": "s2",
+              "name": "",
+              "visible": true,
+              "locked": false,
+              "opacity": 1,
+              "layouts": {}
+            }
+          ]
+        }
+      ],
+      "programSceneId": "scene-1"
+    },
+    "expect": {
+      "show": {
+        "schema": 1,
+        "formats": [
+          {
+            "id": "landscape",
+            "name": "",
+            "base": {
+              "w": 1920,
+              "h": 1080
+            },
+            "output": {
+              "w": 1280,
+              "h": 720
+            },
+            "fps": 30,
+            "videoKbps": 4500,
+            "active": true
+          }
+        ],
+        "sources": [
+          {
+            "id": "s1",
+            "name": "",
+            "kind": "screen",
+            "cursor": true,
+            "surface": "any",
+            "fps": 30,
+            "maxHeight": 1080
+          },
+          {
+            "id": "s2",
+            "name": "Slides",
+            "kind": "screen",
+            "cursor": false,
+            "surface": "window",
+            "fps": 15,
+            "maxHeight": 0
+          },
+          {
+            "id": "s3",
+            "name": "",
+            "kind": "screen",
+            "cursor": true,
+            "surface": "any",
+            "fps": 60,
+            "maxHeight": 1080
+          },
+          {
+            "id": "s4",
+            "name": "",
+            "kind": "screen",
+            "cursor": true,
+            "surface": "monitor",
+            "fps": 1,
+            "maxHeight": 1080
+          },
+          {
+            "id": "s5",
+            "name": "",
+            "kind": "screen",
+            "cursor": true,
+            "surface": "any",
+            "fps": 25,
+            "maxHeight": 2160
+          },
+          {
+            "id": "s6",
+            "name": "",
+            "kind": "screen",
+            "cursor": true,
+            "surface": "any",
+            "fps": 30,
+            "maxHeight": 1080
+          }
+        ],
+        "scenes": [
+          {
+            "id": "scene-1",
+            "name": "",
+            "items": [
+              {
+                "id": "i1",
+                "sourceId": "s2",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              }
+            ]
+          }
+        ],
+        "programSceneId": "scene-1"
+      },
+      "repairs": []
     }
   }
 ]

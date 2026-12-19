@@ -13,6 +13,11 @@
 	<string>The Live Studio window shows your camera as soon as you open it. Its picture goes out only when you go live; you can switch the camera off in the Live Studio.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>The Live Studio window listens to your microphone as soon as you open it (level meter). Its sound goes out only when you go live; you can switch the microphone off in the Live Studio.</string>
+	<!-- Screen source of the Live Studio (docs/livestream/SCREEN.md): shown if macOS asks for the
+	     Screen & System Audio Recording permission; the surface itself is chosen in the system
+	     picker that WebKit presents. -->
+	<key>NSScreenCaptureUsageDescription</key>
+	<string>The Live Studio shows a screen or window you pick in the system picker. Its picture goes out only when you go live; you can stop the capture in the Live Studio at any time.</string>
 	<!-- Translations of these texts: locales/<lang>.lproj/InfoPlist.strings, copied into
 	     Contents/Resources by bundle.macOS.files in tauri.conf.json. -->
 	<key>CFBundleLocalizations</key>

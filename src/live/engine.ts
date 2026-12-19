@@ -337,6 +337,25 @@ export class LiveEngine {
   }
 
   // -----------------------------------------------------------------------------------------------
+  // Video sources fed by their own modules (screen capture: `sources/screen.ts`)
+  // -----------------------------------------------------------------------------------------------
+
+  /** Hands a clone of `track` to video source `id` (the caller keeps the original): true when the worker reads it. */
+  sourceTrack(id: string, track: MediaStreamTrack): Promise<boolean> {
+    return this.feed.track(id, track);
+  }
+
+  /** Feeds video source `id` frame by frame from `track` (webviews that cannot transfer tracks). */
+  sourcePump(id: string, track: MediaStreamTrack): void {
+    this.feed.pump(id, track);
+  }
+
+  /** Empties source `id` in the worker (a video source shows its test picture again). */
+  sourceReset(id: string): void {
+    this.feed.reset(id);
+  }
+
+  // -----------------------------------------------------------------------------------------------
   // Microphone
   // -----------------------------------------------------------------------------------------------
 

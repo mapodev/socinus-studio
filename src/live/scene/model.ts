@@ -41,9 +41,23 @@ export interface CameraSource extends SourceBase<'camera'> {
   deviceId: string;
   mirror: boolean;
 }
-/** Screen or window; the surface is picked through the system picker each session (not saved). */
+/** Which kind of surface the system picker offers first (a hint: macOS always offers both). */
+export type ScreenSurface = 'any' | 'monitor' | 'window';
+export const SCREEN_SURFACES: readonly ScreenSurface[] = ['any', 'monitor', 'window'];
+/** Capture height caps (`ScreenSource.maxHeight`); 0 = the surface's own size. */
+export const SCREEN_MAX_HEIGHTS: readonly number[] = [0, 720, 1080, 1440, 2160];
+/**
+ * Screen or window (`sources/screen.ts`); the surface is picked through the system picker each
+ * session (not saved). Frame rate and size caps keep big screens cheap for the compositor.
+ */
 export interface ScreenSource extends SourceBase<'screen'> {
+  /** Show the mouse pointer (where the webview honours the `cursor` constraint). */
   cursor: boolean;
+  surface: ScreenSurface;
+  /** Frame rate cap of the capture, 1..60. */
+  fps: number;
+  /** Capture scaled down to at most this height (one of `SCREEN_MAX_HEIGHTS`; 0 = no cap). */
+  maxHeight: number;
 }
 /** Media ids come from the show's media library (Rust reads the files; the webview never sees paths). */
 export interface ImageSource extends SourceBase<'image'> {
@@ -406,7 +420,15 @@ function cleanSource(v: unknown): Source | null {
     case 'camera':
       return { id, name, kind: 'camera', deviceId: text(v.deviceId, 256), mirror: bool(v.mirror, true) };
     case 'screen':
-      return { id, name, kind: 'screen', cursor: bool(v.cursor, true) };
+      return {
+        id,
+        name,
+        kind: 'screen',
+        cursor: bool(v.cursor, true),
+        surface: oneOf(v.surface, SCREEN_SURFACES, 'any'),
+        fps: Math.round(num(v.fps, 1, 60, 30)),
+        maxHeight: SCREEN_MAX_HEIGHTS.find((h) => h === v.maxHeight) ?? 1080,
+      };
     case 'image':
       return { id, name, kind: 'image', mediaId: idOrNull(v.mediaId) };
     case 'slideshow': {

@@ -210,6 +210,8 @@ See §8 for each destination with sources. In short:
 
 **`getDisplayMedia` result (honest):** a probe button "Test screen capture" sits in the Live Studio; it calls `getDisplayMedia` from the click (user gesture) with a 20 s timeout and shows success (label, size), the error, or the timeout. It was **not run** in this session: it needs a signed build, a human at the machine to click and to answer the macOS picker/TCC prompt. With the explicit handler the permission request now comes back as `Prompt` instead of wry's silent grant, which is the configuration the spike saw hanging once. Verdict stays **open**; until the owner's probe says "works", the macOS screen source (W8) plans for the native ScreenCaptureKit bridge (§6.1 c).
 
+**Verdict 2026-12-19 (package G): webview.** WebKit answers `getDisplayMedia` in a WKWebView without the private display-capture delegate with ScreenCaptureKit's system picker (`SCContentSharingPicker`, macOS 14+) and gives up after 60 s without a choice — what the spike saw as a hang (on macOS 26 the picker itself then stays open until "Cancel"). Confirmed in the real app the same day: the picker opens from the panel's button. The screen source uses `getDisplayMedia` on macOS and Windows; the native helper is only for desktop audio, hiding the pointer and excluding Studio windows (later). Details: `SCREEN.md`.
+
 **Still open (checked in W0, needs a signed Tauri build and a human at the machine):** real camera capture with the TCC prompt under the hardened runtime (and whether wry's delegate causes a second prompt, wry #1195); `getDisplayMedia` in the real app with wry's delegate and with an explicit `on_permission_request` handler; transferring a `MediaStreamTrack` from the window to the worker; IPC throughput with 30–60 raw invokes per second; behaviour on macOS 14/15 and on Windows (WebView2) and Linux (WebKitGTK).
 
 ---
@@ -296,7 +298,7 @@ See §8 for each destination with sources. In short:
 | | macOS (WKWebView) | Windows (WebView2) | Linux (WebKitGTK) |
 |---|---|---|---|
 | Camera / mic (`getUserMedia`) | ✔ (Info.plist keys + entitlements) | ✔ (`PermissionRequested`) | media stream enabled in GTK builds; distro flags vary — check |
-| Screen (`getDisplayMedia`) | unreliable in WKWebView (§5) → W0, else native ScreenCaptureKit bridge | ✔ (`ScreenCaptureStarting`) | uncertain (portal/PipeWire) |
+| Screen (`getDisplayMedia`) | ✔ WebKit shows ScreenCaptureKit's system picker (§5 verdict, `SCREEN.md`); pointer always shown | ✔ (WebView2 picker; `ScreenCaptureStarting` not hooked) | Live Studio greyed out (O3) |
 | WebCodecs H.264 + AAC | ✔ with the WebKit of Safari 26 (`AudioEncoder` since 26.0; H.264 since 16.4) on macOS 14+; feature-detect | ✔ (AAC via Media Foundation; **missing on Windows N** without the Media Feature Pack) | WebCodecs since WebKitGTK 2.44 (GStreamer); AAC encoder depends on installed GStreamer plugins — feature-detect |
 | Background throttling off | ✔ macOS 14+ | not needed in the same way (WebView2 keeps running; verify) | n/a |
 | Desktop audio | later (ScreenCaptureKit) | ✔ via `getDisplayMedia` audio | later |
@@ -307,7 +309,7 @@ See §8 for each destination with sources. In short:
 
 ## 7. Configuration changes the implementation will need
 
-- `src-tauri/Info.plist` (Tauri merges it into the generated plist): `NSCameraUsageDescription` and `NSMicrophoneUsageDescription` in English, saying that the Live Studio window uses camera and microphone as soon as it opens and sends them only when live; translations in `src-tauri/locales/{en,de,pl}.lproj/InfoPlist.strings`, copied to `Contents/Resources/` by `bundle.macOS.files` (Tauri 2 has no other way to bundle `.lproj` folders), and `CFBundleLocalizations` lists en/de/pl. Screen recording has no usage-description key; macOS shows its own "Screen & System Audio Recording" permission.
+- `src-tauri/Info.plist` (Tauri merges it into the generated plist): `NSCameraUsageDescription` and `NSMicrophoneUsageDescription` in English, saying that the Live Studio window uses camera and microphone as soon as it opens and sends them only when live; translations in `src-tauri/locales/{en,de,pl}.lproj/InfoPlist.strings`, copied to `Contents/Resources/` by `bundle.macOS.files` (Tauri 2 has no other way to bundle `.lproj` folders), and `CFBundleLocalizations` lists en/de/pl. Screen recording: `NSScreenCaptureUsageDescription` (added with the screen source, package G; `SCREEN.md`), no entitlement; macOS shows its own "Screen & System Audio Recording" permission.
 - New `src-tauri/Entitlements.plist` with `com.apple.security.device.camera` and `com.apple.security.device.audio-input`, referenced from `bundle.macOS.entitlements` in `tauri.conf.json`; update `docs/BUILD-INSTALLERS.md` (the "no entitlements file" note).
 - Live Studio window created in Rust (like the presentation window) with `background_throttling(Disabled)` and `on_permission_request`; new capability `src-tauri/capabilities/live.json` (events only; app commands gated by `commands::command_allowed` for label `live`).
 - Second Vite entry `live.html` (like `present.html`, `vite.config.ts`).
@@ -416,6 +418,7 @@ Multiple inputs, meters (AudioWorklet), faders, mute/solo, gain, noise gate, noi
 - **Test:** unit tests of the DSP worklets with synthetic signals (offline `AudioContext` where available, else pure functions).
 
 ### W8 — Screen and window capture (S; M with the native bridge)
+**Status 2026-12-19:** done as package G through `getDisplayMedia` (`SCREEN.md`); native bridge not needed for video.
 `getDisplayMedia` source with crop, fit modes, cursor setting where supported; permission-denied states with guidance (System Settings link on macOS). If W0 says "native bridge": ScreenCaptureKit picker → VideoToolbox H.264 in Rust → `VideoDecoder` in the worker (§6.1 c), in `src-tauri/src/live/capture_macos.rs`.
 - **Acceptance:** screen and single window capture on macOS and Windows; re-picking without restarting the stream.
 - **Test:** manual matrix; unit tests for crop math.

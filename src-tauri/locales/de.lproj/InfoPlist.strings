@@ -1,3 +1,4 @@
 /* Live-Studio (docs/livestream/PLAN.md §7): zeigt macOS vor dem ersten Zugriff auf Kamera oder Mikrofon. */
 "NSCameraUsageDescription" = "Das Live-Studio-Fenster zeigt Ihre Kamera, sobald Sie es öffnen. Das Bild wird erst gesendet, wenn Sie live gehen; im Live-Studio können Sie die Kamera ausschalten.";
 "NSMicrophoneUsageDescription" = "Das Live-Studio-Fenster hört Ihr Mikrofon ab, sobald Sie es öffnen (Pegelanzeige). Der Ton wird erst gesendet, wenn Sie live gehen; im Live-Studio können Sie das Mikrofon ausschalten.";
+"NSScreenCaptureUsageDescription" = "Das Live-Studio zeigt einen Bildschirm oder ein Fenster, das Sie in der Systemauswahl wählen. Das Bild wird erst gesendet, wenn Sie live gehen; im Live-Studio können Sie die Aufnahme jederzeit beenden.";
