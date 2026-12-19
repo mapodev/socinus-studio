@@ -20,6 +20,7 @@
  * no IPC.
  */
 import { TRACK_VIDEO_LANDSCAPE, TRACK_VIDEO_PORTRAIT } from '../batch';
+import { cleanAudioMix, type AudioMix } from '../audio/model';
 import type { VideoSettings } from '../encode';
 import type { WorkerLayer } from '../engine/protocol';
 import { clampCrop, deriveTransform, FIT_MODES, fullCanvas, normaliseRotation, type FitMode, type Size, type Transform } from './transform';
@@ -246,6 +247,8 @@ export interface LiveShow {
   programSceneId: string;
   /** Prepared verses and quiz cards for the service (package E); missing = empty. */
   runSheet?: RunItem[];
+  /** Audio mixer (package H, `src/live/audio/model.ts`); absent = the default mix. */
+  audio?: AudioMix;
 }
 
 export const MAX_FORMATS = 4;
@@ -721,5 +724,9 @@ export function checkShow(raw: unknown): ShowCheck {
   }
   // Only written when it has entries, so shows without a run sheet keep their shape.
   const runSheet = uniqueList(v.runSheet, (r) => cleanRunItem(r), MAX_RUN_ITEMS, repairs, 'runSheet');
-  return { ok: true, show: { schema: SHOW_SCHEMA, formats, sources, scenes, programSceneId, ...(runSheet.length > 0 ? { runSheet } : {}) }, repairs };
+  const show: LiveShow = { schema: SHOW_SCHEMA, formats, sources, scenes, programSceneId, ...(runSheet.length > 0 ? { runSheet } : {}) };
+  // The audio mixer's settings: only kept when the show has them (absent = the default mix).
+  const audio = v.audio === undefined ? null : cleanAudioMix(v.audio, sourceIds, repairs);
+  if (audio) show.audio = audio;
+  return { ok: true, show, repairs };
 }

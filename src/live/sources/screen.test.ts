@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { LiveSettings } from '../../ipc/api';
 import type { LiveEngine } from '../engine';
 import { checkShow, type ScreenSource } from '../scene/model';
+import { audioOffersOf } from '../audio/inputs';
 import { createLiveStore, type LiveStore } from '../store';
 import { captureCaps, displayMediaOptions, IDLE, NEW_SOURCE, newScreenSource, PICK_TIMEOUT, ScreenCaptures, screenCapturesOf, SHOW_FULL, withoutSource, withScreenSource, type DisplayMediaOptions, type ScreenDeps } from './screen';
 
@@ -47,7 +48,7 @@ class FakeTrack extends EventTarget {
 }
 
 const streamOf = (...tracks: FakeTrack[]) =>
-  ({ getVideoTracks: () => tracks.filter((t) => t.kind === 'video'), getTracks: () => tracks }) as unknown as MediaStream;
+  ({ getVideoTracks: () => tracks.filter((t) => t.kind === 'video'), getAudioTracks: () => tracks.filter((t) => t.kind === 'audio'), getTracks: () => tracks }) as unknown as MediaStream;
 
 function fakeEngine(trackOk = true) {
   const engine = {
@@ -153,6 +154,48 @@ describe('ScreenCaptures', () => {
     expect(engine.sourcePump).not.toHaveBeenCalled();
     expect(captures.statusOf(id)).toMatchObject({ picking: false, ended: false, error: null, capture: { label: 'Display 1', width: 1920, height: 1080, fps: 30, surface: 'monitor', via: 'track', cursor: 'system' } });
     expect(captures.busy).toBe(false);
+  });
+
+  it('offers the system sound of a capture to the audio mixer where the webview has it (WebView2)', async () => {
+    const picker = fakePicker();
+    let answer: (s: MediaStream) => void = () => undefined;
+    const deps: ScreenDeps = { ...picker.deps, systemAudio: true, getDisplayMedia: (o) => (picker.calls.push(o), new Promise((r) => (answer = r))) };
+    const { captures, store } = setup({ deps });
+    const { id } = addSource(store);
+    const done = captures.pick(id);
+    expect(picker.calls[0]).toMatchObject({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }, systemAudio: 'include' });
+    const video = new FakeTrack('Display 1');
+    const sound = new FakeTrack('System audio', {}, 'audio');
+    answer(streamOf(video, sound));
+    expect(await done).toBe(true);
+    const offers = audioOffersOf(store);
+    expect(offers.get(id)?.track).toBe(sound);
+    expect(sound.stopped).toBe(false);
+    // Picking again replaces the sound; stopping withdraws it.
+    const again = captures.pick(id);
+    const sound2 = new FakeTrack('System audio', {}, 'audio');
+    answer(streamOf(new FakeTrack('Display 2'), sound2));
+    expect(await again).toBe(true);
+    expect(sound.stopped).toBe(true);
+    expect(offers.get(id)?.track).toBe(sound2);
+    captures.stop(id);
+    expect(sound2.stopped).toBe(true);
+    expect(offers.get(id)).toBeUndefined();
+  });
+
+  it('asks for no sound and drops a stray audio track without system audio (WebKit)', async () => {
+    const picker = fakePicker();
+    let answer: (s: MediaStream) => void = () => undefined;
+    const { captures, store } = setup({ deps: { ...picker.deps, getDisplayMedia: (o) => (picker.calls.push(o), new Promise((r) => (answer = r))) } });
+    const { id } = addSource(store);
+    const done = captures.pick(id);
+    expect(picker.calls[0]!.audio).toBe(false);
+    expect(picker.calls[0]!.systemAudio).toBeUndefined();
+    const sound = new FakeTrack('Stray', {}, 'audio');
+    answer(streamOf(new FakeTrack('Display 1'), sound));
+    expect(await done).toBe(true);
+    expect(sound.stopped).toBe(true);
+    expect(audioOffersOf(store).ids()).toEqual([]);
   });
 
   it('falls back to frames from the window when the worker cannot take the track', async () => {

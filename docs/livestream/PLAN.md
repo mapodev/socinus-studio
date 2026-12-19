@@ -417,6 +417,14 @@ Multiple inputs, meters (AudioWorklet), faders, mute/solo, gain, noise gate, noi
 - **Acceptance:** levels in dBFS match a reference tone ±1 dB; gate and limiter audibly correct; no clipping on the master with the limiter on.
 - **Test:** unit tests of the DSP worklets with synthetic signals (offline `AudioContext` where available, else pure functions).
 
+**Status 2026-12-19 (package H):** done (`SHOWS.md` "Audio mixer"). Several inputs (devices, test tone, music from the media library, the sound of video sources through F's `provideVideoAudio`, Windows system audio of screen captures), per channel meter (peak, RMS, hold, clip), fader in dB, mute, solo (monitor only), gain, balance, mono, sync offset, monitoring off/only/both with the echo warning, filters noise suppression (RNNoise WebAssembly), gate, compressor, limiter, gain, 3-band EQ in any order; master with limiter; all in `show.audio`, mirrored in `show.rs`. Real app (debug build, Apple M4, shared machine at load average 9–28), measured on the stream received by a local `ffmpeg -listen 1` RTMP server (left channel, per second):
+- 1 kHz tone at −18 dBFS: RMS −21.03 dBFS (sine −21.01), peak −17.7 (AAC); the strip's meter −18.0. Second tone (440 Hz) unmuted: RMS −18.01, peak −11.8; fader −10 dB, second tone muted: RMS −31.07; solo: program unchanged.
+- Noise gate (open −10, close −12) on the −18 dBFS tone: silence (−∞); off again −21.06. Compressor −30 dB, 10:1: −9.8 dB reduction shown, RMS −30.84 on the stream.
+- Gain +30 dB (+12 dBFS into the master): master limiter at −1 dBFS, peak on the stream −0.54 to −0.72 dBFS (AAC adds ~0.4 dB), never clipped; the master meter shows −13 dB reduction.
+- RNNoise on white noise from a media-library file: RMS −29.3 → −75 … −87 dBFS after 3–4 s, back to −29.3 when turned off.
+- Restart of the app: channels, filters, faders, mutes and the master come back unchanged; the camera choice "none" too. A video source's sound appears as its own channel (meter −39.0 for a file peaking at −38.5 dBFS).
+- CPU: Node, per 128-sample block at 48 kHz: channel without filters 0.6 % of one core, with gate + compressor + limiter + EQ 0.8 %, voice chain with RNNoise 4.7 %, master with limiter 0.3 %. In the app (live window off air, preview running): WebContent 12.0 % → 14.0 % of one core with the voice chain added to one of three channels; GPU process ~10 %.
+
 ### W8 — Screen and window capture (S; M with the native bridge)
 **Status 2026-12-19:** done as package G through `getDisplayMedia` (`SCREEN.md`); native bridge not needed for video.
 `getDisplayMedia` source with crop, fit modes, cursor setting where supported; permission-denied states with guidance (System Settings link on macOS). If W0 says "native bridge": ScreenCaptureKit picker → VideoToolbox H.264 in Rust → `VideoDecoder` in the worker (§6.1 c), in `src-tauri/src/live/capture_macos.rs`.

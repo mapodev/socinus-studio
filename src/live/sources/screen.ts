@@ -19,6 +19,7 @@
 import { commitEdit, editedFormat, editedScene } from '../scene/edit';
 import { MAX_ITEMS, MAX_SOURCES, newId, type LiveShow, type ScreenSource, type Source } from '../scene/model';
 import { fullCanvas } from '../scene/transform';
+import { audioOffersOf } from '../audio/inputs';
 import type { LiveStore } from '../store';
 
 /** What the window may call; null where the webview has no `getDisplayMedia`. */
@@ -26,6 +27,11 @@ export interface ScreenDeps {
   getDisplayMedia: ((options: DisplayMediaOptions) => Promise<MediaStream>) | null;
   /** The webview knows the `cursor` constraint (WebKit does not: it always shows the pointer). */
   cursorConstraint: boolean;
+  /**
+   * The webview can capture the system's sound with a screen (WebView2 on Windows: "Share system
+   * audio" in its picker). WebKit cannot: on macOS desktop sound needs a native helper (later).
+   */
+  systemAudio?: boolean;
 }
 
 type ScreenConstraints = MediaTrackConstraints & { cursor?: 'always' | 'motion' | 'never' };
@@ -33,15 +39,20 @@ type ScreenConstraints = MediaTrackConstraints & { cursor?: 'always' | 'motion' 
 /** `getDisplayMedia` options; `selfBrowserSurface` is a Chromium/WebView2 option, others ignore it. */
 export interface DisplayMediaOptions {
   video: ScreenConstraints;
-  audio: false;
+  /** Raw system sound (no voice processing) where the webview offers it, else none. */
+  audio: false | MediaTrackConstraints;
   selfBrowserSurface?: 'include' | 'exclude';
+  /** Chromium/WebView2: offer "Share system audio" for whole screens. */
+  systemAudio?: 'include';
 }
 
 export function browserScreenDeps(): ScreenDeps {
   const md = typeof navigator === 'undefined' ? undefined : (navigator.mediaDevices as MediaDevices | undefined);
   if (typeof md?.getDisplayMedia !== 'function') return { getDisplayMedia: null, cursorConstraint: false };
   const supported = (md.getSupportedConstraints?.() ?? {}) as MediaTrackSupportedConstraints & { cursor?: boolean };
-  return { getDisplayMedia: (o) => md.getDisplayMedia(o as DisplayMediaStreamOptions), cursorConstraint: supported.cursor === true };
+  // WebView2 (its user agent says `Edg/`) captures system sound; WebKit has none.
+  const systemAudio = typeof navigator !== 'undefined' && navigator.userAgent.includes('Edg/');
+  return { getDisplayMedia: (o) => md.getDisplayMedia(o as DisplayMediaStreamOptions), cursorConstraint: supported.cursor === true, systemAudio };
 }
 
 /** Frame rate and size caps of `source` (also for `applyConstraints` on a running capture). */
@@ -55,11 +66,12 @@ export function captureCaps(source: ScreenSource): MediaTrackConstraints {
  * `getDisplayMedia` options for `source`. Only `max`/`ideal` values: `min` and `exact` make the
  * call fail. The picker hint and the cursor are requests the webview may ignore.
  */
-export function displayMediaOptions(source: ScreenSource, cursorConstraint: boolean): DisplayMediaOptions {
+export function displayMediaOptions(source: ScreenSource, cursorConstraint: boolean, systemAudio = false): DisplayMediaOptions {
   const video: ScreenConstraints = captureCaps(source);
   if (source.surface !== 'any') video.displaySurface = source.surface;
   if (cursorConstraint) video.cursor = source.cursor ? 'always' : 'never';
-  return { video, audio: false, selfBrowserSurface: 'exclude' };
+  if (!systemAudio) return { video, audio: false, selfBrowserSurface: 'exclude' };
+  return { video, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }, selfBrowserSurface: 'exclude', systemAudio: 'include' };
 }
 
 export type CaptureSurface = 'monitor' | 'window' | 'browser' | null;
@@ -149,6 +161,8 @@ export function withScreenOptions(show: LiveShow, id: string, patch: Partial<Pic
 
 interface Capture {
   track: MediaStreamTrack;
+  /** The system sound captured with it (WebView2), offered to the audio mixer. */
+  audio: MediaStreamTrack | null;
   info: CaptureInfo;
   off: () => void;
 }
@@ -305,7 +319,7 @@ export class ScreenCaptures {
     let pending: Promise<MediaStream>;
     try {
       if (!this.deps.getDisplayMedia) throw new DOMException('getDisplayMedia is missing', 'NotSupportedError');
-      pending = this.deps.getDisplayMedia(displayMediaOptions(source, this.deps.cursorConstraint));
+      pending = this.deps.getDisplayMedia(displayMediaOptions(source, this.deps.cursorConstraint, this.deps.systemAudio === true));
     } catch (e) {
       pending = Promise.reject(e);
     }
@@ -318,16 +332,19 @@ export class ScreenCaptures {
       (stream) => {
         settled();
         const track = stream.getVideoTracks()[0];
-        for (const t of stream.getTracks()) if (t !== track) t.stop();
+        const audio = (this.deps.systemAudio && stream.getAudioTracks?.()[0]) || null;
+        for (const t of stream.getTracks()) if (t !== track && t !== audio) t.stop();
         const current = !this.disposed && gen === this.gens.get(key);
         if (!track || !current) {
           track?.stop();
+          audio?.stop();
           if (current) this.patch(key, { picking: false, error: new DOMException('no video track', 'NotFoundError') });
           else if (!this.disposed) this.emit();
           return false;
         }
         if (!accept()) {
           track.stop();
+          audio?.stop();
           // A new source that did not fit, or one that is no longer in the show.
           if (key === NEW_SOURCE) this.patch(key, { picking: false, error: SHOW_FULL });
           else {
@@ -337,7 +354,7 @@ export class ScreenCaptures {
           return false;
         }
         if (key !== source.id) this.status.delete(key);
-        this.attach(source.id, track);
+        this.attach(source.id, track, audio);
         return true;
       },
       (e: unknown) => {
@@ -363,9 +380,11 @@ export class ScreenCaptures {
   }
 
   /** Takes `track` as the capture of source `id`; a previous one stops once the new track is handed over. */
-  private attach(id: string, track: MediaStreamTrack): void {
+  private attach(id: string, track: MediaStreamTrack, audio: MediaStreamTrack | null = null): void {
     const old = this.captures.get(id);
-    const capture: Capture = { track, info: captureInfo(track, 'pending'), off: () => undefined };
+    const capture: Capture = { track, audio, info: captureInfo(track, 'pending'), off: () => undefined };
+    // The sound goes to the mixer as a channel of this source (replacing an older capture's).
+    const withdraw = audio ? audioOffersOf(this.store).offer({ sourceId: id, track: audio }) : () => undefined;
     const ended = () => this.ended(id, capture);
     const muted = () => this.update(id, capture, { muted: track.muted });
     track.addEventListener('ended', ended);
@@ -375,12 +394,14 @@ export class ScreenCaptures {
       track.removeEventListener('ended', ended);
       track.removeEventListener('mute', muted);
       track.removeEventListener('unmute', muted);
+      withdraw();
     };
     this.captures.set(id, capture);
     this.status.set(id, { ...IDLE, capture: capture.info });
     if (old) {
       old.off();
       old.track.stop();
+      old.audio?.stop();
     }
     this.emit();
     void this.feed(id);
@@ -417,6 +438,7 @@ export class ScreenCaptures {
   private ended(id: string, c: Capture): void {
     if (this.captures.get(id) !== c) return;
     c.off();
+    c.audio?.stop();
     this.captures.delete(id);
     if (c.info.via === 'frames') this.store.getState().engine?.sourceReset(id);
     this.patch(id, { picking: false, capture: null, ended: true, endedLabel: c.info.label, error: null });
@@ -428,6 +450,7 @@ export class ScreenCaptures {
     if (!c) return;
     c.off();
     c.track.stop();
+    c.audio?.stop();
     this.captures.delete(id);
   }
 

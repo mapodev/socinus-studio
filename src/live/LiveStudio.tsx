@@ -16,6 +16,7 @@ import { FormatsPanel } from './ui/FormatsPanel';
 import { GoLivePanel } from './ui/GoLivePanel';
 import { LayersPanel } from './ui/LayersPanel';
 import { LibraryPanel } from './ui/LibraryPanel';
+import { MixerPanel } from './ui/MixerPanel';
 import { PreviewPanel } from './ui/PreviewPanel';
 import { ScenesPanel } from './ui/ScenesPanel';
 import { ScreenProbePanel } from './ui/ScreenProbePanel';
@@ -81,6 +82,7 @@ function Studio({ initial }: { initial: LiveSettings }) {
             <LayersPanel />
             <SourcesPanel />
             <VideoSources />
+            <MixerPanel />
           </div>
         </main>
         <aside className="live-side">

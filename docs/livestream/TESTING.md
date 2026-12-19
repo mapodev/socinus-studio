@@ -27,6 +27,17 @@ The warning "Unencrypted RTMP" is expected for `rtmp://`.
 5. End stream. `ffprobe /tmp/live-wide.flv` shows h264 1920×1080 + aac, `ffprobe /tmp/live-tall.flv` h264 1080×1920 + aac; both play with the same picture laid out for their format.
 6. Encoder too slow (a weaker machine, or 60 fps on both): after 4 seconds over 5 % dropped frames the 9:16 output drops to 720×1280 (status line and its format line say so); if it still lags, it stops and 16:9 goes on alone. The 16:9 output is never touched.
 
+### Audio mixer against the local server (1.0.0, package H)
+
+1. `ffmpeg -listen 1 -i rtmp://127.0.0.1:1935/live/test -c copy /tmp/live-mix.flv`, destination as above.
+2. Audio mixer (dock under the canvas) → "+" → "Test tone (1 kHz, −18 dBFS)" twice; set the second one to 440 Hz in its settings. Both meters move (peak −18 dBFS, RMS −21); mute, fader and solo change the meter of the master (solo only the monitor). Go live for a minute, changing them.
+3. Tone 1: "Add filter …" → Noise gate with "Open above" −10 dB (the tone stays closed: its channel and the master fall silent); Tone 2: Compressor, threshold −30 dB, ratio 10 (the sheet shows about −11 dB reduction).
+4. End stream. `ffmpeg -i /tmp/live-mix.flv -af astats=metadata=1:reset=48000,ametadata=print:key=lavfi.astats.Overall.RMS_level -f null -` shows the levels second by second: −21 dBFS RMS for one tone, −18 for two, silence with the gate closed, the compressed tone about 11 dB lower; the peak never exceeds −1 dBFS (master limiter).
+5. Close and reopen the Live Studio: the channels, their filters and fader positions are back.
+6. Microphones (hand test, permission once): "+" → "Microphone or audio device" with two devices; note whether WebKit captures both at once. Voice chain on a microphone: speech stays clear, fan noise goes; "Monitor and output" shows the echo warning.
+7. Video sound: a video source with sound appears as a mixer channel while it plays; its own volume and mute in the video properties act before the fader.
+8. Windows: screen source with "Share system audio" ticked in the picker → a channel for the screen's sound.
+
 ## Owner's hand tests (a signed dev or release build on the Mac)
 
 Open the Live Studio from the one box ("Open Live Studio") or from the context menu of a verse ("Show on stream").

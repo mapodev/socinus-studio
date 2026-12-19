@@ -47,7 +47,7 @@ What the next packages need:
 
 - **D** (image, slideshow sources): pick from `store.media` (kind `image`), store `mediaId(s)` in the source, load with `fetch(liveMediaUrl(id))` → `createImageBitmap(blob)` (or an `<img crossOrigin="anonymous">`) and send the bitmap to the worker (`sourceBitmap`). Large pictures: `createImageBitmap(blob, { resizeWidth })` to the canvas size.
 - **F** (video source): `<video crossOrigin="anonymous" src={liveMediaUrl(id)} muted playsInline loop>`; ranges and `media-src` are in place; frames through `requestVideoFrameCallback`/`VideoFrame`. Duration and display size are in the item.
-- **H** (audio files, later): kind `audio`, same URL for `<audio crossOrigin="anonymous">` or `fetch` → `decodeAudioData`.
+- **H** (audio files): kind `audio`, played by the mixer's music channels through `<audio crossOrigin="anonymous">` on the same URL (see "Audio mixer" below).
 - **E**: verse sources keep no text in the show; a new source kind or field goes through `checkShow`, the case file and `show.rs` (see above).
 - **K**: `commands/mod.rs` is K's in wave 3; recordings do not belong in `live-media/` (the library counts its own files only).
 - **M**: see "One source of truth" above.
@@ -78,7 +78,7 @@ A video file of the media library as a scene source (`src/live/sources/video.ts`
 
 ### Video sound (for package H)
 
-Until the audio mixer exists every video element stays **muted**: no video sound reaches the stream or the speakers (a looped video would otherwise also feed the microphone). The properties say so. The mixer takes over with `provideVideoAudio(sink)` from `sources/video.ts`:
+Without a running audio mixer every video element stays **muted**: no video sound reaches the stream or the speakers (a looped video would otherwise also feed the microphone). The properties say so. The mixer (package H) takes over with `provideVideoAudio(sink)` from `sources/video.ts` as soon as it runs (`MixerPanel.tsx` provides `mediaElementAudio(store)` of `audio/inputs.ts`, and withdraws it when the window closes):
 
 | `VideoAudio` member | Called |
 |---|---|
@@ -124,6 +124,29 @@ Open for later packages:
 - **L** (hotkeys): `bibleLayersOf(store)` → `page(±1)`, `verseStep(±1)`, `stepRun(±1)`, `setShown`, `reveal`, `hideQuiz`.
 - **N** (templates): `newVerseSource`/`newQuizSource` and `bibleLayout` give sources and items with their natural boxes.
 - Slides and scene changes as run-sheet entries; a timer or audience answers for the quiz card.
+
+## Audio mixer (package H)
+
+The program sound is mixed in the Live Studio window (`src/live/audio/`, panel `ui/MixerPanel.tsx`, settings sheet `ui/MixerSettings.tsx`), like OBS's mixer: channels with meter (peak, RMS, peak hold, clip light), fader in dB, mute, solo, gain, balance, mono, sync offset, monitoring and a filter chain each; a master with fader and limiter.
+
+- **Graph**: one `AudioContext` at 48 kHz per studio window. Each channel is an `AudioWorkletNode` (`live-mix-channel`, `audio/worklet.ts`: gain → filters → mono/stereo → delay → balance and fader → meter → program and monitor sends); the master (`live-mix-master`) sums the program, limits it and hands 1024-sample blocks to the engine (`LiveEngine.setAudioFeed`/`pushAudio`), which the compositor worker encodes to AAC as before. No DSP on the main thread; meters arrive every 50 ms and are drawn without React renders. The monitor bus goes to the system output.
+- **Inputs**: microphones and other audio devices (`getUserMedia` per channel, the system's voice processing on or off per channel), test tone (oscillator), music from the media library (kind `audio`, `<audio crossOrigin="anonymous">` on `liveMediaUrl`, play/pause/restart and loop in the sheet), and the sound of show sources (below). Devices open only once the saved show is loaded.
+- **Sound of sources** (`audio/inputs.ts`): a source offers its sound with `audioOffersOf(store).offer({ sourceId, track })` (a live `MediaStreamTrack`) or `{ sourceId, element }` (a media element, taken with `createMediaElementSource`, once per element; offer an element only while `routesElements` is true), sets its own level and mute with `level(sourceId, muted, volume)` (applied before the channel's fader) and withdraws with the returned function. The mixer shows a channel for every offering source in the show (defaults until edited, then saved). Users: video sources (F, through `provideVideoAudio`) and the screen source (G) where the webview captures system sound (WebView2 on Windows: "Share system audio" in the picker; `ScreenDeps.systemAudio`). WebKit has no system sound in `getDisplayMedia`: desktop sound on macOS needs the native ScreenCaptureKit helper (`SCREEN.md`, later); the add menu says so.
+- **Filters** per channel, in an editable order, each on/off: noise suppression (RNNoise), noise gate (open/close threshold, attack, hold, release, as OBS), compressor (ratio, threshold, attack, release, output gain), limiter (ceiling, release; instant attack, no overshoot), gain, 3-band EQ (low shelf 200 Hz, peak 1 kHz, high shelf 5 kHz). "Voice chain" adds suppression, gate, compressor and limiter at once. The sheet shows each filter's live gain reduction or gate state.
+- **Noise suppression**: RNNoise 0.1 (Xiph.Org/Mozilla, BSD 3-Clause) as the WebAssembly build of `@jitsi/rnnoise-wasm` 0.2.1 (Apache 2.0), 112 KB, pinned in `package.json`, loaded lazily (only when a suppression filter is on) by `audio/rnnoise.ts` without the Emscripten glue and compiled in the worklet; 480-sample frames, 10 ms latency, 48 kHz only. Measured: 0.19 ms per frame in Node on the reference Mac (≈ 2 % of a core per channel), white noise −32 dB. The CSP allows `'wasm-unsafe-eval'` in `script-src` for this (compiling WebAssembly only, never JavaScript text; `navlock.rs` checks it). Where WebAssembly cannot run, the filter passes the sound through and the sheet says so. Licences: `src/live/audio/RNNOISE-LICENSE.txt`, `LICENSING.md`.
+- **Monitoring** per channel as OBS: off, monitor only (not in the stream), monitor and output. Solo puts only the soloed channels on the monitor (the stream is unchanged; not saved). A monitored or soloed microphone shows the echo warning (use headphones).
+- **Show fields** (`show.audio`, optional; absent = the default mix, one channel for the system default microphone; defaults and limits in `audio/model.ts::cleanAudioMix`, checked by `checkShow` and mirrored in `show.rs::clean_audio`): `channels` (at most 16; `id`, `kind` `device`/`source`/`media`/`tone`, `name`, `volumeDb` −100…+10, `gainDb` −20…+30, `muted`, `monitor` `off`/`monitor`/`both`, `pan` −1…1, `mono`, `syncMs` 0…2000, `filters` (at most 12; `id`, `kind`, `on` and the parameters of `FILTER_PARAMS`); per kind `deviceId` + `processing`, `sourceId` (one channel per source; dropped with its source), `mediaId` + `loop`, `frequency` + `levelDb`) and `master` (`volumeDb`, `limiter`, `limitDb` −20…0, `monitorDb`). Fader drags act at once and are saved once they stop (150 ms); mixer edits are not canvas undo steps.
+- **Camera**: the camera choice and mirror of the side bar (`DevicesPanel.tsx`) are kept per computer in `localStorage` (`sozzini.live.camera`; device ids are local, so it does not travel with the settings backup); "no camera" survives a reload.
+- **Engine**: the old single microphone path (`LiveEngine.setMicrophone`, `capture-worklet.ts`) stays for now but nothing calls it; the mixer's feed replaces it.
+
+### Open points
+
+- **F**: done (video sound through `provideVideoAudio`). A video's channel appears once its element plays; a paused video shows "no sound".
+- **I** (studio mode): monitoring of the preview scene's sources (OBS "monitor only" on preview) and audio fades with transitions are not built.
+- **K** (recording): take the program sound from the same feed (`pushAudio`); a separate recording mix (tracks per channel like OBS) would need a second master.
+- **L** (hotkeys): mute/unmute and push-to-talk per channel, with `setMix` + `patchChannel` (`audio/plan.ts`).
+- **P** (layout): the mixer is a dock panel (`.live-dock-panel.live-mixer`) and can move as it is; the settings sheet is fixed next to the side bar.
+- **WebKit**: whether WKWebView captures two microphones at once (owner's hand test); desktop audio on macOS needs the ScreenCaptureKit helper.
 
 ## Commands
 

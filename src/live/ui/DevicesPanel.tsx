@@ -1,7 +1,8 @@
 /**
- * Camera and microphone ("Sources" in the side bar): device choice, mirror, the fallback note when
- * the camera cannot reach the worker directly, and the microphone level meter. The microphone
- * (and with it the sample rate) changes only off air.
+ * Camera ("Sources" in the side bar): device choice, mirror and the fallback note when the camera
+ * cannot reach the worker directly. Microphones and every other sound are in the audio mixer
+ * (`MixerPanel.tsx`, package H). Camera choice and mirror are kept per computer (device ids are
+ * local), so "no camera" survives a reload of the live window.
  */
 import { useCallback, useEffect, useState } from 'react';
 import { useT } from '../../app/i18n';
@@ -10,26 +11,41 @@ import { useFail, useLive, useLiveStore } from '../store';
 /** Device choice: `null` = off, `''` = system default, otherwise a device id. */
 type DeviceChoice = string | null;
 
+export const CAMERA_KEY = 'sozzini.live.camera';
+
+interface CameraPrefs {
+  camera: DeviceChoice;
+  mirror: boolean;
+}
+
+function loadPrefs(): CameraPrefs {
+  try {
+    const v = JSON.parse(localStorage.getItem(CAMERA_KEY) ?? 'null') as Partial<CameraPrefs> | null;
+    return {
+      camera: v?.camera === null || (typeof v?.camera === 'string' && v.camera.length <= 256) ? v.camera : '',
+      mirror: typeof v?.mirror === 'boolean' ? v.mirror : true,
+    };
+  } catch {
+    return { camera: '', mirror: true };
+  }
+}
+
 export function DevicesPanel() {
   const t = useT();
   const store = useLiveStore();
   const { fail, deviceFail } = useFail();
   const engineGen = useLive((s) => s.engineGen);
-  const phase = useLive((s) => s.phase);
   const stats = useLive((s) => s.stats);
-  const offAir = phase === 'off';
 
   const [cameras, setCameras] = useState<MediaDeviceInfo[]>([]);
-  const [mics, setMics] = useState<MediaDeviceInfo[]>([]);
-  const [camera, setCamera] = useState<DeviceChoice>('');
-  const [mic, setMic] = useState<DeviceChoice>('');
-  const [mirror, setMirror] = useState(true);
+  const [prefs] = useState(loadPrefs);
+  const [camera, setCamera] = useState<DeviceChoice>(prefs.camera);
+  const [mirror, setMirror] = useState(prefs.mirror);
   const [fallback, setFallback] = useState(false);
 
   const refreshDevices = useCallback(async () => {
     const devices = await navigator.mediaDevices.enumerateDevices();
     setCameras(devices.filter((d) => d.kind === 'videoinput'));
-    setMics(devices.filter((d) => d.kind === 'audioinput'));
   }, []);
 
   useEffect(() => {
@@ -53,14 +69,12 @@ export function DevicesPanel() {
   }, [mirror, engineGen, store]);
 
   useEffect(() => {
-    if (phase !== 'off' || engineGen === 0) return;
-    store
-      .getState()
-      .engine?.setMicrophone(mic)
-      .then(refreshDevices)
-      .catch((e: unknown) => deviceFail(e, 'microphone'));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the microphone (and with it the sample rate) changes only off air; going off air must not re-apply it
-  }, [mic, engineGen, refreshDevices, store, deviceFail]);
+    try {
+      localStorage.setItem(CAMERA_KEY, JSON.stringify({ camera, mirror } satisfies CameraPrefs));
+    } catch {
+      // Storage full or unavailable: the choice lasts until the window closes.
+    }
+  }, [camera, mirror]);
 
   useEffect(() => {
     setFallback(camera !== null && stats !== null && !stats.trackInWorker && stats.fps > 0);
@@ -86,22 +100,6 @@ export function DevicesPanel() {
         <span>{t('live.mirror')}</span>
       </label>
       {fallback && <p className="live-note">{t('live.cameraFallback')}</p>}
-      <label className="live-field">
-        <span>{t('live.microphone')}</span>
-        <select value={mic ?? 'off'} disabled={!offAir} onChange={(e) => setMic(e.target.value === 'off' ? null : e.target.value)}>
-          <option value="off">{t('live.micOff')}</option>
-          <option value="">{t('live.micDefault')}</option>
-          {mics.filter((m) => m.deviceId).map((m) => (
-            <option key={m.deviceId} value={m.deviceId}>
-              {m.label || m.deviceId.slice(0, 8)}
-            </option>
-          ))}
-        </select>
-      </label>
-      <div className="live-meter" aria-hidden="true">
-        <div className="live-meter-bar" style={{ width: `${Math.max(0, Math.min(100, ((stats?.levelDb ?? -60) + 60) * (100 / 60)))}%` }} />
-      </div>
-      <p className="live-note">{stats && Number.isFinite(stats.levelDb) ? t('live.level', { db: stats.levelDb.toFixed(0) }) : t('live.levelSilent')}</p>
     </section>
   );
 }

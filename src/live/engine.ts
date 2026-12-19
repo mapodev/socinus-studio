@@ -76,6 +76,8 @@ export class LiveEngine {
   private lowerThirdSeq = 0;
   private readonly sizes = new Map<string, { width: number; height: number }>();
   private mic: { stream: MediaStream; ctx: AudioContext; node: AudioWorkletNode } | null = null;
+  /** Sample rate of the audio mixer feeding the stream (`setAudioFeed`); null = none. */
+  private feedRate: number | null = null;
   private stopped: (() => void) | null = null;
   private startReply: ((r: StartReply) => void) | null = null;
   private pushChain: Promise<void> = Promise.resolve();
@@ -366,9 +368,27 @@ export class LiveEngine {
   // Microphone
   // -----------------------------------------------------------------------------------------------
 
-  /** Sample rate of the stream's audio (the microphone runs at the same rate). */
+  /** Sample rate of the stream's audio (the microphone or the audio mixer runs at the same rate). */
   get sampleRate(): number {
-    return this.mic?.ctx.sampleRate ?? AUDIO.sampleRate;
+    return this.mic?.ctx.sampleRate ?? this.feedRate ?? AUDIO.sampleRate;
+  }
+
+  // -----------------------------------------------------------------------------------------------
+  // Audio mixer (package H, `src/live/audio/`): it captures and mixes; the engine only forwards.
+
+  /**
+   * The audio mixer feeds the stream at `sampleRate` from now on (`null`: it stopped, the stream
+   * carries silence). The rate is fixed while encoding.
+   */
+  setAudioFeed(sampleRate: number | null): void {
+    this.feedRate = sampleRate;
+    if (!this.mic) this.send({ type: 'microphone', on: sampleRate !== null });
+  }
+
+  /** One block of the program mix (planar stereo; the buffers are transferred to the worker). */
+  pushAudio(channels: Float32Array[], arrivalMs: number): void {
+    if (this.feedRate === null || this.mic) return;
+    this.send({ type: 'audio', channels, sampleRate: this.feedRate, arrivalMs }, channels.map((c) => c.buffer as ArrayBuffer));
   }
 
   /** Switches the microphone (`null` = off, the stream carries silence). */

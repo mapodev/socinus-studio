@@ -3501,5 +3501,1200 @@
       },
       "repairs": []
     }
+  },
+  {
+    "name": "audio mixer: channels, filters and master repaired",
+    "input": {
+      "schema": 1,
+      "sources": [
+        {
+          "id": "v1",
+          "kind": "video",
+          "name": "Clip"
+        },
+        {
+          "id": "s1",
+          "kind": "screen"
+        }
+      ],
+      "scenes": [
+        {
+          "id": "scene-1",
+          "items": []
+        }
+      ],
+      "programSceneId": "scene-1",
+      "audio": {
+        "channels": [
+          {
+            "id": "mic",
+            "kind": "device",
+            "name": "Voice",
+            "deviceId": "abc",
+            "processing": false,
+            "volumeDb": 99,
+            "gainDb": -99,
+            "pan": 3,
+            "syncMs": 12.5,
+            "monitor": "loud",
+            "mono": "yes",
+            "filters": [
+              {
+                "id": "ns",
+                "kind": "suppress",
+                "on": false
+              },
+              {
+                "id": "g",
+                "kind": "gate",
+                "openDb": -40,
+                "closeDb": -20,
+                "attackMs": -5
+              },
+              {
+                "id": "c",
+                "kind": "compressor",
+                "ratio": 100
+              },
+              {
+                "id": "x",
+                "kind": "reverb"
+              },
+              {
+                "id": "g",
+                "kind": "gain"
+              },
+              {
+                "id": "e",
+                "kind": "eq",
+                "lowDb": 3,
+                "midDb": "loud"
+              },
+              {
+                "id": "l",
+                "kind": "limiter",
+                "thresholdDb": -200
+              }
+            ]
+          },
+          {
+            "id": "gone",
+            "kind": "source",
+            "sourceId": "nowhere"
+          },
+          {
+            "id": "vid",
+            "kind": "source",
+            "sourceId": "v1",
+            "muted": true,
+            "monitor": "both",
+            "volumeDb": -12.25
+          },
+          {
+            "id": "vid2",
+            "kind": "source",
+            "sourceId": "v1"
+          },
+          {
+            "id": "tone",
+            "kind": "tone",
+            "frequency": 440.6,
+            "levelDb": 3
+          },
+          {
+            "id": "low",
+            "kind": "tone",
+            "frequency": 5
+          },
+          {
+            "id": "song",
+            "kind": "media",
+            "mediaId": "NOT AN ID",
+            "loop": false
+          },
+          {
+            "id": "song2",
+            "kind": "media",
+            "mediaId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          {
+            "id": "mic",
+            "kind": "tone"
+          },
+          {
+            "id": "Bad Id",
+            "kind": "tone"
+          },
+          {
+            "id": "odd",
+            "kind": "speaker"
+          },
+          "junk",
+          {
+            "id": "f",
+            "kind": "tone",
+            "filters": "none"
+          }
+        ],
+        "master": {
+          "volumeDb": -500,
+          "limiter": "no",
+          "limitDb": 5,
+          "monitorDb": -6
+        }
+      }
+    },
+    "expect": {
+      "show": {
+        "schema": 1,
+        "formats": [
+          {
+            "id": "landscape",
+            "name": "",
+            "base": {
+              "w": 1280,
+              "h": 720
+            },
+            "output": {
+              "w": 1280,
+              "h": 720
+            },
+            "fps": 30,
+            "videoKbps": 4500,
+            "active": true
+          }
+        ],
+        "sources": [
+          {
+            "id": "v1",
+            "name": "Clip",
+            "kind": "video",
+            "mediaId": null,
+            "loop": true,
+            "restart": true,
+            "inS": 0,
+            "outS": null,
+            "end": "hold",
+            "muted": false,
+            "volume": 1
+          },
+          {
+            "id": "s1",
+            "name": "",
+            "kind": "screen",
+            "cursor": true,
+            "surface": "any",
+            "fps": 30,
+            "maxHeight": 1080
+          }
+        ],
+        "scenes": [
+          {
+            "id": "scene-1",
+            "name": "",
+            "items": []
+          }
+        ],
+        "programSceneId": "scene-1",
+        "audio": {
+          "channels": [
+            {
+              "id": "mic",
+              "name": "Voice",
+              "volumeDb": 10,
+              "gainDb": -20,
+              "muted": false,
+              "monitor": "off",
+              "pan": 1,
+              "mono": false,
+              "syncMs": 13,
+              "filters": [
+                {
+                  "id": "ns",
+                  "kind": "suppress",
+                  "on": false
+                },
+                {
+                  "id": "g",
+                  "kind": "gate",
+                  "on": true,
+                  "openDb": -40,
+                  "closeDb": -40,
+                  "attackMs": 0,
+                  "holdMs": 200,
+                  "releaseMs": 150
+                },
+                {
+                  "id": "c",
+                  "kind": "compressor",
+                  "on": true,
+                  "ratio": 32,
+                  "thresholdDb": -18,
+                  "attackMs": 6,
+                  "releaseMs": 60,
+                  "outputDb": 0
+                },
+                {
+                  "id": "e",
+                  "kind": "eq",
+                  "on": true,
+                  "lowDb": 3,
+                  "midDb": 0,
+                  "highDb": 0
+                },
+                {
+                  "id": "l",
+                  "kind": "limiter",
+                  "on": true,
+                  "thresholdDb": -60,
+                  "releaseMs": 60
+                }
+              ],
+              "kind": "device",
+              "deviceId": "abc",
+              "processing": false
+            },
+            {
+              "id": "vid",
+              "name": "",
+              "volumeDb": -12.25,
+              "gainDb": 0,
+              "muted": true,
+              "monitor": "both",
+              "pan": 0,
+              "mono": false,
+              "syncMs": 0,
+              "filters": [],
+              "kind": "source",
+              "sourceId": "v1"
+            },
+            {
+              "id": "tone",
+              "name": "",
+              "volumeDb": 0,
+              "gainDb": 0,
+              "muted": false,
+              "monitor": "off",
+              "pan": 0,
+              "mono": false,
+              "syncMs": 0,
+              "filters": [],
+              "kind": "tone",
+              "frequency": 441,
+              "levelDb": 0
+            },
+            {
+              "id": "low",
+              "name": "",
+              "volumeDb": 0,
+              "gainDb": 0,
+              "muted": false,
+              "monitor": "off",
+              "pan": 0,
+              "mono": false,
+              "syncMs": 0,
+              "filters": [],
+              "kind": "tone",
+              "frequency": 20,
+              "levelDb": -18
+            },
+            {
+              "id": "song",
+              "name": "",
+              "volumeDb": 0,
+              "gainDb": 0,
+              "muted": false,
+              "monitor": "off",
+              "pan": 0,
+              "mono": false,
+              "syncMs": 0,
+              "filters": [],
+              "kind": "media",
+              "mediaId": null,
+              "loop": false
+            },
+            {
+              "id": "song2",
+              "name": "",
+              "volumeDb": 0,
+              "gainDb": 0,
+              "muted": false,
+              "monitor": "off",
+              "pan": 0,
+              "mono": false,
+              "syncMs": 0,
+              "filters": [],
+              "kind": "media",
+              "mediaId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "loop": true
+            },
+            {
+              "id": "f",
+              "name": "",
+              "volumeDb": 0,
+              "gainDb": 0,
+              "muted": false,
+              "monitor": "off",
+              "pan": 0,
+              "mono": false,
+              "syncMs": 0,
+              "filters": [],
+              "kind": "tone",
+              "frequency": 1000,
+              "levelDb": -18
+            }
+          ],
+          "master": {
+            "volumeDb": -100,
+            "limiter": true,
+            "limitDb": 0,
+            "monitorDb": -6
+          }
+        }
+      },
+      "repairs": [
+        "formats: none, 16:9 added",
+        "audio.channels[0].filters[3]: dropped",
+        "audio.channels[0].filters[4]: duplicate id dropped",
+        "audio.channels[1]: dropped",
+        "audio.channels[8]: duplicate id dropped",
+        "audio.channels[9]: dropped",
+        "audio.channels[10]: dropped",
+        "audio.channels[11]: dropped",
+        "audio.channels[12].filters: not a list",
+        "audio.channels.vid2: second channel of source v1 dropped"
+      ]
+    }
+  },
+  {
+    "name": "audio mixer: channel and filter limits, master not an object",
+    "input": {
+      "schema": 1,
+      "sources": [
+        {
+          "id": "v1",
+          "kind": "video",
+          "name": "Clip"
+        },
+        {
+          "id": "s1",
+          "kind": "screen"
+        }
+      ],
+      "scenes": [
+        {
+          "id": "scene-1",
+          "items": []
+        }
+      ],
+      "programSceneId": "scene-1",
+      "audio": {
+        "channels": [
+          {
+            "id": "t0",
+            "kind": "tone",
+            "filters": [
+              {
+                "id": "g0",
+                "kind": "gain",
+                "gainDb": 0
+              },
+              {
+                "id": "g1",
+                "kind": "gain",
+                "gainDb": 1
+              },
+              {
+                "id": "g2",
+                "kind": "gain",
+                "gainDb": 2
+              },
+              {
+                "id": "g3",
+                "kind": "gain",
+                "gainDb": 3
+              },
+              {
+                "id": "g4",
+                "kind": "gain",
+                "gainDb": 4
+              },
+              {
+                "id": "g5",
+                "kind": "gain",
+                "gainDb": 5
+              },
+              {
+                "id": "g6",
+                "kind": "gain",
+                "gainDb": 6
+              },
+              {
+                "id": "g7",
+                "kind": "gain",
+                "gainDb": 7
+              },
+              {
+                "id": "g8",
+                "kind": "gain",
+                "gainDb": 8
+              },
+              {
+                "id": "g9",
+                "kind": "gain",
+                "gainDb": 9
+              },
+              {
+                "id": "g10",
+                "kind": "gain",
+                "gainDb": 10
+              },
+              {
+                "id": "g11",
+                "kind": "gain",
+                "gainDb": 11
+              },
+              {
+                "id": "g12",
+                "kind": "gain",
+                "gainDb": 12
+              },
+              {
+                "id": "g13",
+                "kind": "gain",
+                "gainDb": 13
+              }
+            ]
+          },
+          {
+            "id": "t1",
+            "kind": "tone",
+            "filters": []
+          },
+          {
+            "id": "t2",
+            "kind": "tone",
+            "filters": []
+          },
+          {
+            "id": "t3",
+            "kind": "tone",
+            "filters": []
+          },
+          {
+            "id": "t4",
+            "kind": "tone",
+            "filters": []
+          },
+          {
+            "id": "t5",
+            "kind": "tone",
+            "filters": []
+          },
+          {
+            "id": "t6",
+            "kind": "tone",
+            "filters": []
+          },
+          {
+            "id": "t7",
+            "kind": "tone",
+            "filters": []
+          },
+          {
+            "id": "t8",
+            "kind": "tone",
+            "filters": []
+          },
+          {
+            "id": "t9",
+            "kind": "tone",
+            "filters": []
+          },
+          {
+            "id": "t10",
+            "kind": "tone",
+            "filters": []
+          },
+          {
+            "id": "t11",
+            "kind": "tone",
+            "filters": []
+          },
+          {
+            "id": "t12",
+            "kind": "tone",
+            "filters": []
+          },
+          {
+            "id": "t13",
+            "kind": "tone",
+            "filters": []
+          },
+          {
+            "id": "t14",
+            "kind": "tone",
+            "filters": []
+          },
+          {
+            "id": "t15",
+            "kind": "tone",
+            "filters": []
+          },
+          {
+            "id": "t16",
+            "kind": "tone",
+            "filters": []
+          },
+          {
+            "id": "t17",
+            "kind": "tone",
+            "filters": []
+          }
+        ],
+        "master": []
+      }
+    },
+    "expect": {
+      "show": {
+        "schema": 1,
+        "formats": [
+          {
+            "id": "landscape",
+            "name": "",
+            "base": {
+              "w": 1280,
+              "h": 720
+            },
+            "output": {
+              "w": 1280,
+              "h": 720
+            },
+            "fps": 30,
+            "videoKbps": 4500,
+            "active": true
+          }
+        ],
+        "sources": [
+          {
+            "id": "v1",
+            "name": "Clip",
+            "kind": "video",
+            "mediaId": null,
+            "loop": true,
+            "restart": true,
+            "inS": 0,
+            "outS": null,
+            "end": "hold",
+            "muted": false,
+            "volume": 1
+          },
+          {
+            "id": "s1",
+            "name": "",
+            "kind": "screen",
+            "cursor": true,
+            "surface": "any",
+            "fps": 30,
+            "maxHeight": 1080
+          }
+        ],
+        "scenes": [
+          {
+            "id": "scene-1",
+            "name": "",
+            "items": []
+          }
+        ],
+        "programSceneId": "scene-1",
+        "audio": {
+          "channels": [
+            {
+              "id": "t0",
+              "name": "",
+              "volumeDb": 0,
+              "gainDb": 0,
+              "muted": false,
+              "monitor": "off",
+              "pan": 0,
+              "mono": false,
+              "syncMs": 0,
+              "filters": [
+                {
+                  "id": "g0",
+                  "kind": "gain",
+                  "on": true,
+                  "gainDb": 0
+                },
+                {
+                  "id": "g1",
+                  "kind": "gain",
+                  "on": true,
+                  "gainDb": 1
+                },
+                {
+                  "id": "g2",
+                  "kind": "gain",
+                  "on": true,
+                  "gainDb": 2
+                },
+                {
+                  "id": "g3",
+                  "kind": "gain",
+                  "on": true,
+                  "gainDb": 3
+                },
+                {
+                  "id": "g4",
+                  "kind": "gain",
+                  "on": true,
+                  "gainDb": 4
+                },
+                {
+                  "id": "g5",
+                  "kind": "gain",
+                  "on": true,
+                  "gainDb": 5
+                },
+                {
+                  "id": "g6",
+                  "kind": "gain",
+                  "on": true,
+                  "gainDb": 6
+                },
+                {
+                  "id": "g7",
+                  "kind": "gain",
+                  "on": true,
+                  "gainDb": 7
+                },
+                {
+                  "id": "g8",
+                  "kind": "gain",
+                  "on": true,
+                  "gainDb": 8
+                },
+                {
+                  "id": "g9",
+                  "kind": "gain",
+                  "on": true,
+                  "gainDb": 9
+                },
+                {
+                  "id": "g10",
+                  "kind": "gain",
+                  "on": true,
+                  "gainDb": 10
+                },
+                {
+                  "id": "g11",
+                  "kind": "gain",
+                  "on": true,
+                  "gainDb": 11
+                }
+              ],
+              "kind": "tone",
+              "frequency": 1000,
+              "levelDb": -18
+            },
+            {
+              "id": "t1",
+              "name": "",
+              "volumeDb": 0,
+              "gainDb": 0,
+              "muted": false,
+              "monitor": "off",
+              "pan": 0,
+              "mono": false,
+              "syncMs": 0,
+              "filters": [],
+              "kind": "tone",
+              "frequency": 1000,
+              "levelDb": -18
+            },
+            {
+              "id": "t2",
+              "name": "",
+              "volumeDb": 0,
+              "gainDb": 0,
+              "muted": false,
+              "monitor": "off",
+              "pan": 0,
+              "mono": false,
+              "syncMs": 0,
+              "filters": [],
+              "kind": "tone",
+              "frequency": 1000,
+              "levelDb": -18
+            },
+            {
+              "id": "t3",
+              "name": "",
+              "volumeDb": 0,
+              "gainDb": 0,
+              "muted": false,
+              "monitor": "off",
+              "pan": 0,
+              "mono": false,
+              "syncMs": 0,
+              "filters": [],
+              "kind": "tone",
+              "frequency": 1000,
+              "levelDb": -18
+            },
+            {
+              "id": "t4",
+              "name": "",
+              "volumeDb": 0,
+              "gainDb": 0,
+              "muted": false,
+              "monitor": "off",
+              "pan": 0,
+              "mono": false,
+              "syncMs": 0,
+              "filters": [],
+              "kind": "tone",
+              "frequency": 1000,
+              "levelDb": -18
+            },
+            {
+              "id": "t5",
+              "name": "",
+              "volumeDb": 0,
+              "gainDb": 0,
+              "muted": false,
+              "monitor": "off",
+              "pan": 0,
+              "mono": false,
+              "syncMs": 0,
+              "filters": [],
+              "kind": "tone",
+              "frequency": 1000,
+              "levelDb": -18
+            },
+            {
+              "id": "t6",
+              "name": "",
+              "volumeDb": 0,
+              "gainDb": 0,
+              "muted": false,
+              "monitor": "off",
+              "pan": 0,
+              "mono": false,
+              "syncMs": 0,
+              "filters": [],
+              "kind": "tone",
+              "frequency": 1000,
+              "levelDb": -18
+            },
+            {
+              "id": "t7",
+              "name": "",
+              "volumeDb": 0,
+              "gainDb": 0,
+              "muted": false,
+              "monitor": "off",
+              "pan": 0,
+              "mono": false,
+              "syncMs": 0,
+              "filters": [],
+              "kind": "tone",
+              "frequency": 1000,
+              "levelDb": -18
+            },
+            {
+              "id": "t8",
+              "name": "",
+              "volumeDb": 0,
+              "gainDb": 0,
+              "muted": false,
+              "monitor": "off",
+              "pan": 0,
+              "mono": false,
+              "syncMs": 0,
+              "filters": [],
+              "kind": "tone",
+              "frequency": 1000,
+              "levelDb": -18
+            },
+            {
+              "id": "t9",
+              "name": "",
+              "volumeDb": 0,
+              "gainDb": 0,
+              "muted": false,
+              "monitor": "off",
+              "pan": 0,
+              "mono": false,
+              "syncMs": 0,
+              "filters": [],
+              "kind": "tone",
+              "frequency": 1000,
+              "levelDb": -18
+            },
+            {
+              "id": "t10",
+              "name": "",
+              "volumeDb": 0,
+              "gainDb": 0,
+              "muted": false,
+              "monitor": "off",
+              "pan": 0,
+              "mono": false,
+              "syncMs": 0,
+              "filters": [],
+              "kind": "tone",
+              "frequency": 1000,
+              "levelDb": -18
+            },
+            {
+              "id": "t11",
+              "name": "",
+              "volumeDb": 0,
+              "gainDb": 0,
+              "muted": false,
+              "monitor": "off",
+              "pan": 0,
+              "mono": false,
+              "syncMs": 0,
+              "filters": [],
+              "kind": "tone",
+              "frequency": 1000,
+              "levelDb": -18
+            },
+            {
+              "id": "t12",
+              "name": "",
+              "volumeDb": 0,
+              "gainDb": 0,
+              "muted": false,
+              "monitor": "off",
+              "pan": 0,
+              "mono": false,
+              "syncMs": 0,
+              "filters": [],
+              "kind": "tone",
+              "frequency": 1000,
+              "levelDb": -18
+            },
+            {
+              "id": "t13",
+              "name": "",
+              "volumeDb": 0,
+              "gainDb": 0,
+              "muted": false,
+              "monitor": "off",
+              "pan": 0,
+              "mono": false,
+              "syncMs": 0,
+              "filters": [],
+              "kind": "tone",
+              "frequency": 1000,
+              "levelDb": -18
+            },
+            {
+              "id": "t14",
+              "name": "",
+              "volumeDb": 0,
+              "gainDb": 0,
+              "muted": false,
+              "monitor": "off",
+              "pan": 0,
+              "mono": false,
+              "syncMs": 0,
+              "filters": [],
+              "kind": "tone",
+              "frequency": 1000,
+              "levelDb": -18
+            },
+            {
+              "id": "t15",
+              "name": "",
+              "volumeDb": 0,
+              "gainDb": 0,
+              "muted": false,
+              "monitor": "off",
+              "pan": 0,
+              "mono": false,
+              "syncMs": 0,
+              "filters": [],
+              "kind": "tone",
+              "frequency": 1000,
+              "levelDb": -18
+            }
+          ],
+          "master": {
+            "volumeDb": 0,
+            "limiter": true,
+            "limitDb": -1,
+            "monitorDb": 0
+          }
+        }
+      },
+      "repairs": [
+        "formats: none, 16:9 added",
+        "audio.channels[0].filters[12]: over the limit of 12",
+        "audio.channels[0].filters[13]: over the limit of 12",
+        "audio.channels[16]: over the limit of 16",
+        "audio.channels[17]: over the limit of 16"
+      ]
+    }
+  },
+  {
+    "name": "audio mixer: not an object is dropped",
+    "input": {
+      "schema": 1,
+      "sources": [
+        {
+          "id": "v1",
+          "kind": "video",
+          "name": "Clip"
+        },
+        {
+          "id": "s1",
+          "kind": "screen"
+        }
+      ],
+      "scenes": [
+        {
+          "id": "scene-1",
+          "items": []
+        }
+      ],
+      "programSceneId": "scene-1",
+      "audio": "loud"
+    },
+    "expect": {
+      "show": {
+        "schema": 1,
+        "formats": [
+          {
+            "id": "landscape",
+            "name": "",
+            "base": {
+              "w": 1280,
+              "h": 720
+            },
+            "output": {
+              "w": 1280,
+              "h": 720
+            },
+            "fps": 30,
+            "videoKbps": 4500,
+            "active": true
+          }
+        ],
+        "sources": [
+          {
+            "id": "v1",
+            "name": "Clip",
+            "kind": "video",
+            "mediaId": null,
+            "loop": true,
+            "restart": true,
+            "inS": 0,
+            "outS": null,
+            "end": "hold",
+            "muted": false,
+            "volume": 1
+          },
+          {
+            "id": "s1",
+            "name": "",
+            "kind": "screen",
+            "cursor": true,
+            "surface": "any",
+            "fps": 30,
+            "maxHeight": 1080
+          }
+        ],
+        "scenes": [
+          {
+            "id": "scene-1",
+            "name": "",
+            "items": []
+          }
+        ],
+        "programSceneId": "scene-1"
+      },
+      "repairs": [
+        "formats: none, 16:9 added",
+        "audio: not an object, dropped"
+      ]
+    }
+  },
+  {
+    "name": "audio mixer: null is dropped",
+    "input": {
+      "schema": 1,
+      "sources": [
+        {
+          "id": "v1",
+          "kind": "video",
+          "name": "Clip"
+        },
+        {
+          "id": "s1",
+          "kind": "screen"
+        }
+      ],
+      "scenes": [
+        {
+          "id": "scene-1",
+          "items": []
+        }
+      ],
+      "programSceneId": "scene-1",
+      "audio": null
+    },
+    "expect": {
+      "show": {
+        "schema": 1,
+        "formats": [
+          {
+            "id": "landscape",
+            "name": "",
+            "base": {
+              "w": 1280,
+              "h": 720
+            },
+            "output": {
+              "w": 1280,
+              "h": 720
+            },
+            "fps": 30,
+            "videoKbps": 4500,
+            "active": true
+          }
+        ],
+        "sources": [
+          {
+            "id": "v1",
+            "name": "Clip",
+            "kind": "video",
+            "mediaId": null,
+            "loop": true,
+            "restart": true,
+            "inS": 0,
+            "outS": null,
+            "end": "hold",
+            "muted": false,
+            "volume": 1
+          },
+          {
+            "id": "s1",
+            "name": "",
+            "kind": "screen",
+            "cursor": true,
+            "surface": "any",
+            "fps": 30,
+            "maxHeight": 1080
+          }
+        ],
+        "scenes": [
+          {
+            "id": "scene-1",
+            "name": "",
+            "items": []
+          }
+        ],
+        "programSceneId": "scene-1"
+      },
+      "repairs": [
+        "formats: none, 16:9 added",
+        "audio: not an object, dropped"
+      ]
+    }
+  },
+  {
+    "name": "audio mixer: empty object gives an empty mix",
+    "input": {
+      "schema": 1,
+      "sources": [
+        {
+          "id": "v1",
+          "kind": "video",
+          "name": "Clip"
+        },
+        {
+          "id": "s1",
+          "kind": "screen"
+        }
+      ],
+      "scenes": [
+        {
+          "id": "scene-1",
+          "items": []
+        }
+      ],
+      "programSceneId": "scene-1",
+      "audio": {}
+    },
+    "expect": {
+      "show": {
+        "schema": 1,
+        "formats": [
+          {
+            "id": "landscape",
+            "name": "",
+            "base": {
+              "w": 1280,
+              "h": 720
+            },
+            "output": {
+              "w": 1280,
+              "h": 720
+            },
+            "fps": 30,
+            "videoKbps": 4500,
+            "active": true
+          }
+        ],
+        "sources": [
+          {
+            "id": "v1",
+            "name": "Clip",
+            "kind": "video",
+            "mediaId": null,
+            "loop": true,
+            "restart": true,
+            "inS": 0,
+            "outS": null,
+            "end": "hold",
+            "muted": false,
+            "volume": 1
+          },
+          {
+            "id": "s1",
+            "name": "",
+            "kind": "screen",
+            "cursor": true,
+            "surface": "any",
+            "fps": 30,
+            "maxHeight": 1080
+          }
+        ],
+        "scenes": [
+          {
+            "id": "scene-1",
+            "name": "",
+            "items": []
+          }
+        ],
+        "programSceneId": "scene-1",
+        "audio": {
+          "channels": [],
+          "master": {
+            "volumeDb": 0,
+            "limiter": true,
+            "limitDb": -1,
+            "monitorDb": 0
+          }
+        }
+      },
+      "repairs": [
+        "formats: none, 16:9 added"
+      ]
+    }
   }
 ]

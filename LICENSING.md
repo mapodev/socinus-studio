@@ -50,4 +50,5 @@ Sozzini Studio consists of three parts with different rights:
 - Fonts Inter, Noto Sans Hebrew and Atkinson Hyperlegible Next: SIL Open Font License 1.1 (`public/fonts/OFL-*.txt`).
 - PDF fonts (Typst export only, `src-tauri/src/pdf/fonts/OFL-*.txt`): Atkinson Hyperlegible Next as TTF and Libertinus Serif, SIL Open Font License 1.1.
 - `src/core/bibleref/` and `src/theme/colors.ts`: taken from the Socinus Bible project of the same rights holder.
+- Noise suppression in the Live Studio audio mixer: RNNoise (Xiph.Org/Mozilla/Jean-Marc Valin, BSD 3-Clause) as the WebAssembly build of `@jitsi/rnnoise-wasm` (Apache 2.0), shipped in the app; notices in [`src/live/audio/RNNOISE-LICENSE.txt`](src/live/audio/RNNOISE-LICENSE.txt).
 - Dependencies (npm, Cargo): their own licenses.

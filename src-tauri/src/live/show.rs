@@ -510,7 +510,122 @@ pub fn check_show(raw: &Value) -> ShowCheck {
     if !run_sheet.is_empty() {
         show["runSheet"] = Value::Array(run_sheet);
     }
+    // The audio mixer's settings: only kept when the show has them (absent = the default mix).
+    if let Some(audio) = v.get("audio").and_then(|a| clean_audio(a, &source_ids, &mut repairs)) {
+        show["audio"] = audio;
+    }
     ShowCheck::Ok { show, repairs }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Audio mixer (port of `src/live/audio/model.ts::cleanAudioMix`, package H).
+
+pub const MAX_AUDIO_CHANNELS: usize = 16;
+pub const MAX_AUDIO_FILTERS: usize = 12;
+const MAX_SYNC_MS: f64 = 2000.0;
+const SILENT_DB: f64 = -100.0;
+const MAX_FADER_DB: f64 = 10.0;
+const MAX_DEVICE_ID: usize = 256;
+const CHANNEL_KINDS: &[&str] = &["device", "source", "media", "tone"];
+const MONITOR_MODES: &[&str] = &["off", "monitor", "both"];
+
+/// A filter parameter: `(name, min, max, default)`.
+type FilterParam = (&'static str, f64, f64, f64);
+
+/// `model.ts::FILTER_PARAMS`: per filter kind its parameters.
+const FILTER_PARAMS: &[(&str, &[FilterParam])] = &[
+    ("suppress", &[]),
+    ("gate", &[("openDb", -96.0, 0.0, -26.0), ("closeDb", -96.0, 0.0, -32.0), ("attackMs", 0.0, 500.0, 25.0), ("holdMs", 0.0, 1000.0, 200.0), ("releaseMs", 0.0, 2000.0, 150.0)]),
+    ("compressor", &[("ratio", 1.0, 32.0, 10.0), ("thresholdDb", -60.0, 0.0, -18.0), ("attackMs", 0.0, 500.0, 6.0), ("releaseMs", 1.0, 1000.0, 60.0), ("outputDb", -32.0, 32.0, 0.0)]),
+    ("limiter", &[("thresholdDb", -60.0, 0.0, -6.0), ("releaseMs", 1.0, 1000.0, 60.0)]),
+    ("gain", &[("gainDb", -30.0, 30.0, 0.0)]),
+    ("eq", &[("lowDb", -20.0, 20.0, 0.0), ("midDb", -20.0, 20.0, 0.0), ("highDb", -20.0, 20.0, 0.0)]),
+];
+
+fn clean_filter(v: &Value) -> Option<Value> {
+    let o = v.as_object()?;
+    let id = str_of(o.get("id")).filter(|id| valid_id(id))?;
+    let kind = str_of(o.get("kind"))?;
+    let (kind, params) = FILTER_PARAMS.iter().find(|(k, _)| *k == kind)?;
+    let mut f = json!({ "id": id, "kind": kind, "on": boolean(o.get("on"), true) });
+    for (name, lo, hi, def) in params.iter() {
+        f[*name] = json!(num(o.get(*name), *lo, *hi, *def));
+    }
+    // A gate closes at or below the level it opens at.
+    if *kind == "gate" && f["closeDb"].as_f64() > f["openDb"].as_f64() {
+        f["closeDb"] = f["openDb"].clone();
+    }
+    Some(f)
+}
+
+fn clean_channel(v: &Value, source_ids: &HashSet<String>, repairs: &mut Vec<String>, at: &str) -> Option<Value> {
+    let o = v.as_object()?;
+    let id = str_of(o.get("id")).filter(|id| valid_id(id))?;
+    let kind = str_of(o.get("kind")).and_then(|k| CHANNEL_KINDS.iter().find(|c| **c == k))?;
+    let filters = unique_list(o.get("filters"), MAX_AUDIO_FILTERS, repairs, &format!("{at}.filters"), |f, _, _| clean_filter(f));
+    let mut c = json!({
+        "id": id,
+        "kind": kind,
+        "name": text(o.get("name"), MAX_NAME),
+        "volumeDb": num(o.get("volumeDb"), SILENT_DB, MAX_FADER_DB, 0.0),
+        "gainDb": num(o.get("gainDb"), -20.0, 30.0, 0.0),
+        "muted": boolean(o.get("muted"), false),
+        "monitor": one_of(o.get("monitor"), MONITOR_MODES, "off"),
+        "pan": num(o.get("pan"), -1.0, 1.0, 0.0),
+        "mono": boolean(o.get("mono"), false),
+        "syncMs": js_round(num(o.get("syncMs"), 0.0, MAX_SYNC_MS, 0.0)),
+        "filters": filters,
+    });
+    match *kind {
+        "device" => {
+            c["deviceId"] = json!(text(o.get("deviceId"), MAX_DEVICE_ID));
+            c["processing"] = json!(boolean(o.get("processing"), true));
+        }
+        // The sound of a source that is no longer in the show goes with it.
+        "source" => {
+            let source = str_of(o.get("sourceId")).filter(|s| valid_id(s) && source_ids.contains(*s))?;
+            c["sourceId"] = json!(source);
+        }
+        "media" => {
+            c["mediaId"] = id_or_null(o.get("mediaId"));
+            c["loop"] = json!(boolean(o.get("loop"), true));
+        }
+        _ => {
+            c["frequency"] = json!(js_round(num(o.get("frequency"), 20.0, 20_000.0, 1000.0)));
+            c["levelDb"] = json!(num(o.get("levelDb"), -60.0, 0.0, -18.0));
+        }
+    }
+    Some(c)
+}
+
+/// `show.audio`: not an object → dropped (the default mix applies); channels cleaned, at most one
+/// per source, limits enforced.
+fn clean_audio(raw: &Value, source_ids: &HashSet<String>, repairs: &mut Vec<String>) -> Option<Value> {
+    let Some(o) = raw.as_object() else {
+        repairs.push("audio: not an object, dropped".into());
+        return None;
+    };
+    let listed = unique_list(o.get("channels"), MAX_AUDIO_CHANNELS, repairs, "audio.channels", |c, at, repairs| clean_channel(c, source_ids, repairs, at));
+    let mut channels = Vec::new();
+    let mut by_source = HashSet::new();
+    for c in listed {
+        if let Some(source) = c.get("sourceId").and_then(Value::as_str) {
+            if !by_source.insert(source.to_string()) {
+                repairs.push(format!("audio.channels.{}: second channel of source {source} dropped", c["id"].as_str().unwrap_or_default()));
+                continue;
+            }
+        }
+        channels.push(c);
+    }
+    let m = o.get("master").and_then(Value::as_object);
+    let get = |k: &str| m.and_then(|m| m.get(k));
+    let master = json!({
+        "volumeDb": num(get("volumeDb"), SILENT_DB, MAX_FADER_DB, 0.0),
+        "limiter": boolean(get("limiter"), true),
+        "limitDb": num(get("limitDb"), -20.0, 0.0, -1.0),
+        "monitorDb": num(get("monitorDb"), SILENT_DB, MAX_FADER_DB, 0.0),
+    });
+    Some(json!({ "channels": channels, "master": master }))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -815,6 +930,28 @@ mod tests {
         assert!(include_str!("../../../src/live/scene/transform.ts").contains("export const MIN_VISIBLE = 0.02;"));
         assert!(ts.contains("export const SCREEN_SURFACES: readonly ScreenSurface[] = ['any', 'monitor', 'window'];"));
         assert!(ts.contains("export const SCREEN_MAX_HEIGHTS: readonly number[] = [0, 720, 1080, 1440, 2160];"));
+    }
+
+    /// The audio limits and filter table here are those of `src/live/audio/model.ts`.
+    #[test]
+    fn audio_limits_match_the_typescript_model() {
+        let ts = include_str!("../../../src/live/audio/model.ts");
+        let constant = |name: &str| -> f64 {
+            let line = ts.lines().find(|l| l.starts_with(&format!("export const {name} = "))).unwrap_or_else(|| panic!("{name} missing in audio/model.ts"));
+            line.split('=').nth(1).unwrap().trim().trim_end_matches(';').replace('_', "").parse().unwrap()
+        };
+        assert_eq!(constant("MAX_CHANNELS"), MAX_AUDIO_CHANNELS as f64);
+        assert_eq!(constant("MAX_FILTERS"), MAX_AUDIO_FILTERS as f64);
+        assert_eq!(constant("MAX_SYNC_MS"), MAX_SYNC_MS);
+        assert_eq!(constant("SILENT_DB"), SILENT_DB);
+        assert_eq!(constant("MAX_FADER_DB"), MAX_FADER_DB);
+        assert!(ts.contains("const MAX_DEVICE_ID = 256;"));
+        let fmt = |v: f64| if v.fract() == 0.0 { format!("{}", v as i64) } else { format!("{v}") };
+        for (kind, params) in FILTER_PARAMS {
+            let table = params.iter().map(|(n, lo, hi, def)| format!("{n}: [{}, {}, {}]", fmt(*lo), fmt(*hi), fmt(*def))).collect::<Vec<_>>().join(", ");
+            let line = if table.is_empty() { format!("  {kind}: {{}},") } else { format!("  {kind}: {{ {table} }},") };
+            assert!(ts.contains(&line), "filter table of {kind} differs: {line}");
+        }
     }
 
     #[test]

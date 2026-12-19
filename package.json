@@ -20,6 +20,7 @@
     "lint": "eslint src --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content"
   },
   "dependencies": {
+    "@jitsi/rnnoise-wasm": "0.2.1",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-dialog": "~2.9.0",
     "@tiptap/core": "^3.35.2",
