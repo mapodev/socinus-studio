@@ -1,0 +1,517 @@
+/**
+ * Scene model of the Live Studio (docs/livestream/PLAN.md §2.1–2.4 and "1.0.0 plan"), OBS-style:
+ *
+ * - **Sources** produce a picture (camera, screen, image, slideshow, video, colour, text, verse,
+ *   slide, quiz). They belong to the show, not to a scene: one source can appear in several
+ *   scenes, and changing it (another camera, a new image) changes every scene that shows it.
+ * - **Scenes** hold **scene items**. An item places one source: name, visibility, lock, opacity,
+ *   z-order (its position in `Scene.items`, bottom first) and one layout per canvas format.
+ * - **Canvas formats** are the composed outputs: each has a base resolution (the editor's
+ *   coordinate system), an output resolution (encoded), frame rate, bitrate and its own encoder
+ *   track (`assignTracks`). Several formats can be on air at once (16:9 to YouTube and 9:16 to
+ *   TikTok in one session); inactive formats keep their layouts for later.
+ * - **Layouts** are keyed by format id; their geometry is in fractions of that format's canvas
+ *   (`transform.ts`). A format without its own layout for an item derives one from the format with
+ *   the nearest aspect that has one (`layoutFor`): linked until edited. Editing it stores an
+ *   explicit layout for that format (`withLayout`).
+ *
+ * Shows are JSON with a schema version (`SHOW_SCHEMA`); `checkShow` validates and repairs what
+ * comes from disk or IPC (the Rust side checks the same limits on save, package C). Pure: no DOM,
+ * no IPC.
+ */
+import { TRACK_VIDEO_LANDSCAPE, TRACK_VIDEO_PORTRAIT } from '../batch';
+import type { VideoSettings } from '../encode';
+import type { WorkerLayer } from '../engine/protocol';
+import { clampCrop, deriveTransform, FIT_MODES, fullCanvas, normaliseRotation, type FitMode, type Size, type Transform } from './transform';
+
+export const SHOW_SCHEMA = 1;
+
+export type SourceKind = 'camera' | 'screen' | 'image' | 'slideshow' | 'video' | 'colour' | 'text' | 'verse' | 'slide' | 'quiz';
+export const SOURCE_KINDS: readonly SourceKind[] = ['camera', 'screen', 'image', 'slideshow', 'video', 'colour', 'text', 'verse', 'slide', 'quiz'];
+
+interface SourceBase<K extends SourceKind> {
+  id: string;
+  kind: K;
+  /** Shown in the source and layer lists; '' = a translated default for the kind. */
+  name: string;
+}
+
+/** `deviceId` '' = the system default camera. */
+export interface CameraSource extends SourceBase<'camera'> {
+  deviceId: string;
+  mirror: boolean;
+}
+/** Screen or window; the surface is picked through the system picker each session (not saved). */
+export interface ScreenSource extends SourceBase<'screen'> {
+  cursor: boolean;
+}
+/** Media ids come from the show's media library (Rust reads the files; the webview never sees paths). */
+export interface ImageSource extends SourceBase<'image'> {
+  mediaId: string | null;
+}
+export interface SlideshowSource extends SourceBase<'slideshow'> {
+  mediaIds: string[];
+  intervalS: number;
+  loop: boolean;
+}
+export interface VideoSource extends SourceBase<'video'> {
+  mediaId: string | null;
+  loop: boolean;
+}
+/** Solid colour, or a linear gradient to `colour2` at `angle` degrees. Colours `#rrggbb[aa]`. */
+export interface ColourSource extends SourceBase<'colour'> {
+  colour: string;
+  colour2: string | null;
+  angle: number;
+}
+export type TextFont = 'text' | 'small' | 'display' | 'mono';
+export type TextAlign = 'start' | 'centre' | 'end';
+export interface TextSource extends SourceBase<'text'> {
+  text: string;
+  font: TextFont;
+  colour: string;
+  background: string | null;
+  align: TextAlign;
+}
+/** What the verse box puts on air; the verse text itself is never saved with the show. */
+export interface VerseSource extends SourceBase<'verse'> {
+  layout: 'lowerThird' | 'fullScreen';
+}
+/** A deck of the slides panel; `follow` = the presentation's current slide, else its own cursor. */
+export interface SlideSource extends SourceBase<'slide'> {
+  deckId: string | null;
+  follow: boolean;
+}
+/** The card of a running Bible quiz ("Show on stream" in its presenter). */
+export type QuizSource = SourceBase<'quiz'>;
+
+export type Source = CameraSource | ScreenSource | ImageSource | SlideshowSource | VideoSource | ColourSource | TextSource | VerseSource | SlideSource | QuizSource;
+
+/** Placement of an item in one canvas format; `hidden` hides it in this format only. */
+export interface ItemLayout extends Transform {
+  hidden: boolean;
+}
+
+export interface SceneItem {
+  id: string;
+  sourceId: string;
+  /** '' = the source's name. */
+  name: string;
+  visible: boolean;
+  /** Locked items cannot be selected or moved on the canvas (still in the layer list). */
+  locked: boolean;
+  /** 0..1 */
+  opacity: number;
+  /** Layout per canvas format id; missing formats derive theirs (`layoutFor`). */
+  layouts: Record<string, ItemLayout>;
+}
+
+export interface Scene {
+  id: string;
+  name: string;
+  /** Bottom first: the index is the z-order. */
+  items: SceneItem[];
+}
+
+/** One composed output: canvas, encoder settings and whether it goes on air. */
+export interface CanvasFormat {
+  /**
+   * Layout key and destination route (`LiveDestination.output`). Well-known ids: `landscape`,
+   * `portrait`, `square`; the Rust session currently streams `landscape` and `portrait`.
+   */
+  id: string;
+  name: string;
+  /** Composition size: the editor's pixels, text sizes, snapping. */
+  base: Size;
+  /** Encoded size, same aspect as `base`. */
+  output: Size;
+  fps: number;
+  videoKbps: number;
+  /** Encoded and streamed (at most `MAX_ACTIVE_FORMATS`; at least one). */
+  active: boolean;
+}
+
+export interface LiveShow {
+  schema: number;
+  formats: CanvasFormat[];
+  sources: Source[];
+  scenes: Scene[];
+  /** The scene on air (studio mode adds a preview scene later as an optional field). */
+  programSceneId: string;
+}
+
+export const MAX_FORMATS = 4;
+/** Rust `check_start` takes one or two outputs; raise both together. */
+export const MAX_ACTIVE_FORMATS = 2;
+export const MAX_SOURCES = 200;
+export const MAX_SCENES = 100;
+export const MAX_ITEMS = 64;
+export const MAX_NAME = 80;
+export const MAX_TEXT = 2000;
+export const MAX_MEDIA_IDS = 500;
+/** Frame sizes Rust accepts (`commands/live.rs::check_start`): even, 160..3840. */
+export const MIN_SIDE = 160;
+export const MAX_SIDE = 3840;
+/** Boxes may lie partly off the canvas, but not further than this many canvas sizes. */
+const MAX_EXTENT = 10;
+const MIN_FRACTION = 1e-4;
+
+export type Orientation = 'landscape' | 'portrait' | 'square';
+
+export interface CanvasPreset {
+  id: string;
+  size: Size;
+  orientation: Orientation;
+}
+
+export const CANVAS_PRESETS: readonly CanvasPreset[] = [
+  { id: '1920x1080', size: { w: 1920, h: 1080 }, orientation: 'landscape' },
+  { id: '1280x720', size: { w: 1280, h: 720 }, orientation: 'landscape' },
+  { id: '1080x1920', size: { w: 1080, h: 1920 }, orientation: 'portrait' },
+  { id: '720x1280', size: { w: 720, h: 1280 }, orientation: 'portrait' },
+  { id: '1080x1080', size: { w: 1080, h: 1080 }, orientation: 'square' },
+];
+
+export function orientationOf(size: Size): Orientation {
+  return size.w > size.h ? 'landscape' : size.w < size.h ? 'portrait' : 'square';
+}
+
+/** The preset of this size, or null for a custom size. */
+export function presetOf(size: Size): CanvasPreset | null {
+  return CANVAS_PRESETS.find((p) => p.size.w === size.w && p.size.h === size.h) ?? null;
+}
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+const even = (v: number) => clamp(2 * Math.round(v / 2), MIN_SIDE, MAX_SIDE);
+
+/** A frame size the encoders and Rust accept: even sides in [MIN_SIDE, MAX_SIDE]. */
+export function evenSize(size: Size): Size {
+  return { w: even(Number.isFinite(size.w) ? size.w : MIN_SIDE), h: even(Number.isFinite(size.h) ? size.h : MIN_SIDE) };
+}
+
+/** `base` scaled so its shorter side is `shortSide` (even sizes, same aspect within rounding). */
+export function scaledOutput(base: Size, shortSide: number): Size {
+  if (base.w >= base.h) return evenSize({ w: (shortSide * base.w) / base.h, h: shortSide });
+  return evenSize({ w: shortSide, h: (shortSide * base.h) / base.w });
+}
+
+/** A new random id (lowercase letters, digits and dashes, valid for `validId`). */
+export function newId(): string {
+  return crypto.randomUUID();
+}
+
+const ID = /^[a-z0-9-]{1,64}$/;
+/** Ids of sources, scenes, items, media and decks: 1–64 of a–z, 0–9 and dash (like deck ids in Rust). */
+export function validId(v: unknown): v is string {
+  return typeof v === 'string' && ID.test(v);
+}
+const FORMAT_ID = /^[a-z0-9-]{1,32}$/;
+export function validFormatId(v: unknown): v is string {
+  return typeof v === 'string' && FORMAT_ID.test(v);
+}
+const COLOUR = /^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/;
+export function validColour(v: unknown): v is string {
+  return typeof v === 'string' && COLOUR.test(v);
+}
+
+/** Video tracks of the batch format for the active formats: `landscape` 0, `portrait` 2, others from 3 on. */
+export function assignTracks(formats: readonly CanvasFormat[]): Map<string, number> {
+  const tracks = new Map<string, number>();
+  let next = 3;
+  for (const f of formats) {
+    if (!f.active) continue;
+    tracks.set(f.id, f.id === 'landscape' ? TRACK_VIDEO_LANDSCAPE : f.id === 'portrait' ? TRACK_VIDEO_PORTRAIT : next++);
+  }
+  return tracks;
+}
+
+const aspectDistance = (a: Size, b: Size) => Math.abs(Math.log(a.w / a.h) - Math.log(b.w / b.h));
+
+/**
+ * The layout of `item` in `format`: its own, else derived from the format with the nearest aspect
+ * that has one (earlier formats win ties; derived layouts are never hidden), else the whole canvas.
+ */
+export function layoutFor(item: SceneItem, format: CanvasFormat, formats: readonly CanvasFormat[]): ItemLayout {
+  const own = item.layouts[format.id];
+  if (own) return own;
+  let from: CanvasFormat | null = null;
+  for (const f of formats) {
+    if (f.id === format.id || !item.layouts[f.id]) continue;
+    if (!from || aspectDistance(f.base, format.base) < aspectDistance(from.base, format.base)) from = f;
+  }
+  if (!from) return { ...fullCanvas('fit'), hidden: false };
+  return { ...deriveTransform(item.layouts[from.id]!, from.base, format.base), hidden: false };
+}
+
+/** Whether `layoutFor(item, format)` is the item's own layout (not derived). */
+export function hasOwnLayout(item: SceneItem, formatId: string): boolean {
+  return item.layouts[formatId] !== undefined;
+}
+
+/** `item` with an explicit layout for `formatId`. */
+export function withLayout(item: SceneItem, formatId: string, layout: ItemLayout): SceneItem {
+  return { ...item, layouts: { ...item.layouts, [formatId]: layout } };
+}
+
+/** `item` without its own layout for `formatId` (it derives one again). */
+export function withoutLayout(item: SceneItem, formatId: string): SceneItem {
+  const layouts = { ...item.layouts };
+  delete layouts[formatId];
+  return { ...item, layouts };
+}
+
+/** Whether the item is drawn in a format with this layout. */
+export function isDrawn(item: SceneItem, layout: ItemLayout): boolean {
+  return item.visible && !layout.hidden && item.opacity > 0;
+}
+
+/**
+ * Layers of a scene for the compositor (`scene` message of protocol v2): per active format, the
+ * drawn items bottom first with their resolved (own or derived) layout.
+ */
+export function workerLayers(show: LiveShow, scene: Scene): Record<string, WorkerLayer[]> {
+  const out: Record<string, WorkerLayer[]> = {};
+  for (const format of show.formats) {
+    if (!format.active) continue;
+    out[format.id] = scene.items.flatMap((item) => {
+      const l = layoutFor(item, format, show.formats);
+      if (!isDrawn(item, l)) return [];
+      return [{ id: item.id, source: item.sourceId, x: l.x, y: l.y, w: l.w, h: l.h, rotation: l.rotation, crop: { ...l.crop }, fit: l.fit, opacity: item.opacity }];
+    });
+  }
+  return out;
+}
+
+export function activeFormats(show: LiveShow): CanvasFormat[] {
+  return show.formats.filter((f) => f.active);
+}
+
+/** A format with `output` = `base` scaled to `outputShortSide` (default: the base itself). */
+export function canvasFormat(id: string, base: Size, video: Pick<VideoSettings, 'fps' | 'kbps'>, active: boolean, outputShortSide?: number): CanvasFormat {
+  const b = evenSize(base);
+  return { id, name: '', base: b, output: scaledOutput(b, outputShortSide ?? Math.min(b.w, b.h)), fps: video.fps, videoKbps: video.kbps, active };
+}
+
+/**
+ * The show of a fresh Live Studio, the scene of 0.4.x: camera full frame (cover) with the verse
+ * lower third on top, streamed in 16:9 at the chosen quality. A 9:16 format is prepared but off;
+ * its layouts derive from 16:9 until edited.
+ */
+export function defaultShow(landscape: VideoSettings, portrait: VideoSettings): LiveShow {
+  const full = (fit: FitMode): ItemLayout => ({ ...fullCanvas(fit), hidden: false });
+  return {
+    schema: SHOW_SCHEMA,
+    formats: [
+      canvasFormat('landscape', { w: landscape.width, h: landscape.height }, landscape, true),
+      canvasFormat('portrait', { w: portrait.width, h: portrait.height }, portrait, false),
+    ],
+    sources: [
+      { id: 'camera-1', kind: 'camera', name: '', deviceId: '', mirror: true },
+      { id: 'verse-1', kind: 'verse', name: '', layout: 'lowerThird' },
+    ],
+    scenes: [
+      {
+        id: 'scene-1',
+        name: '',
+        items: [
+          { id: 'item-camera', sourceId: 'camera-1', name: '', visible: true, locked: false, opacity: 1, layouts: { landscape: full('fill') } },
+          { id: 'item-verse', sourceId: 'verse-1', name: '', visible: true, locked: false, opacity: 1, layouts: { landscape: full('stretch') } },
+        ],
+      },
+    ],
+    programSceneId: 'scene-1',
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Validation and repair of shows from disk or IPC.
+
+export type ShowCheck =
+  | { ok: true; show: LiveShow; repairs: string[] }
+  /** `newerSchema`: written by a newer app; do not overwrite it. */
+  | { ok: false; reason: 'notAShow' | 'newerSchema' };
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+const text = (v: unknown, max: number, fallback = ''): string => (typeof v === 'string' ? Array.from(v).slice(0, max).join('') : fallback);
+const num = (v: unknown, lo: number, hi: number, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, lo, hi) : fallback);
+const bool = (v: unknown, fallback: boolean): boolean => (typeof v === 'boolean' ? v : fallback);
+const oneOf = <T extends string>(v: unknown, all: readonly T[], fallback: T): T => (all.includes(v as T) ? (v as T) : fallback);
+const colour = (v: unknown, fallback: string): string => (typeof v === 'string' && validColour(v.toLowerCase()) ? v.toLowerCase() : fallback);
+const idOrNull = (v: unknown): string | null => (validId(v) ? v : null);
+
+function cleanSize(v: unknown): Size | null {
+  if (!isObj(v) || typeof v.w !== 'number' || typeof v.h !== 'number' || !(v.w > 0) || !(v.h > 0)) return null;
+  return evenSize({ w: v.w, h: v.h });
+}
+
+function cleanFormat(v: unknown): CanvasFormat | null {
+  if (!isObj(v) || !validFormatId(v.id)) return null;
+  const base = cleanSize(v.base);
+  if (!base) return null;
+  const out = cleanSize(v.output) ?? base;
+  return {
+    id: v.id,
+    name: text(v.name, MAX_NAME),
+    base,
+    // Same aspect as the base: the shorter side counts.
+    output: scaledOutput(base, Math.min(out.w, out.h)),
+    fps: Math.round(num(v.fps, 1, 60, 30)),
+    videoKbps: Math.round(num(v.videoKbps, 300, 51_000, 4500)),
+    active: bool(v.active, false),
+  };
+}
+
+function cleanSource(v: unknown): Source | null {
+  if (!isObj(v) || !validId(v.id) || !SOURCE_KINDS.includes(v.kind as SourceKind)) return null;
+  const id = v.id;
+  const name = text(v.name, MAX_NAME);
+  switch (v.kind as SourceKind) {
+    case 'camera':
+      return { id, name, kind: 'camera', deviceId: text(v.deviceId, 256), mirror: bool(v.mirror, true) };
+    case 'screen':
+      return { id, name, kind: 'screen', cursor: bool(v.cursor, true) };
+    case 'image':
+      return { id, name, kind: 'image', mediaId: idOrNull(v.mediaId) };
+    case 'slideshow': {
+      const ids = Array.isArray(v.mediaIds) ? v.mediaIds.filter(validId).slice(0, MAX_MEDIA_IDS) : [];
+      return { id, name, kind: 'slideshow', mediaIds: ids, intervalS: num(v.intervalS, 1, 3600, 8), loop: bool(v.loop, true) };
+    }
+    case 'video':
+      return { id, name, kind: 'video', mediaId: idOrNull(v.mediaId), loop: bool(v.loop, true) };
+    case 'colour':
+      return { id, name, kind: 'colour', colour: colour(v.colour, '#000000'), colour2: v.colour2 == null ? null : colour(v.colour2, '#000000'), angle: normaliseRotation(num(v.angle, -360, 360, 0)) };
+    case 'text':
+      return {
+        id,
+        name,
+        kind: 'text',
+        text: text(v.text, MAX_TEXT),
+        font: oneOf(v.font, ['text', 'small', 'display', 'mono'] as const, 'text'),
+        colour: colour(v.colour, '#ffffff'),
+        background: v.background == null ? null : colour(v.background, '#000000'),
+        align: oneOf(v.align, ['start', 'centre', 'end'] as const, 'start'),
+      };
+    case 'verse':
+      return { id, name, kind: 'verse', layout: oneOf(v.layout, ['lowerThird', 'fullScreen'] as const, 'lowerThird') };
+    case 'slide':
+      return { id, name, kind: 'slide', deckId: idOrNull(v.deckId), follow: bool(v.follow, true) };
+    case 'quiz':
+      return { id, name, kind: 'quiz' };
+  }
+}
+
+function cleanLayout(v: unknown): ItemLayout | null {
+  if (!isObj(v)) return null;
+  const w = num(v.w, MIN_FRACTION, MAX_EXTENT, NaN);
+  const h = num(v.h, MIN_FRACTION, MAX_EXTENT, NaN);
+  if (Number.isNaN(w) || Number.isNaN(h)) return null;
+  const c = isObj(v.crop) ? v.crop : {};
+  return {
+    x: num(v.x, -MAX_EXTENT, MAX_EXTENT, 0),
+    y: num(v.y, -MAX_EXTENT, MAX_EXTENT, 0),
+    w,
+    h,
+    rotation: normaliseRotation(num(v.rotation, -1e6, 1e6, 0)),
+    crop: clampCrop({ l: num(c.l, 0, 1, 0), t: num(c.t, 0, 1, 0), r: num(c.r, 0, 1, 0), b: num(c.b, 0, 1, 0) }),
+    fit: oneOf(v.fit, FIT_MODES, 'fit'),
+    hidden: bool(v.hidden, false),
+  };
+}
+
+function cleanItem(v: unknown, sources: ReadonlySet<string>, formats: ReadonlySet<string>, repairs: string[], at: string): SceneItem | null {
+  if (!isObj(v) || !validId(v.id) || !validId(v.sourceId) || !sources.has(v.sourceId)) return null;
+  const layouts: Record<string, ItemLayout> = {};
+  if (isObj(v.layouts)) {
+    for (const [key, raw] of Object.entries(v.layouts)) {
+      const layout = formats.has(key) ? cleanLayout(raw) : null;
+      if (layout) layouts[key] = layout;
+      else repairs.push(`${at}.layouts.${key}: dropped`);
+    }
+  }
+  return {
+    id: v.id,
+    sourceId: v.sourceId,
+    name: text(v.name, MAX_NAME),
+    visible: bool(v.visible, true),
+    locked: bool(v.locked, false),
+    opacity: num(v.opacity, 0, 1, 1),
+    layouts,
+  };
+}
+
+/** Keeps the first entry per id, at most `max` entries; logs what was dropped. */
+function uniqueList<T extends { id: string }>(raw: unknown, clean: (v: unknown, at: string) => T | null, max: number, repairs: string[], at: string): T[] {
+  const out: T[] = [];
+  const seen = new Set<string>();
+  const list = Array.isArray(raw) ? raw : [];
+  if (!Array.isArray(raw) && raw !== undefined) repairs.push(`${at}: not a list`);
+  list.forEach((v, i) => {
+    const item = clean(v, `${at}[${i}]`);
+    if (!item) return void repairs.push(`${at}[${i}]: dropped`);
+    if (seen.has(item.id)) return void repairs.push(`${at}[${i}]: duplicate id dropped`);
+    if (out.length >= max) return void repairs.push(`${at}[${i}]: over the limit of ${max}`);
+    seen.add(item.id);
+    out.push(item);
+  });
+  return out;
+}
+
+/** Brings an older schema to the current one (schema 1 is the first). */
+function migrate(raw: Obj): Obj {
+  return raw;
+}
+
+/**
+ * Validates a show from disk or IPC and repairs what it can: unknown or broken entries are
+ * dropped, numbers clamped, sizes made even, references checked, limits enforced. `repairs` lists
+ * what changed (English, for the log; never shown as UI text).
+ */
+export function checkShow(raw: unknown): ShowCheck {
+  if (!isObj(raw) || typeof raw.schema !== 'number' || !Number.isInteger(raw.schema) || raw.schema < 1) return { ok: false, reason: 'notAShow' };
+  if (raw.schema > SHOW_SCHEMA) return { ok: false, reason: 'newerSchema' };
+  const v = migrate(raw);
+  const repairs: string[] = [];
+
+  const formats = uniqueList(v.formats, (f) => cleanFormat(f), MAX_FORMATS, repairs, 'formats');
+  if (formats.length === 0) {
+    formats.push(canvasFormat('landscape', { w: 1280, h: 720 }, { fps: 30, kbps: 4500 }, true));
+    repairs.push('formats: none, 16:9 added');
+  }
+  let active = 0;
+  for (const f of formats) {
+    if (f.active && ++active > MAX_ACTIVE_FORMATS) {
+      f.active = false;
+      repairs.push(`formats.${f.id}: over ${MAX_ACTIVE_FORMATS} active, turned off`);
+    }
+  }
+  if (active === 0) {
+    formats[0]!.active = true;
+    repairs.push(`formats.${formats[0]!.id}: none active, turned on`);
+  }
+
+  const sources = uniqueList(v.sources, (s) => cleanSource(s), MAX_SOURCES, repairs, 'sources');
+  const sourceIds = new Set(sources.map((s) => s.id));
+  const formatIds = new Set(formats.map((f) => f.id));
+  const scenes = uniqueList(
+    v.scenes,
+    (s, at) => {
+      if (!isObj(s) || !validId(s.id)) return null;
+      const items = uniqueList(s.items, (item, itemAt) => cleanItem(item, sourceIds, formatIds, repairs, itemAt), MAX_ITEMS, repairs, `${at}.items`);
+      return { id: s.id, name: text(s.name, MAX_NAME), items };
+    },
+    MAX_SCENES,
+    repairs,
+    'scenes',
+  );
+  if (scenes.length === 0) {
+    scenes.push({ id: 'scene-1', name: '', items: [] });
+    repairs.push('scenes: none, an empty scene added');
+  }
+  let programSceneId = typeof v.programSceneId === 'string' ? v.programSceneId : '';
+  if (!scenes.some((s) => s.id === programSceneId)) {
+    programSceneId = scenes[0]!.id;
+    repairs.push('programSceneId: unknown, first scene used');
+  }
+  return { ok: true, show: { schema: SHOW_SCHEMA, formats, sources, scenes, programSceneId }, repairs };
+}

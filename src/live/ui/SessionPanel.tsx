@@ -1,0 +1,57 @@
+/**
+ * Session log of a broadcast (A4) and the window's close request: run-sheet cues become time marks
+ * while on air; after Stop the outputs dialog of the saved session opens; closing the window while
+ * on air asks first and saves the session. Unmounted while on air (a render error replaced the
+ * studio), nothing feeds or confirms the stream any more, so it ends here and the window can close.
+ */
+import { useEffect, useRef } from 'react';
+import { confirmStep } from '../../app/confirm';
+import { listenHere, liveApi, LIVE_CLOSE_REQUESTED, LIVE_RUN_CUE, type LiveRunCue } from '../../ipc/api';
+import { SessionDialog } from '../../panels/preachinglog/SessionDialog';
+import { finishSession } from '../broadcast';
+import { listenerSet, useFail, useLive, useLiveStore, useSpeech } from '../store';
+
+export function SessionPanel() {
+  const store = useLiveStore();
+  const speech = useSpeech();
+  const { fail } = useFail();
+  const session = useLive((s) => s.session);
+
+  // Closing the window while on air: Rust held the close and asks through this event.
+  const asking = useRef(false);
+  useEffect(() => {
+    const closeRequested = async () => {
+      if (asking.current) return;
+      asking.current = true;
+      try {
+        const { t } = speech.current;
+        if (await confirmStep(t('live.closeConfirm'), t('live.closeConfirmOk'))) {
+          // The window goes away: the session is saved without its dialog (the preaching log has it).
+          await finishSession(store, speech.current, false);
+          await liveApi.close();
+        }
+      } catch (e) {
+        fail(e);
+      } finally {
+        asking.current = false;
+      }
+    };
+    const listeners = listenerSet();
+    // Run sheet cues (FEATURES A5): one time mark each while on air (the recorder exists only then).
+    void listenHere<LiveRunCue>(LIVE_RUN_CUE, (e) => {
+      if (typeof e.payload?.label === 'string') store.getState().recorder?.mark(Date.now(), { label: e.payload.label });
+    }).then(listeners.keep, fail);
+    void listenHere(LIVE_CLOSE_REQUESTED, () => void closeRequested()).then(listeners.keep, fail);
+    return listeners.dispose;
+  }, [store, speech, fail]);
+
+  // Unmounted while on air: nothing feeds or confirms the stream any more, so it ends here.
+  useEffect(
+    () => () => {
+      if (store.getState().phase !== 'off') void liveApi.stop().catch(() => undefined);
+    },
+    [store],
+  );
+
+  return session ? <SessionDialog key={session.id} entry={session} onClose={() => store.setState({ session: null })} /> : null;
+}

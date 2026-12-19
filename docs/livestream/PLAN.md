@@ -1,6 +1,6 @@
 # Live streaming from Socinus Studio — plan for 0.4.2
 
-**Status:** 2026-12-14: plan, feasibility spike and owner decisions (§11). W0–W3 implemented on branch `feat/livestream` (first end-to-end stream: camera + verse lower third → RTMP(S)); the hand tests of `docs/livestream/TESTING.md` (real YouTube stream with the owner's key, TCC prompts, `getDisplayMedia` in the app, minimised window) are still open.
+**Status:** 2026-12-19: the Live Studio becomes OBS-like for **1.0.0** in waves of parallel packages, see §12 (supersedes the 0.4.2 release column of §2 and the order of §9). 2026-12-14: plan, feasibility spike and owner decisions (§11). W0–W3 implemented on branch `feat/livestream` (first end-to-end stream: camera + verse lower third → RTMP(S)); the hand tests of `docs/livestream/TESTING.md` (real YouTube stream with the owner's key, TCC prompts, `getDisplayMedia` in the app, minimised window) are still open.
 **Decided:** 2026-12-11 (`docs/PLAN.md` §11). **Owner brief (2026-12-14):** stream to TikTok, YouTube and every other live platform; overlay many things; stream the camera, the desktop/screen, a slide or a composed canvas; OBS Studio is the inspiration.
 
 > **In one paragraph.** Studio gets a *Live Studio* window that works like a small OBS built for Bible teaching: scenes made of layers (camera, screen, slides, verses, images, text, backgrounds), a preview/program pair, transitions, an audio mixer, local recording and streaming to several platforms at once, in 16:9 and 9:16. The recommended pipeline has **no ffmpeg**: the picture is composed on an `OffscreenCanvas` (WebGL2) in a worker of the Live Studio webview, encoded there with **WebCodecs** (H.264 + AAC, hardware encoder), and the encoded chunks go to Rust as raw IPC bodies; Rust muxes FLV and pushes **RTMP/RTMPS** to every destination and writes the recording. The spike (§5) shows that the macOS WebKit used by Tauri supports the core of this today (secure context, camera/microphone API, H.264 and AAC encoding, worker frame access, two 1080p encoders at once); screen capture through the webview is the one unreliable piece on macOS and has a native fallback (§6.1 c).
@@ -481,3 +481,46 @@ Decided by the owner on 2026-12-14; O3, O5, O6 and O7 take the plan's recommenda
 - **O6 — Studio windows in screen capture:** accept (like OS screenshots, current policy §7 no. 3) or mark work panels as content-protected so they appear black in any capture (also in OBS and screenshots).
 - **O7 — Desktop audio on macOS** (needs the native ScreenCaptureKit helper and the screen-recording permission): 0.4.2 or later? If W0 forces the native screen bridge anyway, desktop audio costs little extra.
 - **O8 — Window or panel:** dedicated Live Studio window (recommended) plus a small workspace panel later, or a workspace panel only?
+
+---
+
+## 12. 1.0.0 plan (2026-12-19)
+
+Owner decisions of 2026-12-19: the Live Studio of 1.0.0 is a small OBS. **All waves below ship in 1.0.0** (studio mode, transitions, recording and hotkeys included), and **16:9 and 9:16 go out at the same time** (e.g. YouTube landscape and TikTok portrait in one session). One scene serves every output format; each item has a layout per format (§12.1).
+
+### 12.1 Foundation (wave 0, done)
+
+- **Scene model** `src/live/scene/` (pure, tested): `model.ts` (sources apart from scenes, items with name/visible/locked/opacity/z-order = index, canvas formats with base and output resolution, fps, bitrate, `active`, encoder track per active format; layouts keyed by format id, derived from the format with the nearest aspect until edited; schema-versioned show JSON with `checkShow` validation/repair; canvas presets 1920×1080, 1280×720, 1080×1920, 720×1280, 1080×1080 and custom even sizes), `transform.ts` (fractions ↔ canvas pixels, rotation, preview viewport, crop, fit/fill/stretch, layout derivation), `snap.ts` (edges, centre, EBU safe areas, TikTok/Shorts UI zones as data), `hit.ts` (topmost visible unlocked item, handles).
+- **Worker protocol v2 types** in `src/live/engine/protocol.ts`: `canvas` (1..n outputs, each with base size, encoder settings and batch track), `scene` (layers per format id), `sources`, `sourceTrack`, `sourceFrame`, `sourceBitmap`, `sourceRemove`; replies `sourceTrack`, `sourceSize`; per-output stats. The v1 messages stay until package A switches the window over. `workerLayers(show, scene)` resolves a scene for the worker.
+- **Window split**: `LiveStudio.tsx` is the shell (platform check and layout); the studio store `src/live/store.ts` (settings, show, phase, engine, stats, health, message line, session log; one per window, by context); `src/live/broadcast.ts` (go live, end, engine failure, health); panels in `src/live/ui/`: `PreviewPanel` (canvas + engine), `StatusPanel` (on-air badge, health line, message line, health poll), `DevicesPanel` (camera, microphone, meter), `VersePanel` (verse box, cues, quiz card, session marks), `DestinationPanel` (destination, key, quality), `GoLivePanel`, `ScreenProbePanel`, `SessionPanel` (session log, close request).
+
+### 12.2 Packages and waves
+
+| Wave | Package | Scope | Files (owner) |
+|---|---|---|---|
+| 1 | **A** compositor v2 | Worker draws `scene` layers per output (rotation, crop, fit, opacity, fades), `sources`/`source*` messages, sizes reported; window feeds sources and switches from v1 | `engine/worker.ts`, `engine/gl.ts`, `engine/fit.ts`, `engine.ts`, `src/live/sources/feed.ts`, `ui/PreviewPanel.tsx` |
+| 1 | **B** canvas editor | Selection, handles, drag/resize/crop (Alt)/rotate, snapping with guides, layer list (eye, lock, rename, order), scene list, editor undo (ADR 0003) | `ui/CanvasEditor.tsx` (overlay mounted next to the preview), `ui/LayersPanel.tsx`, `ui/ScenesPanel.tsx`, `src/live/scene/edit.ts` |
+| 1 | **C** shows + media library | Rust: shows saved/loaded/validated like slide decks (mirror of `checkShow` limits), media library (import through the system dialog, ids only to the webview, thumbnails); autosave of `store.show` | `src-tauri/src/commands/live_show.rs` (new), `src-tauri/src/live/show.rs`, `commands/mod.rs`, `src/ipc/live.ts`, `src/live/persist.ts` |
+| 2 | **D** picture sources | Image, slideshow, colour/gradient, text sources: painters (bitmap feed) and property panels | `src/live/sources/{image,slideshow,colour,text}.ts`, `ui/SourcesPanel.tsx` |
+| 2 | **E** Bible layers | Verse lower third and full-screen verse as sources (share-card styles, paging), quiz card, run-sheet drawer | `src/live/sources/verse.ts`, `overlay.ts`, `verses.ts`, `ui/VersePanel.tsx` |
+| 2 | **F** video file | Video/loop source from the media library (`<video>` → frames), loop/restart | `src/live/sources/video.ts` |
+| 2 | **G** screen capture | Screen/window source (`getDisplayMedia`, native ScreenCaptureKit bridge if W0 says so), re-pick while live; replaces the W0 probe | `src/live/sources/screen.ts`, `ui/ScreenProbePanel.tsx`, `src-tauri/src/live/capture_macos.rs` |
+| 2 | **H** audio mixer | Several inputs, meters, faders, mute, gain, gate, limiter; microphone part of `DevicesPanel` moves here | `src/live/audio/`, `capture-worklet.ts`, `ui/MixerPanel.tsx`, `ui/DevicesPanel.tsx` |
+| 2 | **J** destinations | N destinations (Rust takes 16), each routed to a format id, enable/disable while live, health per destination | `ui/DestinationPanel.tsx`, `ui/StatusPanel.tsx`, `broadcast.ts` (the `destinations` of `liveApi.start`) |
+| 2 | **M** dual output | Second (n-th) encoder in the worker, outputs from the active formats, Rust outputs by format id/track beyond `landscape`/`portrait`, formats panel (presets incl. 9:16, custom, on/off), encoder-lag fallback to one output | `engine/worker.ts`, `engine/gl.ts`, `engine.ts`, `src-tauri/src/live/session.rs`, `src-tauri/src/commands/live.rs` (`check_start`), `src/ipc/live.ts`, `ui/FormatsPanel.tsx`, `broadcast.ts` (the `outputs`) |
+| 3 | **I** studio mode | Preview and program scenes, transitions (cut, fade, slide), quick mode, panic scene | `engine/worker.ts`, `engine/gl.ts`, `ui/PreviewPanel.tsx`, `ui/TransitionPanel.tsx` |
+| 3 | **K** recording | fMP4 recording of the program (and record-only mode), disk-space check | `src-tauri/src/live/record.rs`, `commands/mod.rs`, `src-tauri/src/commands/live.rs`, `ui/RecordPanel.tsx` |
+| 3 | **L** hotkeys | App and optional global hotkeys (scenes, verses, go live, record, transition, mute), conflict check | `src/live/hotkeys.ts`, `ui/HotkeysPanel.tsx` |
+
+**M acceptance** (besides §9 W10): 16:9 1080p + 9:16 1080p at 30 fps for 30 min with < 1 % dropped frames on the Apple-silicon reference machine, **and a check on an Intel Mac** (x86_64 build; WebKit may have no hardware H.264 for two streams there): if it cannot keep up, the studio drops to 720p portrait or one output on its own and says so.
+
+### 12.3 Conflict rules
+
+- `engine/worker.ts`, `engine/gl.ts` (and `engine/fit.ts`, `engine.ts`): only **A** in wave 1, only **M** in wave 2, only **I** in wave 3. Sources of D, E, F, G go through the v2 messages and need no worker change; if one does, it waits for the next wave. A keeps the current `LiveEngine` methods (`setCamera`, `setMirror`, `setMicrophone`, `setLowerThird`) working on top of v2, so `DevicesPanel` and `VersePanel` need no change in wave 1.
+- `LiveStudio.tsx` is shell-only after P0: a package adds at most the line that mounts its panel; logic goes into its panel, its own module, `store.ts` or `broadcast.ts`.
+- `src-tauri/src/commands/mod.rs`: only **C** in wave 1, only **K** in wave 3; nobody in wave 2 (G's native bridge, if needed, registers through C's module or waits).
+- `store.ts`: append-only (new fields and helpers; no renames or removals in waves 1–3).
+- `broadcast.ts`: in wave 2 **J** owns the `destinations` and **M** the `outputs` of `liveApi.start`; whoever lands second rebases.
+- `src/live/scene/*`: additive changes only (new fields with defaults in `checkShow`, new source kinds); a breaking change bumps `SHOW_SCHEMA` with a migration in `checkShow` (C reviews it, the Rust validation follows).
+- UI texts with `addTexts` in the package's own module and CSS in its own file next to its panel, not appended to `texts.ts`/`live.css`.
+- Destination routes are canvas format ids (`LiveDestination.output`); until M, Rust streams only `landscape` and `portrait`.

@@ -1,0 +1,127 @@
+/**
+ * State of one Live Studio window that more than one panel needs (`ui/*Panel.tsx`): settings,
+ * broadcast phase, the engine, its stats, stream health, the message line and the session log.
+ * Everything else stays local to its panel. One store per studio, handed down by context, so a
+ * remount (StrictMode, tests) starts clean.
+ */
+import { createContext, useContext, useRef, useState } from 'react';
+import { useStore } from 'zustand';
+import { createStore, type StoreApi } from 'zustand/vanilla';
+import { useT, type UiLang } from '../app/i18n';
+import { useSettings } from '../app/store';
+import type { LiveSessionStatus, LiveSettings, PreachingEntry } from '../ipc/api';
+import type { SessionRecorder } from '../panels/preachinglog/recorder';
+import { videoSettings } from './encode';
+import type { LiveEngine } from './engine';
+import type { EngineStats } from './engine/protocol';
+import { liveErrorText, mediaErrorText, type MediaDevice } from './errors';
+import { defaultShow, type LiveShow } from './scene/model';
+
+export type Phase = 'off' | 'starting' | 'live' | 'stopping';
+
+export interface LiveState {
+  settings: LiveSettings;
+  /**
+   * Scenes, sources and canvas formats (`scene/model.ts`). Not drawn yet: the compositor still
+   * runs the fixed 0.4.x scene (protocol v1) until package A switches it over; package C loads and
+   * saves it, package B edits it.
+   */
+  show: LiveShow;
+  phase: Phase;
+  /** The message line under the preview (already translated). */
+  message: string | null;
+  stats: EngineStats | null;
+  /** Health of the session while live (polled every second). */
+  status: LiveSessionStatus | null;
+  /** The engine of the current canvas (`PreviewPanel`). */
+  engine: LiveEngine | null;
+  /**
+   * Bumped when an engine is ready. Engine effects wait for it (0 = none announced yet), so a new
+   * engine gets its camera, microphone and lower third once, not again on the announcing render.
+   */
+  engineGen: number;
+  /** Bumped to replace an engine that was closed (worker died, or disposed after a stop timeout). */
+  engineKey: number;
+  /** Session log while on air (A4): every verse put on the lower third, with its time. */
+  recorder: SessionRecorder | null;
+  /** The saved session whose outputs dialog is open (after Stop). */
+  session: PreachingEntry | null;
+}
+
+export type LiveStore = StoreApi<LiveState>;
+
+export function createLiveStore(settings: LiveSettings): LiveStore {
+  const preset = settings.config.video;
+  return createStore<LiveState>()(() => ({
+    settings,
+    show: defaultShow(videoSettings(preset), videoSettings(preset, 'portrait')),
+    phase: 'off',
+    message: null,
+    stats: null,
+    status: null,
+    engine: null,
+    engineGen: 0,
+    engineKey: 0,
+    recorder: null,
+    session: null,
+  }));
+}
+
+export const LiveStoreContext = createContext<LiveStore | null>(null);
+
+export function useLiveStore(): LiveStore {
+  const store = useContext(LiveStoreContext);
+  if (!store) throw new Error('Live Studio panel outside its studio');
+  return store;
+}
+
+export function useLive<T>(selector: (s: LiveState) => T): T {
+  return useStore(useLiveStore(), selector);
+}
+
+/** Translator and UI language for steps that outlive a render (going live, ending, saving the session). */
+export interface Speech {
+  t: (key: string, vars?: Record<string, string | number>) => string;
+  uiLang: UiLang;
+}
+
+/** The latest `Speech`, as a ref of stable identity: listeners and engine callbacks read it when they fire. */
+export function useSpeech(): { readonly current: Speech } {
+  const t = useT();
+  const uiLang = useSettings((s) => s.uiLang);
+  const ref = useRef<Speech>({ t, uiLang });
+  ref.current = { t, uiLang };
+  return ref;
+}
+
+/**
+ * Reporters for the message line in the current language. Stable: device, edition and lower-third
+ * effects report through them, and a language change must never restart the camera, the
+ * microphone or the edition fetch.
+ */
+export function useFail(): { fail: (e: unknown) => void; deviceFail: (e: unknown, device: MediaDevice) => void } {
+  const store = useLiveStore();
+  const speech = useSpeech();
+  // Made once per component, not memoised: a new identity would restart those effects on air.
+  const [reporters] = useState(() => ({
+    fail: (e: unknown) => store.setState({ message: liveErrorText(e, speech.current.t) }),
+    deviceFail: (e: unknown, device: MediaDevice) => store.setState({ message: mediaErrorText(e, device, speech.current.t) }),
+  }));
+  return reporters;
+}
+
+/**
+ * Listener removers of one effect run (`listenHere` resolves asynchronously): `keep` holds a
+ * remover, or calls it at once when the effect was already cleaned up; `dispose` removes all.
+ */
+export function listenerSet(): { keep: (off: () => void) => void; dispose: () => void } {
+  let disposed = false;
+  const offs: (() => void)[] = [];
+  return {
+    keep: (off) => (disposed ? off() : void offs.push(off)),
+    dispose: () => {
+      disposed = true;
+      offs.forEach((off) => off());
+    },
+  };
+}
