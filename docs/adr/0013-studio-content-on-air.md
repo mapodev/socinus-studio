@@ -116,7 +116,7 @@ Some of this is free (Bible text, lexicon, open data), some is the user's own te
 ## Follow-ups
 
 - Palette intent "live …" (e.g. "live Joh 3,16") after PT1 has landed.
-- Dossier excerpts on air, if the owner wants them (O9): a guarded stream path for `dossiers.szdb`.
-- Personal books on air, if the owner wants them (O10).
+- Dossier excerpts on air (O9, decided 2026-12-19): a guarded stream path for `dossiers.szdb` in S7, see PLAN §13.8.
+- Personal books on air (O10, decided 2026-12-19): passages as text/quote cards in S6, see PLAN §13.8.
 - Reader drag handles for verses, after the reader order PC2 → PC3 → AB8 → CW1b.
 - Read-only YouTube chat and audience questions as cards stay out of scope (PLAN §2.9).

@@ -553,7 +553,7 @@ Owner decisions of 2026-12-19: the Live Studio of 1.0.0 is a small OBS — a ful
 | Sermon: outline, points, passage chips, run sheet, the running service | `src/panels/sermon/model.ts` (`SermonDoc`, `parseChips`), `runsheet.ts` (`Cue`: song, prayer, reading, point, illustration, announcement; `refs`), `src/panels/prompter/run.ts` (`useRun`) | own text | points and titles as text; passages as ranges |
 | Note and study documents | `note_document` (TipTap JSON: `passageLink`, `verseEmbed`, work `Anchor` with `workSlug`/`lang` and character offsets, `dossierEmbed`), `src/panels/study/model.ts` | own text + anchors | headings and paragraphs as text; verses and work quotes as references |
 | Books made in Studio (book builder) | `src/panels/bookbuilder/model.ts` (blocks hold references only) | own text + references | headings and own text as text; passages and quotes as references |
-| Personal books (imported files: PDF, EPUB, DOCX …) | `mybooks` | third-party files | **not offered** (O10) |
+| Personal books (imported files: PDF, EPUB, DOCX …) | `mybooks` | third-party files | a page or passage as a text/quote card with attribution (O10, decided 2026-12-19) |
 | Slide decks | `commands/slides.rs` `slides_list`/`slides_load` (`sanitize_deck` strips quote text on load and save); the presenting window sends `PresentFrame`s; `render.ts` `drawSlide` (2D or offscreen context) | own data; quote slides protected | saved decks by id; the presented slide as a frame without protected text; quote slides through the guard |
 | Work quotes | `guarded_quote` (`commands/slides.rs`), `live_quote` (`ExportKind::Stream`, ≤ 1,200 characters); paragraph menu `workBlock` (`workId`, `blockId`) | **protected** | reference `{workId, blockId, start, end}` only |
 | Footnotes, glossaries | library tables | **protected** | not offered (no stream command reads them) |
@@ -562,7 +562,7 @@ Owner decisions of 2026-12-19: the Live Studio of 1.0.0 is a small OBS — a ful
 | Persons, persons timeline | `src/panels/persons/history.json`, portraits `public/history/*.jpg` | own summaries, public-domain portraits | resolved fields; portrait by id (same-origin asset) |
 | Atlas map | `atlas_map`, drawn as SVG in the panel | open data (Natural Earth; places OpenBible.info CC BY 4.0) | PNG snapshot into the media library |
 | Interpretation timeline | `verse_timeline` | guarded Socinian excerpts | labels only (author, year, work) |
-| Dispute dossiers | index `src-tauri/data/dossiers.json`; full texts in `dossiers.szdb` behind `check_dossier` (ADR 0002) | index free; full text protected | index fields only (O9) |
+| Dispute dossiers | index `src-tauri/data/dossiers.json`; full texts in `dossiers.szdb` behind `check_dossier` (ADR 0002) | index free; full text protected | index fields plus a short guarded excerpt (O9, decided 2026-12-19) |
 | Reading plans, memory verses | `todayReadings` (`src/panels/plans/plans.ts`), `memory_due` | own data + references | plan, day, ranges |
 | Bible quiz | `live:quiz` (workspace), E's `quiz` entries | own text | exists (E) |
 | Prayer list | `prayer_today` | own data, often about other people | **not offered** (privacy) |
@@ -607,8 +607,7 @@ Owner decisions of 2026-12-19: the Live Studio of 1.0.0 is a small OBS — a ful
 
 **Left out on purpose:**
 - prayer requests (privacy);
-- personal books, i.e. imported third-party files (O10);
-- dossier full texts and the Socinian excerpts of the interpretation timeline (protected, and no stream path exists for them);
+- dossier full texts beyond the short guarded excerpt of O9, and the Socinian excerpts of the interpretation timeline (protected, and no stream path exists for them);
 - cited answers and echoes;
 - footnotes and glossaries.
 
@@ -964,3 +963,21 @@ Each has the recommendation the plan assumes until the owner decides.
 | O9 | **Dossiers on air.** Show only the free index fields (title, question, passage), or also a short excerpt of the answer? The excerpt needs a new guarded stream path for dossier texts. | Index only in 1.0.0. |
 | O10 | **Personal books.** These are imported third-party files (PDF, EPUB, DOCX). Should a page or passage of them be offered on air, at the user's own responsibility for the rights? Books made in Studio's book builder are offered either way. | Not in 1.0.0. |
 | O11 | **Following the sermon.** Should a prompter or slide move in the workspace put the matching entry on air by itself, or only make it next for the operator to take? | Only next. "Auto take" is an opt-in per linked sermon. |
+
+### 13.8 Owner decisions (2026-12-19)
+
+These override the recommendations of §13.7 and the package rows above where they differ.
+
+- **O9: dossiers on air with a short excerpt.** Besides the index fields, the dossier card may show a short excerpt of the answer.
+  - S7 adds a guarded stream command for dossier texts next to `live_quote` (`ExportKind::Stream`, the same per-action limits as work quotes, counted against the dossier allowance and export rule v2 when first shown).
+  - The card always shows the attribution. Queueing costs nothing.
+  - The command registers in `commands/mod.rs` only after K has landed (wave 4).
+  - S7 effort +1 d.
+- **O10: personal books in 1.0.0.** A page or passage of an imported third-party file (PDF, EPUB, DOCX …) can be put on air as a text/quote card.
+  - The card shows title and author from the file's metadata, or the file name.
+  - A one-time hint says the user is responsible for the rights.
+  - At most one passage of up to 1,200 characters per action; no bulk.
+  - These files are not protected works, so the guard does not count them.
+  - Entry point: "Show on stream" and "Add to run sheet" in the personal-book reader's selection menu. This is part of S6 (quote card); S6 effort +1 d.
+- **O11: following the sermon as recommended.** A prompter or slide move only makes the matching entry *next*. "Auto take" is an opt-in per linked sermon.
+
