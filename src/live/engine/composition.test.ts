@@ -63,7 +63,7 @@ describe('worker sources of show sources', () => {
   it('video, colour and painted sources', () => {
     expect(workerSourceOf({ id: 's', kind: 'screen', name: '', cursor: true })).toEqual({ id: 's', feed: 'video', mirror: false });
     expect(workerSourceOf({ id: 'i', kind: 'image', name: '', mediaId: null })).toEqual({ id: 'i', feed: 'bitmap' });
-    expect(workerSourceOf({ id: 'c', kind: 'colour', name: '', colour: '#ff000080', colour2: '#00ff00', angle: 90 })).toEqual({
+    expect(workerSourceOf({ id: 'c', kind: 'colour', name: '', colour: '#ff000080', colour2: '#00ff00', angle: 90, shape: 'linear', stops: [] })).toEqual({
       id: 'c',
       feed: 'colour',
       colour: [1, 0, 0, 128 / 255],

@@ -58,6 +58,18 @@ What the next packages need:
 - **K**: `commands/mod.rs` is K's in wave 3; recordings do not belong in `live-media/` (the library counts its own files only).
 - **M**: see "One source of truth" above.
 
+## Picture sources (package D)
+
+Image, slideshow, colour and text sources (`src/live/sources/`, properties in `ui/SourcesPanel.tsx`).
+
+- **Painting**: `pictures.ts` runs one painter per such source that a scene uses and sends its bitmaps with `LiveEngine.sourceBitmap` (`sourceBitmap` of protocol v2). A painter paints only when what it shows changed (source fields, the item's box, the media library) or the engine is new; slideshows and tickers also on their own clock, and only while their scene is on air. Store changes are handled in a microtask, after the engine declared a new source.
+- **Sizes**: text and painted gradients at the item's box in the displayed output (output pixels; the box of the item in the scene on air, else of its first item; widened by its crop), pictures decoded at most at the largest active output side (at least 1280), every bitmap within 3840×2160 pixels and 4096 per side (`paint.ts`). One bitmap per source serves every format: a format whose box has another aspect shows it fitted (text items start with `fit`).
+- **Colours**: solid and two-colour linear gradients are drawn by the worker (`feed: 'colour'`); radial gradients or stops in between make the source a bitmap source (`isPaintedColour`, same CSS conventions as the shader).
+- **Slideshows**: only the picture on air is in the compositor and at most one more is decoded ahead; pictures deleted from the library are skipped; shuffle draws a new order each round without repeating the last picture.
+- **Text**: font size in base pixels of the format, app fonts (`--font-*`), outline, shadow, background box (the whole item box), wrap at the box width; a ticker repaints at most 30 times a second while on air. Only what the user typed (no works, `MAX_TEXT`).
+- **Show fields** (defaults in `checkShow` and `show.rs`): slideshow `order` (`sequence`/`shuffle`), `transition` (`fade`/`cut`), `transitionMs` 100–5000; colour `shape` (`linear`/`radial`), `stops` (≤ `MAX_COLOUR_STOPS` = 8, `at` 0–1); text `size` 8–400, `bold`, `outline`, `outlineWidth` 0–40, `shadow`, `wrap`, `ticker`, `tickerSpeed` 10–2000, font also `hebrew`.
+- **For E, F, G**: `provideSourceKind(kind, make)` adds a kind to the "Add source" menu and `provideSourceProperties(kind, View)` its properties view (both at module load of the package's own module), so `SourcesPanel.tsx` does not change.
+
 ## Commands
 
 All refuse calls from any window but `live` (`require_live` and `WINDOW_COMMANDS`).

@@ -19,6 +19,7 @@ import { PreviewPanel } from './ui/PreviewPanel';
 import { ScenesPanel } from './ui/ScenesPanel';
 import { ScreenProbePanel } from './ui/ScreenProbePanel';
 import { SessionPanel } from './ui/SessionPanel';
+import { SourcesPanel } from './ui/SourcesPanel';
 import { HealthLine, MessageLine, OnAirBadge } from './ui/StatusPanel';
 import { VersePanel } from './ui/VersePanel';
 
@@ -76,6 +77,7 @@ function Studio({ initial }: { initial: LiveSettings }) {
           <div className="live-dock">
             <ScenesPanel />
             <LayersPanel />
+            <SourcesPanel />
           </div>
         </main>
         <aside className="live-side">

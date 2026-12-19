@@ -200,6 +200,14 @@ export class LiveEngine {
     return this.gate.dropping;
   }
 
+  /**
+   * New picture of a bitmap source painted in the window (`sources/pictures.ts`; transferred,
+   * `null` empties it), cross-faded over `fadeMs`.
+   */
+  sourceBitmap(id: string, bitmap: ImageBitmap | null, fadeMs: number): void {
+    this.feed.bitmap(id, bitmap, fadeMs);
+  }
+
   /** Picture size of a video source as the worker last reported it (null before its first frame). */
   sourceSize(id: string): { width: number; height: number } | null {
     return this.sizes.get(id) ?? null;

@@ -49,29 +49,64 @@ export interface ScreenSource extends SourceBase<'screen'> {
 export interface ImageSource extends SourceBase<'image'> {
   mediaId: string | null;
 }
+export type SlideOrder = 'sequence' | 'shuffle';
+export type SlideTransition = 'fade' | 'cut';
 export interface SlideshowSource extends SourceBase<'slideshow'> {
   mediaIds: string[];
   intervalS: number;
   loop: boolean;
+  /** `shuffle`: a new random order every round. */
+  order: SlideOrder;
+  transition: SlideTransition;
+  /** Length of a `fade` transition. */
+  transitionMs: number;
 }
 export interface VideoSource extends SourceBase<'video'> {
   mediaId: string | null;
   loop: boolean;
 }
-/** Solid colour, or a linear gradient to `colour2` at `angle` degrees. Colours `#rrggbb[aa]`. */
+export type GradientShape = 'linear' | 'radial';
+/** A colour between the two ends of a gradient, `at` 0..1 along it. */
+export interface ColourStop {
+  colour: string;
+  at: number;
+}
+/**
+ * Solid colour (`colour2` null), or a gradient from `colour` to `colour2`: linear at `angle`
+ * degrees (CSS convention) or radial from the centre, with optional `stops` in between. Colours
+ * `#rrggbb[aa]`.
+ */
 export interface ColourSource extends SourceBase<'colour'> {
   colour: string;
   colour2: string | null;
   angle: number;
+  shape: GradientShape;
+  stops: ColourStop[];
 }
-export type TextFont = 'text' | 'small' | 'display' | 'mono';
+/** App font families (`--font-*`). */
+export type TextFont = 'text' | 'small' | 'display' | 'hebrew' | 'mono';
 export type TextAlign = 'start' | 'centre' | 'end';
+/** Text painted into the item's box (wrapped at its width), or scrolled through it as a ticker. */
 export interface TextSource extends SourceBase<'text'> {
   text: string;
   font: TextFont;
   colour: string;
+  /** Fills the item's box behind the text. */
   background: string | null;
   align: TextAlign;
+  /** Font size in base pixels of the canvas format (the editor's pixels). */
+  size: number;
+  bold: boolean;
+  /** Outline colour, `outlineWidth` base pixels wide. */
+  outline: string | null;
+  outlineWidth: number;
+  /** Drop shadow colour; offset and blur follow the font size. */
+  shadow: string | null;
+  /** Lines wrap at the box width; off: one line per paragraph. */
+  wrap: boolean;
+  /** Runs the text as one line from right to left through the box, `tickerSpeed` base pixels per second. */
+  ticker: boolean;
+  tickerSpeed: number;
 }
 /** What the verse box puts on air; the verse text itself is never saved with the show. */
 export interface VerseSource extends SourceBase<'verse'> {
@@ -149,6 +184,7 @@ export const MAX_ITEMS = 64;
 export const MAX_NAME = 80;
 export const MAX_TEXT = 2000;
 export const MAX_MEDIA_IDS = 500;
+export const MAX_COLOUR_STOPS = 8;
 /** Frame sizes Rust accepts (`commands/live.rs::check_start`): even, 160..3840. */
 export const MIN_SIDE = 160;
 export const MAX_SIDE = 3840;
@@ -375,22 +411,49 @@ function cleanSource(v: unknown): Source | null {
       return { id, name, kind: 'image', mediaId: idOrNull(v.mediaId) };
     case 'slideshow': {
       const ids = Array.isArray(v.mediaIds) ? v.mediaIds.filter(validId).slice(0, MAX_MEDIA_IDS) : [];
-      return { id, name, kind: 'slideshow', mediaIds: ids, intervalS: num(v.intervalS, 1, 3600, 8), loop: bool(v.loop, true) };
+      return {
+        id,
+        name,
+        kind: 'slideshow',
+        mediaIds: ids,
+        intervalS: num(v.intervalS, 1, 3600, 8),
+        loop: bool(v.loop, true),
+        order: oneOf(v.order, ['sequence', 'shuffle'] as const, 'sequence'),
+        transition: oneOf(v.transition, ['fade', 'cut'] as const, 'fade'),
+        transitionMs: Math.round(num(v.transitionMs, 100, 5000, 700)),
+      };
     }
     case 'video':
       return { id, name, kind: 'video', mediaId: idOrNull(v.mediaId), loop: bool(v.loop, true) };
     case 'colour':
-      return { id, name, kind: 'colour', colour: colour(v.colour, '#000000'), colour2: v.colour2 == null ? null : colour(v.colour2, '#000000'), angle: normaliseRotation(num(v.angle, -360, 360, 0)) };
+      return {
+        id,
+        name,
+        kind: 'colour',
+        colour: colour(v.colour, '#000000'),
+        colour2: v.colour2 == null ? null : colour(v.colour2, '#000000'),
+        angle: normaliseRotation(num(v.angle, -360, 360, 0)),
+        shape: oneOf(v.shape, ['linear', 'radial'] as const, 'linear'),
+        stops: (Array.isArray(v.stops) ? v.stops.filter(isObj) : []).slice(0, MAX_COLOUR_STOPS).map((c) => ({ colour: colour(c.colour, '#000000'), at: num(c.at, 0, 1, 0.5) })),
+      };
     case 'text':
       return {
         id,
         name,
         kind: 'text',
         text: text(v.text, MAX_TEXT),
-        font: oneOf(v.font, ['text', 'small', 'display', 'mono'] as const, 'text'),
+        font: oneOf(v.font, ['text', 'small', 'display', 'hebrew', 'mono'] as const, 'text'),
         colour: colour(v.colour, '#ffffff'),
         background: v.background == null ? null : colour(v.background, '#000000'),
         align: oneOf(v.align, ['start', 'centre', 'end'] as const, 'start'),
+        size: num(v.size, 8, 400, 64),
+        bold: bool(v.bold, false),
+        outline: v.outline == null ? null : colour(v.outline, '#000000'),
+        outlineWidth: num(v.outlineWidth, 0, 40, 4),
+        shadow: v.shadow == null ? null : colour(v.shadow, '#000000'),
+        wrap: bool(v.wrap, true),
+        ticker: bool(v.ticker, false),
+        tickerSpeed: num(v.tickerSpeed, 10, 2000, 150),
       };
     case 'verse':
       return { id, name, kind: 'verse', layout: oneOf(v.layout, ['lowerThird', 'fullScreen'] as const, 'lowerThird') };

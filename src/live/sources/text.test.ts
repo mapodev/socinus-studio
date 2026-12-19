@@ -1,0 +1,180 @@
+/** Text sources (package D): layout, ticker geometry and the painter's repaint rules. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { TextSource } from '../scene/model';
+import { deps, env, fakeCanvases, flush, type FakeBitmap } from './testFakes';
+import { cssFontOf, layoutText, LINE_HEIGHT, PADDING, TICKER_JOIN, tickerLine, tickerRuns, textPainter, wrapParagraph } from './text';
+
+const text = (patch: Partial<TextSource> = {}): TextSource => ({
+  id: 't',
+  kind: 'text',
+  name: '',
+  text: 'Hello world',
+  font: 'display',
+  colour: '#ffffff',
+  background: null,
+  align: 'start',
+  size: 20,
+  bold: false,
+  outline: null,
+  outlineWidth: 4,
+  shadow: null,
+  wrap: true,
+  ticker: false,
+  tickerSpeed: 100,
+  ...patch,
+});
+
+/** 10 px per character (size 20, half a font size per character). */
+const measure = (t: string) => Array.from(t).length * 10;
+
+describe('text layout', () => {
+  it('wraps at the width and breaks words longer than a line', () => {
+    expect(wrapParagraph('one two three', 70, measure)).toEqual(['one two', 'three']);
+    expect(wrapParagraph('abcdefghij xy', 40, measure)).toEqual(['abcd', 'efgh', 'ij', 'xy']);
+    expect(wrapParagraph('', 40, measure)).toEqual(['']);
+  });
+
+  it('aligns, centres vertically and scales the font with the output', () => {
+    const box = { w: 400, h: 200 };
+    const l = layoutText(text({ text: 'a\nb', align: 'centre' }), box, 2, 'Inter', measure);
+    expect(l.font).toBe('400 40.00px Inter');
+    expect(l.px).toBe(40);
+    expect(l.align).toBe('center');
+    expect(l.lines.map((x) => x.text)).toEqual(['a', 'b']);
+    expect(l.lines.every((x) => x.x === 200)).toBe(true);
+    const lh = 40 * LINE_HEIGHT;
+    expect(l.lines[0]!.y).toBeCloseTo((200 - 2 * lh) / 2 + lh / 2);
+    expect(l.lines[1]!.y - l.lines[0]!.y).toBeCloseTo(lh);
+    // Right alignment keeps the padding and the outline off the edge.
+    const r = layoutText(text({ align: 'end', outline: '#000000', outlineWidth: 5 }), box, 1, 'Inter', measure);
+    expect(r.lines[0]!.x).toBeCloseTo(400 - 20 * PADDING - 5);
+  });
+
+  it('starts at the top when the text is taller than the box, and keeps paragraphs without wrap', () => {
+    const l = layoutText(text({ text: 'aaa bbb ccc ddd eee', wrap: true }), { w: 50, h: 30 }, 1, 'Inter', measure);
+    expect(l.lines.length).toBeGreaterThan(2);
+    expect(l.lines[0]!.y).toBeCloseTo(20 * PADDING + (20 * LINE_HEIGHT) / 2);
+    const nowrap = layoutText(text({ text: 'aaa bbb ccc\nddd', wrap: false }), { w: 50, h: 300 }, 1, 'Inter', measure);
+    expect(nowrap.lines.map((x) => x.text)).toEqual(['aaa bbb ccc', 'ddd']);
+  });
+
+  it('uses the bold weight and the app font family', () => {
+    expect(cssFontOf(text({ bold: true, size: 64 }), 0.5, "'Inter Display'")).toBe("700 32.00px 'Inter Display'");
+  });
+});
+
+describe('ticker geometry', () => {
+  it('joins paragraphs into one line', () => {
+    expect(tickerLine(' First \n\n Second ')).toBe(`First${TICKER_JOIN}Second`);
+  });
+
+  it('enters at the right edge and repeats with a gap', () => {
+    // Box 100 wide, text 50, gap 20: one run every 70 px of travel.
+    expect(tickerRuns(0, 100, 50, 20)).toEqual([]);
+    expect(tickerRuns(10, 100, 50, 20)).toEqual([90]);
+    expect(tickerRuns(100, 100, 50, 20)).toEqual([0, 70]);
+    expect(tickerRuns(160, 100, 50, 20)).toEqual([10, 80]);
+    // Far along, only the visible runs are listed.
+    const far = tickerRuns(1_000_000, 100, 50, 20);
+    expect(far.length).toBeGreaterThan(0);
+    expect(far.every((x) => x + 50 > 0 && x < 100)).toBe(true);
+  });
+});
+
+describe('text painter', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  function setup(now = { t: 0 }) {
+    const c = fakeCanvases();
+    const sent: FakeBitmap[] = [];
+    const errors: unknown[] = [];
+    const p = textPainter((b) => void sent.push(b as unknown as FakeBitmap), deps({ canvas: c.make as never, now: () => now.t }), (e) => errors.push(e));
+    return { c, sent, errors, p, now };
+  }
+
+  it('paints at the box size once per change of what it shows', async () => {
+    const { c, sent, p } = setup();
+    const e = env({ box: { w: 640, h: 120 }, onAir: true });
+    p.update(text(), e);
+    await flush();
+    expect(sent).toHaveLength(1);
+    expect([sent[0]!.width, sent[0]!.height]).toEqual([640, 120]);
+    const fills = c.canvases.at(-1)!.ctx.calls.filter((x) => x.op === 'fillText');
+    expect(fills.map((x) => x.args[0])).toEqual(['Hello world']);
+    // The name and the same values again change nothing.
+    p.update(text({ name: 'Title' }), e);
+    p.update(text(), { ...e });
+    await flush();
+    expect(sent).toHaveLength(1);
+    p.update(text({ colour: '#ff0000' }), e);
+    await flush();
+    p.update(text({ colour: '#ff0000' }), env({ box: { w: 320, h: 120 } }));
+    await flush();
+    expect(sent.map((b) => b.width)).toEqual([640, 640, 320]);
+  });
+
+  it('draws background, shadow and outline under the fill', async () => {
+    const { c, p } = setup();
+    p.update(text({ background: '#00000080', outline: '#000000', outlineWidth: 3, shadow: '#00000099' }), env({ box: { w: 400, h: 100 }, scale: 2 }));
+    await flush();
+    const calls = c.canvases.at(-1)!.ctx.calls;
+    const bg = calls.find((x) => x.op === 'fillRect')!;
+    expect(bg.fillStyle).toBe('#00000080');
+    const stroke = calls.find((x) => x.op === 'strokeText')!;
+    const fill = calls.find((x) => x.op === 'fillText')!;
+    expect(stroke.lineWidth).toBe(12);
+    expect(stroke.shadowColor).toBe('#00000099');
+    expect(fill.shadowColor).toBe('transparent');
+    expect(calls.indexOf(stroke)).toBeLessThan(calls.indexOf(fill));
+  });
+
+  it('runs a ticker only on air, at most 30 frames a second, and keeps its place when the speed changes', async () => {
+    const now = { t: 0 };
+    const { c, sent, p } = setup(now);
+    const e = env({ box: { w: 200, h: 40 }, fps: 60, onAir: true });
+    p.update(text({ ticker: true, text: 'abc' }), e);
+    await flush();
+    const first = sent.length;
+    expect(first).toBe(1);
+    now.t = 1000;
+    vi.advanceTimersByTime(1000);
+    expect(sent.length - first).toBeGreaterThanOrEqual(29);
+    expect(sent.length - first).toBeLessThanOrEqual(31);
+    // At 100 px/s after one second the run's left edge is at 200 − 100.
+    /** Left edge of the first run in the last frame. */
+    const x = () => {
+      const calls = c.canvases.at(-1)!.ctx.calls;
+      const start = calls.map((k) => k.op).lastIndexOf('clearRect');
+      return calls.slice(start).find((k) => k.op === 'fillText')!.args[1] as number;
+    };
+    expect(x()).toBeCloseTo(100);
+    // Twice as fast from here on: the same place now, then twice the travel.
+    p.update(text({ ticker: true, text: 'abc', tickerSpeed: 200 }), e);
+    now.t = 1000;
+    vi.advanceTimersByTime(34);
+    expect(x()).toBeCloseTo(100);
+    now.t = 1250;
+    vi.advanceTimersByTime(34);
+    expect(x()).toBeCloseTo(50);
+    // Off air: the timer stops and one resting picture is painted.
+    p.update(text({ ticker: true, text: 'abc', tickerSpeed: 200 }), { ...e, onAir: false });
+    await flush();
+    const resting = sent.length;
+    vi.advanceTimersByTime(2000);
+    expect(sent.length).toBe(resting);
+    expect(x()).toBeCloseTo(20 * PADDING);
+  });
+
+  it('paints again on repaint and stops on dispose', async () => {
+    const { sent, p } = setup();
+    p.update(text({ ticker: true }), env());
+    await flush();
+    p.repaint();
+    await flush();
+    const n = sent.length;
+    p.dispose();
+    vi.advanceTimersByTime(1000);
+    expect(sent.length).toBe(n);
+  });
+});

@@ -29,6 +29,7 @@ pub const MAX_ITEMS: usize = 64;
 pub const MAX_NAME: usize = 80;
 pub const MAX_TEXT: usize = 2000;
 pub const MAX_MEDIA_IDS: usize = 500;
+pub const MAX_COLOUR_STOPS: usize = 8;
 pub const MIN_SIDE: u32 = 160;
 pub const MAX_SIDE: u32 = 3840;
 const MAX_EXTENT: f64 = 10.0;
@@ -206,20 +207,45 @@ fn clean_source(v: &Value) -> Option<Value> {
                 Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).filter(|id| valid_id(id)).take(MAX_MEDIA_IDS).collect(),
                 _ => Vec::new(),
             };
-            json!({ "mediaIds": ids, "intervalS": num(o.get("intervalS"), 1.0, 3600.0, 8.0), "loop": boolean(o.get("loop"), true) })
+            json!({
+                "mediaIds": ids,
+                "intervalS": num(o.get("intervalS"), 1.0, 3600.0, 8.0),
+                "loop": boolean(o.get("loop"), true),
+                "order": one_of(o.get("order"), &["sequence", "shuffle"], "sequence"),
+                "transition": one_of(o.get("transition"), &["fade", "cut"], "fade"),
+                "transitionMs": js_round(num(o.get("transitionMs"), 100.0, 5000.0, 700.0)),
+            })
         }
         "video" => json!({ "mediaId": id_or_null(o.get("mediaId")), "loop": boolean(o.get("loop"), true) }),
         "colour" => json!({
             "colour": colour(o.get("colour"), "#000000"),
             "colour2": if is_nullish(o.get("colour2")) { Value::Null } else { Value::String(colour(o.get("colour2"), "#000000")) },
             "angle": normalise_rotation(num(o.get("angle"), -360.0, 360.0, 0.0)),
+            "shape": one_of(o.get("shape"), &["linear", "radial"], "linear"),
+            "stops": match o.get("stops") {
+                Some(Value::Array(a)) => a
+                    .iter()
+                    .filter_map(Value::as_object)
+                    .take(MAX_COLOUR_STOPS)
+                    .map(|c| json!({ "colour": colour(c.get("colour"), "#000000"), "at": num(c.get("at"), 0.0, 1.0, 0.5) }))
+                    .collect(),
+                _ => Vec::new(),
+            },
         }),
         "text" => json!({
             "text": text(o.get("text"), MAX_TEXT),
-            "font": one_of(o.get("font"), &["text", "small", "display", "mono"], "text"),
+            "font": one_of(o.get("font"), &["text", "small", "display", "hebrew", "mono"], "text"),
             "colour": colour(o.get("colour"), "#ffffff"),
             "background": if is_nullish(o.get("background")) { Value::Null } else { Value::String(colour(o.get("background"), "#000000")) },
             "align": one_of(o.get("align"), &["start", "centre", "end"], "start"),
+            "size": num(o.get("size"), 8.0, 400.0, 64.0),
+            "bold": boolean(o.get("bold"), false),
+            "outline": if is_nullish(o.get("outline")) { Value::Null } else { Value::String(colour(o.get("outline"), "#000000")) },
+            "outlineWidth": num(o.get("outlineWidth"), 0.0, 40.0, 4.0),
+            "shadow": if is_nullish(o.get("shadow")) { Value::Null } else { Value::String(colour(o.get("shadow"), "#000000")) },
+            "wrap": boolean(o.get("wrap"), true),
+            "ticker": boolean(o.get("ticker"), false),
+            "tickerSpeed": num(o.get("tickerSpeed"), 10.0, 2000.0, 150.0),
         }),
         "verse" => json!({ "layout": one_of(o.get("layout"), &["lowerThird", "fullScreen"], "lowerThird") }),
         "slide" => json!({ "deckId": id_or_null(o.get("deckId")), "follow": boolean(o.get("follow"), true) }),
@@ -688,7 +714,7 @@ mod tests {
             line.split('=').nth(1).unwrap().trim().trim_end_matches(';').replace('_', "").parse().unwrap()
         };
         assert_eq!(constant("SHOW_SCHEMA"), SHOW_SCHEMA as u64);
-        for (name, v) in [("MAX_FORMATS", MAX_FORMATS), ("MAX_ACTIVE_FORMATS", MAX_ACTIVE_FORMATS), ("MAX_SOURCES", MAX_SOURCES), ("MAX_SCENES", MAX_SCENES), ("MAX_ITEMS", MAX_ITEMS), ("MAX_NAME", MAX_NAME), ("MAX_TEXT", MAX_TEXT), ("MAX_MEDIA_IDS", MAX_MEDIA_IDS)] {
+        for (name, v) in [("MAX_FORMATS", MAX_FORMATS), ("MAX_ACTIVE_FORMATS", MAX_ACTIVE_FORMATS), ("MAX_SOURCES", MAX_SOURCES), ("MAX_SCENES", MAX_SCENES), ("MAX_ITEMS", MAX_ITEMS), ("MAX_NAME", MAX_NAME), ("MAX_TEXT", MAX_TEXT), ("MAX_MEDIA_IDS", MAX_MEDIA_IDS), ("MAX_COLOUR_STOPS", MAX_COLOUR_STOPS)] {
             assert_eq!(constant(name), v as u64, "{name}");
         }
         assert_eq!(constant("MIN_SIDE"), MIN_SIDE as u64);
@@ -753,7 +779,10 @@ mod tests {
             norm(&show["sources"]),
             norm(&json!([
                 { "id": "cam", "kind": "camera", "name": "", "deviceId": "abc", "mirror": true },
-                { "id": "txt", "kind": "text", "name": "", "text": "Hallo", "font": "text", "colour": "#abcdef", "background": null, "align": "start" },
+                {
+                    "id": "txt", "kind": "text", "name": "", "text": "Hallo", "font": "text", "colour": "#abcdef", "background": null, "align": "start",
+                    "size": 64, "bold": false, "outline": null, "outlineWidth": 4, "shadow": null, "wrap": true, "ticker": false, "tickerSpeed": 150
+                },
             ]))
         );
         let items = show["scenes"][0]["items"].as_array().unwrap();

@@ -500,7 +500,15 @@
             "font": "text",
             "colour": "#abcdef",
             "background": null,
-            "align": "start"
+            "align": "start",
+            "size": 64,
+            "bold": false,
+            "outline": null,
+            "outlineWidth": 4,
+            "shadow": null,
+            "wrap": true,
+            "ticker": false,
+            "tickerSpeed": 150
           }
         ],
         "scenes": [
@@ -1056,7 +1064,10 @@
               "ok-1"
             ],
             "intervalS": 1,
-            "loop": false
+            "loop": false,
+            "order": "sequence",
+            "transition": "fade",
+            "transitionMs": 700
           },
           {
             "id": "slides-2",
@@ -1064,7 +1075,10 @@
             "kind": "slideshow",
             "mediaIds": [],
             "intervalS": 3600,
-            "loop": true
+            "loop": true,
+            "order": "sequence",
+            "transition": "fade",
+            "transitionMs": 700
           },
           {
             "id": "vid",
@@ -1079,7 +1093,9 @@
             "kind": "colour",
             "colour": "#ffaa00",
             "colour2": "#00ff0080",
-            "angle": 0
+            "angle": 0,
+            "shape": "linear",
+            "stops": []
           },
           {
             "id": "col-2",
@@ -1087,7 +1103,9 @@
             "kind": "colour",
             "colour": "#000000",
             "colour2": "#000000",
-            "angle": 0
+            "angle": 0,
+            "shape": "linear",
+            "stops": []
           },
           {
             "id": "col-3",
@@ -1095,7 +1113,9 @@
             "kind": "colour",
             "colour": "#000000",
             "colour2": null,
-            "angle": 0
+            "angle": 0,
+            "shape": "linear",
+            "stops": []
           },
           {
             "id": "txt",
@@ -1105,7 +1125,15 @@
             "font": "display",
             "colour": "#ffffff",
             "background": "#000000cc",
-            "align": "centre"
+            "align": "centre",
+            "size": 64,
+            "bold": false,
+            "outline": null,
+            "outlineWidth": 4,
+            "shadow": null,
+            "wrap": true,
+            "ticker": false,
+            "tickerSpeed": 150
           },
           {
             "id": "txt-2",
@@ -1115,7 +1143,15 @@
             "font": "mono",
             "colour": "#ffffff",
             "background": null,
-            "align": "start"
+            "align": "start",
+            "size": 64,
+            "bold": false,
+            "outline": null,
+            "outlineWidth": 4,
+            "shadow": null,
+            "wrap": true,
+            "ticker": false,
+            "tickerSpeed": 150
           },
           {
             "id": "verse",
@@ -2304,6 +2340,282 @@
         "scenes[1]: duplicate id dropped",
         "scenes[2].items: not a list",
         "scenes[3]: dropped"
+      ]
+    }
+  },
+  {
+    "name": "picture sources with their options, defaults and repairs",
+    "input": {
+      "schema": 1,
+      "sources": [
+        {
+          "id": "img",
+          "kind": "image",
+          "name": "Logo",
+          "mediaId": "ab12"
+        },
+        {
+          "id": "slides",
+          "kind": "slideshow",
+          "mediaIds": [
+            "a1",
+            "BAD",
+            "b2"
+          ],
+          "intervalS": 0.2,
+          "loop": false,
+          "order": "shuffle",
+          "transition": "cut",
+          "transitionMs": 123.6
+        },
+        {
+          "id": "slides-old",
+          "kind": "slideshow",
+          "mediaIds": [],
+          "order": "random",
+          "transition": "wipe",
+          "transitionMs": 99999
+        },
+        {
+          "id": "solid",
+          "kind": "colour",
+          "colour": "#112233"
+        },
+        {
+          "id": "grad",
+          "kind": "colour",
+          "colour": "#FF0000",
+          "colour2": "#0000ff80",
+          "angle": -90,
+          "shape": "radial",
+          "stops": [
+            {
+              "colour": "#00FF00",
+              "at": 0.25
+            },
+            {
+              "colour": "nope",
+              "at": 7
+            },
+            "x",
+            {
+              "at": -1
+            },
+            {},
+            {},
+            {},
+            {},
+            {},
+            {},
+            {}
+          ]
+        },
+        {
+          "id": "grad-odd",
+          "kind": "colour",
+          "colour2": "#ffffff",
+          "shape": "conic",
+          "stops": "none"
+        },
+        {
+          "id": "title",
+          "kind": "text",
+          "text": "Sunday service",
+          "font": "hebrew",
+          "colour": "#FFFFFF",
+          "background": "#00000080",
+          "align": "centre",
+          "size": 96.5,
+          "bold": true,
+          "outline": "#000000",
+          "outlineWidth": 99,
+          "shadow": "#00000099",
+          "wrap": false,
+          "ticker": true,
+          "tickerSpeed": 1
+        },
+        {
+          "id": "plain",
+          "kind": "text",
+          "text": "x",
+          "size": "big",
+          "outline": "red",
+          "shadow": null,
+          "bold": "yes",
+          "font": "serif"
+        }
+      ],
+      "scenes": [
+        {
+          "id": "s",
+          "items": []
+        }
+      ]
+    },
+    "expect": {
+      "show": {
+        "schema": 1,
+        "formats": [
+          {
+            "id": "landscape",
+            "name": "",
+            "base": {
+              "w": 1280,
+              "h": 720
+            },
+            "output": {
+              "w": 1280,
+              "h": 720
+            },
+            "fps": 30,
+            "videoKbps": 4500,
+            "active": true
+          }
+        ],
+        "sources": [
+          {
+            "id": "img",
+            "name": "Logo",
+            "kind": "image",
+            "mediaId": "ab12"
+          },
+          {
+            "id": "slides",
+            "name": "",
+            "kind": "slideshow",
+            "mediaIds": [
+              "a1",
+              "b2"
+            ],
+            "intervalS": 1,
+            "loop": false,
+            "order": "shuffle",
+            "transition": "cut",
+            "transitionMs": 124
+          },
+          {
+            "id": "slides-old",
+            "name": "",
+            "kind": "slideshow",
+            "mediaIds": [],
+            "intervalS": 8,
+            "loop": true,
+            "order": "sequence",
+            "transition": "fade",
+            "transitionMs": 5000
+          },
+          {
+            "id": "solid",
+            "name": "",
+            "kind": "colour",
+            "colour": "#112233",
+            "colour2": null,
+            "angle": 0,
+            "shape": "linear",
+            "stops": []
+          },
+          {
+            "id": "grad",
+            "name": "",
+            "kind": "colour",
+            "colour": "#ff0000",
+            "colour2": "#0000ff80",
+            "angle": 270,
+            "shape": "radial",
+            "stops": [
+              {
+                "colour": "#00ff00",
+                "at": 0.25
+              },
+              {
+                "colour": "#000000",
+                "at": 1
+              },
+              {
+                "colour": "#000000",
+                "at": 0
+              },
+              {
+                "colour": "#000000",
+                "at": 0.5
+              },
+              {
+                "colour": "#000000",
+                "at": 0.5
+              },
+              {
+                "colour": "#000000",
+                "at": 0.5
+              },
+              {
+                "colour": "#000000",
+                "at": 0.5
+              },
+              {
+                "colour": "#000000",
+                "at": 0.5
+              }
+            ]
+          },
+          {
+            "id": "grad-odd",
+            "name": "",
+            "kind": "colour",
+            "colour": "#000000",
+            "colour2": "#ffffff",
+            "angle": 0,
+            "shape": "linear",
+            "stops": []
+          },
+          {
+            "id": "title",
+            "name": "",
+            "kind": "text",
+            "text": "Sunday service",
+            "font": "hebrew",
+            "colour": "#ffffff",
+            "background": "#00000080",
+            "align": "centre",
+            "size": 96.5,
+            "bold": true,
+            "outline": "#000000",
+            "outlineWidth": 40,
+            "shadow": "#00000099",
+            "wrap": false,
+            "ticker": true,
+            "tickerSpeed": 10
+          },
+          {
+            "id": "plain",
+            "name": "",
+            "kind": "text",
+            "text": "x",
+            "font": "text",
+            "colour": "#ffffff",
+            "background": null,
+            "align": "start",
+            "size": 64,
+            "bold": false,
+            "outline": "#000000",
+            "outlineWidth": 4,
+            "shadow": null,
+            "wrap": true,
+            "ticker": false,
+            "tickerSpeed": 150
+          }
+        ],
+        "scenes": [
+          {
+            "id": "s",
+            "name": "",
+            "items": []
+          }
+        ],
+        "programSceneId": "s"
+      },
+      "repairs": [
+        "formats: none, 16:9 added",
+        "programSceneId: unknown, first scene used"
       ]
     }
   }

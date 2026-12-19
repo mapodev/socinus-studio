@@ -8,6 +8,7 @@
 import { nowMs } from '../clock';
 import type { Rgba, ToWorker, WorkerSource } from '../engine/protocol';
 import type { Source } from '../scene/model';
+import { isPaintedColour } from './colour';
 
 export type Send = (m: ToWorker, transfer?: Transferable[]) => void;
 
@@ -28,6 +29,8 @@ export function workerSourceOf(source: Source): WorkerSource {
     case 'video':
       return { id: source.id, feed: 'video', mirror: false };
     case 'colour':
+      // Radial gradients and stops are painted in the window (`colour.ts`).
+      if (isPaintedColour(source)) return { id: source.id, feed: 'bitmap' };
       return { id: source.id, feed: 'colour', colour: rgbaOf(source.colour), colour2: source.colour2 === null ? null : rgbaOf(source.colour2), angle: source.angle };
     default:
       return { id: source.id, feed: 'bitmap' };

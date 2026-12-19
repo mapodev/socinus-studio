@@ -1,0 +1,272 @@
+/**
+ * Text sources of the Live Studio (1.0.0 package D): the text the user typed, painted into the
+ * item's box at the displayed output's pixels with an app font (`--font-*`), size in base pixels,
+ * colour, optional outline, drop shadow and background, aligned and wrapped at the box width; or,
+ * as a ticker, one line running from right to left through the box.
+ *
+ * A static text is painted once per change (text, style, box size, font loaded). A ticker paints a
+ * frame per step while its scene is on air (at the output's frame rate, at most 30 per second),
+ * measuring and laying out only when the text or box changes; off air it rests at its start.
+ * The text never enters the DOM of the stream; it is only what the user typed (no protected works).
+ */
+import type { TextAlign, TextSource } from '../scene/model';
+import type { Size } from '../scene/transform';
+import { serial, type PaintDeps, type Painter, type PaintEnv, type Sink } from './paint';
+
+/** Line height in font sizes. */
+export const LINE_HEIGHT = 1.25;
+/** Inner margin of the box in font sizes (room for the shadow and the outline's round joins). */
+export const PADDING = 0.3;
+/** Space between two runs of a ticker, in font sizes. */
+export const TICKER_GAP = 2;
+/** A ticker paints at most this many frames per second. */
+export const TICKER_MAX_FPS = 30;
+/** Paragraphs of a ticker are joined by this. */
+export const TICKER_JOIN = '   •   ';
+
+export type Measure = (text: string) => number;
+
+export interface TextLine {
+  text: string;
+  x: number;
+  /** Middle of the line (`textBaseline` 'middle'). */
+  y: number;
+}
+
+export interface TextLayout {
+  /** CSS font. */
+  font: string;
+  /** Font size in output pixels. */
+  px: number;
+  align: CanvasTextAlign;
+  lines: TextLine[];
+}
+
+const ALIGN: Record<TextAlign, CanvasTextAlign> = { start: 'left', centre: 'center', end: 'right' };
+
+export function cssFontOf(source: TextSource, scale: number, family: string): string {
+  return `${source.bold ? 700 : 400} ${Math.max(1, source.size * scale).toFixed(2)}px ${family}`;
+}
+
+/** Splits a word wider than `max` into pieces that fit (at least one character each). */
+function breakWord(word: string, max: number, measure: Measure): string[] {
+  const out: string[] = [];
+  let cur = '';
+  for (const ch of Array.from(word)) {
+    if (cur && measure(cur + ch) > max) {
+      out.push(cur);
+      cur = ch;
+    } else cur += ch;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+/** Lines of one paragraph wrapped at `max` (words wider than a line are broken). */
+export function wrapParagraph(para: string, max: number, measure: Measure): string[] {
+  const lines: string[] = [];
+  let cur = '';
+  for (const word of para.split(/\s+/).filter(Boolean)) {
+    const pieces = measure(word) > max ? breakWord(word, max, measure) : [word];
+    for (const piece of pieces) {
+      const next = cur ? `${cur} ${piece}` : piece;
+      if (!cur || measure(next) <= max) cur = next;
+      else {
+        lines.push(cur);
+        cur = piece;
+      }
+    }
+  }
+  lines.push(cur);
+  return lines;
+}
+
+/** Room around the text: padding plus the outline. */
+function marginOf(source: TextSource, px: number, scale: number): number {
+  return px * PADDING + (source.outline ? source.outlineWidth * scale : 0);
+}
+
+/**
+ * Lines of a static text in a `box` of output pixels: wrapped at the inner width (or one line per
+ * paragraph), aligned, and centred vertically (from the top when they do not fit).
+ */
+export function layoutText(source: TextSource, box: Size, scale: number, family: string, measure: Measure): TextLayout {
+  const px = Math.max(1, source.size * scale);
+  const margin = marginOf(source, px, scale);
+  const inner = Math.max(1, box.w - 2 * margin);
+  const paras = source.text.split('\n');
+  const texts = source.wrap ? paras.flatMap((p) => wrapParagraph(p, inner, measure)) : paras;
+  const lh = px * LINE_HEIGHT;
+  const top = Math.max(margin, (box.h - texts.length * lh) / 2);
+  const align = ALIGN[source.align];
+  const x = align === 'left' ? margin : align === 'center' ? box.w / 2 : box.w - margin;
+  return { font: cssFontOf(source, scale, family), px, align, lines: texts.map((text, i) => ({ text, x, y: top + (i + 0.5) * lh })) };
+}
+
+/** The ticker's line: the paragraphs joined, without empty ones. */
+export function tickerLine(text: string): string {
+  return text
+    .split('\n')
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .join(TICKER_JOIN);
+}
+
+/**
+ * Left edges of the ticker runs visible after it moved `distance` pixels: the first run enters at
+ * the right edge, the next follow `width + gap` apart.
+ */
+export function tickerRuns(distance: number, boxW: number, width: number, gap: number): number[] {
+  const cycle = Math.max(1, width + gap);
+  const out: number[] = [];
+  let k = Math.max(0, Math.floor((distance - boxW - width) / cycle));
+  for (let x = boxW - distance + k * cycle; x < boxW && out.length < 1000; x = boxW - distance + ++k * cycle) {
+    if (x + width > 0) out.push(x);
+  }
+  return out;
+}
+
+type Ctx2D = OffscreenCanvasRenderingContext2D;
+
+/** One line with shadow, outline (stroked under the fill) and fill. */
+function drawLine(ctx: Ctx2D, source: TextSource, text: string, x: number, y: number, px: number, scale: number): void {
+  const outline = source.outline && source.outlineWidth > 0 ? source.outlineWidth * scale : 0;
+  const shadow = (on: boolean) => {
+    ctx.shadowColor = on && source.shadow ? source.shadow : 'transparent';
+    ctx.shadowBlur = on && source.shadow ? px * 0.12 : 0;
+    ctx.shadowOffsetX = on && source.shadow ? px * 0.05 : 0;
+    ctx.shadowOffsetY = on && source.shadow ? px * 0.05 : 0;
+  };
+  shadow(true);
+  if (outline > 0) {
+    ctx.strokeStyle = source.outline!;
+    ctx.lineWidth = outline * 2;
+    ctx.lineJoin = 'round';
+    ctx.strokeText(text, x, y);
+    shadow(false);
+  }
+  ctx.fillStyle = source.colour;
+  ctx.fillText(text, x, y);
+  shadow(false);
+}
+
+function prepare(ctx: Ctx2D, source: TextSource, box: Size, font: string, align: CanvasTextAlign): void {
+  ctx.clearRect(0, 0, box.w, box.h);
+  if (source.background) {
+    ctx.fillStyle = source.background;
+    ctx.fillRect(0, 0, box.w, box.h);
+  }
+  ctx.font = font;
+  ctx.textAlign = align;
+  ctx.textBaseline = 'middle';
+}
+
+/** Paints a static text layout over the whole canvas. */
+export function drawText(ctx: Ctx2D, source: TextSource, box: Size, scale: number, layout: TextLayout): void {
+  prepare(ctx, source, box, layout.font, layout.align);
+  for (const l of layout.lines) drawLine(ctx, source, l.text, l.x, l.y, layout.px, scale);
+}
+
+/** Paints the ticker runs at `xs` (left edges), one line through the middle of the box. */
+export function drawTicker(ctx: Ctx2D, source: TextSource, box: Size, scale: number, font: string, line: string, xs: readonly number[]): void {
+  prepare(ctx, source, box, font, 'left');
+  const px = Math.max(1, source.size * scale);
+  for (const x of xs) drawLine(ctx, source, line, x, box.h / 2, px, scale);
+}
+
+interface Want {
+  source: TextSource;
+  env: PaintEnv;
+}
+
+export function textPainter(sink: Sink, deps: Pick<PaintDeps, 'canvas' | 'fontReady' | 'family' | 'now'>, onError: (e: unknown) => void): Painter<TextSource> {
+  let want: Want | null = null;
+  let key = '';
+  let canvas: OffscreenCanvas | null = null;
+  let ctx: Ctx2D | null = null;
+  let disposed = false;
+  /** Running ticker: its timer, start time, and the line as measured for the current key. */
+  let ticker: { timer: ReturnType<typeof setInterval>; start: number; line: string; width: number; ms: number } | null = null;
+
+  const surface = (box: Size): Ctx2D | null => {
+    if (!canvas || canvas.width !== box.w || canvas.height !== box.h) {
+      canvas = deps.canvas(box.w, box.h);
+      ctx = canvas.getContext('2d');
+    }
+    return ctx;
+  };
+  const send = () => {
+    if (canvas) sink(canvas.transferToImageBitmap(), 0);
+  };
+
+  const stopTicker = () => {
+    if (ticker) clearInterval(ticker.timer);
+    ticker = null;
+  };
+
+  const tick = () => {
+    const w = want;
+    const c = w && ticker ? surface(w.env.box) : null;
+    if (!w || !ticker || !c) return;
+    const { source, env } = w;
+    const px = Math.max(1, source.size * env.scale);
+    const distance = ((deps.now() - ticker.start) / 1000) * source.tickerSpeed * env.scale;
+    drawTicker(c, source, env.box, env.scale, cssFontOf(source, env.scale, deps.family(source.font)), ticker.line, tickerRuns(distance, env.box.w, ticker.width, px * TICKER_GAP));
+    send();
+  };
+
+  const paint = serial(async () => {
+    const w = want;
+    if (!w || disposed) return;
+    const { source, env } = w;
+    try {
+      const font = cssFontOf(source, env.scale, deps.family(source.font));
+      await deps.fontReady(font);
+      if (disposed || want !== w) return;
+      const c = surface(env.box);
+      if (!c) throw new Error('no 2D canvas');
+      c.font = font;
+      const measure: Measure = (t) => c.measureText(t).width;
+      if (source.ticker && env.onAir && source.text.trim()) {
+        const line = tickerLine(source.text);
+        const ms = 1000 / Math.min(TICKER_MAX_FPS, Math.max(1, env.fps));
+        if (ticker && ticker.ms !== ms) stopTicker();
+        if (ticker) Object.assign(ticker, { line, width: measure(line) });
+        else ticker = { timer: setInterval(tick, ms), start: deps.now(), line, width: measure(line), ms };
+        tick();
+        return;
+      }
+      stopTicker();
+      // Off air a ticker rests at its start: one line from the left.
+      const shown: TextSource = source.ticker ? { ...source, wrap: false, align: 'start', text: tickerLine(source.text) } : source;
+      drawText(c, source, env.box, env.scale, layoutText(shown, env.box, env.scale, deps.family(source.font), measure));
+      send();
+    } catch (e) {
+      stopTicker();
+      onError(e);
+    }
+  });
+
+  return {
+    update(source: TextSource, env: PaintEnv) {
+      // A running ticker keeps its place when its speed changes: its clock is moved to match.
+      const before = want?.source;
+      if (ticker && before && before.tickerSpeed !== source.tickerSpeed) {
+        const now = deps.now();
+        ticker.start = now - ((now - ticker.start) * before.tickerSpeed) / source.tickerSpeed;
+      }
+      // The name and the ticker's speed do not change the picture (the speed is read every step).
+      const next = JSON.stringify([{ ...source, name: '', tickerSpeed: 0 }, env.box, env.scale, env.onAir && source.ticker, env.fps]);
+      want = { source, env };
+      if (next === key) return;
+      key = next;
+      paint();
+    },
+    repaint: () => paint(),
+    dispose() {
+      disposed = true;
+      stopTicker();
+      want = null;
+    },
+  };
+}

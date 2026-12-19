@@ -174,7 +174,24 @@ describe('checkShow', () => {
     expect(f[0]).toMatchObject({ id: 'landscape', base: { w: 1922, h: 1080 }, output: { w: 1246, h: 700 }, fps: 60, videoKbps: 300, active: true });
     expect(r.show.sources).toEqual([
       { id: 'cam', kind: 'camera', name: '', deviceId: 'abc', mirror: true },
-      { id: 'txt', kind: 'text', name: '', text: 'Hallo', font: 'text', colour: '#abcdef', background: null, align: 'start' },
+      {
+        id: 'txt',
+        kind: 'text',
+        name: '',
+        text: 'Hallo',
+        font: 'text',
+        colour: '#abcdef',
+        background: null,
+        align: 'start',
+        size: 64,
+        bold: false,
+        outline: null,
+        outlineWidth: 4,
+        shadow: null,
+        wrap: true,
+        ticker: false,
+        tickerSpeed: 150,
+      },
     ]);
     const items = r.show.scenes[0]!.items;
     expect(items.map((i) => i.id)).toEqual(['i1', 'i3']);
