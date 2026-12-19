@@ -1,0 +1,921 @@
+//! Media library of the Live Studio (`docs/livestream/SHOWS.md`): images, videos and audio files
+//! the user picks in the system file dialog, copied into `live-media/<sha256>.<ext>` of the app
+//! data folder (inside the sandbox container of the Mac App Store edition, too). The same file
+//! imported twice is stored once.
+//!
+//! - The webview only ever sees media ids (the SHA-256 of the content, 64 hex digits) and
+//!   metadata, never a path. The Live Studio window reads the bytes through the `livemedia:`
+//!   protocol ([`serve`]): `livemedia://localhost/<id>` (Windows: `http://livemedia.localhost/<id>`)
+//!   and `…/<id>.thumb` for the thumbnail of an image; byte ranges for video; every other window
+//!   gets 403.
+//! - The format comes from the content, not from the file name; only formats WebKit and WebView2
+//!   play are taken (no SVG: it can carry scripts).
+//! - Limits per file and for the whole library; failures are reported per file.
+//!
+//! These are the user's own files: nothing here reads from the protected works.
+
+use std::fs::{self, File};
+use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use tauri::http::{header, Response, StatusCode};
+
+use super::LiveError;
+
+pub const DIR_NAME: &str = "live-media";
+/// URI scheme of the media protocol (registered in `lib.rs`, allowed by the CSP).
+pub const SCHEME: &str = "livemedia";
+const INDEX_FILE: &str = "index.json";
+const THUMB_DIR: &str = "thumbs";
+
+pub const MAX_IMAGE_BYTES: u64 = 50 * 1024 * 1024;
+pub const MAX_AUDIO_BYTES: u64 = 512 * 1024 * 1024;
+pub const MAX_VIDEO_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+pub const MAX_LIBRARY_BYTES: u64 = 20 * 1024 * 1024 * 1024;
+pub const MAX_ITEMS: usize = 2000;
+/// Longest side of a thumbnail (pixels).
+const THUMB_SIDE: u32 = 320;
+const MAX_NAME_CHARS: usize = 120;
+/// Largest body of one protocol answer: longer reads are cut into ranges (media elements ask for
+/// the rest), so a video is never held in memory as a whole.
+const MAX_CHUNK: u64 = 4 * 1024 * 1024;
+/// Files up to this size are answered whole when no range is asked for.
+const MAX_WHOLE: u64 = 64 * 1024 * 1024;
+
+/// One import, delete or index write at a time.
+static LIBRARY: Mutex<()> = Mutex::new(());
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MediaKind {
+    Image,
+    Video,
+    Audio,
+}
+
+impl MediaKind {
+    pub fn max_bytes(self) -> u64 {
+        match self {
+            MediaKind::Image => MAX_IMAGE_BYTES,
+            MediaKind::Video => MAX_VIDEO_BYTES,
+            MediaKind::Audio => MAX_AUDIO_BYTES,
+        }
+    }
+
+    /// File name extensions the open dialog offers (the content decides the format).
+    pub fn dialog_extensions(self) -> &'static [&'static str] {
+        match self {
+            MediaKind::Image => &["png", "jpg", "jpeg", "gif", "webp"],
+            MediaKind::Video => &["mp4", "m4v", "mov", "webm"],
+            MediaKind::Audio => &["m4a", "mp3", "aac", "wav", "ogg", "oga", "opus", "flac"],
+        }
+    }
+}
+
+struct Format {
+    ext: &'static str,
+    mime: &'static str,
+    kind: MediaKind,
+}
+
+const FORMATS: &[Format] = &[
+    Format { ext: "png", mime: "image/png", kind: MediaKind::Image },
+    Format { ext: "jpg", mime: "image/jpeg", kind: MediaKind::Image },
+    Format { ext: "gif", mime: "image/gif", kind: MediaKind::Image },
+    Format { ext: "webp", mime: "image/webp", kind: MediaKind::Image },
+    Format { ext: "mp4", mime: "video/mp4", kind: MediaKind::Video },
+    Format { ext: "mov", mime: "video/quicktime", kind: MediaKind::Video },
+    Format { ext: "webm", mime: "video/webm", kind: MediaKind::Video },
+    Format { ext: "m4a", mime: "audio/mp4", kind: MediaKind::Audio },
+    Format { ext: "mp3", mime: "audio/mpeg", kind: MediaKind::Audio },
+    Format { ext: "aac", mime: "audio/aac", kind: MediaKind::Audio },
+    Format { ext: "wav", mime: "audio/wav", kind: MediaKind::Audio },
+    Format { ext: "ogg", mime: "audio/ogg", kind: MediaKind::Audio },
+    Format { ext: "flac", mime: "audio/flac", kind: MediaKind::Audio },
+];
+
+fn format(ext: &str) -> Option<&'static Format> {
+    FORMATS.iter().find(|f| f.ext == ext)
+}
+
+/// The format of a file from its first bytes; `None` for anything not taken.
+fn sniff(head: &[u8]) -> Option<&'static Format> {
+    let at = |range: std::ops::Range<usize>| head.get(range).unwrap_or_default();
+    if head.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return format("png");
+    }
+    if head.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        return format("jpg");
+    }
+    if head.starts_with(b"GIF87a") || head.starts_with(b"GIF89a") {
+        return format("gif");
+    }
+    if head.starts_with(b"RIFF") {
+        return match at(8..12) {
+            b"WEBP" => format("webp"),
+            b"WAVE" => format("wav"),
+            _ => None,
+        };
+    }
+    if at(4..8) == b"ftyp" {
+        return match at(8..12) {
+            b"M4A " | b"M4B " | b"M4P " | b"F4A " => format("m4a"),
+            b"qt  " => format("mov"),
+            // HEIF/AVIF stills and raw camera files share the box format; WebView2 shows none of them.
+            b"heic" | b"heix" | b"hevc" | b"hevx" | b"heim" | b"heis" | b"mif1" | b"msf1" | b"avif" | b"avis" | b"crx " => None,
+            _ => format("mp4"),
+        };
+    }
+    if head.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
+        // Matroska in general is not played by WebKit; WebM is.
+        return head.windows(4).any(|w| w == b"webm").then(|| format("webm")).flatten();
+    }
+    if head.starts_with(b"OggS") {
+        return format("ogg");
+    }
+    if head.starts_with(b"fLaC") {
+        return format("flac");
+    }
+    if head.starts_with(b"ID3") {
+        return format("mp3");
+    }
+    match (head.first(), head.get(1)) {
+        // ADTS (AAC): 12-bit sync, layer 00.
+        (Some(0xFF), Some(b)) if b & 0xF6 == 0xF0 => format("aac"),
+        // MPEG audio frame: 11-bit sync, a layer.
+        (Some(0xFF), Some(b)) if b & 0xE0 == 0xE0 && b & 0x06 != 0 => format("mp3"),
+        _ => None,
+    }
+}
+
+/// An item of the library (what the window gets: no path).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaItem {
+    /// SHA-256 of the content (64 hex digits); also the file name.
+    pub id: String,
+    pub kind: MediaKind,
+    /// File type from the content (`png`, `mp4` …).
+    pub format: String,
+    /// File name it was imported from (shown in the list; not a path).
+    pub name: String,
+    pub bytes: u64,
+    /// Picture size as displayed (rotation applied); `None` when unknown (audio, WebM).
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub duration_ms: Option<u64>,
+    pub added_at: i64,
+    /// Format of the thumbnail (`jpg`/`png`), images only; `None` without one.
+    pub thumb: Option<String>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct Index {
+    items: Vec<MediaItem>,
+}
+
+impl Index {
+    fn total(&self) -> u64 {
+        self.items.iter().map(|i| i.bytes).sum()
+    }
+}
+
+/// The library as the window lists it.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Library {
+    /// Newest first.
+    pub items: Vec<MediaItem>,
+    pub total_bytes: u64,
+    pub max_bytes: u64,
+    pub max_items: usize,
+}
+
+/// Why a file was not imported.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FailReason {
+    Unsupported,
+    TooLarge,
+    LibraryFull,
+    TooMany,
+    Unreadable,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportFailure {
+    /// File name (not the path).
+    pub name: String,
+    pub reason: FailReason,
+    /// The limit that was hit (bytes for `tooLarge`/`libraryFull`, items for `tooMany`).
+    pub limit: Option<u64>,
+}
+
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportResult {
+    pub added: Vec<MediaItem>,
+    /// Picked files already in the library (same content).
+    pub existing: Vec<MediaItem>,
+    pub failed: Vec<ImportFailure>,
+}
+
+/// A media id: 64 lowercase hex digits.
+pub fn valid_media_id(id: &str) -> bool {
+    id.len() == 64 && id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn read_index(dir: &Path) -> Index {
+    match crate::fileio::read_capped(&dir.join(INDEX_FILE), 16 * 1024 * 1024) {
+        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|e| {
+            log::warn!("live: media index ignored: {e}");
+            Index::default()
+        }),
+        Err(_) => Index::default(),
+    }
+}
+
+fn write_index(dir: &Path, index: &Index) -> Result<(), LiveError> {
+    let bytes = serde_json::to_vec(index).map_err(|e| LiveError::Media(e.to_string()))?;
+    crate::fileio::write_durable(&dir.join(INDEX_FILE), &bytes)?;
+    Ok(())
+}
+
+/// The library, newest first.
+pub fn list(dir: &Path) -> Library {
+    let index = read_index(dir);
+    let total_bytes = index.total();
+    let mut items = index.items;
+    items.sort_by(|a, b| b.added_at.cmp(&a.added_at).then_with(|| a.name.cmp(&b.name)));
+    Library { items, total_bytes, max_bytes: MAX_LIBRARY_BYTES, max_items: MAX_ITEMS }
+}
+
+fn display_name(path: &Path) -> String {
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    name.chars().filter(|c| !c.is_control()).take(MAX_NAME_CHARS).collect::<String>().trim().to_string()
+}
+
+/// Reads up to `buf.len()` bytes (fewer only at the end of the file).
+fn read_up_to(f: &mut impl Read, buf: &mut [u8]) -> io::Result<usize> {
+    let mut n = 0;
+    while n < buf.len() {
+        match f.read(&mut buf[n..]) {
+            Ok(0) => break,
+            Ok(k) => n += k,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(n)
+}
+
+fn fail(name: &str, reason: FailReason, limit: Option<u64>) -> ImportFailure {
+    ImportFailure { name: name.to_string(), reason, limit }
+}
+
+/// Removes temporary files an interrupted import left behind (under the library lock).
+fn remove_stale_temps(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for e in entries.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name.starts_with(".import-") && name.ends_with(".tmp") {
+            let _ = fs::remove_file(e.path());
+        }
+    }
+}
+
+/// Copies `src` into a temporary file of `dir` while hashing it; at most `limit` bytes.
+fn copy_hashed(src: &mut File, head: &[u8], dir: &Path, limit: u64) -> io::Result<Option<(PathBuf, String, u64)>> {
+    let tmp = dir.join(format!(".import-{:016x}.tmp", rand::random::<u64>()));
+    let mut out = fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+    let copied = (|| {
+        let mut hasher = Sha256::new();
+        hasher.update(head);
+        out.write_all(head)?;
+        let mut total = head.len() as u64;
+        let mut buf = vec![0u8; 1024 * 1024];
+        loop {
+            let n = match src.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+            };
+            total += n as u64;
+            if total > limit {
+                // Grew beyond the limit while being read.
+                return Ok(None);
+            }
+            hasher.update(&buf[..n]);
+            out.write_all(&buf[..n])?;
+        }
+        out.sync_all()?;
+        Ok(Some((hex::encode(hasher.finalize()), total)))
+    })();
+    drop(out);
+    match copied {
+        Ok(Some((id, total))) => Ok(Some((tmp, id, total))),
+        other => {
+            let _ = fs::remove_file(&tmp);
+            other.map(|_| None)
+        }
+    }
+}
+
+/// Imports one file into `index` (not written yet) and notes the outcome in `result`.
+fn import_one(dir: &Path, index: &mut Index, path: &Path, now_ms: i64, result: &mut ImportResult) {
+    let name = display_name(path);
+    let Ok((mut file, len)) = crate::fileio::open_regular(path) else {
+        return result.failed.push(fail(&name, FailReason::Unreadable, None));
+    };
+    let mut head = [0u8; 64];
+    let Ok(n) = read_up_to(&mut file, &mut head) else {
+        return result.failed.push(fail(&name, FailReason::Unreadable, None));
+    };
+    let Some(fmt) = sniff(&head[..n]) else {
+        return result.failed.push(fail(&name, FailReason::Unsupported, None));
+    };
+    let limit = fmt.kind.max_bytes();
+    if len > limit {
+        return result.failed.push(fail(&name, FailReason::TooLarge, Some(limit)));
+    }
+    let (tmp, id, bytes) = match copy_hashed(&mut file, &head[..n], dir, limit) {
+        Ok(Some(copied)) => copied,
+        Ok(None) => return result.failed.push(fail(&name, FailReason::TooLarge, Some(limit))),
+        Err(e) => {
+            log::warn!("live: media import failed: {e}");
+            return result.failed.push(fail(&name, FailReason::Unreadable, None));
+        }
+    };
+    if let Some(item) = index.items.iter().find(|i| i.id == id) {
+        let _ = fs::remove_file(&tmp);
+        return result.existing.push(item.clone());
+    }
+    if index.items.len() >= MAX_ITEMS {
+        let _ = fs::remove_file(&tmp);
+        return result.failed.push(fail(&name, FailReason::TooMany, Some(MAX_ITEMS as u64)));
+    }
+    if index.total() + bytes > MAX_LIBRARY_BYTES {
+        let _ = fs::remove_file(&tmp);
+        return result.failed.push(fail(&name, FailReason::LibraryFull, Some(MAX_LIBRARY_BYTES)));
+    }
+    let target = dir.join(format!("{id}.{}", fmt.ext));
+    if let Err(e) = fs::rename(&tmp, &target) {
+        log::warn!("live: media import failed: {e}");
+        let _ = fs::remove_file(&tmp);
+        return result.failed.push(fail(&name, FailReason::Unreadable, None));
+    }
+    crate::fileio::sync_parent_dir(&target);
+    let probe = probe(&target, fmt.kind, fmt.ext);
+    let thumb = (fmt.kind == MediaKind::Image).then(|| make_thumbnail(&target, &dir.join(THUMB_DIR), &id)).flatten();
+    let item = MediaItem { id, kind: fmt.kind, format: fmt.ext.to_string(), name, bytes, width: probe.width, height: probe.height, duration_ms: probe.duration_ms, added_at: now_ms, thumb };
+    index.items.push(item.clone());
+    result.added.push(item);
+}
+
+/// Imports the files the user picked. Per-file problems are reported in the result; an error is
+/// returned only when the library itself cannot be written.
+pub fn import(dir: &Path, files: &[PathBuf], now_ms: i64) -> Result<ImportResult, LiveError> {
+    let _lock = LIBRARY.lock();
+    fs::create_dir_all(dir)?;
+    remove_stale_temps(dir);
+    let mut index = read_index(dir);
+    let mut result = ImportResult::default();
+    for path in files {
+        import_one(dir, &mut index, path, now_ms, &mut result);
+    }
+    if !result.added.is_empty() {
+        write_index(dir, &index)?;
+    }
+    Ok(result)
+}
+
+/// Removes an item, its file and its thumbnail. `false` when it was not in the library.
+pub fn delete(dir: &Path, id: &str) -> Result<bool, LiveError> {
+    if !valid_media_id(id) {
+        return Err(LiveError::Media("invalid media id".into()));
+    }
+    let _lock = LIBRARY.lock();
+    let mut index = read_index(dir);
+    let Some(at) = index.items.iter().position(|i| i.id == id) else { return Ok(false) };
+    let item = index.items.remove(at);
+    write_index(dir, &index)?;
+    let _ = fs::remove_file(dir.join(format!("{id}.{}", item.format)));
+    if let Some(t) = item.thumb {
+        let _ = fs::remove_file(dir.join(THUMB_DIR).join(format!("{id}.{t}")));
+    }
+    Ok(true)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Metadata and thumbnails (cheap: headers only; no ffmpeg, no video posters yet).
+
+#[derive(Debug, Default, PartialEq)]
+struct Probe {
+    width: Option<u32>,
+    height: Option<u32>,
+    duration_ms: Option<u64>,
+}
+
+fn probe(path: &Path, kind: MediaKind, ext: &str) -> Probe {
+    let found = match (kind, ext) {
+        (MediaKind::Image, _) => image_size(path).map(|(w, h)| Probe { width: Some(w), height: Some(h), duration_ms: None }),
+        (_, "mp4" | "mov" | "m4a") => File::open(path).and_then(|mut f| probe_mp4(&mut f)).ok(),
+        (_, "wav") => File::open(path).and_then(|mut f| probe_wav(&mut f)).ok(),
+        _ => None,
+    };
+    found.unwrap_or_default()
+}
+
+fn swaps_sides(o: image::metadata::Orientation) -> bool {
+    use image::metadata::Orientation::*;
+    matches!(o, Rotate90 | Rotate270 | Rotate90FlipH | Rotate270FlipH)
+}
+
+/// Size as displayed (EXIF rotation applied, like the webview shows it).
+fn image_size(path: &Path) -> Option<(u32, u32)> {
+    use image::ImageDecoder;
+    let mut decoder = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.into_decoder().ok()?;
+    let (w, h) = decoder.dimensions();
+    let turned = decoder.orientation().map(swaps_sides).unwrap_or(false);
+    Some(if turned { (h, w) } else { (w, h) })
+}
+
+/// A thumbnail (longest side `THUMB_SIDE`, EXIF rotation applied): JPEG, or PNG when the picture
+/// has transparency. `None` when the picture cannot be decoded here (the webview may still show it).
+fn make_thumbnail(path: &Path, thumbs: &Path, id: &str) -> Option<String> {
+    use image::ImageDecoder;
+    let made = (|| -> image::ImageResult<String> {
+        let mut decoder = image::ImageReader::open(path)?.with_guessed_format()?.into_decoder()?;
+        let orientation = decoder.orientation()?;
+        let mut img = image::DynamicImage::from_decoder(decoder)?;
+        img.apply_orientation(orientation);
+        let thumb = img.thumbnail(THUMB_SIDE, THUMB_SIDE);
+        let mut out = Vec::new();
+        let ext = if thumb.color().has_alpha() {
+            thumb.write_to(&mut io::Cursor::new(&mut out), image::ImageFormat::Png)?;
+            "png"
+        } else {
+            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 82).encode_image(&thumb.to_rgb8())?;
+            "jpg"
+        };
+        fs::create_dir_all(thumbs)?;
+        crate::fileio::write_atomic(&thumbs.join(format!("{id}.{ext}")), &out)?;
+        Ok(ext.to_string())
+    })();
+    made.map_err(|e| log::warn!("live: no thumbnail for a media item: {e}")).ok()
+}
+
+/// Boxes of an ISO BMFF (MP4/MOV) range: (type, content start, content end).
+fn mp4_boxes(f: &mut (impl Read + Seek), from: u64, to: u64) -> io::Result<Vec<([u8; 4], u64, u64)>> {
+    let mut out = Vec::new();
+    let mut pos = from;
+    while pos + 8 <= to && out.len() < 4096 {
+        f.seek(SeekFrom::Start(pos))?;
+        let mut h = [0u8; 8];
+        f.read_exact(&mut h)?;
+        let typ = [h[4], h[5], h[6], h[7]];
+        let (size, header) = match u32::from_be_bytes([h[0], h[1], h[2], h[3]]) {
+            0 => (to - pos, 8),
+            1 => {
+                let mut large = [0u8; 8];
+                f.read_exact(&mut large)?;
+                (u64::from_be_bytes(large), 16)
+            }
+            n => (n as u64, 8),
+        };
+        if size < header || pos.saturating_add(size) > to {
+            break;
+        }
+        out.push((typ, pos + header, pos + size));
+        pos += size;
+    }
+    Ok(out)
+}
+
+fn read_at(f: &mut (impl Read + Seek), at: u64, buf: &mut [u8]) -> io::Result<usize> {
+    f.seek(SeekFrom::Start(at))?;
+    read_up_to(f, buf)
+}
+
+fn be32(b: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from_be_bytes(b.get(at..at + 4)?.try_into().ok()?))
+}
+
+fn be64(b: &[u8], at: usize) -> Option<u64> {
+    Some(u64::from_be_bytes(b.get(at..at + 8)?.try_into().ok()?))
+}
+
+/// Duration (`moov/mvhd`) and picture size of the first track with one (`trak/tkhd`, display
+/// matrix applied: phone videos store portrait as landscape turned by 90°).
+fn probe_mp4(f: &mut (impl Read + Seek)) -> io::Result<Probe> {
+    let len = f.seek(SeekFrom::End(0))?;
+    let mut probe = Probe::default();
+    let Some(&(_, moov_start, moov_end)) = mp4_boxes(f, 0, len)?.iter().find(|b| &b.0 == b"moov") else { return Ok(probe) };
+    for (typ, start, end) in mp4_boxes(f, moov_start, moov_end)? {
+        if &typ == b"mvhd" {
+            let mut b = [0u8; 32];
+            let n = read_at(f, start, &mut b[..(end - start).min(32) as usize])?;
+            let b = &b[..n];
+            let (scale, duration) = if b.first() == Some(&1) { (be32(b, 20), be64(b, 24)) } else { (be32(b, 12), be32(b, 16).map(u64::from)) };
+            if let (Some(scale), Some(d)) = (scale, duration) {
+                if scale > 0 && d != u64::MAX && d != u32::MAX as u64 {
+                    probe.duration_ms = Some((d as u128 * 1000 / scale as u128) as u64);
+                }
+            }
+        } else if &typ == b"trak" && probe.width.is_none() {
+            let Some(&(_, ts, te)) = mp4_boxes(f, start, end)?.iter().find(|b| &b.0 == b"tkhd") else { continue };
+            let mut b = [0u8; 96];
+            let n = read_at(f, ts, &mut b[..(te - ts).min(96) as usize])?;
+            let b = &b[..n];
+            let matrix = if b.first() == Some(&1) { 52 } else { 40 };
+            let (Some(a), Some(bb), Some(w), Some(h)) = (be32(b, matrix), be32(b, matrix + 4), be32(b, matrix + 36), be32(b, matrix + 40)) else { continue };
+            let (w, h) = (w >> 16, h >> 16);
+            if w > 0 && h > 0 {
+                let turned = a == 0 && bb != 0;
+                (probe.width, probe.height) = if turned { (Some(h), Some(w)) } else { (Some(w), Some(h)) };
+            }
+        }
+    }
+    Ok(probe)
+}
+
+
+/// Duration of a WAV file from its `fmt ` byte rate and `data` size.
+fn probe_wav(f: &mut (impl Read + Seek)) -> io::Result<Probe> {
+    let len = f.seek(SeekFrom::End(0))?;
+    let (mut rate, mut data) = (None, None);
+    let mut pos = 12u64;
+    for _ in 0..64 {
+        let mut h = [0u8; 8];
+        if pos + 8 > len || read_at(f, pos, &mut h)? < 8 {
+            break;
+        }
+        let size = u64::from(u32::from_le_bytes([h[4], h[5], h[6], h[7]]));
+        match &h[..4] {
+            b"fmt " => {
+                let mut fmt = [0u8; 12];
+                if read_at(f, pos + 8, &mut fmt)? == 12 {
+                    rate = Some(u32::from_le_bytes([fmt[8], fmt[9], fmt[10], fmt[11]]));
+                }
+            }
+            b"data" => data = Some(size.min(len.saturating_sub(pos + 8))),
+            _ => {}
+        }
+        if rate.is_some() && data.is_some() {
+            break;
+        }
+        pos += 8 + size + (size & 1);
+    }
+    let duration_ms = match (rate, data) {
+        (Some(r), Some(d)) if r > 0 => Some(d * 1000 / u64::from(r)),
+        _ => None,
+    };
+    Ok(Probe { duration_ms, ..Probe::default() })
+}
+
+// ---------------------------------------------------------------------------------------------
+// The `livemedia:` protocol.
+
+/// Origins of the app's own pages (macOS/Linux, Windows; the Vite dev server in debug builds).
+fn app_origin(origin: &str) -> bool {
+    matches!(origin, "tauri://localhost" | "http://tauri.localhost" | "https://tauri.localhost") || (cfg!(debug_assertions) && origin == "http://localhost:1420")
+}
+
+/// The first range of a `Range: bytes=…` header within a file of `len` bytes (inclusive ends).
+fn parse_range(value: &str, len: u64) -> Option<(u64, u64)> {
+    let spec = value.trim().strip_prefix("bytes=")?;
+    let (a, b) = spec.split(',').next()?.trim().split_once('-')?;
+    if len == 0 {
+        return None;
+    }
+    if a.is_empty() {
+        let n: u64 = b.trim().parse().ok()?;
+        return (n > 0).then(|| (len - n.min(len), len - 1));
+    }
+    let start: u64 = a.trim().parse().ok()?;
+    let end = if b.trim().is_empty() { len - 1 } else { b.trim().parse::<u64>().ok()?.min(len - 1) };
+    (start < len && end >= start).then_some((start, end))
+}
+
+/// The file behind a protocol path: `<id>` (the media file) or `<id>.thumb` (its thumbnail).
+fn resolve(dir: &Path, path: &str) -> Option<(PathBuf, &'static str)> {
+    let p = path.trim_start_matches('/');
+    let (id, thumb) = match p.strip_suffix(".thumb") {
+        Some(id) => (id, true),
+        None => (p, false),
+    };
+    if !valid_media_id(id) {
+        return None;
+    }
+    if thumb {
+        return [("jpg", "image/jpeg"), ("png", "image/png")].into_iter().map(|(ext, mime)| (dir.join(THUMB_DIR).join(format!("{id}.{ext}")), mime)).find(|(p, _)| p.is_file());
+    }
+    FORMATS.iter().map(|f| (dir.join(format!("{id}.{}", f.ext)), f.mime)).find(|(p, _)| p.is_file())
+}
+
+/// One answer of the `livemedia:` protocol. `from_live`: the request comes from the Live Studio
+/// window (every other window gets 403). Ranges are answered with at most `MAX_CHUNK` bytes.
+pub fn serve(dir: Option<&Path>, from_live: bool, method: &tauri::http::Method, path: &str, range: Option<&str>, origin: Option<&str>) -> Response<Vec<u8>> {
+    use tauri::http::Method;
+    let mut res = Response::builder().header(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
+    if let Some(o) = origin.filter(|o| app_origin(o)) {
+        res = res
+            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, o)
+            .header(header::VARY, "Origin")
+            .header(header::ACCESS_CONTROL_EXPOSE_HEADERS, "Content-Range, Content-Length, Accept-Ranges");
+    }
+    let empty = |res: tauri::http::response::Builder, code: StatusCode| res.status(code).body(Vec::new()).unwrap_or_default();
+    if !from_live {
+        return empty(res, StatusCode::FORBIDDEN);
+    }
+    if *method == Method::OPTIONS {
+        return empty(res.header(header::ACCESS_CONTROL_ALLOW_METHODS, "GET, HEAD").header(header::ACCESS_CONTROL_ALLOW_HEADERS, "Range"), StatusCode::NO_CONTENT);
+    }
+    if *method != Method::GET && *method != Method::HEAD {
+        return empty(res, StatusCode::METHOD_NOT_ALLOWED);
+    }
+    let Some((file_path, mime)) = dir.and_then(|d| resolve(d, path)) else { return empty(res, StatusCode::NOT_FOUND) };
+    let Ok((mut file, len)) = crate::fileio::open_regular(&file_path) else { return empty(res, StatusCode::NOT_FOUND) };
+    res = res.header(header::CONTENT_TYPE, mime).header(header::ACCEPT_RANGES, "bytes").header(header::CACHE_CONTROL, "private, max-age=31536000, immutable");
+    let (start, end, partial) = match range {
+        Some(r) => match parse_range(r, len) {
+            Some((s, e)) => (s, e.min(s + MAX_CHUNK - 1), true),
+            None => return empty(res.header(header::CONTENT_RANGE, format!("bytes */{len}")), StatusCode::RANGE_NOT_SATISFIABLE),
+        },
+        None if len == 0 => return empty(res, StatusCode::OK),
+        None if len <= MAX_WHOLE => (0, len - 1, false),
+        // Too large for one answer: the first part, as a range (media elements continue from it).
+        None => (0, MAX_CHUNK - 1, true),
+    };
+    let count = end - start + 1;
+    let mut body = Vec::new();
+    if *method == Method::GET {
+        body = vec![0u8; count as usize];
+        match read_at(&mut file, start, &mut body) {
+            Ok(n) if n as u64 == count => {}
+            _ => return empty(res, StatusCode::INTERNAL_SERVER_ERROR),
+        }
+    }
+    if partial {
+        res = res.status(StatusCode::PARTIAL_CONTENT).header(header::CONTENT_RANGE, format!("bytes {start}-{end}/{len}"));
+    }
+    res.header(header::CONTENT_LENGTH, count).body(body).unwrap_or_default()
+}
+
+/// Handler of the `livemedia:` protocol (`lib.rs`): reads on the blocking pool.
+pub fn protocol<R: tauri::Runtime>(ctx: tauri::UriSchemeContext<'_, R>, request: tauri::http::Request<Vec<u8>>, responder: tauri::UriSchemeResponder) {
+    use tauri::Manager;
+    let from_live = ctx.webview_label() == super::WINDOW_LABEL;
+    let dir = ctx.app_handle().path().app_data_dir().ok().map(|d| d.join(DIR_NAME));
+    tauri::async_runtime::spawn_blocking(move || {
+        let text = |name: header::HeaderName| request.headers().get(name).and_then(|v| v.to_str().ok()).map(str::to_string);
+        let (range, origin) = (text(header::RANGE), text(header::ORIGIN));
+        responder.respond(serve(dir.as_deref(), from_live, request.method(), request.uri().path(), range.as_deref(), origin.as_deref()));
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tauri::http::Method;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("sstudio-live-media-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn png(w: u32, h: u32, seed: u8) -> Vec<u8> {
+        let img = image::RgbImage::from_fn(w, h, |x, y| image::Rgb([(x % 256) as u8, (y % 256) as u8, seed]));
+        let mut out = Vec::new();
+        image::DynamicImage::ImageRgb8(img).write_to(&mut io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
+        out
+    }
+
+    fn mp4_box(typ: &[u8; 4], body: &[u8]) -> Vec<u8> {
+        let mut b = ((body.len() + 8) as u32).to_be_bytes().to_vec();
+        b.extend_from_slice(typ);
+        b.extend_from_slice(body);
+        b
+    }
+
+    /// ftyp + moov(mvhd v0, trak(tkhd v0)) with the given display matrix (a, b).
+    fn mp4(brand: &[u8; 4], w: u32, h: u32, a: u32, b: u32) -> Vec<u8> {
+        let mut mvhd = vec![0u8; 100];
+        mvhd[12..16].copy_from_slice(&600u32.to_be_bytes());
+        mvhd[16..20].copy_from_slice(&3000u32.to_be_bytes());
+        let mut tkhd = vec![0u8; 84];
+        tkhd[40..44].copy_from_slice(&a.to_be_bytes());
+        tkhd[44..48].copy_from_slice(&b.to_be_bytes());
+        tkhd[76..80].copy_from_slice(&(w << 16).to_be_bytes());
+        tkhd[80..84].copy_from_slice(&(h << 16).to_be_bytes());
+        let mut ftyp = brand.to_vec();
+        ftyp.extend_from_slice(&[0, 0, 2, 0]);
+        let mut out = mp4_box(b"ftyp", &ftyp);
+        out.extend(mp4_box(b"mdat", &[0u8; 32]));
+        let mut moov = mp4_box(b"mvhd", &mvhd);
+        moov.extend(mp4_box(b"trak", &mp4_box(b"tkhd", &tkhd)));
+        out.extend(mp4_box(b"moov", &moov));
+        out
+    }
+
+    fn wav(seconds: u32) -> Vec<u8> {
+        let rate = 44_100u32 * 4;
+        let data = rate * seconds;
+        let mut out = b"RIFF".to_vec();
+        out.extend_from_slice(&(36 + data).to_le_bytes());
+        out.extend_from_slice(b"WAVEfmt ");
+        out.extend_from_slice(&16u32.to_le_bytes());
+        out.extend_from_slice(&[1, 0, 2, 0]);
+        out.extend_from_slice(&44_100u32.to_le_bytes());
+        out.extend_from_slice(&rate.to_le_bytes());
+        out.extend_from_slice(&[4, 0, 16, 0]);
+        out.extend_from_slice(b"data");
+        out.extend_from_slice(&data.to_le_bytes());
+        out.resize(out.len() + data as usize, 0);
+        out
+    }
+
+    #[test]
+    fn the_content_decides_the_format() {
+        let cases: &[(&[u8], Option<&str>)] = &[
+            (b"\x89PNG\r\n\x1a\n....", Some("png")),
+            (&[0xFF, 0xD8, 0xFF, 0xE0], Some("jpg")),
+            (b"GIF89a..", Some("gif")),
+            (b"RIFF\0\0\0\0WEBPVP8 ", Some("webp")),
+            (b"RIFF\0\0\0\0WAVEfmt ", Some("wav")),
+            (b"RIFF\0\0\0\0AVI LIST", None),
+            (b"\0\0\0\x18ftypisom\0\0\0\0", Some("mp4")),
+            (b"\0\0\0\x18ftypM4A \0\0\0\0", Some("m4a")),
+            (b"\0\0\0\x14ftypqt  \0\0\0\0", Some("mov")),
+            (b"\0\0\0\x18ftypheic\0\0\0\0", None),
+            (b"\x1a\x45\xdf\xa3\x01\0\0\0\0\0\0\x1f\x42\x86\x81\x01\x42\x82\x84webm", Some("webm")),
+            (b"\x1a\x45\xdf\xa3\x01\0\0\0\0\0\0\x1f\x42\x86\x81\x01\x42\x82\x88matroska", None),
+            (b"OggS\0\x02", Some("ogg")),
+            (b"fLaC\0\0\0\x22", Some("flac")),
+            (b"ID3\x04\0\0", Some("mp3")),
+            (&[0xFF, 0xFB, 0x90, 0x00], Some("mp3")),
+            (&[0xFF, 0xF1, 0x50, 0x80], Some("aac")),
+            (b"<svg xmlns=\"http://www.w3.org/2000/svg\"><script/>", None),
+            (b"%PDF-1.7", None),
+            (b"", None),
+        ];
+        for (head, want) in cases {
+            assert_eq!(sniff(head).map(|f| f.ext), *want, "{:?}", String::from_utf8_lossy(head));
+        }
+    }
+
+    #[test]
+    fn reads_duration_and_display_size_of_mp4_and_wav() {
+        let probe = |bytes: Vec<u8>, ext: &str, kind: MediaKind| {
+            let dir = temp_dir(&format!("probe-{ext}"));
+            let p = dir.join(format!("x.{ext}"));
+            fs::write(&p, bytes).unwrap();
+            let r = super::probe(&p, kind, ext);
+            let _ = fs::remove_dir_all(&dir);
+            r
+        };
+        let landscape = probe(mp4(b"isom", 1920, 1080, 0x10000, 0), "mp4", MediaKind::Video);
+        assert_eq!(landscape, Probe { width: Some(1920), height: Some(1080), duration_ms: Some(5000) });
+        // A phone video: stored 1920×1080, turned by 90° for display.
+        let portrait = probe(mp4(b"qt  ", 1920, 1080, 0, 0x10000), "mov", MediaKind::Video);
+        assert_eq!((portrait.width, portrait.height), (Some(1080), Some(1920)));
+        assert_eq!(probe(wav(2), "wav", MediaKind::Audio).duration_ms, Some(2000));
+        assert_eq!(probe(b"garbage".to_vec(), "mp4", MediaKind::Video), Probe::default());
+        assert_eq!(probe(png(64, 32, 1), "png", MediaKind::Image), Probe { width: Some(64), height: Some(32), duration_ms: None });
+    }
+
+    #[test]
+    fn imports_copies_once_makes_thumbnails_and_deletes() {
+        let src = temp_dir("src");
+        let dir = temp_dir("lib");
+        fs::write(src.join("Photo.PNG"), png(640, 360, 7)).unwrap();
+        fs::write(src.join("same content.png"), png(640, 360, 7)).unwrap();
+        fs::write(src.join("clip.mp4"), mp4(b"isom", 1280, 720, 0x10000, 0)).unwrap();
+        fs::write(src.join("notes.txt"), b"just text").unwrap();
+        let files: Vec<PathBuf> = ["Photo.PNG", "same content.png", "clip.mp4", "notes.txt", "missing.png"].iter().map(|n| src.join(n)).collect();
+        let r = import(&dir, &files, 42).unwrap();
+        assert_eq!(r.added.len(), 2);
+        assert_eq!(r.existing.len(), 1);
+        assert_eq!(r.failed, vec![fail("notes.txt", FailReason::Unsupported, None), fail("missing.png", FailReason::Unreadable, None)]);
+        let photo = &r.added[0];
+        assert!(valid_media_id(&photo.id));
+        assert_eq!((photo.kind, photo.format.as_str(), photo.name.as_str()), (MediaKind::Image, "png", "Photo.PNG"));
+        assert_eq!((photo.width, photo.height, photo.added_at), (Some(640), Some(360), 42));
+        assert_eq!(photo.thumb.as_deref(), Some("jpg"));
+        assert_eq!(fs::read(dir.join(format!("{}.png", photo.id))).unwrap(), png(640, 360, 7));
+        let thumb = image::open(dir.join(THUMB_DIR).join(format!("{}.jpg", photo.id))).unwrap();
+        assert_eq!((thumb.width(), thumb.height()), (320, 180));
+        assert_eq!(r.added[1].kind, MediaKind::Video);
+        assert_eq!(r.added[1].duration_ms, Some(5000));
+        // The same file again: nothing new; the list has both, newest first.
+        let again = import(&dir, &files[..1], 43).unwrap();
+        assert!(again.added.is_empty() && again.existing.len() == 1);
+        let lib = list(&dir);
+        assert_eq!(lib.items.len(), 2);
+        assert_eq!(lib.total_bytes, photo.bytes + r.added[1].bytes);
+        // No temporary files stay; the index names no path.
+        let names: Vec<String> = fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        assert!(names.iter().all(|n| !n.ends_with(".tmp")), "{names:?}");
+        assert!(!fs::read_to_string(dir.join(INDEX_FILE)).unwrap().contains(src.to_string_lossy().as_ref()));
+        // Delete: file, thumbnail and entry are gone.
+        assert!(delete(&dir, &photo.id).unwrap());
+        assert!(!delete(&dir, &photo.id).unwrap());
+        assert!(!dir.join(format!("{}.png", photo.id)).exists() && !dir.join(THUMB_DIR).join(format!("{}.jpg", photo.id)).exists());
+        assert_eq!(list(&dir).items.len(), 1);
+        assert!(delete(&dir, "../index").is_err());
+        let _ = fs::remove_dir_all(&src);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn refuses_files_over_the_limits() {
+        let src = temp_dir("big-src");
+        let dir = temp_dir("big-lib");
+        // Sparse: the size counts, not the disk space.
+        let big = src.join("huge.png");
+        fs::write(&big, png(8, 8, 1)).unwrap();
+        File::options().write(true).open(&big).unwrap().set_len(MAX_IMAGE_BYTES + 1).unwrap();
+        let r = import(&dir, &[big], 1).unwrap();
+        assert_eq!(r.failed, vec![fail("huge.png", FailReason::TooLarge, Some(MAX_IMAGE_BYTES))]);
+        // A library at its limits refuses more (index entries stand in for real files).
+        let filler = |n: usize, bytes: u64| Index { items: (0..n).map(|i| MediaItem { id: format!("{i:064x}"), kind: MediaKind::Video, format: "mp4".into(), name: String::new(), bytes, width: None, height: None, duration_ms: None, added_at: 0, thumb: None }).collect() };
+        fs::write(src.join("a.png"), png(8, 8, 2)).unwrap();
+        write_index(&dir, &filler(MAX_ITEMS, 1)).unwrap();
+        assert_eq!(import(&dir, &[src.join("a.png")], 1).unwrap().failed[0].reason, FailReason::TooMany);
+        write_index(&dir, &filler(2, MAX_LIBRARY_BYTES / 2)).unwrap();
+        assert_eq!(import(&dir, &[src.join("a.png")], 1).unwrap().failed[0], fail("a.png", FailReason::LibraryFull, Some(MAX_LIBRARY_BYTES)));
+        let _ = fs::remove_dir_all(&src);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ranges_are_parsed_like_http() {
+        assert_eq!(parse_range("bytes=0-1", 10), Some((0, 1)));
+        assert_eq!(parse_range("bytes=4-", 10), Some((4, 9)));
+        assert_eq!(parse_range("bytes=-3", 10), Some((7, 9)));
+        assert_eq!(parse_range("bytes=-30", 10), Some((0, 9)));
+        assert_eq!(parse_range("bytes=2-99", 10), Some((2, 9)));
+        assert_eq!(parse_range("bytes=0-0, 5-6", 10), Some((0, 0)));
+        for bad in ["bytes=10-", "bytes=5-2", "bytes=-0", "items=0-1", "bytes=a-b", "bytes=0-1"] {
+            let len = if bad == "bytes=0-1" { 0 } else { 10 };
+            assert_eq!(parse_range(bad, len), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn serves_only_the_live_window_by_id_with_ranges() {
+        let src = temp_dir("serve-src");
+        let dir = temp_dir("serve-lib");
+        fs::write(src.join("p.png"), png(100, 50, 3)).unwrap();
+        let item = import(&dir, &[src.join("p.png")], 1).unwrap().added.remove(0);
+        let get = |from_live: bool, path: &str, range: Option<&str>| serve(Some(&dir), from_live, &Method::GET, path, range, Some("tauri://localhost"));
+        let whole = get(true, &format!("/{}", item.id), None);
+        assert_eq!(whole.status(), StatusCode::OK);
+        assert_eq!(whole.headers()[header::CONTENT_TYPE], "image/png");
+        assert_eq!(whole.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "tauri://localhost");
+        assert_eq!(whole.body().len() as u64, item.bytes);
+        let part = get(true, &format!("/{}", item.id), Some("bytes=1-3"));
+        assert_eq!(part.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(part.body(), b"PNG");
+        assert_eq!(part.headers()[header::CONTENT_RANGE], format!("bytes 1-3/{}", item.bytes));
+        assert_eq!(get(true, &format!("/{}", item.id), Some("bytes=999999-")).status(), StatusCode::RANGE_NOT_SATISFIABLE);
+        let thumb = get(true, &format!("/{}.thumb", item.id), None);
+        assert_eq!(thumb.status(), StatusCode::OK);
+        assert_eq!(thumb.headers()[header::CONTENT_TYPE], "image/jpeg");
+        // Other windows, other paths, other methods, foreign origins.
+        assert_eq!(get(false, &format!("/{}", item.id), None).status(), StatusCode::FORBIDDEN);
+        for path in ["/index.json", "/../index.json", "/thumbs", &format!("/{}.png", item.id), &format!("/{}", "f".repeat(64)), "/"] {
+            assert_eq!(get(true, path, None).status(), StatusCode::NOT_FOUND, "{path}");
+        }
+        assert_eq!(serve(Some(&dir), true, &Method::POST, &format!("/{}", item.id), None, None).status(), StatusCode::METHOD_NOT_ALLOWED);
+        let head = serve(Some(&dir), true, &Method::HEAD, &format!("/{}", item.id), None, None);
+        assert!(head.status() == StatusCode::OK && head.body().is_empty());
+        let foreign = serve(Some(&dir), true, &Method::GET, &format!("/{}", item.id), None, Some("https://example.com"));
+        assert!(foreign.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none());
+        assert_eq!(serve(Some(&dir), true, &Method::OPTIONS, "/x", None, Some("tauri://localhost")).status(), StatusCode::NO_CONTENT);
+        let _ = fs::remove_dir_all(&src);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn large_files_are_answered_in_parts() {
+        let dir = temp_dir("serve-big");
+        let id = "e".repeat(64);
+        let path = dir.join(format!("{id}.mp4"));
+        fs::write(&path, mp4(b"isom", 16, 16, 0x10000, 0)).unwrap();
+        File::options().write(true).open(&path).unwrap().set_len(MAX_WHOLE + 10).unwrap();
+        let whole = serve(Some(&dir), true, &Method::GET, &format!("/{id}"), None, None);
+        assert_eq!(whole.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(whole.body().len() as u64, MAX_CHUNK);
+        let open = serve(Some(&dir), true, &Method::GET, &format!("/{id}"), Some("bytes=100-"), None);
+        assert_eq!(open.headers()[header::CONTENT_RANGE], format!("bytes 100-{}/{}", 100 + MAX_CHUNK - 1, MAX_WHOLE + 10));
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

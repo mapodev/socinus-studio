@@ -72,6 +72,7 @@ pub mod crash;
 pub mod timeline;
 pub mod instant;
 pub mod live;
+pub mod live_show;
 pub mod quitsave;
 pub mod userlane;
 pub mod rntedition;
@@ -151,6 +152,16 @@ pub const WINDOW_COMMANDS: &[(&str, &[&str])] = &[
             "preaching_update",
             "preaching_verse_list",
             "preaching_earlier",
+            // Saved shows and the media library (package C): ids and metadata only; files are
+            // picked in a dialog Rust opens and read through the `livemedia:` protocol.
+            "live_show_list",
+            "live_show_load",
+            "live_show_save",
+            "live_show_rename",
+            "live_show_delete",
+            "live_media_list",
+            "live_media_import",
+            "live_media_delete",
         ],
     ),
 ];
@@ -344,6 +355,14 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         live::live_close,
         live::live_status,
         live::live_quote,
+        live_show::live_show_list,
+        live_show::live_show_load,
+        live_show::live_show_save,
+        live_show::live_show_rename,
+        live_show::live_show_delete,
+        live_show::live_media_list,
+        live_show::live_media_import,
+        live_show::live_media_delete,
         slides::slides_export_target,
         slides::slides_export_write,
         slides::slides_export_pdf,
@@ -589,7 +608,7 @@ mod tests {
     /// stream data or touch stream keys (workspace windows only open it and send verses).
     #[test]
     fn live_window_has_its_own_allowlist() {
-        for c in ["live_take_cue", "live_settings", "live_settings_set", "live_key_set", "live_key_delete", "live_start", "live_push", "live_stop", "live_status", "live_quote", "live_close", "list_versions", "get_chapter", "confirm_dialog", "log_write", "preaching_save", "preaching_update", "preaching_verse_list", "preaching_earlier"] {
+        for c in ["live_take_cue", "live_settings", "live_settings_set", "live_key_set", "live_key_delete", "live_start", "live_push", "live_stop", "live_status", "live_quote", "live_close", "list_versions", "get_chapter", "confirm_dialog", "log_write", "preaching_save", "preaching_update", "preaching_verse_list", "preaching_earlier", "live_show_list", "live_show_load", "live_show_save", "live_show_rename", "live_show_delete", "live_media_list", "live_media_import", "live_media_delete"] {
             assert!(command_allowed("live", c), "{c}");
         }
         // The session log: its own save/edit/list commands only; no listing, reading or deleting

@@ -1,0 +1,913 @@
+//! Shows of the Live Studio (`docs/livestream/SHOWS.md`): scenes, sources and canvas formats as
+//! JSON files in `live-shows/` of the app data folder.
+//!
+//! - [`check_show`] validates and repairs a show exactly like `checkShow` in
+//!   `src/live/scene/model.ts` (same limits, same results; `src/live/scene/check-show.cases.json`
+//!   holds the cases both sides must agree on). Everything written goes through it, so a file
+//!   holds only fields of the model: no paths, no protected text (verse sources never carry
+//!   their text), nothing the webview made up.
+//! - A file written by a newer app (`schema` above [`SHOW_SCHEMA`]) is never overwritten or
+//!   renamed; it loads read-only (without its content).
+//! - Writes go through a temporary file that is synced and renamed (`fileio::write_durable`).
+
+use std::collections::HashSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+
+use super::LiveError;
+
+pub const SHOW_SCHEMA: u32 = 1;
+pub const MAX_FORMATS: usize = 4;
+/// `commands/live.rs::check_start` takes one or two outputs; raise both together.
+pub const MAX_ACTIVE_FORMATS: usize = 2;
+pub const MAX_SOURCES: usize = 200;
+pub const MAX_SCENES: usize = 100;
+pub const MAX_ITEMS: usize = 64;
+pub const MAX_NAME: usize = 80;
+pub const MAX_TEXT: usize = 2000;
+pub const MAX_MEDIA_IDS: usize = 500;
+pub const MIN_SIDE: u32 = 160;
+pub const MAX_SIDE: u32 = 3840;
+const MAX_EXTENT: f64 = 10.0;
+const MIN_FRACTION: f64 = 1e-4;
+/// `transform.ts::MIN_VISIBLE`: at least this fraction of a source stays visible after cropping.
+const MIN_VISIBLE: f64 = 0.02;
+
+const SOURCE_KINDS: &[&str] = &["camera", "screen", "image", "slideshow", "video", "colour", "text", "verse", "slide", "quiz"];
+const FIT_MODES: &[&str] = &["fit", "fill", "stretch"];
+
+/// Folder of the show files in the app data folder.
+pub const DIR_NAME: &str = "live-shows";
+/// Holds the id of the show opened last (reopened on start).
+const LAST_FILE: &str = "last";
+/// A show file at its limits is ~5 MB of compact JSON.
+pub const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
+/// At most this many show files are listed.
+const MAX_LISTED: usize = 500;
+
+fn err(msg: impl Into<String>) -> LiveError {
+    LiveError::Show(msg.into())
+}
+
+// ---------------------------------------------------------------------------------------------
+// Validation and repair (port of `checkShow`).
+
+/// Ids of shows, sources, scenes, items, media and decks: 1–64 of a–z, 0–9 and dash.
+pub fn valid_id(v: &str) -> bool {
+    !v.is_empty() && v.len() <= 64 && v.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+fn valid_format_id(v: &str) -> bool {
+    valid_id(v) && v.len() <= 32
+}
+
+fn valid_colour(v: &str) -> bool {
+    let b = v.as_bytes();
+    (b.len() == 7 || b.len() == 9) && b[0] == b'#' && b[1..].iter().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(c))
+}
+
+/// `Math.round` of JavaScript (halves round up, also below zero).
+fn js_round(x: f64) -> f64 {
+    let f = x.floor();
+    if x - f >= 0.5 {
+        f + 1.0
+    } else {
+        f
+    }
+}
+
+fn clamp(v: f64, lo: f64, hi: f64) -> f64 {
+    v.max(lo).min(hi)
+}
+
+fn str_of(v: Option<&Value>) -> Option<&str> {
+    v.and_then(Value::as_str)
+}
+
+fn text(v: Option<&Value>, max: usize) -> String {
+    str_of(v).map(|s| s.chars().take(max).collect()).unwrap_or_default()
+}
+
+fn num(v: Option<&Value>, lo: f64, hi: f64, fallback: f64) -> f64 {
+    match v.and_then(Value::as_f64) {
+        Some(x) if x.is_finite() => clamp(x, lo, hi),
+        _ => fallback,
+    }
+}
+
+fn boolean(v: Option<&Value>, fallback: bool) -> bool {
+    v.and_then(Value::as_bool).unwrap_or(fallback)
+}
+
+fn one_of(v: Option<&Value>, all: &[&'static str], fallback: &'static str) -> &'static str {
+    str_of(v).and_then(|s| all.iter().find(|a| **a == s).copied()).unwrap_or(fallback)
+}
+
+fn colour(v: Option<&Value>, fallback: &str) -> String {
+    match str_of(v).map(str::to_lowercase) {
+        Some(c) if valid_colour(&c) => c,
+        _ => fallback.to_string(),
+    }
+}
+
+/// `v == null` of JavaScript: missing or `null`.
+fn is_nullish(v: Option<&Value>) -> bool {
+    matches!(v, None | Some(Value::Null))
+}
+
+fn id_or_null(v: Option<&Value>) -> Value {
+    match str_of(v) {
+        Some(s) if valid_id(s) => Value::String(s.to_string()),
+        _ => Value::Null,
+    }
+}
+
+/// `transform.ts::normaliseRotation`: [0, 360), no negative zero.
+fn normalise_rotation(deg: f64) -> f64 {
+    if !deg.is_finite() {
+        return 0.0;
+    }
+    let r = ((deg % 360.0) + 360.0) % 360.0;
+    if r == 0.0 || r == 360.0 {
+        0.0
+    } else {
+        r
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Size {
+    w: u32,
+    h: u32,
+}
+
+fn even(v: f64) -> u32 {
+    clamp(2.0 * js_round(v / 2.0), MIN_SIDE as f64, MAX_SIDE as f64) as u32
+}
+
+fn even_size(w: f64, h: f64) -> Size {
+    Size { w: even(if w.is_finite() { w } else { MIN_SIDE as f64 }), h: even(if h.is_finite() { h } else { MIN_SIDE as f64 }) }
+}
+
+fn scaled_output(base: Size, short_side: u32) -> Size {
+    let (w, h, s) = (base.w as f64, base.h as f64, short_side as f64);
+    if base.w >= base.h {
+        even_size((s * w) / h, s)
+    } else {
+        even_size(s, (s * h) / w)
+    }
+}
+
+fn size_json(s: Size) -> Value {
+    json!({ "w": s.w, "h": s.h })
+}
+
+fn clean_size(v: Option<&Value>) -> Option<Size> {
+    let o = v?.as_object()?;
+    let (w, h) = (o.get("w")?.as_f64()?, o.get("h")?.as_f64()?);
+    // JSON numbers are finite; zero and negative sizes are no sizes.
+    if w <= 0.0 || h <= 0.0 {
+        return None;
+    }
+    Some(even_size(w, h))
+}
+
+fn clean_format(v: &Value) -> Option<Value> {
+    let o = v.as_object()?;
+    let id = str_of(o.get("id")).filter(|id| valid_format_id(id))?;
+    let base = clean_size(o.get("base"))?;
+    let out = clean_size(o.get("output")).unwrap_or(base);
+    Some(json!({
+        "id": id,
+        "name": text(o.get("name"), MAX_NAME),
+        "base": size_json(base),
+        // Same aspect as the base: the shorter side counts.
+        "output": size_json(scaled_output(base, out.w.min(out.h))),
+        "fps": js_round(num(o.get("fps"), 1.0, 60.0, 30.0)) as u32,
+        "videoKbps": js_round(num(o.get("videoKbps"), 300.0, 51_000.0, 4500.0)) as u32,
+        "active": boolean(o.get("active"), false),
+    }))
+}
+
+fn clean_source(v: &Value) -> Option<Value> {
+    let o = v.as_object()?;
+    let id = str_of(o.get("id")).filter(|id| valid_id(id))?;
+    let kind = str_of(o.get("kind")).filter(|k| SOURCE_KINDS.contains(k))?;
+    let mut s = json!({ "id": id, "name": text(o.get("name"), MAX_NAME), "kind": kind });
+    let extra = match kind {
+        "camera" => json!({ "deviceId": text(o.get("deviceId"), 256), "mirror": boolean(o.get("mirror"), true) }),
+        "screen" => json!({ "cursor": boolean(o.get("cursor"), true) }),
+        "image" => json!({ "mediaId": id_or_null(o.get("mediaId")) }),
+        "slideshow" => {
+            let ids: Vec<&str> = match o.get("mediaIds") {
+                Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).filter(|id| valid_id(id)).take(MAX_MEDIA_IDS).collect(),
+                _ => Vec::new(),
+            };
+            json!({ "mediaIds": ids, "intervalS": num(o.get("intervalS"), 1.0, 3600.0, 8.0), "loop": boolean(o.get("loop"), true) })
+        }
+        "video" => json!({ "mediaId": id_or_null(o.get("mediaId")), "loop": boolean(o.get("loop"), true) }),
+        "colour" => json!({
+            "colour": colour(o.get("colour"), "#000000"),
+            "colour2": if is_nullish(o.get("colour2")) { Value::Null } else { Value::String(colour(o.get("colour2"), "#000000")) },
+            "angle": normalise_rotation(num(o.get("angle"), -360.0, 360.0, 0.0)),
+        }),
+        "text" => json!({
+            "text": text(o.get("text"), MAX_TEXT),
+            "font": one_of(o.get("font"), &["text", "small", "display", "mono"], "text"),
+            "colour": colour(o.get("colour"), "#ffffff"),
+            "background": if is_nullish(o.get("background")) { Value::Null } else { Value::String(colour(o.get("background"), "#000000")) },
+            "align": one_of(o.get("align"), &["start", "centre", "end"], "start"),
+        }),
+        "verse" => json!({ "layout": one_of(o.get("layout"), &["lowerThird", "fullScreen"], "lowerThird") }),
+        "slide" => json!({ "deckId": id_or_null(o.get("deckId")), "follow": boolean(o.get("follow"), true) }),
+        _ => json!({}),
+    };
+    let (Some(s_obj), Value::Object(extra)) = (s.as_object_mut(), extra) else { return None };
+    s_obj.extend(extra);
+    Some(s)
+}
+
+/// `transform.ts::clampCrop`.
+fn clamp_crop(l: f64, t: f64, r: f64, b: f64) -> Value {
+    let (mut l, mut r, mut t, mut b) = (clamp(l, 0.0, 1.0), clamp(r, 0.0, 1.0), clamp(t, 0.0, 1.0), clamp(b, 0.0, 1.0));
+    let max = 1.0 - MIN_VISIBLE;
+    if l + r > max {
+        let k = max / (l + r);
+        l *= k;
+        r *= k;
+    }
+    if t + b > max {
+        let k = max / (t + b);
+        t *= k;
+        b *= k;
+    }
+    json!({ "l": l, "t": t, "r": r, "b": b })
+}
+
+fn clean_layout(v: &Value) -> Option<Value> {
+    let o = v.as_object()?;
+    let w = num(o.get("w"), MIN_FRACTION, MAX_EXTENT, f64::NAN);
+    let h = num(o.get("h"), MIN_FRACTION, MAX_EXTENT, f64::NAN);
+    if w.is_nan() || h.is_nan() {
+        return None;
+    }
+    let empty = Map::new();
+    let c = o.get("crop").and_then(Value::as_object).unwrap_or(&empty);
+    Some(json!({
+        "x": num(o.get("x"), -MAX_EXTENT, MAX_EXTENT, 0.0),
+        "y": num(o.get("y"), -MAX_EXTENT, MAX_EXTENT, 0.0),
+        "w": w,
+        "h": h,
+        "rotation": normalise_rotation(num(o.get("rotation"), -1e6, 1e6, 0.0)),
+        "crop": clamp_crop(num(c.get("l"), 0.0, 1.0, 0.0), num(c.get("t"), 0.0, 1.0, 0.0), num(c.get("r"), 0.0, 1.0, 0.0), num(c.get("b"), 0.0, 1.0, 0.0)),
+        "fit": one_of(o.get("fit"), FIT_MODES, "fit"),
+        "hidden": boolean(o.get("hidden"), false),
+    }))
+}
+
+fn clean_item(v: &Value, sources: &HashSet<String>, formats: &HashSet<String>, repairs: &mut Vec<String>, at: &str) -> Option<Value> {
+    let o = v.as_object()?;
+    let id = str_of(o.get("id")).filter(|id| valid_id(id))?;
+    let source_id = str_of(o.get("sourceId")).filter(|id| valid_id(id) && sources.contains(*id))?;
+    let mut layouts = Map::new();
+    if let Some(raw) = o.get("layouts").and_then(Value::as_object) {
+        for (key, l) in raw {
+            match formats.contains(key).then(|| clean_layout(l)).flatten() {
+                Some(layout) => {
+                    layouts.insert(key.clone(), layout);
+                }
+                None => repairs.push(format!("{at}.layouts.{key}: dropped")),
+            }
+        }
+    }
+    Some(json!({
+        "id": id,
+        "sourceId": source_id,
+        "name": text(o.get("name"), MAX_NAME),
+        "visible": boolean(o.get("visible"), true),
+        "locked": boolean(o.get("locked"), false),
+        "opacity": num(o.get("opacity"), 0.0, 1.0, 1.0),
+        "layouts": layouts,
+    }))
+}
+
+/// Keeps the first entry per id, at most `max` entries; logs what was dropped (`uniqueList`).
+fn unique_list(raw: Option<&Value>, max: usize, repairs: &mut Vec<String>, at: &str, mut clean: impl FnMut(&Value, &str, &mut Vec<String>) -> Option<Value>) -> Vec<Value> {
+    let mut out: Vec<Value> = Vec::new();
+    let mut seen = HashSet::new();
+    let list: &[Value] = match raw {
+        Some(Value::Array(a)) => a,
+        None => &[],
+        Some(_) => {
+            repairs.push(format!("{at}: not a list"));
+            &[]
+        }
+    };
+    for (i, v) in list.iter().enumerate() {
+        let here = format!("{at}[{i}]");
+        let Some(item) = clean(v, &here, repairs) else {
+            repairs.push(format!("{here}: dropped"));
+            continue;
+        };
+        let id = item["id"].as_str().unwrap_or_default().to_string();
+        if seen.contains(&id) {
+            repairs.push(format!("{here}: duplicate id dropped"));
+            continue;
+        }
+        if out.len() >= max {
+            repairs.push(format!("{here}: over the limit of {max}"));
+            continue;
+        }
+        seen.insert(id);
+        out.push(item);
+    }
+    out
+}
+
+/// What [`check_show`] found.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ShowCheck {
+    /// A show of the current schema, repaired; `repairs` lists what changed (English, for the log).
+    Ok { show: Value, repairs: Vec<String> },
+    NotAShow,
+    /// Written by a newer app: never overwrite it.
+    NewerSchema,
+}
+
+/// The schema of a show, if it has a valid one (an integer ≥ 1).
+fn schema_of(raw: &Value) -> Option<f64> {
+    let s = raw.as_object()?.get("schema")?.as_f64()?;
+    (s.fract() == 0.0 && s >= 1.0).then_some(s)
+}
+
+/// Validates a show and repairs what it can, like `checkShow`: unknown or broken entries are
+/// dropped, numbers clamped, sizes made even, references checked, limits enforced.
+pub fn check_show(raw: &Value) -> ShowCheck {
+    let Some(schema) = schema_of(raw) else { return ShowCheck::NotAShow };
+    if schema > SHOW_SCHEMA as f64 {
+        return ShowCheck::NewerSchema;
+    }
+    // Schema 1 is the first: nothing to migrate yet.
+    let v = raw.as_object().expect("checked by schema_of");
+    let mut repairs = Vec::new();
+
+    let mut formats = unique_list(v.get("formats"), MAX_FORMATS, &mut repairs, "formats", |f, _, _| clean_format(f));
+    if formats.is_empty() {
+        formats.push(json!({ "id": "landscape", "name": "", "base": { "w": 1280, "h": 720 }, "output": { "w": 1280, "h": 720 }, "fps": 30, "videoKbps": 4500, "active": true }));
+        repairs.push("formats: none, 16:9 added".into());
+    }
+    let mut active = 0;
+    for f in &mut formats {
+        if f["active"] == Value::Bool(true) {
+            active += 1;
+            if active > MAX_ACTIVE_FORMATS {
+                f["active"] = Value::Bool(false);
+                repairs.push(format!("formats.{}: over {MAX_ACTIVE_FORMATS} active, turned off", f["id"].as_str().unwrap_or_default()));
+            }
+        }
+    }
+    if active == 0 {
+        formats[0]["active"] = Value::Bool(true);
+        repairs.push(format!("formats.{}: none active, turned on", formats[0]["id"].as_str().unwrap_or_default()));
+    }
+
+    let sources = unique_list(v.get("sources"), MAX_SOURCES, &mut repairs, "sources", |s, _, _| clean_source(s));
+    let source_ids: HashSet<String> = sources.iter().filter_map(|s| s["id"].as_str().map(str::to_string)).collect();
+    let format_ids: HashSet<String> = formats.iter().filter_map(|f| f["id"].as_str().map(str::to_string)).collect();
+    let mut scenes = unique_list(v.get("scenes"), MAX_SCENES, &mut repairs, "scenes", |s, at, repairs| {
+        let o = s.as_object()?;
+        let id = str_of(o.get("id")).filter(|id| valid_id(id))?;
+        let items = unique_list(o.get("items"), MAX_ITEMS, repairs, &format!("{at}.items"), |item, item_at, repairs| clean_item(item, &source_ids, &format_ids, repairs, item_at));
+        Some(json!({ "id": id, "name": text(o.get("name"), MAX_NAME), "items": items }))
+    });
+    if scenes.is_empty() {
+        scenes.push(json!({ "id": "scene-1", "name": "", "items": [] }));
+        repairs.push("scenes: none, an empty scene added".into());
+    }
+    let mut program = str_of(v.get("programSceneId")).unwrap_or_default().to_string();
+    if !scenes.iter().any(|s| s["id"].as_str() == Some(program.as_str())) {
+        program = scenes[0]["id"].as_str().unwrap_or_default().to_string();
+        repairs.push("programSceneId: unknown, first scene used".into());
+    }
+    let show = json!({ "schema": SHOW_SCHEMA, "formats": formats, "sources": sources, "scenes": scenes, "programSceneId": program });
+    ShowCheck::Ok { show, repairs }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Show files.
+
+/// A show file: the show and what the show list needs. The show is checked when written; a file
+/// of a newer app keeps whatever its show holds (read-only here).
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ShowFile {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    updated_at: i64,
+    show: Value,
+}
+
+/// An entry of the show list.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShowMeta {
+    pub id: String,
+    pub name: String,
+    /// Milliseconds since 1970.
+    pub updated_at: i64,
+    pub scenes: usize,
+    /// Written by a newer app: listed, but neither loaded, saved nor renamed here.
+    pub read_only: bool,
+}
+
+/// A loaded show. `show` is `None` when the file is read-only.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoadedShow {
+    #[serde(flatten)]
+    pub meta: ShowMeta,
+    pub show: Option<Value>,
+    /// What loading repaired (English, for the log).
+    pub repairs: Vec<String>,
+}
+
+/// A show that uses a media item (`media_users`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShowRef {
+    pub id: String,
+    pub name: String,
+}
+
+fn clean_name(name: &str) -> String {
+    name.chars().filter(|c| !c.is_control()).take(MAX_NAME).collect::<String>().trim().to_string()
+}
+
+fn show_path(dir: &Path, id: &str) -> Result<PathBuf, LiveError> {
+    if !valid_id(id) {
+        return Err(err("invalid show id"));
+    }
+    Ok(dir.join(format!("{id}.json")))
+}
+
+fn read_file(path: &Path) -> Result<ShowFile, LiveError> {
+    let bytes = crate::fileio::read_capped(path, MAX_FILE_BYTES).map_err(|e| if crate::fileio::is_too_large(&e) { err("file too large") } else { LiveError::Io(e) })?;
+    serde_json::from_slice(&bytes).map_err(|e| err(format!("damaged file: {e}")))
+}
+
+fn meta_of(id: &str, file: &ShowFile) -> ShowMeta {
+    let read_only = schema_of(&file.show).is_some_and(|s| s > SHOW_SCHEMA as f64);
+    let scenes = file.show.get("scenes").and_then(Value::as_array).map_or(0, Vec::len);
+    ShowMeta { id: id.to_string(), name: clean_name(&file.name), updated_at: file.updated_at, scenes, read_only }
+}
+
+/// The shows of `dir`, newest first (unreadable files are left out).
+pub fn list(dir: &Path) -> Vec<ShowMeta> {
+    let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
+    let mut out: Vec<ShowMeta> = entries
+        .flatten()
+        .filter_map(|e| {
+            let path = e.path();
+            let id = path.file_stem()?.to_str()?.to_string();
+            (path.extension()? == "json" && valid_id(&id)).then_some((id, path))
+        })
+        .take(MAX_LISTED * 2)
+        .filter_map(|(id, path)| read_file(&path).ok().map(|f| meta_of(&id, &f)))
+        .collect();
+    out.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then_with(|| a.id.cmp(&b.id)));
+    out.truncate(MAX_LISTED);
+    out
+}
+
+/// Loads a show: checked and repaired, or without content when a newer app wrote it.
+pub fn load(dir: &Path, id: &str) -> Result<LoadedShow, LiveError> {
+    let file = read_file(&show_path(dir, id)?)?;
+    let meta = meta_of(id, &file);
+    if meta.read_only {
+        return Ok(LoadedShow { meta, show: None, repairs: Vec::new() });
+    }
+    match check_show(&file.show) {
+        ShowCheck::Ok { show, repairs } => Ok(LoadedShow { meta, show: Some(show), repairs }),
+        ShowCheck::NewerSchema => Ok(LoadedShow { meta: ShowMeta { read_only: true, ..meta }, show: None, repairs: Vec::new() }),
+        ShowCheck::NotAShow => Err(err("damaged file: not a show")),
+    }
+}
+
+/// The show opened last; when that file is gone, the newest show; `None` without shows.
+pub fn last_id(dir: &Path) -> Option<String> {
+    let last = fs::read_to_string(dir.join(LAST_FILE)).ok().map(|s| s.trim().to_string());
+    if let Some(id) = last.filter(|id| valid_id(id) && dir.join(format!("{id}.json")).is_file()) {
+        return Some(id);
+    }
+    list(dir).into_iter().next().map(|m| m.id)
+}
+
+/// Remembers the show opened last (best effort: a lost note only reopens the newest show).
+pub fn set_last(dir: &Path, id: &str) {
+    if valid_id(id) {
+        if let Err(e) = crate::fileio::write_atomic(&dir.join(LAST_FILE), id.as_bytes()) {
+            log::warn!("live: last show not remembered: {e}");
+        }
+    }
+}
+
+/// The file of `id` if one exists that may be replaced: a file of a newer app may not.
+fn existing_writable(path: &Path) -> Result<Option<ShowFile>, LiveError> {
+    if !path.exists() {
+        return Ok(None);
+    }
+    match read_file(path) {
+        Ok(f) if schema_of(&f.show).is_some_and(|s| s > SHOW_SCHEMA as f64) => Err(err("written by a newer version of Socinus Studio; not overwritten")),
+        Ok(f) => Ok(Some(f)),
+        // A damaged file cannot be loaded anyway; saving replaces it.
+        Err(_) => Ok(None),
+    }
+}
+
+fn write(dir: &Path, path: &Path, file: &ShowFile) -> Result<(), LiveError> {
+    let bytes = serde_json::to_vec(file).map_err(|e| err(e.to_string()))?;
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        return Err(err("show too large"));
+    }
+    fs::create_dir_all(dir)?;
+    crate::fileio::write_durable(path, &bytes)?;
+    Ok(())
+}
+
+/// Saves a show (checked and repaired first) under `id`; `name` `None` keeps the saved name.
+/// Refuses a show or a file of a newer schema. Also remembers it as the show opened last.
+pub fn save(dir: &Path, id: &str, name: Option<&str>, show: &Value, now_ms: i64) -> Result<ShowMeta, LiveError> {
+    let path = show_path(dir, id)?;
+    let show = match check_show(show) {
+        ShowCheck::Ok { show, .. } => show,
+        ShowCheck::NotAShow => return Err(err("not a show")),
+        ShowCheck::NewerSchema => return Err(err("written by a newer version of Socinus Studio; not saved")),
+    };
+    let previous = existing_writable(&path)?;
+    let name = match name {
+        Some(n) => clean_name(n),
+        None => previous.map(|p| clean_name(&p.name)).unwrap_or_default(),
+    };
+    let file = ShowFile { name, updated_at: now_ms, show };
+    write(dir, &path, &file)?;
+    set_last(dir, id);
+    Ok(meta_of(id, &file))
+}
+
+/// Renames a saved show (not one of a newer app).
+pub fn rename(dir: &Path, id: &str, name: &str, now_ms: i64) -> Result<ShowMeta, LiveError> {
+    let path = show_path(dir, id)?;
+    let mut file = existing_writable(&path)?.ok_or_else(|| err("no such show"))?;
+    file.name = clean_name(name);
+    file.updated_at = now_ms;
+    write(dir, &path, &file)?;
+    Ok(meta_of(id, &file))
+}
+
+/// Deletes a saved show (also one of a newer app: deleting is the user's explicit choice).
+pub fn delete(dir: &Path, id: &str) -> Result<(), LiveError> {
+    let path = show_path(dir, id)?;
+    match fs::remove_file(&path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+    if fs::read_to_string(dir.join(LAST_FILE)).is_ok_and(|s| s.trim() == id) {
+        let _ = fs::remove_file(dir.join(LAST_FILE));
+    }
+    Ok(())
+}
+
+fn mentions(v: &Value, needle: &str) -> bool {
+    match v {
+        Value::String(s) => s == needle,
+        Value::Array(a) => a.iter().any(|x| mentions(x, needle)),
+        Value::Object(o) => o.values().any(|x| mentions(x, needle)),
+        _ => false,
+    }
+}
+
+/// Saved shows that use the media item `media_id` anywhere (also shows of newer apps, whose
+/// fields are unknown here: any string equal to the id counts; ids are 64 hex digits).
+pub fn media_users(dir: &Path, media_id: &str) -> Vec<ShowRef> {
+    list(dir)
+        .into_iter()
+        .filter(|m| show_path(dir, &m.id).ok().and_then(|p| read_file(&p).ok()).is_some_and(|f| mentions(&f.show, media_id)))
+        .map(|m| ShowRef { id: m.id, name: m.name })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Numbers as f64, so `1` and `1.0` compare equal (TS writes both as numbers).
+    fn norm(v: &Value) -> Value {
+        match v {
+            Value::Number(n) => json!(n.as_f64().unwrap()),
+            Value::Array(a) => Value::Array(a.iter().map(norm).collect()),
+            Value::Object(o) => Value::Object(o.iter().map(|(k, v)| (k.clone(), norm(v))).collect()),
+            other => other.clone(),
+        }
+    }
+
+    /// Equal JSON, numbers within a relative 1e-12 (float parsing may differ in the last bit).
+    fn same(a: &Value, b: &Value) -> bool {
+        match (a, b) {
+            (Value::Number(x), Value::Number(y)) => {
+                let (x, y) = (x.as_f64().unwrap(), y.as_f64().unwrap());
+                (x - y).abs() <= 1e-12 * x.abs().max(1.0)
+            }
+            (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(x, y)| same(x, y)),
+            (Value::Object(x), Value::Object(y)) => x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| same(v, w))),
+            _ => a == b,
+        }
+    }
+
+    fn ok(raw: Value) -> (Value, Vec<String>) {
+        match check_show(&raw) {
+            ShowCheck::Ok { show, repairs } => (show, repairs),
+            other => panic!("expected a show, got {other:?}"),
+        }
+    }
+
+    fn default_show() -> Value {
+        let full = |fit: &str| json!({ "x": 0, "y": 0, "w": 1, "h": 1, "rotation": 0, "crop": { "l": 0, "t": 0, "r": 0, "b": 0 }, "fit": fit, "hidden": false });
+        json!({
+            "schema": 1,
+            "formats": [
+                { "id": "landscape", "name": "", "base": { "w": 1280, "h": 720 }, "output": { "w": 1280, "h": 720 }, "fps": 30, "videoKbps": 4500, "active": true },
+                { "id": "portrait", "name": "", "base": { "w": 720, "h": 1280 }, "output": { "w": 720, "h": 1280 }, "fps": 30, "videoKbps": 4500, "active": false },
+            ],
+            "sources": [
+                { "id": "camera-1", "kind": "camera", "name": "", "deviceId": "", "mirror": true },
+                { "id": "verse-1", "kind": "verse", "name": "", "layout": "lowerThird" },
+            ],
+            "scenes": [{ "id": "scene-1", "name": "", "items": [
+                { "id": "item-camera", "sourceId": "camera-1", "name": "", "visible": true, "locked": false, "opacity": 1, "layouts": { "landscape": full("fill") } },
+                { "id": "item-verse", "sourceId": "verse-1", "name": "", "visible": true, "locked": false, "opacity": 1, "layouts": { "landscape": full("stretch") } },
+            ] }],
+            "programSceneId": "scene-1",
+        })
+    }
+
+    /// The cases `src/live/scene/model.test.ts` and `showParity.test.ts` check: both sides agree.
+    #[test]
+    fn agrees_with_the_typescript_check_on_the_shared_cases() {
+        let cases: Value = serde_json::from_str(include_str!("../../../src/live/scene/check-show.cases.json")).unwrap();
+        let cases = cases.as_array().unwrap();
+        assert!(cases.len() >= 8, "the case file lost its cases");
+        for case in cases {
+            let name = case["name"].as_str().unwrap();
+            let got = check_show(&case["input"]);
+            match case["expect"].as_str() {
+                Some("notAShow") => assert_eq!(got, ShowCheck::NotAShow, "{name}"),
+                Some("newerSchema") => assert_eq!(got, ShowCheck::NewerSchema, "{name}"),
+                _ => {
+                    let ShowCheck::Ok { show, mut repairs } = got else { panic!("{name}: expected a show, got {got:?}") };
+                    assert!(same(&show, &case["expect"]["show"]), "{name}:\n{show}\n!=\n{}", case["expect"]["show"]);
+                    let mut want: Vec<String> = case["expect"]["repairs"].as_array().unwrap().iter().map(|r| r.as_str().unwrap().to_string()).collect();
+                    repairs.sort();
+                    want.sort();
+                    assert_eq!(repairs, want, "{name}");
+                }
+            }
+        }
+    }
+
+    /// The limits here are the limits of `model.ts` (a change there must reach this file).
+    #[test]
+    fn limits_match_the_typescript_model() {
+        let ts = include_str!("../../../src/live/scene/model.ts");
+        let constant = |name: &str| -> u64 {
+            let line = ts.lines().find(|l| l.starts_with(&format!("export const {name} = "))).unwrap_or_else(|| panic!("{name} missing in model.ts"));
+            line.split('=').nth(1).unwrap().trim().trim_end_matches(';').replace('_', "").parse().unwrap()
+        };
+        assert_eq!(constant("SHOW_SCHEMA"), SHOW_SCHEMA as u64);
+        for (name, v) in [("MAX_FORMATS", MAX_FORMATS), ("MAX_ACTIVE_FORMATS", MAX_ACTIVE_FORMATS), ("MAX_SOURCES", MAX_SOURCES), ("MAX_SCENES", MAX_SCENES), ("MAX_ITEMS", MAX_ITEMS), ("MAX_NAME", MAX_NAME), ("MAX_TEXT", MAX_TEXT), ("MAX_MEDIA_IDS", MAX_MEDIA_IDS)] {
+            assert_eq!(constant(name), v as u64, "{name}");
+        }
+        assert_eq!(constant("MIN_SIDE"), MIN_SIDE as u64);
+        assert_eq!(constant("MAX_SIDE"), MAX_SIDE as u64);
+        assert!(ts.contains("const MAX_EXTENT = 10;") && ts.contains("const MIN_FRACTION = 1e-4;"));
+        assert!(include_str!("../../../src/live/scene/transform.ts").contains("export const MIN_VISIBLE = 0.02;"));
+    }
+
+    #[test]
+    fn the_default_show_passes_unchanged() {
+        let (show, repairs) = ok(default_show());
+        assert_eq!(norm(&show), norm(&default_show()));
+        assert!(repairs.is_empty(), "{repairs:?}");
+    }
+
+    #[test]
+    fn refuses_what_is_not_a_show_and_newer_schemas() {
+        for raw in [json!(null), json!([]), json!({ "schema": "1" }), json!({ "schema": 0 }), json!({ "schema": 1.5 }), json!({})] {
+            assert_eq!(check_show(&raw), ShowCheck::NotAShow, "{raw}");
+        }
+        assert_eq!(check_show(&json!({ "schema": SHOW_SCHEMA + 1 })), ShowCheck::NewerSchema);
+        // 1.0 is the integer 1.
+        assert!(matches!(check_show(&json!({ "schema": 1.0 })), ShowCheck::Ok { .. }));
+    }
+
+    #[test]
+    fn repairs_an_empty_show_into_a_usable_one() {
+        let (show, repairs) = ok(json!({ "schema": 1 }));
+        assert_eq!(show["formats"].as_array().unwrap().len(), 1);
+        assert_eq!(show["formats"][0]["active"], json!(true));
+        assert_eq!(show["scenes"].as_array().unwrap().len(), 1);
+        assert_eq!(show["programSceneId"], show["scenes"][0]["id"]);
+        assert!(!repairs.is_empty());
+    }
+
+    #[test]
+    fn drops_broken_entries_dangling_references_and_layouts_of_unknown_formats() {
+        let (show, _) = ok(json!({
+            "schema": 1,
+            "formats": [
+                { "id": "landscape", "base": { "w": 1921, "h": 1080 }, "output": { "w": 1000, "h": 700 }, "fps": 90, "videoKbps": 10, "active": true },
+                { "id": "landscape", "base": { "w": 1280, "h": 720 }, "active": true },
+                { "id": "BAD ID", "base": { "w": 1280, "h": 720 } },
+            ],
+            "sources": [
+                { "id": "cam", "kind": "camera", "deviceId": "abc", "mirror": "yes" },
+                { "id": "cam", "kind": "image" },
+                { "id": "x", "kind": "hologram" },
+                { "id": "txt", "kind": "text", "text": "Hallo", "colour": "#ABCDEF", "font": "comic" },
+            ],
+            "scenes": [{ "id": "s1", "name": "Main", "items": [
+                { "id": "i1", "sourceId": "cam", "opacity": 3, "layouts": { "landscape": { "x": 0, "y": 0, "w": 1, "h": 1, "rotation": -90, "fit": "zoom", "crop": { "l": 0.7, "r": 0.7 } }, "portrait": { "x": 0, "y": 0, "w": 1, "h": 1 } } },
+                { "id": "i2", "sourceId": "gone", "layouts": {} },
+                { "id": "i3", "sourceId": "txt", "layouts": { "landscape": { "x": 0, "y": 0, "w": 0 } } },
+            ] }],
+            "programSceneId": "nope",
+        }));
+        let f = show["formats"].as_array().unwrap();
+        assert_eq!(f.len(), 1);
+        assert_eq!(norm(&f[0]), norm(&json!({ "id": "landscape", "name": "", "base": { "w": 1922, "h": 1080 }, "output": { "w": 1246, "h": 700 }, "fps": 60, "videoKbps": 300, "active": true })));
+        assert_eq!(
+            norm(&show["sources"]),
+            norm(&json!([
+                { "id": "cam", "kind": "camera", "name": "", "deviceId": "abc", "mirror": true },
+                { "id": "txt", "kind": "text", "name": "", "text": "Hallo", "font": "text", "colour": "#abcdef", "background": null, "align": "start" },
+            ]))
+        );
+        let items = show["scenes"][0]["items"].as_array().unwrap();
+        assert_eq!(items.iter().map(|i| i["id"].as_str().unwrap()).collect::<Vec<_>>(), ["i1", "i3"]);
+        assert_eq!(items[0]["opacity"], json!(1.0));
+        let l = &items[0]["layouts"]["landscape"];
+        assert_eq!(items[0]["layouts"].as_object().unwrap().len(), 1);
+        assert_eq!((l["rotation"].as_f64(), l["fit"].as_str()), (Some(270.0), Some("fit")));
+        assert!((l["crop"]["l"].as_f64().unwrap() - 0.49).abs() < 1e-12 && (l["crop"]["r"].as_f64().unwrap() - 0.49).abs() < 1e-12);
+        assert_eq!(items[1]["layouts"], json!({}));
+        assert_eq!(show["programSceneId"], json!("s1"));
+    }
+
+    #[test]
+    fn keeps_at_most_two_formats_on_air_and_turns_one_on_when_none_is() {
+        let fmt = |id: &str, active: bool| json!({ "id": id, "base": { "w": 1080, "h": 1080 }, "active": active });
+        let (many, _) = ok(json!({ "schema": 1, "formats": [fmt("a", true), fmt("b", true), fmt("c", true)] }));
+        let (none, _) = ok(json!({ "schema": 1, "formats": [fmt("a", false), fmt("b", false)] }));
+        let active = |s: &Value| s["formats"].as_array().unwrap().iter().map(|f| f["active"].as_bool().unwrap()).collect::<Vec<_>>();
+        assert_eq!(active(&many), [true, true, false]);
+        assert_eq!(active(&none), [true, false]);
+    }
+
+    #[test]
+    fn accepts_only_lowercase_ids_of_1_to_64_letters_digits_and_dashes() {
+        assert!(valid_id("scene-1") && valid_id("123e4567-e89b-12d3-a456-426614174000"));
+        for bad in ["Scene", &"a".repeat(65), "../x", "", "a b", "ä"] {
+            assert!(!valid_id(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn enforces_every_limit_and_drops_unknown_fields() {
+        let sources: Vec<Value> = (0..MAX_SOURCES + 5).map(|i| json!({ "id": format!("s{i}"), "kind": "text", "text": "x".repeat(MAX_TEXT + 10), "name": "n".repeat(200), "secret": "dropped" })).collect();
+        let items: Vec<Value> = (0..MAX_ITEMS + 3).map(|i| json!({ "id": format!("i{i}"), "sourceId": "s0", "layouts": {} })).collect();
+        let scenes: Vec<Value> = (0..MAX_SCENES + 2).map(|i| json!({ "id": format!("c{i}"), "items": items })).collect();
+        let formats: Vec<Value> = (0..MAX_FORMATS + 2).map(|i| json!({ "id": format!("f{i}"), "base": { "w": 99_999, "h": 1 }, "output": { "w": 3, "h": 3 } })).collect();
+        let slideshow = json!({ "id": "show", "kind": "slideshow", "mediaIds": (0..MAX_MEDIA_IDS + 9).map(|i| format!("m{i}")).chain(["BAD".to_string()]).collect::<Vec<_>>() });
+        let all_sources: Vec<Value> = std::iter::once(slideshow).chain(sources).collect();
+        let (show, repairs) = ok(json!({ "schema": 1, "formats": formats, "sources": all_sources, "scenes": scenes, "extra": { "path": "/Users/x" } }));
+        assert_eq!(show["formats"].as_array().unwrap().len(), MAX_FORMATS);
+        assert_eq!(show["formats"][0]["base"], json!({ "w": 3840, "h": 160 }));
+        assert_eq!(show["sources"].as_array().unwrap().len(), MAX_SOURCES);
+        assert_eq!(show["sources"][0]["mediaIds"].as_array().unwrap().len(), MAX_MEDIA_IDS);
+        assert_eq!(show["sources"][1]["text"].as_str().unwrap().chars().count(), MAX_TEXT);
+        assert_eq!(show["sources"][1]["name"].as_str().unwrap().chars().count(), MAX_NAME);
+        assert!(show["sources"][1].get("secret").is_none() && show.get("extra").is_none());
+        assert_eq!(show["scenes"].as_array().unwrap().len(), MAX_SCENES);
+        assert_eq!(show["scenes"][0]["items"].as_array().unwrap().len(), MAX_ITEMS);
+        assert!(repairs.iter().any(|r| r == "sources[201]: over the limit of 200"), "{:?}", &repairs[..5]);
+    }
+
+    #[test]
+    fn rounds_like_javascript() {
+        assert_eq!(js_round(2.5), 3.0);
+        assert_eq!(js_round(-2.5), -2.0);
+        assert_eq!(js_round(0.499_999_999_999_999_94), 0.0);
+        assert_eq!(even(1921.0), 1922);
+        assert_eq!(normalise_rotation(-0.0).to_bits(), 0.0f64.to_bits());
+        assert_eq!(normalise_rotation(-90.0), 270.0);
+        assert_eq!(normalise_rotation(720.0), 0.0);
+    }
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("sstudio-live-show-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn save_and_load_round_trip_with_names_and_the_last_show() {
+        let dir = temp_dir("rt");
+        assert!(list(&dir).is_empty() && last_id(&dir).is_none());
+        let meta = save(&dir, "first", Some("  Sunday\u{7} service  "), &default_show(), 1000).unwrap();
+        assert_eq!(meta, ShowMeta { id: "first".into(), name: "Sunday service".into(), updated_at: 1000, scenes: 1, read_only: false });
+        let loaded = load(&dir, "first").unwrap();
+        assert_eq!(norm(loaded.show.as_ref().unwrap()), norm(&default_show()));
+        assert!(loaded.repairs.is_empty());
+        // Autosave (no name) keeps the name; the newest comes first; the last saved reopens.
+        save(&dir, "second", Some("Other"), &default_show(), 3000).unwrap();
+        save(&dir, "first", None, &json!({ "schema": 1 }), 2000).unwrap();
+        assert_eq!(list(&dir).iter().map(|m| (m.id.as_str(), m.name.as_str())).collect::<Vec<_>>(), [("second", "Other"), ("first", "Sunday service")]);
+        assert_eq!(last_id(&dir).as_deref(), Some("first"));
+        rename(&dir, "first", "Renamed", 4000).unwrap();
+        assert_eq!(load(&dir, "first").unwrap().meta.name, "Renamed");
+        delete(&dir, "first").unwrap();
+        // The remembered show is gone: the newest one opens.
+        assert_eq!(last_id(&dir).as_deref(), Some("second"));
+        assert!(load(&dir, "first").is_err());
+        assert!(save(&dir, "../x", None, &default_show(), 1).is_err() && load(&dir, "A").is_err());
+        assert!(save(&dir, "x", None, &json!({ "formats": [] }), 1).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn writes_only_the_checked_show() {
+        let dir = temp_dir("clean");
+        let mut raw = default_show();
+        raw["sources"][1]["text"] = json!("In the beginning …");
+        raw["sources"][0]["path"] = json!("/Users/someone/secret.mov");
+        raw["formats"][0]["base"] = json!({ "w": 1281, "h": 721 });
+        save(&dir, "s", Some("x"), &raw, 1).unwrap();
+        let text = fs::read_to_string(dir.join("s.json")).unwrap();
+        assert!(!text.contains("beginning") && !text.contains("/Users"), "{text}");
+        assert!(text.contains("\"w\":1282"), "{text}");
+        // No temporary file is left behind.
+        assert_eq!(fs::read_dir(&dir).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".tmp")).count(), 0);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_show_of_a_newer_app_is_read_only() {
+        let dir = temp_dir("newer");
+        fs::create_dir_all(&dir).unwrap();
+        let newer = json!({ "name": "Future", "updatedAt": 5, "show": { "schema": SHOW_SCHEMA + 1, "scenes": [{}, {}], "wormholes": true } });
+        fs::write(dir.join("future.json"), serde_json::to_vec(&newer).unwrap()).unwrap();
+        let loaded = load(&dir, "future").unwrap();
+        assert!(loaded.meta.read_only && loaded.show.is_none());
+        assert_eq!((loaded.meta.name.as_str(), loaded.meta.scenes), ("Future", 2));
+        assert!(save(&dir, "future", None, &default_show(), 9).is_err());
+        assert!(rename(&dir, "future", "Past", 9).is_err());
+        assert!(save(&dir, "now", None, &json!({ "schema": SHOW_SCHEMA + 1 }), 9).is_err());
+        // Untouched.
+        assert_eq!(serde_json::from_slice::<Value>(&fs::read(dir.join("future.json")).unwrap()).unwrap(), newer);
+        assert!(list(&dir)[0].read_only);
+        delete(&dir, "future").unwrap();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn damaged_or_oversized_files_do_not_load_but_can_be_replaced() {
+        let dir = temp_dir("broken");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("bad.json"), b"{ not json").unwrap();
+        assert!(load(&dir, "bad").is_err());
+        assert!(list(&dir).is_empty());
+        save(&dir, "bad", None, &default_show(), 1).unwrap();
+        assert!(load(&dir, "bad").is_ok());
+        let big = vec![b' '; MAX_FILE_BYTES as usize + 1];
+        fs::write(dir.join("big.json"), big).unwrap();
+        assert!(load(&dir, "big").unwrap_err().to_string().contains("too large"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn finds_the_shows_that_use_a_media_item() {
+        let dir = temp_dir("users");
+        let media = "a".repeat(64);
+        let mut with = default_show();
+        with["sources"].as_array_mut().unwrap().push(json!({ "id": "img", "kind": "slideshow", "mediaIds": [media] }));
+        save(&dir, "with", Some("Uses it"), &with, 2).unwrap();
+        save(&dir, "without", Some("Does not"), &default_show(), 1).unwrap();
+        assert_eq!(media_users(&dir, &media), vec![ShowRef { id: "with".into(), name: "Uses it".into() }]);
+        assert!(media_users(&dir, &"b".repeat(64)).is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

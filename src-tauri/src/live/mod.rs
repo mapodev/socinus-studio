@@ -4,14 +4,18 @@
 //! - [`amf0`], [`flv`], [`rtmp`]: protocol building blocks (unit-tested byte for byte).
 //! - [`session`]: batches from the window → FLV tags → one thread and queue per destination.
 //! - [`config`]: destinations in `live.json` (without keys); [`keys`]: stream keys in the keychain.
+//! - [`show`]: saved shows (scenes, sources, formats); [`media`]: the media library and its
+//!   `livemedia:` protocol (`docs/livestream/SHOWS.md`).
 //! - [`permission`]: only the Live Studio window may use camera and microphone (W0).
 
 pub mod amf0;
 pub mod config;
 pub mod flv;
 pub mod keys;
+pub mod media;
 pub mod rtmp;
 pub mod session;
+pub mod show;
 
 #[cfg(test)]
 mod ffmpeg_tests;
@@ -43,6 +47,10 @@ pub enum LiveError {
     Closed,
     #[error("[live] keychain: {0}")]
     Keychain(String),
+    #[error("[live] show: {0}")]
+    Show(String),
+    #[error("[live] media: {0}")]
+    Media(String),
 }
 
 impl From<LiveError> for crate::content::ContentError {

@@ -1,0 +1,141 @@
+// @vitest-environment happy-dom
+/** Scene collections and media library of the Live Studio (package C). */
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { LiveMediaImport, LiveMediaItem, LiveSettings } from '../../ipc/api';
+
+const state = vi.hoisted(() => ({
+  items: [] as LiveMediaItem[],
+  deletes: [] as { id: string; force: boolean }[],
+  usedBy: [] as { id: string; name: string }[],
+  confirms: [] as string[],
+  importResult: null as LiveMediaImport | null,
+}));
+
+vi.mock('../../ipc/api', async (original) => ({
+  ...(await original<typeof import('../../ipc/api')>()),
+  liveMediaUrl: (id: string, thumb = false) => `livemedia://localhost/${id}${thumb ? '.thumb' : ''}`,
+  liveApi: {
+    showLoad: async () => ({ id: 'sunday', name: 'Sunday', updatedAt: 1, scenes: 1, readOnly: false, show: { schema: 1 }, repairs: [] }),
+    showSave: async (id: string) => ({ id, name: 'Sunday', updatedAt: 2, scenes: 1, readOnly: false }),
+    showList: async () => [
+      { id: 'sunday', name: 'Sunday', updatedAt: 2, scenes: 1, readOnly: false },
+      { id: 'future', name: 'Future', updatedAt: 1, scenes: 3, readOnly: true },
+    ],
+    mediaList: async () => ({ items: state.items, totalBytes: state.items.reduce((n, i) => n + i.bytes, 0), maxBytes: 20 * 1024 ** 3, maxItems: 2000 }),
+    mediaImport: async () => state.importResult,
+    mediaDelete: async (id: string, force = false) => {
+      state.deletes.push({ id, force });
+      if (state.usedBy.length > 0 && !force) return { deleted: false, usedBy: state.usedBy };
+      state.items = state.items.filter((i) => i.id !== id);
+      return { deleted: true, usedBy: state.usedBy };
+    },
+  },
+}));
+
+vi.mock('../../app/confirm', () => ({
+  confirmPart: (s: string) => s,
+  confirmStep: async (message: string) => {
+    state.confirms.push(message);
+    return true;
+  },
+}));
+
+const { LibraryPanel } = await import('./LibraryPanel');
+const { createLiveStore, LiveStoreContext } = await import('../store');
+const { useSettings } = await import('../../app/store');
+
+const settings: LiveSettings = {
+  config: { destinations: [], video: '720p30' },
+  keys: [],
+  presets: [],
+  platform: { supported: true, reason: null, os: 'macos', version: '15.0' },
+  movedKeys: [],
+};
+
+const item = (id: string, patch: Partial<LiveMediaItem> = {}): LiveMediaItem => ({
+  id: id.repeat(64).slice(0, 64),
+  kind: 'image',
+  format: 'png',
+  name: 'Cross.png',
+  bytes: 3 * 1024 * 1024,
+  width: 1920,
+  height: 1080,
+  durationMs: null,
+  addedAt: 1,
+  thumb: 'jpg',
+  ...patch,
+});
+
+async function settle() {
+  for (let i = 0; i < 20; i++) await act(async () => undefined);
+}
+
+function mount() {
+  const store = createLiveStore(settings);
+  render(
+    <LiveStoreContext value={store}>
+      <LibraryPanel />
+    </LiveStoreContext>,
+  );
+  return store;
+}
+
+beforeEach(() => {
+  useSettings.setState({ uiLang: 'en' });
+  state.items = [item('a'), item('b', { kind: 'video', format: 'mp4', name: 'Intro.mp4', durationMs: 65_000, thumb: null })];
+  state.deletes = [];
+  state.usedBy = [];
+  state.confirms = [];
+  state.importResult = null;
+});
+afterEach(cleanup);
+
+describe('Live Studio library panel', () => {
+  it('opens the last scene collection and lists the media with sizes', async () => {
+    const store = mount();
+    await settle();
+    expect(store.getState().showFile).toEqual({ id: 'sunday', name: 'Sunday' });
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveProperty('value', 'Sunday');
+    expect(screen.getByRole('option', { name: 'Future (newer version, read-only)' })).toHaveProperty('disabled', true);
+    expect(screen.getByText('Picture · PNG · 1920×1080 · 3 MB')).toBeTruthy();
+    expect(screen.getByText('Video · MP4 · 1920×1080 · 1:05 · 3 MB')).toBeTruthy();
+    expect(screen.getByText('2 files · 6 MB of 20 GB')).toBeTruthy();
+    // Thumbnails come by id through the media protocol, never by path.
+    expect(document.querySelector('img')!.getAttribute('src')).toBe(`livemedia://localhost/${item('a').id}.thumb`);
+  });
+
+  it('explains every file the import refused', async () => {
+    mount();
+    await settle();
+    state.importResult = {
+      added: [item('c')],
+      existing: [],
+      failed: [
+        { name: 'huge.png', reason: 'tooLarge', limit: 50 * 1024 * 1024 },
+        { name: 'notes.txt', reason: 'unsupported', limit: null },
+        { name: 'more.png', reason: 'tooMany', limit: 2000 },
+      ],
+    };
+    fireEvent.click(screen.getByRole('button', { name: 'Import media …' }));
+    await settle();
+    expect(screen.getByText('Added: 1. Already in the library: 0.')).toBeTruthy();
+    expect(screen.getByText('huge.png: the file is too large (at most 50 MB).')).toBeTruthy();
+    expect(screen.getByText(/^notes\.txt: this format is not supported/)).toBeTruthy();
+    expect(screen.getByText('more.png: the media library is full (at most 2000 files).')).toBeTruthy();
+  });
+
+  it('asks again before deleting media a saved collection uses', async () => {
+    mount();
+    await settle();
+    state.usedBy = [{ id: 'sunday', name: 'Sunday' }];
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Intro.mp4' }));
+    await settle();
+    expect(state.deletes).toEqual([
+      { id: item('b').id, force: false },
+      { id: item('b').id, force: true },
+    ]);
+    expect(state.confirms[1]).toContain('Sunday');
+    expect(screen.queryByRole('button', { name: 'Delete Intro.mp4' })).toBeNull();
+  });
+});

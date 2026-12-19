@@ -1,0 +1,78 @@
+/* Scene collections and media library of the Live Studio (LibraryPanel.tsx). */
+
+.live-library-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.live-library-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.live-library-item {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 4px;
+  border-radius: 6px;
+  background: var(--c-background);
+}
+
+.live-library-thumb {
+  width: 56px;
+  height: 36px;
+  border-radius: 4px;
+  object-fit: cover;
+  background: var(--c-surface);
+}
+
+.live-library-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--c-text-secondary);
+}
+
+.live-library-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.live-library-name {
+  font-size: 13px;
+  color: var(--c-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-library-meta {
+  font-size: 11px;
+  color: var(--c-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-side button.live-library-delete {
+  display: flex;
+  align-items: center;
+  padding: 5px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--c-text-secondary);
+}
+
+.live-side button.live-library-delete:hover {
+  color: var(--c-danger);
+}

@@ -1,0 +1,2310 @@
+[
+  {
+    "name": "null is not a show",
+    "input": null,
+    "expect": "notAShow"
+  },
+  {
+    "name": "an array is not a show",
+    "input": [
+      1
+    ],
+    "expect": "notAShow"
+  },
+  {
+    "name": "schema as text",
+    "input": {
+      "schema": "1"
+    },
+    "expect": "notAShow"
+  },
+  {
+    "name": "schema zero",
+    "input": {
+      "schema": 0
+    },
+    "expect": "notAShow"
+  },
+  {
+    "name": "fractional schema",
+    "input": {
+      "schema": 1.5
+    },
+    "expect": "notAShow"
+  },
+  {
+    "name": "newer schema",
+    "input": {
+      "schema": 2,
+      "formats": "whatever"
+    },
+    "expect": "newerSchema"
+  },
+  {
+    "name": "empty show",
+    "input": {
+      "schema": 1
+    },
+    "expect": {
+      "show": {
+        "schema": 1,
+        "formats": [
+          {
+            "id": "landscape",
+            "name": "",
+            "base": {
+              "w": 1280,
+              "h": 720
+            },
+            "output": {
+              "w": 1280,
+              "h": 720
+            },
+            "fps": 30,
+            "videoKbps": 4500,
+            "active": true
+          }
+        ],
+        "sources": [],
+        "scenes": [
+          {
+            "id": "scene-1",
+            "name": "",
+            "items": []
+          }
+        ],
+        "programSceneId": "scene-1"
+      },
+      "repairs": [
+        "formats: none, 16:9 added",
+        "scenes: none, an empty scene added",
+        "programSceneId: unknown, first scene used"
+      ]
+    }
+  },
+  {
+    "name": "the default show",
+    "input": {
+      "schema": 1,
+      "formats": [
+        {
+          "id": "landscape",
+          "name": "",
+          "base": {
+            "w": 1280,
+            "h": 720
+          },
+          "output": {
+            "w": 1280,
+            "h": 720
+          },
+          "fps": 30,
+          "videoKbps": 4500,
+          "active": true
+        },
+        {
+          "id": "portrait",
+          "name": "",
+          "base": {
+            "w": 720,
+            "h": 1280
+          },
+          "output": {
+            "w": 720,
+            "h": 1280
+          },
+          "fps": 30,
+          "videoKbps": 4500,
+          "active": false
+        }
+      ],
+      "sources": [
+        {
+          "id": "camera-1",
+          "kind": "camera",
+          "name": "",
+          "deviceId": "",
+          "mirror": true
+        },
+        {
+          "id": "verse-1",
+          "kind": "verse",
+          "name": "",
+          "layout": "lowerThird"
+        }
+      ],
+      "scenes": [
+        {
+          "id": "scene-1",
+          "name": "",
+          "items": [
+            {
+              "id": "item-camera",
+              "sourceId": "camera-1",
+              "name": "",
+              "visible": true,
+              "locked": false,
+              "opacity": 1,
+              "layouts": {
+                "landscape": {
+                  "x": 0,
+                  "y": 0,
+                  "w": 1,
+                  "h": 1,
+                  "rotation": 0,
+                  "crop": {
+                    "l": 0,
+                    "t": 0,
+                    "r": 0,
+                    "b": 0
+                  },
+                  "fit": "fill",
+                  "hidden": false
+                }
+              }
+            },
+            {
+              "id": "item-verse",
+              "sourceId": "verse-1",
+              "name": "",
+              "visible": true,
+              "locked": false,
+              "opacity": 1,
+              "layouts": {
+                "landscape": {
+                  "x": 0,
+                  "y": 0,
+                  "w": 1,
+                  "h": 1,
+                  "rotation": 0,
+                  "crop": {
+                    "l": 0,
+                    "t": 0,
+                    "r": 0,
+                    "b": 0
+                  },
+                  "fit": "stretch",
+                  "hidden": false
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "programSceneId": "scene-1"
+    },
+    "expect": {
+      "show": {
+        "schema": 1,
+        "formats": [
+          {
+            "id": "landscape",
+            "name": "",
+            "base": {
+              "w": 1280,
+              "h": 720
+            },
+            "output": {
+              "w": 1280,
+              "h": 720
+            },
+            "fps": 30,
+            "videoKbps": 4500,
+            "active": true
+          },
+          {
+            "id": "portrait",
+            "name": "",
+            "base": {
+              "w": 720,
+              "h": 1280
+            },
+            "output": {
+              "w": 720,
+              "h": 1280
+            },
+            "fps": 30,
+            "videoKbps": 4500,
+            "active": false
+          }
+        ],
+        "sources": [
+          {
+            "id": "camera-1",
+            "name": "",
+            "kind": "camera",
+            "deviceId": "",
+            "mirror": true
+          },
+          {
+            "id": "verse-1",
+            "name": "",
+            "kind": "verse",
+            "layout": "lowerThird"
+          }
+        ],
+        "scenes": [
+          {
+            "id": "scene-1",
+            "name": "",
+            "items": [
+              {
+                "id": "item-camera",
+                "sourceId": "camera-1",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {
+                  "landscape": {
+                    "x": 0,
+                    "y": 0,
+                    "w": 1,
+                    "h": 1,
+                    "rotation": 0,
+                    "crop": {
+                      "l": 0,
+                      "t": 0,
+                      "r": 0,
+                      "b": 0
+                    },
+                    "fit": "fill",
+                    "hidden": false
+                  }
+                }
+              },
+              {
+                "id": "item-verse",
+                "sourceId": "verse-1",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {
+                  "landscape": {
+                    "x": 0,
+                    "y": 0,
+                    "w": 1,
+                    "h": 1,
+                    "rotation": 0,
+                    "crop": {
+                      "l": 0,
+                      "t": 0,
+                      "r": 0,
+                      "b": 0
+                    },
+                    "fit": "stretch",
+                    "hidden": false
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "programSceneId": "scene-1"
+      },
+      "repairs": []
+    }
+  },
+  {
+    "name": "lists that are not lists",
+    "input": {
+      "schema": 1,
+      "formats": {},
+      "sources": null,
+      "scenes": "x",
+      "programSceneId": 7
+    },
+    "expect": {
+      "show": {
+        "schema": 1,
+        "formats": [
+          {
+            "id": "landscape",
+            "name": "",
+            "base": {
+              "w": 1280,
+              "h": 720
+            },
+            "output": {
+              "w": 1280,
+              "h": 720
+            },
+            "fps": 30,
+            "videoKbps": 4500,
+            "active": true
+          }
+        ],
+        "sources": [],
+        "scenes": [
+          {
+            "id": "scene-1",
+            "name": "",
+            "items": []
+          }
+        ],
+        "programSceneId": "scene-1"
+      },
+      "repairs": [
+        "formats: not a list",
+        "formats: none, 16:9 added",
+        "sources: not a list",
+        "scenes: not a list",
+        "scenes: none, an empty scene added",
+        "programSceneId: unknown, first scene used"
+      ]
+    }
+  },
+  {
+    "name": "broken entries and dangling references",
+    "input": {
+      "schema": 1,
+      "formats": [
+        {
+          "id": "landscape",
+          "base": {
+            "w": 1921,
+            "h": 1080
+          },
+          "output": {
+            "w": 1000,
+            "h": 700
+          },
+          "fps": 90,
+          "videoKbps": 10,
+          "active": true
+        },
+        {
+          "id": "landscape",
+          "base": {
+            "w": 1280,
+            "h": 720
+          },
+          "active": true
+        },
+        {
+          "id": "BAD ID",
+          "base": {
+            "w": 1280,
+            "h": 720
+          }
+        }
+      ],
+      "sources": [
+        {
+          "id": "cam",
+          "kind": "camera",
+          "deviceId": "abc",
+          "mirror": "yes"
+        },
+        {
+          "id": "cam",
+          "kind": "image"
+        },
+        {
+          "id": "x",
+          "kind": "hologram"
+        },
+        {
+          "id": "txt",
+          "kind": "text",
+          "text": "Hallo",
+          "colour": "#ABCDEF",
+          "font": "comic"
+        }
+      ],
+      "scenes": [
+        {
+          "id": "s1",
+          "name": "Main",
+          "items": [
+            {
+              "id": "i1",
+              "sourceId": "cam",
+              "opacity": 3,
+              "layouts": {
+                "landscape": {
+                  "x": 0,
+                  "y": 0,
+                  "w": 1,
+                  "h": 1,
+                  "rotation": -90,
+                  "fit": "zoom",
+                  "crop": {
+                    "l": 0.7,
+                    "r": 0.7
+                  }
+                },
+                "portrait": {
+                  "x": 0,
+                  "y": 0,
+                  "w": 1,
+                  "h": 1
+                }
+              }
+            },
+            {
+              "id": "i2",
+              "sourceId": "gone",
+              "layouts": {}
+            },
+            {
+              "id": "i3",
+              "sourceId": "txt",
+              "layouts": {
+                "landscape": {
+                  "x": 0,
+                  "y": 0,
+                  "w": 0
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "programSceneId": "nope"
+    },
+    "expect": {
+      "show": {
+        "schema": 1,
+        "formats": [
+          {
+            "id": "landscape",
+            "name": "",
+            "base": {
+              "w": 1922,
+              "h": 1080
+            },
+            "output": {
+              "w": 1246,
+              "h": 700
+            },
+            "fps": 60,
+            "videoKbps": 300,
+            "active": true
+          }
+        ],
+        "sources": [
+          {
+            "id": "cam",
+            "name": "",
+            "kind": "camera",
+            "deviceId": "abc",
+            "mirror": true
+          },
+          {
+            "id": "txt",
+            "name": "",
+            "kind": "text",
+            "text": "Hallo",
+            "font": "text",
+            "colour": "#abcdef",
+            "background": null,
+            "align": "start"
+          }
+        ],
+        "scenes": [
+          {
+            "id": "s1",
+            "name": "Main",
+            "items": [
+              {
+                "id": "i1",
+                "sourceId": "cam",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {
+                  "landscape": {
+                    "x": 0,
+                    "y": 0,
+                    "w": 1,
+                    "h": 1,
+                    "rotation": 270,
+                    "crop": {
+                      "l": 0.49,
+                      "t": 0,
+                      "r": 0.49,
+                      "b": 0
+                    },
+                    "fit": "fit",
+                    "hidden": false
+                  }
+                }
+              },
+              {
+                "id": "i3",
+                "sourceId": "txt",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              }
+            ]
+          }
+        ],
+        "programSceneId": "s1"
+      },
+      "repairs": [
+        "formats[1]: duplicate id dropped",
+        "formats[2]: dropped",
+        "sources[1]: duplicate id dropped",
+        "sources[2]: dropped",
+        "scenes[0].items[0].layouts.portrait: dropped",
+        "scenes[0].items[1]: dropped",
+        "scenes[0].items[2].layouts.landscape: dropped",
+        "programSceneId: unknown, first scene used"
+      ]
+    }
+  },
+  {
+    "name": "active formats over the limit",
+    "input": {
+      "schema": 1,
+      "formats": [
+        {
+          "id": "a",
+          "base": {
+            "w": 1080,
+            "h": 1080
+          },
+          "active": true
+        },
+        {
+          "id": "b",
+          "base": {
+            "w": 1080,
+            "h": 1080
+          },
+          "active": true
+        },
+        {
+          "id": "c",
+          "base": {
+            "w": 1080,
+            "h": 1080
+          },
+          "active": true
+        }
+      ]
+    },
+    "expect": {
+      "show": {
+        "schema": 1,
+        "formats": [
+          {
+            "id": "a",
+            "name": "",
+            "base": {
+              "w": 1080,
+              "h": 1080
+            },
+            "output": {
+              "w": 1080,
+              "h": 1080
+            },
+            "fps": 30,
+            "videoKbps": 4500,
+            "active": true
+          },
+          {
+            "id": "b",
+            "name": "",
+            "base": {
+              "w": 1080,
+              "h": 1080
+            },
+            "output": {
+              "w": 1080,
+              "h": 1080
+            },
+            "fps": 30,
+            "videoKbps": 4500,
+            "active": true
+          },
+          {
+            "id": "c",
+            "name": "",
+            "base": {
+              "w": 1080,
+              "h": 1080
+            },
+            "output": {
+              "w": 1080,
+              "h": 1080
+            },
+            "fps": 30,
+            "videoKbps": 4500,
+            "active": false
+          }
+        ],
+        "sources": [],
+        "scenes": [
+          {
+            "id": "scene-1",
+            "name": "",
+            "items": []
+          }
+        ],
+        "programSceneId": "scene-1"
+      },
+      "repairs": [
+        "formats.c: over 2 active, turned off",
+        "scenes: none, an empty scene added",
+        "programSceneId: unknown, first scene used"
+      ]
+    }
+  },
+  {
+    "name": "no active format",
+    "input": {
+      "schema": 1,
+      "formats": [
+        {
+          "id": "a",
+          "base": {
+            "w": 1080,
+            "h": 1080
+          },
+          "active": false
+        },
+        {
+          "id": "b",
+          "base": {
+            "w": 1080,
+            "h": 1080
+          }
+        }
+      ]
+    },
+    "expect": {
+      "show": {
+        "schema": 1,
+        "formats": [
+          {
+            "id": "a",
+            "name": "",
+            "base": {
+              "w": 1080,
+              "h": 1080
+            },
+            "output": {
+              "w": 1080,
+              "h": 1080
+            },
+            "fps": 30,
+            "videoKbps": 4500,
+            "active": true
+          },
+          {
+            "id": "b",
+            "name": "",
+            "base": {
+              "w": 1080,
+              "h": 1080
+            },
+            "output": {
+              "w": 1080,
+              "h": 1080
+            },
+            "fps": 30,
+            "videoKbps": 4500,
+            "active": false
+          }
+        ],
+        "sources": [],
+        "scenes": [
+          {
+            "id": "scene-1",
+            "name": "",
+            "items": []
+          }
+        ],
+        "programSceneId": "scene-1"
+      },
+      "repairs": [
+        "formats.a: none active, turned on",
+        "scenes: none, an empty scene added",
+        "programSceneId: unknown, first scene used"
+      ]
+    }
+  },
+  {
+    "name": "sizes made even, clamped and kept in aspect",
+    "input": {
+      "schema": 1,
+      "formats": [
+        {
+          "id": "tiny",
+          "base": {
+            "w": 3,
+            "h": 5
+          },
+          "output": {
+            "w": 1,
+            "h": 1
+          },
+          "fps": 0.4,
+          "videoKbps": 99999,
+          "active": true
+        },
+        {
+          "id": "huge",
+          "base": {
+            "w": 99999,
+            "h": 4321.7
+          },
+          "output": {
+            "w": 7680,
+            "h": 4320
+          },
+          "fps": 29.97,
+          "videoKbps": 6000.5,
+          "active": true
+        },
+        {
+          "id": "portrait-custom",
+          "base": {
+            "w": 1081,
+            "h": 1921
+          },
+          "output": {
+            "w": 721,
+            "h": 2000
+          },
+          "fps": "30",
+          "videoKbps": null
+        },
+        {
+          "id": "zero",
+          "base": {
+            "w": 0,
+            "h": 720
+          }
+        },
+        {
+          "id": "no-base",
+          "output": {
+            "w": 1280,
+            "h": 720
+          }
+        },
+        {
+          "id": "text-size",
+          "base": {
+            "w": "1280",
+            "h": 720
+          }
+        },
+        {
+          "id": "a-very-long-format-id-that-is-too-long",
+          "base": {
+            "w": 1280,
+            "h": 720
+          }
+        }
+      ]
+    },
+    "expect": {
+      "show": {
+        "schema": 1,
+        "formats": [
+          {
+            "id": "tiny",
+            "name": "",
+            "base": {
+              "w": 160,
+              "h": 160
+            },
+            "output": {
+              "w": 160,
+              "h": 160
+            },
+            "fps": 1,
+            "videoKbps": 51000,
+            "active": true
+          },
+          {
+            "id": "huge",
+            "name": "",
+            "base": {
+              "w": 3840,
+              "h": 3840
+            },
+            "output": {
+              "w": 3840,
+              "h": 3840
+            },
+            "fps": 30,
+            "videoKbps": 6001,
+            "active": true
+          },
+          {
+            "id": "portrait-custom",
+            "name": "",
+            "base": {
+              "w": 1082,
+              "h": 1922
+            },
+            "output": {
+              "w": 722,
+              "h": 1282
+            },
+            "fps": 30,
+            "videoKbps": 4500,
+            "active": false
+          }
+        ],
+        "sources": [],
+        "scenes": [
+          {
+            "id": "scene-1",
+            "name": "",
+            "items": []
+          }
+        ],
+        "programSceneId": "scene-1"
+      },
+      "repairs": [
+        "formats[3]: dropped",
+        "formats[4]: dropped",
+        "formats[5]: dropped",
+        "formats[6]: dropped",
+        "scenes: none, an empty scene added",
+        "programSceneId: unknown, first scene used"
+      ]
+    }
+  },
+  {
+    "name": "every source kind with odd values",
+    "input": {
+      "schema": 1,
+      "sources": [
+        {
+          "id": "cam",
+          "kind": "camera",
+          "name": "Kamera ü",
+          "deviceId": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "mirror": false
+        },
+        {
+          "id": "scr",
+          "kind": "screen",
+          "cursor": "no"
+        },
+        {
+          "id": "img",
+          "kind": "image",
+          "mediaId": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        {
+          "id": "img-bad",
+          "kind": "image",
+          "mediaId": "../../etc/passwd"
+        },
+        {
+          "id": "slides",
+          "kind": "slideshow",
+          "mediaIds": [
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            "BAD",
+            7,
+            "ok-1"
+          ],
+          "intervalS": 0.25,
+          "loop": false
+        },
+        {
+          "id": "slides-2",
+          "kind": "slideshow",
+          "mediaIds": "nope",
+          "intervalS": 99999
+        },
+        {
+          "id": "vid",
+          "kind": "video",
+          "mediaId": null,
+          "loop": "yes"
+        },
+        {
+          "id": "col",
+          "kind": "colour",
+          "colour": "#FFAA00",
+          "colour2": "#00ff0080",
+          "angle": -450
+        },
+        {
+          "id": "col-2",
+          "kind": "colour",
+          "colour": "red",
+          "colour2": "blue",
+          "angle": "90"
+        },
+        {
+          "id": "col-3",
+          "kind": "colour"
+        },
+        {
+          "id": "txt",
+          "kind": "text",
+          "text": "Zeile 1\nZeile 2",
+          "font": "display",
+          "colour": "#fff",
+          "background": "#000000CC",
+          "align": "centre"
+        },
+        {
+          "id": "txt-2",
+          "kind": "text",
+          "text": 42,
+          "font": "mono",
+          "background": null,
+          "align": "middle"
+        },
+        {
+          "id": "verse",
+          "kind": "verse",
+          "layout": "fullScreen",
+          "text": "In the beginning"
+        },
+        {
+          "id": "verse-2",
+          "kind": "verse",
+          "layout": "sideways"
+        },
+        {
+          "id": "deck",
+          "kind": "slide",
+          "deckId": "deck-1",
+          "follow": false
+        },
+        {
+          "id": "deck-2",
+          "kind": "slide",
+          "deckId": "Deck One"
+        },
+        {
+          "id": "quiz",
+          "kind": "quiz",
+          "name": "Quiz",
+          "extra": true
+        },
+        {
+          "id": "Upper",
+          "kind": "quiz"
+        },
+        {
+          "kind": "quiz"
+        },
+        "not an object"
+      ]
+    },
+    "expect": {
+      "show": {
+        "schema": 1,
+        "formats": [
+          {
+            "id": "landscape",
+            "name": "",
+            "base": {
+              "w": 1280,
+              "h": 720
+            },
+            "output": {
+              "w": 1280,
+              "h": 720
+            },
+            "fps": 30,
+            "videoKbps": 4500,
+            "active": true
+          }
+        ],
+        "sources": [
+          {
+            "id": "cam",
+            "name": "Kamera ü",
+            "kind": "camera",
+            "deviceId": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "mirror": false
+          },
+          {
+            "id": "scr",
+            "name": "",
+            "kind": "screen",
+            "cursor": true
+          },
+          {
+            "id": "img",
+            "name": "",
+            "kind": "image",
+            "mediaId": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          },
+          {
+            "id": "img-bad",
+            "name": "",
+            "kind": "image",
+            "mediaId": null
+          },
+          {
+            "id": "slides",
+            "name": "",
+            "kind": "slideshow",
+            "mediaIds": [
+              "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+              "ok-1"
+            ],
+            "intervalS": 1,
+            "loop": false
+          },
+          {
+            "id": "slides-2",
+            "name": "",
+            "kind": "slideshow",
+            "mediaIds": [],
+            "intervalS": 3600,
+            "loop": true
+          },
+          {
+            "id": "vid",
+            "name": "",
+            "kind": "video",
+            "mediaId": null,
+            "loop": true
+          },
+          {
+            "id": "col",
+            "name": "",
+            "kind": "colour",
+            "colour": "#ffaa00",
+            "colour2": "#00ff0080",
+            "angle": 0
+          },
+          {
+            "id": "col-2",
+            "name": "",
+            "kind": "colour",
+            "colour": "#000000",
+            "colour2": "#000000",
+            "angle": 0
+          },
+          {
+            "id": "col-3",
+            "name": "",
+            "kind": "colour",
+            "colour": "#000000",
+            "colour2": null,
+            "angle": 0
+          },
+          {
+            "id": "txt",
+            "name": "",
+            "kind": "text",
+            "text": "Zeile 1\nZeile 2",
+            "font": "display",
+            "colour": "#ffffff",
+            "background": "#000000cc",
+            "align": "centre"
+          },
+          {
+            "id": "txt-2",
+            "name": "",
+            "kind": "text",
+            "text": "",
+            "font": "mono",
+            "colour": "#ffffff",
+            "background": null,
+            "align": "start"
+          },
+          {
+            "id": "verse",
+            "name": "",
+            "kind": "verse",
+            "layout": "fullScreen"
+          },
+          {
+            "id": "verse-2",
+            "name": "",
+            "kind": "verse",
+            "layout": "lowerThird"
+          },
+          {
+            "id": "deck",
+            "name": "",
+            "kind": "slide",
+            "deckId": "deck-1",
+            "follow": false
+          },
+          {
+            "id": "deck-2",
+            "name": "",
+            "kind": "slide",
+            "deckId": null,
+            "follow": true
+          },
+          {
+            "id": "quiz",
+            "name": "Quiz",
+            "kind": "quiz"
+          }
+        ],
+        "scenes": [
+          {
+            "id": "scene-1",
+            "name": "",
+            "items": []
+          }
+        ],
+        "programSceneId": "scene-1"
+      },
+      "repairs": [
+        "formats: none, 16:9 added",
+        "sources[17]: dropped",
+        "sources[18]: dropped",
+        "sources[19]: dropped",
+        "scenes: none, an empty scene added",
+        "programSceneId: unknown, first scene used"
+      ]
+    }
+  },
+  {
+    "name": "layouts: rotation, crop, extents and fit",
+    "input": {
+      "schema": 1,
+      "formats": [
+        {
+          "id": "landscape",
+          "base": {
+            "w": 1920,
+            "h": 1080
+          },
+          "active": true
+        },
+        {
+          "id": "portrait",
+          "base": {
+            "w": 1080,
+            "h": 1920
+          }
+        }
+      ],
+      "sources": [
+        {
+          "id": "cam",
+          "kind": "camera"
+        }
+      ],
+      "scenes": [
+        {
+          "id": "main",
+          "items": [
+            {
+              "id": "a",
+              "sourceId": "cam",
+              "name": "Links",
+              "visible": false,
+              "locked": true,
+              "opacity": 0.35,
+              "layouts": {
+                "landscape": {
+                  "x": -12,
+                  "y": 11,
+                  "w": 0.00001,
+                  "h": 20,
+                  "rotation": 725.5,
+                  "crop": {
+                    "l": -1,
+                    "t": 0.6,
+                    "r": 2,
+                    "b": 0.6
+                  },
+                  "fit": "stretch",
+                  "hidden": true
+                },
+                "portrait": {
+                  "x": "0",
+                  "y": null,
+                  "w": 0.5,
+                  "h": 0.5,
+                  "rotation": 0,
+                  "crop": "none",
+                  "fit": "fill"
+                }
+              }
+            },
+            {
+              "id": "b",
+              "sourceId": "cam",
+              "opacity": -1,
+              "layouts": {
+                "landscape": {
+                  "w": 1,
+                  "h": "1"
+                },
+                "portrait": [],
+                "square": {
+                  "w": 1,
+                  "h": 1
+                }
+              }
+            },
+            {
+              "id": "c",
+              "sourceId": "cam",
+              "visible": "yes",
+              "layouts": []
+            },
+            {
+              "id": "a",
+              "sourceId": "cam"
+            }
+          ]
+        }
+      ],
+      "programSceneId": "main"
+    },
+    "expect": {
+      "show": {
+        "schema": 1,
+        "formats": [
+          {
+            "id": "landscape",
+            "name": "",
+            "base": {
+              "w": 1920,
+              "h": 1080
+            },
+            "output": {
+              "w": 1920,
+              "h": 1080
+            },
+            "fps": 30,
+            "videoKbps": 4500,
+            "active": true
+          },
+          {
+            "id": "portrait",
+            "name": "",
+            "base": {
+              "w": 1080,
+              "h": 1920
+            },
+            "output": {
+              "w": 1080,
+              "h": 1920
+            },
+            "fps": 30,
+            "videoKbps": 4500,
+            "active": false
+          }
+        ],
+        "sources": [
+          {
+            "id": "cam",
+            "name": "",
+            "kind": "camera",
+            "deviceId": "",
+            "mirror": true
+          }
+        ],
+        "scenes": [
+          {
+            "id": "main",
+            "name": "",
+            "items": [
+              {
+                "id": "a",
+                "sourceId": "cam",
+                "name": "Links",
+                "visible": false,
+                "locked": true,
+                "opacity": 0.35,
+                "layouts": {
+                  "landscape": {
+                    "x": -10,
+                    "y": 10,
+                    "w": 0.0001,
+                    "h": 10,
+                    "rotation": 5.5,
+                    "crop": {
+                      "l": 0,
+                      "t": 0.49,
+                      "r": 0.98,
+                      "b": 0.49
+                    },
+                    "fit": "stretch",
+                    "hidden": true
+                  },
+                  "portrait": {
+                    "x": 0,
+                    "y": 0,
+                    "w": 0.5,
+                    "h": 0.5,
+                    "rotation": 0,
+                    "crop": {
+                      "l": 0,
+                      "t": 0,
+                      "r": 0,
+                      "b": 0
+                    },
+                    "fit": "fill",
+                    "hidden": false
+                  }
+                }
+              },
+              {
+                "id": "b",
+                "sourceId": "cam",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 0,
+                "layouts": {}
+              },
+              {
+                "id": "c",
+                "sourceId": "cam",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              }
+            ]
+          }
+        ],
+        "programSceneId": "main"
+      },
+      "repairs": [
+        "scenes[0].items[1].layouts.landscape: dropped",
+        "scenes[0].items[1].layouts.portrait: dropped",
+        "scenes[0].items[1].layouts.square: dropped",
+        "scenes[0].items[3]: duplicate id dropped"
+      ]
+    }
+  },
+  {
+    "name": "duplicate scenes, items over the limit, names cut",
+    "input": {
+      "schema": 1,
+      "sources": [
+        {
+          "id": "q",
+          "kind": "quiz"
+        }
+      ],
+      "scenes": [
+        {
+          "id": "one",
+          "name": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+          "items": [
+            {
+              "id": "i0",
+              "sourceId": "q"
+            },
+            {
+              "id": "i1",
+              "sourceId": "q"
+            },
+            {
+              "id": "i2",
+              "sourceId": "q"
+            },
+            {
+              "id": "i3",
+              "sourceId": "q"
+            },
+            {
+              "id": "i4",
+              "sourceId": "q"
+            },
+            {
+              "id": "i5",
+              "sourceId": "q"
+            },
+            {
+              "id": "i6",
+              "sourceId": "q"
+            },
+            {
+              "id": "i7",
+              "sourceId": "q"
+            },
+            {
+              "id": "i8",
+              "sourceId": "q"
+            },
+            {
+              "id": "i9",
+              "sourceId": "q"
+            },
+            {
+              "id": "i10",
+              "sourceId": "q"
+            },
+            {
+              "id": "i11",
+              "sourceId": "q"
+            },
+            {
+              "id": "i12",
+              "sourceId": "q"
+            },
+            {
+              "id": "i13",
+              "sourceId": "q"
+            },
+            {
+              "id": "i14",
+              "sourceId": "q"
+            },
+            {
+              "id": "i15",
+              "sourceId": "q"
+            },
+            {
+              "id": "i16",
+              "sourceId": "q"
+            },
+            {
+              "id": "i17",
+              "sourceId": "q"
+            },
+            {
+              "id": "i18",
+              "sourceId": "q"
+            },
+            {
+              "id": "i19",
+              "sourceId": "q"
+            },
+            {
+              "id": "i20",
+              "sourceId": "q"
+            },
+            {
+              "id": "i21",
+              "sourceId": "q"
+            },
+            {
+              "id": "i22",
+              "sourceId": "q"
+            },
+            {
+              "id": "i23",
+              "sourceId": "q"
+            },
+            {
+              "id": "i24",
+              "sourceId": "q"
+            },
+            {
+              "id": "i25",
+              "sourceId": "q"
+            },
+            {
+              "id": "i26",
+              "sourceId": "q"
+            },
+            {
+              "id": "i27",
+              "sourceId": "q"
+            },
+            {
+              "id": "i28",
+              "sourceId": "q"
+            },
+            {
+              "id": "i29",
+              "sourceId": "q"
+            },
+            {
+              "id": "i30",
+              "sourceId": "q"
+            },
+            {
+              "id": "i31",
+              "sourceId": "q"
+            },
+            {
+              "id": "i32",
+              "sourceId": "q"
+            },
+            {
+              "id": "i33",
+              "sourceId": "q"
+            },
+            {
+              "id": "i34",
+              "sourceId": "q"
+            },
+            {
+              "id": "i35",
+              "sourceId": "q"
+            },
+            {
+              "id": "i36",
+              "sourceId": "q"
+            },
+            {
+              "id": "i37",
+              "sourceId": "q"
+            },
+            {
+              "id": "i38",
+              "sourceId": "q"
+            },
+            {
+              "id": "i39",
+              "sourceId": "q"
+            },
+            {
+              "id": "i40",
+              "sourceId": "q"
+            },
+            {
+              "id": "i41",
+              "sourceId": "q"
+            },
+            {
+              "id": "i42",
+              "sourceId": "q"
+            },
+            {
+              "id": "i43",
+              "sourceId": "q"
+            },
+            {
+              "id": "i44",
+              "sourceId": "q"
+            },
+            {
+              "id": "i45",
+              "sourceId": "q"
+            },
+            {
+              "id": "i46",
+              "sourceId": "q"
+            },
+            {
+              "id": "i47",
+              "sourceId": "q"
+            },
+            {
+              "id": "i48",
+              "sourceId": "q"
+            },
+            {
+              "id": "i49",
+              "sourceId": "q"
+            },
+            {
+              "id": "i50",
+              "sourceId": "q"
+            },
+            {
+              "id": "i51",
+              "sourceId": "q"
+            },
+            {
+              "id": "i52",
+              "sourceId": "q"
+            },
+            {
+              "id": "i53",
+              "sourceId": "q"
+            },
+            {
+              "id": "i54",
+              "sourceId": "q"
+            },
+            {
+              "id": "i55",
+              "sourceId": "q"
+            },
+            {
+              "id": "i56",
+              "sourceId": "q"
+            },
+            {
+              "id": "i57",
+              "sourceId": "q"
+            },
+            {
+              "id": "i58",
+              "sourceId": "q"
+            },
+            {
+              "id": "i59",
+              "sourceId": "q"
+            },
+            {
+              "id": "i60",
+              "sourceId": "q"
+            },
+            {
+              "id": "i61",
+              "sourceId": "q"
+            },
+            {
+              "id": "i62",
+              "sourceId": "q"
+            },
+            {
+              "id": "i63",
+              "sourceId": "q"
+            },
+            {
+              "id": "i64",
+              "sourceId": "q"
+            },
+            {
+              "id": "i65",
+              "sourceId": "q"
+            }
+          ]
+        },
+        {
+          "id": "one",
+          "name": "duplicate"
+        },
+        {
+          "id": "two",
+          "items": "x"
+        },
+        {
+          "name": "no id"
+        }
+      ],
+      "programSceneId": "two"
+    },
+    "expect": {
+      "show": {
+        "schema": 1,
+        "formats": [
+          {
+            "id": "landscape",
+            "name": "",
+            "base": {
+              "w": 1280,
+              "h": 720
+            },
+            "output": {
+              "w": 1280,
+              "h": 720
+            },
+            "fps": 30,
+            "videoKbps": 4500,
+            "active": true
+          }
+        ],
+        "sources": [
+          {
+            "id": "q",
+            "name": "",
+            "kind": "quiz"
+          }
+        ],
+        "scenes": [
+          {
+            "id": "one",
+            "name": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+            "items": [
+              {
+                "id": "i0",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i1",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i2",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i3",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i4",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i5",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i6",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i7",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i8",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i9",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i10",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i11",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i12",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i13",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i14",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i15",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i16",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i17",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i18",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i19",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i20",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i21",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i22",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i23",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i24",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i25",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i26",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i27",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i28",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i29",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i30",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i31",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i32",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i33",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i34",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i35",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i36",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i37",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i38",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i39",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i40",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i41",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i42",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i43",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i44",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i45",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i46",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i47",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i48",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i49",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i50",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i51",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i52",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i53",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i54",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i55",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i56",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i57",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i58",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i59",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i60",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i61",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i62",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              },
+              {
+                "id": "i63",
+                "sourceId": "q",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {}
+              }
+            ]
+          },
+          {
+            "id": "two",
+            "name": "",
+            "items": []
+          }
+        ],
+        "programSceneId": "two"
+      },
+      "repairs": [
+        "formats: none, 16:9 added",
+        "scenes[0].items[64]: over the limit of 64",
+        "scenes[0].items[65]: over the limit of 64",
+        "scenes[1]: duplicate id dropped",
+        "scenes[2].items: not a list",
+        "scenes[3]: dropped"
+      ]
+    }
+  }
+]

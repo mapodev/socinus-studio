@@ -118,6 +118,8 @@ pub fn run() {
         // Camera and microphone only for the Live Studio window; every other window is refused
         // (without a handler wry grants them to any page, livestream PLAN §5/§6.3).
         .on_permission_request(|webview, kind| live::permission(webview.label(), kind))
+        // Media of the Live Studio's library, by id, for that window only (`live::media`).
+        .register_asynchronous_uri_scheme_protocol(live::media::SCHEME, live::media::protocol)
         .setup(|app| {
             commands::perf::mark("setup-start");
             if let Ok(dir) = app.path().app_log_dir() {

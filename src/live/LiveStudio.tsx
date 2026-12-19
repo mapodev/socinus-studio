@@ -14,6 +14,7 @@ import { DestinationPanel } from './ui/DestinationPanel';
 import { DevicesPanel } from './ui/DevicesPanel';
 import { GoLivePanel } from './ui/GoLivePanel';
 import { LayersPanel } from './ui/LayersPanel';
+import { LibraryPanel } from './ui/LibraryPanel';
 import { PreviewPanel } from './ui/PreviewPanel';
 import { ScenesPanel } from './ui/ScenesPanel';
 import { ScreenProbePanel } from './ui/ScreenProbePanel';
@@ -82,6 +83,7 @@ function Studio({ initial }: { initial: LiveSettings }) {
           <VersePanel />
           <DestinationPanel />
           <GoLivePanel />
+          <LibraryPanel />
           <ScreenProbePanel />
         </aside>
         <SessionPanel />

@@ -9,7 +9,7 @@ import { useStore } from 'zustand';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { useT, type UiLang } from '../app/i18n';
 import { useSettings } from '../app/store';
-import type { LiveSessionStatus, LiveSettings, PreachingEntry } from '../ipc/api';
+import type { LiveMediaLibrary, LiveSessionStatus, LiveSettings, PreachingEntry } from '../ipc/api';
 import type { SessionRecorder } from '../panels/preachinglog/recorder';
 import { videoSettings } from './encode';
 import type { LiveEngine } from './engine';
@@ -49,6 +49,20 @@ export interface LiveState {
   session: PreachingEntry | null;
   /** Canvas editor (package B, `ui/CanvasEditor.tsx`): edited format, selection, snapping, undo. */
   editor: EditorState;
+  /**
+   * The saved show `show` belongs to and is autosaved to (`persist.ts`); null until the show of
+   * the last session is loaded (autosave waits for it, so the default show never replaces it).
+   */
+  showFile: LiveShowFile | null;
+  /** The media library (ids and metadata; the files stay in Rust); null until listed. */
+  media: LiveMediaLibrary | null;
+}
+
+/** A saved show (`live-shows/<id>.json` in Rust). */
+export interface LiveShowFile {
+  id: string;
+  /** '' = unnamed (the UI shows a default). */
+  name: string;
 }
 
 export type LiveStore = StoreApi<LiveState>;
@@ -68,6 +82,8 @@ export function createLiveStore(settings: LiveSettings): LiveStore {
     recorder: null,
     session: null,
     editor: initialEditor(),
+    showFile: null,
+    media: null,
   }));
 }
 

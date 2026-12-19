@@ -5558,6 +5558,7 @@ dependencies = [
  "hayro-syntax",
  "hex",
  "hmac",
+ "image",
  "keyring",
  "kurbo",
  "libc",

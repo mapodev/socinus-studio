@@ -36,6 +36,11 @@ vi.mock('../ipc/api', async (original) => ({
     settings: async () => settings,
     takeCue: async () => null,
     status: async () => null,
+    // Scene collection and media library (LibraryPanel): nothing saved yet.
+    showLoad: async () => null,
+    showSave: async (id: string) => ({ id, name: '', updatedAt: 0, scenes: 1, readOnly: false }),
+    showList: async () => [],
+    mediaList: async () => ({ items: [], totalBytes: 0, maxBytes: 0, maxItems: 0 }),
   },
 }));
 

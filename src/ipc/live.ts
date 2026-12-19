@@ -1,10 +1,12 @@
 /**
- * Typed calls of the Live Studio (`commands/live.rs`, docs/livestream/PLAN.md §6.2). Part of the
+ * Typed calls of the Live Studio (`commands/live.rs`, docs/livestream/PLAN.md §6.2; shows and
+ * media library `commands/live_show.rs`, docs/livestream/SHOWS.md). Part of the
  * IPC layer; `api.ts` re-exports it. The Live Studio window may call only these, `listVersions`
  * and `getChapter` (allowlist `commands::WINDOW_COMMANDS`); workspace windows call `open`.
  *
  * Stream keys go one way: `keySet` stores them in the keychain; no call returns them.
  */
+import { convertFileSrc } from '@tauri-apps/api/core';
 import { invoke } from './invoke';
 import { emitToWindow } from './windows';
 
@@ -117,6 +119,80 @@ export interface LiveRunCue {
   label: string;
 }
 
+/** A saved show (`live::show::ShowMeta`). */
+export interface LiveShowMeta {
+  id: string;
+  name: string;
+  /** Milliseconds since 1970. */
+  updatedAt: number;
+  scenes: number;
+  /** Written by a newer app: listed, never loaded, saved or renamed here. */
+  readOnly: boolean;
+}
+
+/** A loaded show: `show` is unchecked JSON for `checkShow`; null when `readOnly`. */
+export interface LiveShowLoaded extends LiveShowMeta {
+  show: unknown;
+  /** What Rust repaired while loading (English, for the log). */
+  repairs: string[];
+}
+
+export type LiveMediaKind = 'image' | 'video' | 'audio';
+
+/** An item of the media library (`live::media::MediaItem`): ids and metadata, never a path. */
+export interface LiveMediaItem {
+  /** SHA-256 of the content; the URL comes from `liveMediaUrl`. */
+  id: string;
+  kind: LiveMediaKind;
+  /** File type from the content (`png`, `mp4` …). */
+  format: string;
+  /** File name it was imported from. */
+  name: string;
+  bytes: number;
+  width: number | null;
+  height: number | null;
+  durationMs: number | null;
+  addedAt: number;
+  /** Format of the thumbnail (images); null without one. */
+  thumb: string | null;
+}
+
+export interface LiveMediaLibrary {
+  /** Newest first. */
+  items: LiveMediaItem[];
+  totalBytes: number;
+  maxBytes: number;
+  maxItems: number;
+}
+
+export type LiveMediaFailure = 'unsupported' | 'tooLarge' | 'libraryFull' | 'tooMany' | 'unreadable';
+
+export interface LiveMediaImport {
+  added: LiveMediaItem[];
+  /** Picked files already in the library (same content). */
+  existing: LiveMediaItem[];
+  /** `limit`: bytes for `tooLarge`/`libraryFull`, items for `tooMany`. */
+  failed: { name: string; reason: LiveMediaFailure; limit: number | null }[];
+}
+
+export interface LiveMediaDelete {
+  deleted: boolean;
+  /** Saved shows that use the item (it stays unless forced). */
+  usedBy: { id: string; name: string }[];
+}
+
+/** Scheme of the media protocol (`live::media::SCHEME`; allowed in the CSP). */
+const MEDIA_SCHEME = 'livemedia';
+
+/**
+ * URL of a media item (or of its thumbnail) for the Live Studio window only; other windows get
+ * 403. Serves byte ranges (video) and CORS for the app's own origin, so `fetch` from a worker and
+ * `<img crossorigin="anonymous">`/`<video crossorigin="anonymous">` stay usable on a canvas.
+ */
+export function liveMediaUrl(id: string, thumb = false): string {
+  return convertFileSrc(thumb ? `${id}.thumb` : id, MEDIA_SCHEME);
+}
+
 export const liveApi = {
   /** Opens or focuses the Live Studio; with `cue` the verses go on its lower third. */
   open: (cue: LiveCue | null) => invoke<void>('live_open', { cue }),
@@ -138,4 +214,17 @@ export const liveApi = {
   /** A work quote through the export rule (`ExportKind::Stream`). */
   quote: (workId: number, blockId: number, start: number | null, end: number | null) =>
     invoke<LiveQuote>('live_quote', { workId, blockId, start, end }),
+  /** Saved shows, newest first. */
+  showList: () => invoke<LiveShowMeta[]>('live_show_list'),
+  /** A saved show; `null` id = the one opened last (null when there is none yet). */
+  showLoad: (id: string | null) => invoke<LiveShowLoaded | null>('live_show_load', { id }),
+  /** Saves (Rust checks it like `checkShow`); `name` null keeps the saved name. */
+  showSave: (id: string, show: unknown, name: string | null = null) => invoke<LiveShowMeta>('live_show_save', { id, name, show }),
+  showRename: (id: string, name: string) => invoke<LiveShowMeta>('live_show_rename', { id, name }),
+  showDelete: (id: string) => invoke<void>('live_show_delete', { id }),
+  mediaList: () => invoke<LiveMediaLibrary>('live_media_list'),
+  /** Opens the system file dialog (Rust) and imports the picked files; cancelled = nothing added. */
+  mediaImport: (kind: LiveMediaKind | null = null) => invoke<LiveMediaImport>('live_media_import', { kind }),
+  /** Refused (`deleted: false`) while saved shows use the item, unless `force`. */
+  mediaDelete: (id: string, force = false) => invoke<LiveMediaDelete>('live_media_delete', { id, force }),
 };
