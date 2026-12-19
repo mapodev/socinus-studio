@@ -35,6 +35,7 @@ import { useUi, type SettingsTab } from './ui';
 import './settings.css';
 import { ModuleLicenses } from '../panels/modules/ModulesPanel';
 import { OpenDataLicenses } from './OpenDataLicenses';
+import { DataVersions } from './DataVersions';
 import { useDialogFocus } from './focusTrap';
 import '../panels/textcrit/texts';
 import { STEPBIBLE_ATTRIBUTION } from '../panels/textcrit/model';
@@ -331,6 +332,7 @@ function About({ versions }: { versions: VersionInfo[] }) {
       <div className="set-group-title">{t('tc.attribution')}: STEPBible</div>
       <p className="set-hint">{STEPBIBLE_ATTRIBUTION[uiLang]}</p>
       <OpenDataLicenses />
+      <DataVersions />
       <div className="set-group-title">{t('settings.about.licensing')}</div>
       <Markdown source={uiLang === 'de' ? licensingDe : licensingEn} />
     </div>

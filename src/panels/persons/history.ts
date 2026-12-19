@@ -95,9 +95,12 @@ export function yearText(e: LifeEvent, lang: UiLang): string {
   return e.approx ? `${APPROX[lang]} ${e.year}` : String(e.year);
 }
 
-/** "1539–1604" / "um 1511–1553". */
+const UNKNOWN: Localized = { de: 'unbekannt', en: 'unknown', pl: 'nieznane' };
+
+/** "1539–1604" / "um 1511–1553" / "† 1618" / "1590–unbekannt"; "unbekannt" without either year (as the app). */
 export function lifeSpan(p: Person, lang: UiLang): string {
-  return `${yearText(p.born, lang)}–${yearText(p.died, lang)}`;
+  if (p.born.year === null) return p.died.year === null ? UNKNOWN[lang] : `† ${yearText(p.died, lang)}`;
+  return `${yearText(p.born, lang)}–${p.died.year === null ? UNKNOWN[lang] : yearText(p.died, lang)}`;
 }
 
 /** Full text of a birth or death: date (or year) and place. `null` when nothing is known. */

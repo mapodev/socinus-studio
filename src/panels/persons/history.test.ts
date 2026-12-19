@@ -18,8 +18,8 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').repl
 
 describe('persons & history data', () => {
   it('holds the persons, events and places of the mobile app', () => {
-    expect(PERSONS.map((p) => p.id)).toEqual(['sozzini', 'servetus', 'crell', 'enyedi', 'schlichting', 'wiszowaty', 'schmalz', 'voelkel', 'moskorzowski']);
-    expect(TIMELINE.length).toBe(31);
+    expect(PERSONS.map((p) => p.id)).toEqual(['sozzini', 'servetus', 'crell', 'enyedi', 'schlichting', 'wiszowaty', 'schmalz', 'voelkel', 'moskorzowski', 'stegmann']);
+    expect(TIMELINE.length).toBe(32);
     expect(PLACES.length).toBe(14);
     expect(MAP.seas.length).toBeGreaterThan(0);
     // Every reference resolves.
@@ -47,6 +47,11 @@ describe('persons & history data', () => {
     expect(lifeEventText(s.born, 'de')).toBe('5. Dezember 1539, Siena');
     expect(lifeEventText({ year: null }, 'en')).toBeNull();
     expect(lifeSpan({ ...s, born: { year: 1511, approx: true } }, 'en')).toBe('c. 1511–1604');
+    // Unknown years read as in the app: death year only, open end, or no dates at all.
+    expect(lifeSpan(personById('voelkel')!, 'de')).toBe('† 1618');
+    expect(lifeSpan({ ...s, died: { year: null } }, 'en')).toBe('1539–unknown');
+    expect(lifeSpan(personById('stegmann')!, 'pl')).toBe('nieznane');
+    expect(lifeEventText(personById('stegmann')!.born, 'de')).toBe('Ruppin (Mark Brandenburg)');
     expect(paragraphs('a\n\nb\n \nc')).toEqual(['a', 'b', 'c']);
   });
 
