@@ -6,7 +6,7 @@
 import { translate, type UiLang } from '../../app/i18n';
 import { useSettings } from '../../app/store';
 import { openPanel } from '../../app/workspaceApi';
-import type { PaletteItem } from '../../app/palette/sources';
+import { registerPaletteSource, type PaletteItem } from '../../app/palette/sources';
 import { matchPaths } from '../topics/topics';
 import { PERSONS, PLACES, lifeSpan, nameMatch, personNames, placeNames } from './history';
 
@@ -55,4 +55,4 @@ export function historyItems(query: string, lang: UiLang): PaletteItem[] {
   return scored.sort((a, b) => b.score - a.score).map(({ item, score }) => ({ ...item, fixedScore: score }));
 }
 
-void import('../../app/CommandPalette').then((m) => m.registerPaletteSource((q) => historyItems(q, useSettings.getState().uiLang)));
+registerPaletteSource((q) => historyItems(q, useSettings.getState().uiLang));

@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { PLATFORMS, assetUrl, buildManifest, changelogNotes, signedVersion, type LatestJson } from '../../../scripts/release/make-latest-json.mjs';
+import { timingScale } from '../../testing/budget';
 
 const SCRIPT = fileURLToPath(new URL('../../../scripts/release/make-latest-json.mjs', import.meta.url));
 const V = '0.3.0';
@@ -103,5 +104,5 @@ describe('make-latest-json', () => {
       rmSync(dir, { recursive: true, force: true });
     }
     // Three node processes: slow on a busy machine.
-  }, 60_000);
+  }, 60_000 * timingScale());
 });

@@ -6,7 +6,7 @@
 import { translate, UI_LANGS, type UiLang } from '../../../app/i18n';
 import { useSettings } from '../../../app/store';
 import { openPanel } from '../../../app/workspaceApi';
-import type { PaletteItem } from '../../../app/palette/sources';
+import { registerPaletteSource, type PaletteItem } from '../../../app/palette/sources';
 import { inTauri, listenUserDataChanged } from '../../../ipc/api';
 import { searchesApi, type SavedSearch } from '../../../ipc/searches';
 import { knownKind, matchSaved, namesFeature, runParams, sortSaved } from './model';
@@ -61,9 +61,7 @@ function savedList(): Promise<SavedSearch[]> {
   return cached;
 }
 
-void import('../../../app/CommandPalette').then((m) =>
-  m.registerPaletteSource(async (q) => {
-    if (!inTauri() || q.trim().length < 2) return [];
-    return savedSearchItems(await savedList(), q, useSettings.getState().uiLang);
-  }),
-);
+registerPaletteSource(async (q) => {
+  if (!inTauri() || q.trim().length < 2) return [];
+  return savedSearchItems(await savedList(), q, useSettings.getState().uiLang);
+});

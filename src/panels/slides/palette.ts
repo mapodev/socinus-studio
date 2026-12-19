@@ -15,6 +15,7 @@ import { dossierGroups, findDossiers, findGroups } from './dossiers';
 import { presentFrom, type PresentSource } from './gather';
 import './texts';
 import './texts.themes';
+import { registerPaletteSource } from '../../app/palette/sources';
 
 const KEYWORD = /^(neue\s+)?(präsentation|praesentation|prasentation|presentation|prezentacja|folien|slides|slajdy)\s*(aus|zu|zum|zur|from|on|about|z|o)?\s*:?\s*(.*)$/iu;
 
@@ -116,4 +117,4 @@ export async function slidesPaletteItems(query: string): Promise<PaletteItem[]> 
   }
 }
 
-void import('../../app/CommandPalette').then((m) => m.registerPaletteSource(slidesPaletteItems));
+registerPaletteSource(slidesPaletteItems);

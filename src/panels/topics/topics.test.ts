@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { PanelProps } from '../registry';
 import { TOPIC_PATHS, matchPaths, stationLocator } from './topics';
 import { readingLabel } from '../plans/plans';
+import { timingScale } from '../../testing/budget';
 
 /** The panel in a UI language (server rendering reads the settings' initial state, set from the OS language). */
 async function renderer(lang: string) {
@@ -33,7 +34,7 @@ describe('topic paths', () => {
         }
       }
     }
-  }, 60_000);
+  }, 60_000 * timingScale());
 
   it('names a work passage per language; Polish falls back to the English edition', () => {
     const st = TOPIC_PATHS.flatMap((p) => p.stations).find((s) => s.work && !s.work.pl)!;

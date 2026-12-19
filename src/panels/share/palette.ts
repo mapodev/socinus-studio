@@ -7,6 +7,7 @@ import { translate } from '../../app/i18n';
 import { useLinks, useSettings } from '../../app/store';
 import type { PaletteItem } from '../../app/CommandPalette';
 import { openShare } from './openShare';
+import { registerPaletteSource } from '../../app/palette/sources';
 
 const KEYWORD = /^(teilen|share|udostępnij)\s*:?\s*(.*)$/i;
 const MAX_VERSES = 30;
@@ -47,4 +48,4 @@ export function shareItems(query: string): PaletteItem[] {
   return items;
 }
 
-void import('../../app/CommandPalette').then((m) => m.registerPaletteSource(shareItems));
+registerPaletteSource(shareItems);

@@ -8,6 +8,7 @@ import type { PaletteItem } from '../../app/CommandPalette';
 import { openPanel } from '../../app/workspaceApi';
 import { parseAsk } from './ask';
 import './texts';
+import { registerPaletteSource } from '../../app/palette/sources';
 
 export function askItems(query: string): PaletteItem[] {
   const q = query.trim();
@@ -41,4 +42,4 @@ export function askItems(query: string): PaletteItem[] {
   return items;
 }
 
-void import('../../app/CommandPalette').then((m) => m.registerPaletteSource(askItems));
+registerPaletteSource(askItems);
