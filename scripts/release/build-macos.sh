@@ -93,9 +93,27 @@ else
     sign)
       log "tauri bundle (app, dmg) – macOS $arch, signing identity '$identity' ($mode)"
       # CI=true makes Tauri's bundle_dmg.sh skip the Finder AppleScript that lays out the DMG window.
-      # shellcheck disable=SC2086
-      CI=true npx tauri bundle $target_args --bundles app,dmg \
-        --config "{\"bundle\":{\"macOS\":{\"signingIdentity\":\"$identity\"}}}" ;;
+      # On GitHub's macOS runners bundle_dmg.sh now and then fails with `hdiutil: couldn't eject
+      # "diskN" - Resource busy` (run 50404840101); a second attempt after detaching the leftover
+      # image succeeds. Up to three attempts; a failure for any other reason fails each one alike.
+      attempt=1
+      while :; do
+        # shellcheck disable=SC2086
+        CI=true npx tauri bundle $target_args --bundles app,dmg \
+          --config "{\"bundle\":{\"macOS\":{\"signingIdentity\":\"$identity\"}}}" && break
+        [ "$attempt" -ge 3 ] && die "tauri bundle failed $attempt times"
+        log "tauri bundle failed (attempt $attempt); detaching leftover disk images and retrying"
+        # Only images bundle_dmg.sh made from this bundle directory; the runner's own images
+        # (simulator runtimes and the like) stay mounted.
+        hdiutil info | awk -v dir="$bundle/" '
+          /^image-path/ { sub(/^image-path[ \t]*:[ \t]*/, ""); ours = (index($0, dir) == 1) }
+          ours && /^\/dev\/disk[0-9]+[ \t]/ { print $1; ours = 0 }' | while read -r dev; do
+          hdiutil detach -force "$dev" >/dev/null 2>&1 || true
+        done
+        rm -rf "$bundle/dmg"
+        sleep 20
+        attempt=$((attempt + 1))
+      done ;;
     all)
       log "tauri build (app, dmg) – macOS $arch, signing identity '$identity' ($mode)"
       # shellcheck disable=SC2086
