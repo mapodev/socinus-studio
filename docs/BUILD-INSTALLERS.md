@@ -131,6 +131,12 @@ PR then needs no further step: the variable still names the package.
   dir and turn off incremental caches: `CARGO_TARGET_DIR=<dir> CARGO_INCREMENTAL=0`. The Linux and
   Windows scripts put their target dirs below it (`linux-<arch>`, `windows-<abi>`), so one `rm -rf`
   frees everything after a build. Docker images: Linux ~3.4 GB, Windows ~4.8 GB.
+- Debug builds are kept small on purpose (a debug target dir was ~12 GB, now far less). The lib crate
+  is `rlib` only (`[lib] crate-type` in `src-tauri/Cargo.toml`): this is a desktop-only app, the
+  binary links the rlib, and the mobile template's `staticlib`/`cdylib` each wrote a ~1.8 GB archive
+  (twice) for nothing. If a mobile target is ever added, put `staticlib`/`cdylib` back. Dev profile:
+  `debug = "line-tables-only"` (panics and backtraces keep file:line, no variable debuginfo) and
+  `debug = false` for dependencies. `[profile.release]` is untouched.
 - Output: `SOZZINI_RELEASE_DIR` (default `~/Projekte/sozzini-studio-release/<version>/`).
 - Updater key (releases): `~/.config/socinus-studio/updater.key` + `.password`, or
   `TAURI_SIGNING_PRIVATE_KEY(_PATH)` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (files mode `600`). The
