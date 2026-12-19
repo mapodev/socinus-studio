@@ -59,21 +59,18 @@ export function bibleLayout(source: BibleSource, format: CanvasFormat): ItemLayo
 
 /**
  * `show` with a verse source switched between lower third and full screen: every unlocked item of
- * it gets the natural box of the new layout in each format it has its own layout for (a card in a
- * band, or a band over the whole frame, would look broken).
+ * it gets the natural box of the new layout as its own layout in every format (a card in a band,
+ * or a band over the whole frame, would look broken; a band derived from 16:9 is a thin strip in
+ * 9:16). Hidden stays hidden.
  */
 export function switchVerseLayout(show: LiveShow, sourceId: string, layout: VerseSource['layout']): LiveShow {
   const source = show.sources.find((s) => s.id === sourceId);
   if (!source || source.kind !== 'verse' || source.layout === layout) return show;
   const next: VerseSource = { ...source, layout };
-  const formats = new Map(show.formats.map((f) => [f.id, f]));
   const relaid = (item: SceneItem): SceneItem => {
     if (item.sourceId !== sourceId || item.locked) return item;
-    const layouts: Record<string, ItemLayout> = {};
-    for (const [id, l] of Object.entries(item.layouts)) {
-      const f = formats.get(id);
-      layouts[id] = f ? { ...bibleLayout(next, f), hidden: l.hidden } : l;
-    }
+    const layouts: Record<string, ItemLayout> = { ...item.layouts };
+    for (const f of show.formats) layouts[f.id] = { ...bibleLayout(next, f), hidden: layoutFor(item, f, show.formats).hidden };
     return { ...item, layouts };
   };
   return {
@@ -134,9 +131,22 @@ function itemsBySource(show: LiveShow, program: Scene | undefined): Map<string, 
   return out;
 }
 
-/** Paint sizes of every Bible layer a scene uses (pure). */
-export function layerEnvs(show: LiveShow): Map<string, LayerEnv> {
-  const format = activeFormats(show)[0] ?? show.formats[0];
+/**
+ * The format Bible layers are painted for: the one shown in the editor and preview, except while
+ * a broadcast runs without it (then the first encoded one, so viewers never get a picture sized
+ * for a format nobody receives). One bitmap per source serves every output, so the other output
+ * shows it fitted into its box (per-format bitmaps: package SW).
+ */
+export function paintFormat(show: LiveShow, shownFormatId?: string, broadcasting = false): CanvasFormat | undefined {
+  const active = activeFormats(show);
+  const shown = show.formats.find((f) => f.id === shownFormatId);
+  if (shown && (!broadcasting || active.includes(shown))) return shown;
+  return active[0] ?? show.formats[0];
+}
+
+/** Paint sizes of every Bible layer a scene uses, in the format `paintFormat` picks (pure). */
+export function layerEnvs(show: LiveShow, shownFormatId?: string, broadcasting = false): Map<string, LayerEnv> {
+  const format = paintFormat(show, shownFormatId, broadcasting);
   const out = new Map<string, LayerEnv>();
   if (!format) return out;
   const program = show.scenes.find((s) => s.id === show.programSceneId) ?? show.scenes[0];
@@ -295,7 +305,7 @@ export function startBibleLayers(
     if (disposed) return;
     const s = live.getState();
     const b = bible.getState();
-    const envs = layerEnvs(s.show);
+    const envs = layerEnvs(s.show, s.editor.formatId, s.phase !== 'off');
     const newEngine = s.engine !== engine;
     engine = s.engine;
     const lt = engineLowerThird(s.show);
@@ -330,7 +340,7 @@ export function startBibleLayers(
     queueMicrotask(sync);
   };
   const offLive = live.subscribe((s, prev) => {
-    if (s.show !== prev.show || s.engine !== prev.engine) queue();
+    if (s.show !== prev.show || s.engine !== prev.engine || s.editor.formatId !== prev.editor.formatId || s.phase !== prev.phase) queue();
   });
   const offBible = bible.subscribe(queue);
   queue();

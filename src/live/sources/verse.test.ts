@@ -8,7 +8,7 @@ import { videoSettings } from '../encode';
 import { createLiveStore } from '../store';
 import type { BibleState } from './bible';
 import { fakeLayerDeps } from './bibleFakes';
-import { APPEAR_MS, bibleLayerPainter, bibleLayout, CHANGE_MS, layerEnvs, pictureOf, programHasQuiz, startBibleLayers, switchVerseLayout, type BiblePicture } from './verse';
+import { APPEAR_MS, bibleLayerPainter, bibleLayout, CHANGE_MS, layerEnvs, paintFormat, pictureOf, programHasQuiz, startBibleLayers, switchVerseLayout, type BiblePicture } from './verse';
 import { addSourceItem } from './add';
 import { flush } from './testFakes';
 import type { LivePage } from '../verses';
@@ -85,6 +85,12 @@ describe('layouts and sizes', () => {
     // The "Add source" path of package D uses it.
     const added = addSourceItem(show, 'scene-1', lt, f, 'item-lt');
     expect(added.scenes[0]!.items.at(-1)!.layouts.landscape).toMatchObject(box);
+    // Its own band in 9:16 too (not a thin strip derived from 16:9).
+    const portrait = show.formats.find((x) => x.id === 'portrait')!;
+    const tall = lowerThirdBox(portrait.base);
+    expect(added.scenes[0]!.items.at(-1)!.layouts.portrait).toMatchObject(tall);
+    // Same short side, same band height in pixels.
+    expect(tall.h * portrait.base.h).toBeCloseTo(box.h * f.base.h, 0);
   });
 
   it('switching layout relays every unlocked item of the source', () => {
@@ -93,6 +99,11 @@ describe('layouts and sizes', () => {
     const next = switchVerseLayout(show, 'v', 'fullScreen');
     expect(next.sources.find((s) => s.id === 'v')).toMatchObject({ layout: 'fullScreen', style: 'ink' });
     expect(next.scenes[0]!.items.at(-1)!.layouts.landscape).toMatchObject({ x: 0, y: 0, w: 1, h: 1 });
+    expect(next.scenes[0]!.items.at(-1)!.layouts.portrait).toMatchObject({ x: 0, y: 0, w: 1, h: 1 });
+    // Back to a lower third: its own band in each format.
+    const back = switchVerseLayout(next, 'v', 'lowerThird');
+    const portrait = back.formats.find((f) => f.id === 'portrait')!;
+    expect(back.scenes[0]!.items.at(-1)!.layouts.portrait).toMatchObject(lowerThirdBox(portrait.base));
     expect(next.scenes[1]!.items[0]!.layouts).toEqual(show.scenes[1]!.items[0]!.layouts);
     expect(switchVerseLayout(next, 'v', 'fullScreen')).toBe(next);
   });
@@ -103,6 +114,19 @@ describe('layouts and sizes', () => {
     // The default verse layer covers the 1280×720 frame.
     expect(envs.get('verse-1')).toEqual({ box: { w: 1280, h: 720 }, unit: 720 / 1080 });
     expect(envs.has('camera-1')).toBe(false);
+  });
+
+  it('paints for the format shown in the editor, while live only when it is encoded', () => {
+    const show = baseShow();
+    const both = { ...show, formats: show.formats.map((f) => ({ ...f, active: true })) };
+    const portrait = both.formats.find((f) => f.id === 'portrait')!;
+    expect(paintFormat(both, 'portrait', true)).toBe(portrait);
+    expect(layerEnvs(both, 'portrait').get('verse-1')).toEqual({ box: { w: portrait.output.w, h: portrait.output.h }, unit: Math.min(portrait.output.w, portrait.output.h) / 1080 });
+    // Off air the shown format decides; on air a format nobody receives does not.
+    expect(show.formats.find((f) => f.id === 'portrait')!.active).toBe(false);
+    expect(paintFormat(show, 'portrait')!.id).toBe('portrait');
+    expect(paintFormat(show, 'portrait', true)!.id).toBe('landscape');
+    expect(paintFormat(both, 'nope')!.id).toBe('landscape');
   });
 });
 
@@ -199,6 +223,20 @@ describe('runner', () => {
     live.setState((s) => ({ show: addSourceItem(s.show, 'scene-1', s.show.sources[0]!, s.show.formats[0]!, 'item-lt0') }));
     await flush();
     expect(got.slice(n).map(([id]) => id).sort()).toEqual(['lt0', 'verse-1']);
+    runner.dispose();
+  });
+
+  it('repaints at the size of the format shown in the editor', async () => {
+    const { live, bible, got, runner } = setup();
+    live.setState((s) => ({ show: { ...s.show, formats: s.show.formats.map((f) => ({ ...f, active: true })) } }));
+    bible.setState(withVerse());
+    await flush();
+    expect((got.at(-1)![1] as { width: number }).width).toBe(1280);
+    live.setState((s) => ({ editor: { ...s.editor, formatId: 'portrait' } }));
+    await flush();
+    const portrait = live.getState().show.formats.find((f) => f.id === 'portrait')!;
+    expect(got.at(-1)!.slice(2)).toEqual([0]);
+    expect((got.at(-1)![1] as { width: number; height: number })).toMatchObject({ width: portrait.output.w, height: portrait.output.h });
     runner.dispose();
   });
 

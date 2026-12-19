@@ -76,7 +76,10 @@ export function canAdd(show: LiveShow, sceneId: string, fresh: boolean): boolean
 export function addSourceItem(show: LiveShow, sceneId: string, source: Source, format: CanvasFormat, itemId: string = newId()): LiveShow {
   const fresh = !show.sources.some((s) => s.id === source.id);
   if (!canAdd(show, sceneId, fresh)) return show;
-  const item: SceneItem = { id: itemId, sourceId: source.id, name: '', visible: true, locked: false, opacity: 1, layouts: { [format.id]: firstLayout(source, format) } };
+  // A verse lower third gets its own band in every format: one derived from 16:9 would be a thin strip in 9:16.
+  const formats = source.kind === 'verse' && source.layout === 'lowerThird' ? show.formats : [format];
+  const layouts = Object.fromEntries(formats.map((f) => [f.id, firstLayout(source, f)]));
+  const item: SceneItem = { id: itemId, sourceId: source.id, name: '', visible: true, locked: false, opacity: 1, layouts };
   const bottom = source.kind === 'colour';
   return {
     ...show,
