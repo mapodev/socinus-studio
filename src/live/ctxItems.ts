@@ -7,6 +7,7 @@ import { addTexts } from '../app/i18n';
 import { contribute } from '../app/contextmenu/registry';
 import '../app/contextmenu/hooks';
 import { liveApi } from '../ipc/api';
+import './content/ctx';
 
 addTexts({
   de: { 'ctx.verse.live': 'Im Livestream zeigen' },

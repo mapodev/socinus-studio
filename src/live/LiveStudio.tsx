@@ -25,6 +25,7 @@ import { SourcesPanel } from './ui/SourcesPanel';
 import { HealthLine, MessageLine, OnAirBadge } from './ui/StatusPanel';
 import { HaltedOutputs, TransitionPanel } from './ui/TransitionPanel';
 import { VersePanel } from './ui/VersePanel';
+import { ContentPanel } from './ui/ContentPanel';
 import { VideoSources } from './ui/VideoSourcePanel';
 
 export function LiveStudio() {
@@ -91,6 +92,7 @@ function Studio({ initial }: { initial: LiveSettings }) {
         <aside className="live-side">
           <DevicesPanel />
           <VersePanel />
+          <ContentPanel />
           <FormatsPanel />
           <DestinationPanel />
           <GoLivePanel />

@@ -18,6 +18,7 @@ import { spanOf } from '../../panels/preachinglog/recorder';
 import { refLang } from '../../panels/slides/build';
 import { parsePassages, type PassageRange } from '../../panels/slides/deck';
 import type { LowerThird } from '../overlay';
+import { takeContent } from '../content/cards';
 import { MAX_RUN_ITEMS, newId, type LiveShow, type RunItem } from '../scene/model';
 import type { LiveStore } from '../store';
 import {
@@ -304,6 +305,12 @@ export class BibleLayers {
     return this.showRanges([range], v.edition.code);
   }
 
+  /** Abandons a passage that is still loading: a newer take of another layer, or a clear (package S3). */
+  cancelPending(): void {
+    this.seq++;
+    if (this.state.getState().loading) this.set({ loading: false });
+  }
+
   setShown(shown: boolean): void {
     const { verse } = this.state.getState();
     if (shown && !verse) return;
@@ -408,6 +415,9 @@ export class BibleLayers {
       case 'verse':
         if (this.state.getState().editions.length === 0) await this.loadEditions();
         return this.showRanges(rangesOfPairs(item.ranges), item.edition, { runItem: id });
+      default:
+        // Studio content (PLAN §13.3, package S3): `src/live/content/` puts it into its slot.
+        return takeContent(this.live, item);
     }
   }
 

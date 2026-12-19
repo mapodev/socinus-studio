@@ -38,10 +38,12 @@ describe('lower third in a layer box', () => {
     const l = layoutLowerThird({ ...card, text: 'Wort '.repeat(40).trim() }, px.w, px.h, measure, { unit: 1 });
     expect(l.lines.filter((x) => x.color === 'text')).toHaveLength(3);
     expect(l.lines.find((x) => x.color === 'text')!.font.size).toBe(46);
-    // Portrait canvas: inside the same margins, taller for the narrower band.
+    // Portrait canvas: title-safe on the left, clear of the vertical-video apps' buttons on the
+    // right and their captions at the bottom (`content/safe.ts`), taller for the narrower band.
     const tall = lowerThirdBox({ w: 1080, h: 1920 });
     expect(tall.x).toBeCloseTo(54 / 1080);
-    expect(tall.y + tall.h).toBeCloseTo(1 - 54 / 1920);
+    expect((tall.x + tall.w) * 1080).toBeCloseTo(1080 - 162);
+    expect(tall.y + tall.h).toBeCloseTo(1 - 500 / 1920);
     expect(tall.h * 1920).toBeGreaterThan(box.h * 1080 * 1.4);
   });
 
@@ -55,7 +57,9 @@ describe('lower third in a layer box', () => {
     const l = layoutLowerThird({ ...card, text: part }, box.w * 1080, box.h * 1920, measure, { unit: 1 });
     const lines = l.lines.filter((x) => x.color === 'text');
     expect(lines.map((x) => x.text).join(' ')).toBe(part);
-    expect(lines[0]!.font.size).toBeGreaterThanOrEqual(34);
+    // The band keeps clear of the apps' buttons on the right, so one of the longest parts takes
+    // the second-smallest step (31 px at 1080 wide).
+    expect(lines[0]!.font.size).toBeGreaterThanOrEqual(31);
   });
 
   it('paints in the chosen share-card colours', () => {

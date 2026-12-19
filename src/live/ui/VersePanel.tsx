@@ -18,10 +18,12 @@ import { listenHere, liveApi, LIVE_CUE, LIVE_QUIZ, type LiveCue } from '../../ip
 import { RepeatHint } from '../../panels/preachinglog/RepeatHint';
 import { spansOf } from '../../panels/preachinglog/recorder';
 import { cardColors } from '../../share/cardTheme';
-import { MAX_QUIZ_OPTION, MAX_QUIZ_OPTIONS, MAX_QUIZ_QUESTION, VERSE_STYLES, type QuizSource, type RunItem, type VerseSource, type VerseStyle } from '../scene/model';
+import { MAX_QUIZ_OPTION, MAX_QUIZ_OPTIONS, MAX_QUIZ_QUESTION, VERSE_STYLES, type LiveShow, type QuizSource, type RunItem, type VerseSource, type VerseStyle } from '../scene/model';
 import { nextName } from '../sources/add';
 import { BibleLayers, runSheetOf, type QuizDraft } from '../sources/bible';
-import { newQuizSource, newVerseSource, startBibleLayers, styleOf, switchVerseLayout } from '../sources/verse';
+import { newQuizSource, newVerseSource, startBibleLayers, styleOf, switchVerseLayout, type BibleSource } from '../sources/verse';
+import { contentLabel } from '../content/labels';
+import { ContentIcon } from '../content/icons';
 import { listenerSet, useFail, useLive, useLiveStore, useSpeech } from '../store';
 import { optionLetter, pageReference, passageLabel, quizCardOf, rangesOfPairs, type RecentVerse } from '../verses';
 import '../texts';
@@ -181,8 +183,10 @@ type T = ReturnType<typeof useT>;
 // ---------------------------------------------------------------------------------------------
 // Source kinds and property views (package D's extension points).
 
-provideSourceKind('verse', (show, t) => newVerseSource(crypto.randomUUID(), nextName(show, 'verse', t('live.kind.verse'))));
-provideSourceKind('quiz', (show, t) => newQuizSource(crypto.randomUUID(), nextName(show, 'quiz', t('live.kind.quiz'))));
+// New layers take the show's look when it has one (package S3).
+const looked = <S extends BibleSource>(show: LiveShow, source: S): S => (show.look ? { ...source, style: show.look.style } : source);
+provideSourceKind('verse', (show, t) => looked(show, newVerseSource(crypto.randomUUID(), nextName(show, 'verse', t('live.kind.verse')))));
+provideSourceKind('quiz', (show, t) => looked(show, newQuizSource(crypto.randomUUID(), nextName(show, 'quiz', t('live.kind.quiz')))));
 
 /** Changes a Bible source (not an undo step, like D's source edits). */
 function patchBibleSource(store: ReturnType<typeof useLiveStore>, id: string, patch: Partial<Pick<VerseSource, 'style'>>): void {
@@ -512,6 +516,9 @@ function runLabel(item: RunItem, bible: BibleLayers, t: T): { text: string; deta
       const edition = bible.state.getState().editions.find((e) => e.code === item.edition);
       return { text: passageLabel(rangesOfPairs(item.ranges), edition), detail: item.edition };
     }
+    default:
+      // Studio content (package S3).
+      return contentLabel(item, t);
   }
 }
 
@@ -575,7 +582,7 @@ function RunSheet({ bible }: { bible: BibleLayers }) {
                 </span>
                 <button type="button" className="live-run-name" aria-current={current || undefined} aria-label={t('live.bible.runShow', { label: label.text })} onClick={() => go(item.id)} onKeyDown={(e) => onKey(e, item, index)}>
                   <span className="live-run-num">{index + 1}</span>
-                  {item.kind === 'verse' ? <BookOpen size={13} aria-hidden="true" /> : <CircleHelp size={13} aria-hidden="true" />}
+                  {item.kind === 'verse' ? <BookOpen size={13} aria-hidden="true" /> : item.kind === 'quiz' ? <CircleHelp size={13} aria-hidden="true" /> : <ContentIcon kind={item.kind} />}
                   <span className="live-run-text">{label.text}</span>
                   <small>{label.detail}</small>
                 </button>

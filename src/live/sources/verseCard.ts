@@ -19,10 +19,10 @@ import { optionLetter, type StudioQuiz } from '../verses';
 /** Product name in the margin strip: "Socinus Studio" in every language (`brandFor`). */
 export const BRAND = 'Socinus Studio';
 
-type Ctx = OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
+export type Ctx = OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
 /** The share-card text setter takes a 2D context of either kind (it only measures and fills text). */
-const c2d = (ctx: Ctx) => ctx as CanvasRenderingContext2D;
-const font = (f: { family: string; weight: number }): FontDef => ({ family: f.family, weight: f.weight });
+export const c2d = (ctx: Ctx) => ctx as CanvasRenderingContext2D;
+export const font = (f: { family: string; weight: number }): FontDef => ({ family: f.family, weight: f.weight });
 
 /** Share format whose geometry suits a box: landscape from 5:4 on, story up to 4:5, else square. */
 export function cardFormatFor(box: Size): ShareFormat {
@@ -55,7 +55,7 @@ export function cardFrame(box: Size): CardFrame {
 }
 
 /** Ground, margin strip and the vertical wordmark (reads from bottom to top, like the share card). */
-function drawChrome(ctx: Ctx, f: CardFrame, colors: CardColors): void {
+export function drawChrome(ctx: Ctx, f: CardFrame, colors: CardColors): void {
   ctx.clearRect(0, 0, f.box.w, f.box.h);
   ctx.fillStyle = colors.ground;
   ctx.fillRect(0, 0, f.box.w, f.box.h);
@@ -72,15 +72,15 @@ function drawChrome(ctx: Ctx, f: CardFrame, colors: CardColors): void {
   ctx.restore();
 }
 
-const style = (fontSize: number, lineHeight: number, letterSpacing = 0): TextStyle => ({ fontSize, lineHeight, letterSpacing, hebrew: font(cardFonts.hebrew) });
+export const style = (fontSize: number, lineHeight: number, letterSpacing = 0): TextStyle => ({ fontSize, lineHeight, letterSpacing, hebrew: font(cardFonts.hebrew) });
 
-function set(ctx: Ctx, text: string, f: FontDef, color: string, s: TextStyle, width: number, rtl = false): TextLayout {
+export function set(ctx: Ctx, text: string, f: FontDef, color: string, s: TextStyle, width: number, rtl = false): TextLayout {
   const spans: Span[] = [{ text, font: f, color }];
   return layoutSpans(c2d(ctx), spans, s, width, rtl);
 }
 
 /** Main-text step `i` scaled to the box (below the table 10 % smaller each). */
-function stepAt(f: CardFrame, i: number): QuoteStep {
+export function stepAt(f: CardFrame, i: number): QuoteStep {
   const s = quoteStepAt(f.g, i);
   return { fontSize: s.fontSize * f.k, lineHeight: s.lineHeight * f.k, letterSpacing: s.letterSpacing * f.k };
 }
@@ -89,7 +89,7 @@ function stepAt(f: CardFrame, i: number): QuoteStep {
 const MAX_STEPS = 24;
 
 /** The first step `i` at which `height(i)` fits `room`, else the last one tried. */
-function fit(f: CardFrame, room: number, height: (s: QuoteStep) => number): { step: QuoteStep; fitted: boolean } {
+export function fit(f: CardFrame, room: number, height: (s: QuoteStep) => number): { step: QuoteStep; fitted: boolean } {
   let step = stepAt(f, 0);
   for (let i = 0; i < MAX_STEPS; i++) {
     step = stepAt(f, i);

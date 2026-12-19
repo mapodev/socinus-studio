@@ -6,6 +6,7 @@ import { palettes } from '../../theme/colors';
 import { lowerThirdBox } from '../overlay';
 import { MAX_ITEMS, MAX_SOURCES, newId, type CanvasFormat, type ItemLayout, type LiveShow, type SceneItem, type Source, type SourceKind } from '../scene/model';
 import { fullCanvas } from '../scene/transform';
+import { slotLayout } from '../content/slots';
 import { LINE_HEIGHT, PADDING } from './text';
 
 /** The kinds this package adds through the "Add source" menu. */
@@ -50,6 +51,7 @@ export function newPictureSource(kind: PictureKind, id: string, name: string, te
  */
 export function firstLayout(source: Source, format: CanvasFormat): ItemLayout {
   if (source.kind === 'verse' && source.layout === 'lowerThird') return { ...fullCanvas('fit'), ...lowerThirdBox(format.base), hidden: false };
+  if (source.kind === 'card') return slotLayout(source.placement, format);
   if (source.kind === 'text') {
     const h = Math.min(1, (source.size * (LINE_HEIGHT + 2 * PADDING)) / format.base.h);
     return { ...fullCanvas('fit'), x: 0.1, w: 0.8, y: (1 - h) / 2, h, hidden: false };
@@ -77,7 +79,7 @@ export function addSourceItem(show: LiveShow, sceneId: string, source: Source, f
   const fresh = !show.sources.some((s) => s.id === source.id);
   if (!canAdd(show, sceneId, fresh)) return show;
   // A verse lower third gets its own band in every format: one derived from 16:9 would be a thin strip in 9:16.
-  const formats = source.kind === 'verse' && source.layout === 'lowerThird' ? show.formats : [format];
+  const formats = (source.kind === 'verse' && source.layout === 'lowerThird') || source.kind === 'card' ? show.formats : [format];
   const layouts = Object.fromEntries(formats.map((f) => [f.id, firstLayout(source, f)]));
   const item: SceneItem = { id: itemId, sourceId: source.id, name: '', visible: true, locked: false, opacity: 1, layouts };
   const bottom = source.kind === 'colour';

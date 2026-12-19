@@ -103,3 +103,15 @@ In the real app (debug build with the QA hook, `src-tauri/src/qahook.rs`; until 
 5. `live_media_put` from `main`: a PNG is stored with its name and a thumbnail (`live_media_list` in `@live`, thumbnail over `livemedia:`); the same PNG again gives the same id; a JPEG is taken; SVG, HEIC, a text file, a picture wider than 8192 pixels and 17 MB are refused.
 6. `qa_guard_units` from `main` reads the counters; a `live_quote` in `@live` raises the export units.
 7. `live_close` in `@live`: `main` gets `live:state` null, and `live_state()` returns null.
+
+## Studio content on air (package S3, PLAN §13.5)
+
+Automated: `npx vitest run src/live/content src/live/scene/showParity.test.ts src/live/sources/verseCard.test.ts` (cleaners, receiver contract, slots and safe areas for every card kind with short and long content in 16:9 and 9:16, take/clear/next/prev, the guard charged once per quote, no quote text in the saved show, the bridge payload and state, the session log or `localStorage`) and `cargo test --lib live::show` (parity of the cleaners).
+
+In the real app (debug build with the QA hook, fresh identifier, no stream keys):
+1. Live Studio closed: "Add to run sheet" on a verse in the reader, then on a search hit: the Live Studio opens and both entries arrive in that order.
+2. A point card and a text card taken on air, in 16:9 and in 9:16: inside the safe areas (9:16 above the apps' captions, left of their buttons).
+3. Next, Back and Clear in the drawer "Studio content"; the palette actions "Live: next entry", "Live: previous entry", "Live: take the next entry", "Live: clear overlays".
+4. A quote entry taken: the text comes through `live_quote` at that moment (`qa_guard_units` export rises once; a second take does not raise it), and the saved show file contains no quote text.
+5. Restart: the run sheet is back.
+

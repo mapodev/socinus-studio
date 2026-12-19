@@ -37,6 +37,23 @@ pub const MAX_RUN_RANGES: usize = 16;
 pub const MAX_QUIZ_OPTIONS: usize = 6;
 pub const MAX_QUIZ_QUESTION: usize = 300;
 pub const MAX_QUIZ_OPTION: usize = 120;
+/// Studio content on air (package S3): limits of the run entries and their envelope (`model.ts`).
+pub const MAX_RUN_NOTES: usize = 4000;
+pub const MAX_RUN_TITLE: usize = 200;
+pub const MAX_RUN_LINE: usize = 300;
+pub const MAX_RUN_LABEL: usize = 120;
+pub const MAX_RUN_TAG: usize = 16;
+pub const MAX_WORD_MEANING: usize = 600;
+pub const MAX_OUTLINE_POINTS: usize = 40;
+pub const MAX_TIMELINE_EVENTS: usize = 12;
+pub const MAX_COMPARE_EDITIONS: usize = 3;
+pub const MAX_SLIDE_INDEX: usize = 999;
+pub const MAX_REF_NUMBER: i64 = 2_147_483_647;
+pub const MAX_LOWER_THIRD_S: usize = 600;
+/// Highest plan day and the years of timeline events (`model.ts` `MAX_PLAN_DAY`, `MIN_YEAR`, `MAX_YEAR`).
+const MAX_PLAN_DAY: f64 = 9999.0;
+const MIN_YEAR: i64 = -9999;
+const MAX_YEAR: i64 = 9999;
 pub const MIN_SIDE: u32 = 160;
 pub const MAX_SIDE: u32 = 3840;
 const MAX_EXTENT: f64 = 10.0;
@@ -44,7 +61,9 @@ const MIN_FRACTION: f64 = 1e-4;
 /// `transform.ts::MIN_VISIBLE`: at least this fraction of a source stays visible after cropping.
 const MIN_VISIBLE: f64 = 0.02;
 
-const SOURCE_KINDS: &[&str] = &["camera", "screen", "image", "slideshow", "video", "colour", "text", "verse", "slide", "quiz"];
+const SOURCE_KINDS: &[&str] = &["camera", "screen", "image", "slideshow", "video", "colour", "text", "verse", "slide", "quiz", "card"];
+/// `model.ts::CARD_PLACEMENTS`: where a card slot sits.
+const CARD_PLACEMENTS: &[&str] = &["lowerThird", "side", "full"];
 const FIT_MODES: &[&str] = &["fit", "fill", "stretch"];
 /// `model.ts::SCREEN_SURFACES` and `SCREEN_MAX_HEIGHTS` (screen sources, `sources/screen.ts`).
 const SCREEN_SURFACES: &[&str] = &["any", "monitor", "window"];
@@ -284,6 +303,7 @@ fn clean_source(v: &Value) -> Option<Value> {
         "verse" => json!({ "layout": one_of(o.get("layout"), &["lowerThird", "fullScreen"], "lowerThird"), "style": one_of(o.get("style"), VERSE_STYLES, "ink") }),
         "quiz" => json!({ "style": one_of(o.get("style"), VERSE_STYLES, "ink") }),
         "slide" => json!({ "deckId": id_or_null(o.get("deckId")), "follow": boolean(o.get("follow"), true) }),
+        "card" => json!({ "placement": one_of(o.get("placement"), CARD_PLACEMENTS, "lowerThird"), "style": one_of(o.get("style"), VERSE_STYLES, "ink") }),
         _ => json!({}),
     };
     let (Some(s_obj), Value::Object(extra)) = (s.as_object_mut(), extra) else { return None };
@@ -366,44 +386,200 @@ fn canon(v: &Value) -> Option<i64> {
     (x.fract() == 0.0 && x >= MIN_CANON as f64 && x <= MAX_CANON as f64).then_some(x as i64)
 }
 
-/// A run-sheet entry: a valid id, a known kind and its payload with defaults (`RUN_KINDS` in
-/// `model.ts`, one arm per kind); `None` when it cannot be repaired or the kind is unknown.
-fn clean_run_item(v: &Value) -> Option<Value> {
-    let o = v.as_object()?;
-    let id = str_of(o.get("id")).filter(|id| valid_id(id))?;
+/// An integer within [lo, hi] as JavaScript sees it (`intIn` of `model.ts`): `1.0` counts, `1.5` not.
+fn int_in(v: Option<&Value>, lo: i64, hi: i64) -> Option<i64> {
+    let x = v?.as_f64()?;
+    (x.fract() == 0.0 && x >= lo as f64 && x <= hi as f64).then_some(x as i64)
+}
+
+/// Ids of the documents and cues an entry was built from (`GROUP_ID` of `model.ts`): 1–64 of
+/// A–Z, a–z, 0–9, `_`, `.`, `:`, `-`.
+fn group_id(v: &str) -> bool {
+    !v.is_empty() && v.len() <= 64 && v.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b':' | b'-'))
+}
+
+/// Canon ranges of verse, compare and plan entries (`cleanRanges`): one book per range, in order.
+fn clean_ranges(v: Option<&Value>) -> Vec<Value> {
+    let mut ranges: Vec<Value> = Vec::new();
+    if let Some(Value::Array(list)) = v {
+        for r in list {
+            if ranges.len() >= MAX_RUN_RANGES {
+                break;
+            }
+            let Some([a, b]) = r.as_array().map(Vec::as_slice).and_then(|x| <&[Value; 2]>::try_from(x).ok()) else { continue };
+            let (Some(from), Some(to)) = (canon(a), canon(b)) else { continue };
+            if to < from || from / 1_000_000 != to / 1_000_000 {
+                continue;
+            }
+            ranges.push(json!([from, to]));
+        }
+    }
+    ranges
+}
+
+/// Strings of a list (`strings`): at most `max` of them, each cut to `chars`.
+fn strings(v: Option<&Value>, max: usize, chars: usize) -> Vec<String> {
+    match v {
+        Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).take(max).map(|s| s.chars().take(chars).collect()).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The payload of a run-sheet entry (`RUN_KINDS` in `model.ts`, one arm per kind); `None` when it
+/// cannot be repaired or the kind is unknown. Unknown fields are dropped: a quote keeps its
+/// reference and two labels, never a text.
+fn clean_run_payload(o: &Map<String, Value>, id: &str) -> Option<Value> {
     match str_of(o.get("kind"))? {
         "verse" => {
             let edition = str_of(o.get("edition")).filter(|e| valid_edition_code(e))?;
-            let mut ranges: Vec<Value> = Vec::new();
-            if let Some(Value::Array(list)) = o.get("ranges") {
-                for r in list {
-                    if ranges.len() >= MAX_RUN_RANGES {
-                        break;
-                    }
-                    let Some([a, b]) = r.as_array().map(Vec::as_slice).and_then(|x| <&[Value; 2]>::try_from(x).ok()) else { continue };
-                    let (Some(from), Some(to)) = (canon(a), canon(b)) else { continue };
-                    // One book per range, in order.
-                    if to < from || from / 1_000_000 != to / 1_000_000 {
-                        continue;
-                    }
-                    ranges.push(json!([from, to]));
-                }
-            }
+            let ranges = clean_ranges(o.get("ranges"));
             (!ranges.is_empty()).then(|| json!({ "id": id, "kind": "verse", "ranges": ranges, "edition": edition }))
         }
         "quiz" => {
-            let options: Vec<String> = match o.get("options") {
-                Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).take(MAX_QUIZ_OPTIONS).map(|s| s.chars().take(MAX_QUIZ_OPTION).collect()).collect(),
-                _ => Vec::new(),
-            };
+            let options = strings(o.get("options"), MAX_QUIZ_OPTIONS, MAX_QUIZ_OPTION);
             if options.len() < 2 {
                 return None;
             }
             let answer = js_round(num(o.get("answer"), 0.0, (options.len() - 1) as f64, 0.0)) as u64;
             Some(json!({ "id": id, "kind": "quiz", "question": text(o.get("question"), MAX_QUIZ_QUESTION), "options": options, "answer": answer }))
         }
+        "point" => {
+            let (number, title, sub) = (text(o.get("number"), MAX_RUN_TAG), text(o.get("title"), MAX_RUN_TITLE), text(o.get("sub"), MAX_RUN_LINE));
+            (!(number.is_empty() && title.is_empty() && sub.is_empty())).then(|| json!({ "id": id, "kind": "point", "number": number, "title": title, "sub": sub }))
+        }
+        "outline" => {
+            let points = strings(o.get("points"), MAX_OUTLINE_POINTS, MAX_RUN_TITLE);
+            if points.is_empty() {
+                return None;
+            }
+            let active = int_in(o.get("active"), 0, points.len() as i64 - 1);
+            Some(json!({ "id": id, "kind": "outline", "title": text(o.get("title"), MAX_RUN_TITLE), "points": points, "active": active }))
+        }
+        "text" => {
+            let (title, body) = (text(o.get("title"), MAX_RUN_TITLE), text(o.get("text"), MAX_TEXT));
+            (!(title.is_empty() && body.is_empty())).then(|| json!({ "id": id, "kind": "text", "title": title, "text": body, "source": text(o.get("source"), MAX_RUN_TITLE) }))
+        }
+        "quote" => {
+            let work_id = int_in(o.get("workId"), 1, MAX_REF_NUMBER)?;
+            let block_id = int_in(o.get("blockId"), 0, MAX_REF_NUMBER)?;
+            let start = int_in(o.get("start"), 0, MAX_REF_NUMBER);
+            // An end at or before the start: to the end of the block.
+            let end = int_in(o.get("end"), 0, MAX_REF_NUMBER).filter(|e| start.is_none_or(|s| *e > s));
+            Some(json!({ "id": id, "kind": "quote", "workId": work_id, "blockId": block_id, "start": start, "end": end, "author": text(o.get("author"), MAX_RUN_LABEL), "work": text(o.get("work"), MAX_RUN_TITLE) }))
+        }
+        "word" => {
+            let lemma = text(o.get("lemma"), MAX_RUN_LABEL);
+            if lemma.is_empty() {
+                return None;
+            }
+            Some(json!({
+                "id": id,
+                "kind": "word",
+                "lemma": lemma,
+                "hebrew": boolean(o.get("hebrew"), false),
+                "translit": text(o.get("translit"), MAX_RUN_LABEL),
+                "strong": text(o.get("strong"), MAX_RUN_TAG),
+                "gloss": text(o.get("gloss"), MAX_RUN_LABEL),
+                "meaning": text(o.get("meaning"), MAX_WORD_MEANING),
+                "licence": text(o.get("licence"), MAX_RUN_TITLE),
+            }))
+        }
+        "compare" => {
+            let ranges = clean_ranges(o.get("ranges"));
+            let mut editions: Vec<&str> = Vec::new();
+            if let Some(Value::Array(a)) = o.get("editions") {
+                for e in a.iter().filter_map(Value::as_str).filter(|e| valid_edition_code(e)) {
+                    if editions.len() >= MAX_COMPARE_EDITIONS {
+                        break;
+                    }
+                    if !editions.contains(&e) {
+                        editions.push(e);
+                    }
+                }
+            }
+            (!ranges.is_empty() && editions.len() >= 2).then(|| json!({ "id": id, "kind": "compare", "ranges": ranges, "editions": editions }))
+        }
+        "person" => {
+            let name = text(o.get("name"), MAX_RUN_LABEL);
+            if name.is_empty() {
+                return None;
+            }
+            Some(json!({ "id": id, "kind": "person", "name": name, "dates": text(o.get("dates"), MAX_RUN_LABEL), "role": text(o.get("role"), MAX_RUN_TITLE), "portrait": id_or_null(o.get("portrait")) }))
+        }
+        "timeline" => {
+            let events: Vec<Value> = match o.get("events") {
+                Some(Value::Array(a)) => a
+                    .iter()
+                    .filter_map(Value::as_object)
+                    .filter_map(|e| int_in(e.get("year"), MIN_YEAR, MAX_YEAR).map(|year| (year, e)))
+                    .take(MAX_TIMELINE_EVENTS)
+                    .map(|(year, e)| json!({ "year": year, "label": text(e.get("label"), MAX_RUN_LABEL) }))
+                    .collect(),
+                _ => Vec::new(),
+            };
+            if events.is_empty() {
+                return None;
+            }
+            let focus = js_round(num(o.get("focus"), 0.0, (events.len() - 1) as f64, 0.0)) as u64;
+            Some(json!({ "id": id, "kind": "timeline", "title": text(o.get("title"), MAX_RUN_TITLE), "events": events, "focus": focus }))
+        }
+        "picture" => {
+            let media_id = str_of(o.get("mediaId")).filter(|m| valid_id(m))?;
+            Some(json!({ "id": id, "kind": "picture", "mediaId": media_id, "caption": text(o.get("caption"), MAX_RUN_TITLE), "credit": text(o.get("credit"), MAX_RUN_TITLE) }))
+        }
+        "dossier" => {
+            let dossier_id = str_of(o.get("dossierId")).filter(|d| valid_id(d))?;
+            Some(json!({
+                "id": id,
+                "kind": "dossier",
+                "dossierId": dossier_id,
+                "title": text(o.get("title"), MAX_RUN_TITLE),
+                "question": text(o.get("question"), MAX_RUN_LINE),
+                "reference": text(o.get("reference"), MAX_RUN_LABEL),
+            }))
+        }
+        "plan" => {
+            let readings = clean_ranges(o.get("readings"));
+            (!readings.is_empty()).then(|| json!({ "id": id, "kind": "plan", "plan": text(o.get("plan"), MAX_RUN_LABEL), "day": js_round(num(o.get("day"), 1.0, MAX_PLAN_DAY, 1.0)) as u64, "readings": readings }))
+        }
+        "slide" => {
+            let deck_id = str_of(o.get("deckId")).filter(|d| valid_id(d))?;
+            Some(json!({ "id": id, "kind": "slide", "deckId": deck_id, "index": js_round(num(o.get("index"), 0.0, MAX_SLIDE_INDEX as f64, 0.0)) as u64 }))
+        }
         _ => None,
     }
+}
+
+/// `group` of an entry (`cleanGroup`): a document id is needed; the rest gets defaults.
+fn clean_group(v: Option<&Value>) -> Option<Value> {
+    let o = v?.as_object()?;
+    let doc_id = str_of(o.get("docId")).filter(|d| group_id(d))?;
+    let planned = if is_nullish(o.get("plannedS")) { Value::Null } else { json!(js_round(num(o.get("plannedS"), 0.0, MAX_VIDEO_S, 0.0)) as u64) };
+    Some(json!({ "docId": doc_id, "cueId": str_of(o.get("cueId")).filter(|c| group_id(c)).unwrap_or_default(), "title": text(o.get("title"), MAX_RUN_LABEL), "plannedS": planned }))
+}
+
+/// A run-sheet entry (`cleanRunItem`): a valid id, a known kind and its payload with the
+/// envelope's `group` and `notes` (left out when missing or empty); `None` when it cannot be
+/// repaired or the kind is unknown.
+fn clean_run_item(v: &Value) -> Option<Value> {
+    let o = v.as_object()?;
+    let id = str_of(o.get("id")).filter(|id| valid_id(id))?;
+    let mut item = clean_run_payload(o, id)?;
+    if let Some(group) = clean_group(o.get("group")) {
+        item["group"] = group;
+    }
+    let notes = text(o.get("notes"), MAX_RUN_NOTES);
+    if !notes.is_empty() {
+        item["notes"] = Value::String(notes);
+    }
+    Some(item)
+}
+
+/// The show's look (`cleanLook`): defaults for what is missing or broken.
+fn clean_look(v: &Value) -> Value {
+    let empty = Map::new();
+    let o = v.as_object().unwrap_or(&empty);
+    json!({ "style": one_of(o.get("style"), VERSE_STYLES, "ink"), "lowerThirdS": js_round(num(o.get("lowerThirdS"), 0.0, MAX_LOWER_THIRD_S as f64, 0.0)) as u64 })
 }
 
 /// Keeps the first entry per id, at most `max` entries; logs what was dropped (`uniqueList`).
@@ -518,6 +694,10 @@ pub fn check_show(raw: &Value) -> ShowCheck {
     if let Some(raw) = v.get("studio") {
         let scene_ids: HashSet<&str> = scenes.iter().filter_map(|s| s["id"].as_str()).collect();
         show["studio"] = clean_studio(raw, &scene_ids, &program, &mut repairs);
+    }
+    // The look (package S3): only written when the show has one, like `checkShow`.
+    if let Some(raw) = v.get("look") {
+        show["look"] = clean_look(raw);
     }
     ShowCheck::Ok { show, repairs }
 }
@@ -973,12 +1153,16 @@ mod tests {
             line.split('=').nth(1).unwrap().trim().trim_end_matches(';').replace('_', "").parse().unwrap()
         };
         assert_eq!(constant("SHOW_SCHEMA"), SHOW_SCHEMA as u64);
-        for (name, v) in [("MAX_FORMATS", MAX_FORMATS), ("MAX_ACTIVE_FORMATS", MAX_ACTIVE_FORMATS), ("MAX_SOURCES", MAX_SOURCES), ("MAX_SCENES", MAX_SCENES), ("MAX_ITEMS", MAX_ITEMS), ("MAX_NAME", MAX_NAME), ("MAX_TEXT", MAX_TEXT), ("MAX_MEDIA_IDS", MAX_MEDIA_IDS), ("MAX_COLOUR_STOPS", MAX_COLOUR_STOPS), ("MAX_RUN_ITEMS", MAX_RUN_ITEMS), ("MAX_RUN_RANGES", MAX_RUN_RANGES), ("MAX_QUIZ_OPTIONS", MAX_QUIZ_OPTIONS), ("MAX_QUIZ_QUESTION", MAX_QUIZ_QUESTION), ("MAX_QUIZ_OPTION", MAX_QUIZ_OPTION)] {
+        for (name, v) in [("MAX_FORMATS", MAX_FORMATS), ("MAX_ACTIVE_FORMATS", MAX_ACTIVE_FORMATS), ("MAX_SOURCES", MAX_SOURCES), ("MAX_SCENES", MAX_SCENES), ("MAX_ITEMS", MAX_ITEMS), ("MAX_NAME", MAX_NAME), ("MAX_TEXT", MAX_TEXT), ("MAX_MEDIA_IDS", MAX_MEDIA_IDS), ("MAX_COLOUR_STOPS", MAX_COLOUR_STOPS), ("MAX_RUN_ITEMS", MAX_RUN_ITEMS), ("MAX_RUN_RANGES", MAX_RUN_RANGES), ("MAX_QUIZ_OPTIONS", MAX_QUIZ_OPTIONS), ("MAX_QUIZ_QUESTION", MAX_QUIZ_QUESTION), ("MAX_QUIZ_OPTION", MAX_QUIZ_OPTION), ("MAX_RUN_NOTES", MAX_RUN_NOTES), ("MAX_RUN_TITLE", MAX_RUN_TITLE), ("MAX_RUN_LINE", MAX_RUN_LINE), ("MAX_RUN_LABEL", MAX_RUN_LABEL), ("MAX_RUN_TAG", MAX_RUN_TAG), ("MAX_WORD_MEANING", MAX_WORD_MEANING), ("MAX_OUTLINE_POINTS", MAX_OUTLINE_POINTS), ("MAX_TIMELINE_EVENTS", MAX_TIMELINE_EVENTS), ("MAX_COMPARE_EDITIONS", MAX_COMPARE_EDITIONS), ("MAX_SLIDE_INDEX", MAX_SLIDE_INDEX), ("MAX_LOWER_THIRD_S", MAX_LOWER_THIRD_S)] {
             assert_eq!(constant(name), v as u64, "{name}");
         }
         assert_eq!(constant("MIN_SIDE"), MIN_SIDE as u64);
         assert_eq!(constant("MAX_SIDE"), MAX_SIDE as u64);
         assert_eq!(constant("MAX_VIDEO_S"), MAX_VIDEO_S as u64);
+        assert_eq!(constant("MAX_REF_NUMBER"), MAX_REF_NUMBER as u64);
+        assert!(ts.contains("const MAX_PLAN_DAY = 9999;") && ts.contains("const MIN_YEAR = -9999;") && ts.contains("const MAX_YEAR = 9999;"));
+        assert!(ts.contains("const GROUP_ID = /^[A-Za-z0-9_.:-]{1,64}$/;"));
+        assert!(ts.contains("export const CARD_PLACEMENTS: readonly CardPlacement[] = ['lowerThird', 'side', 'full'];"));
         assert!(ts.contains("const MAX_EXTENT = 10;") && ts.contains("const MIN_FRACTION = 1e-4;"));
         assert!(include_str!("../../../src/live/scene/transform.ts").contains("export const MIN_VISIBLE = 0.02;"));
         assert!(ts.contains("export const SCREEN_SURFACES: readonly ScreenSurface[] = ['any', 'monitor', 'window'];"));

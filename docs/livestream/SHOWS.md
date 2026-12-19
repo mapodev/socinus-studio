@@ -113,7 +113,7 @@ Verse lower thirds, full-screen verses and quiz cards as scene sources; the vers
 - **Quiz card**: question, two to six options with letters, the right one marked on "Reveal" (filled in the rubric colour with ✓, the others dimmed). Kept simple on purpose: no timer, no audience answers; the workspace Bible quiz (`live:quiz`) still sends its own card, which wins over the studio's. When the scene on air has no visible quiz layer, the card goes to the lower thirds as text (`quizLowerThird`). One Bible item is on air at a time: showing the quiz takes the verse off and the other way round.
 - **Verse box**: reference in DE/EN/PL forms and ranges ("Joh 3,16", "John 3:16", "J 3,16-18", "Röm 8,28; 1 Kor 13"), Enter shows it; parts of long verses (`MAX_SLIDE_CHARS`), previous/next verse beyond the passage (crossing chapters, stopping at the end of the book), automatic paging by reading time (stops at the last part), show/hide, edition switch on air (same passage and part). Recent passages (references only, at most 12) are kept in the window's `localStorage`, not in the show.
 - **Run sheet** (`show.runSheet`, saved with the scene collection): at most 200 entries, verse entries as canon-id ranges (≤ 16) plus edition code, quiz entries as question (≤ 300), options (2–6, ≤ 120 each) and right answer. Never verse text. `checkShow` and `show.rs` drop broken entries and leave the field out when the list is empty. Drawer: click to show, previous/next entry, drag or Alt+↑/↓ to reorder, Delete to remove.
-- **Adding a run-sheet kind** (e.g. studio content on air, PLAN §13): every entry is an envelope `{ id, kind }` plus the payload of its kind (`RunBase<K>` in `model.ts`). A new kind adds its interface to the `RunItem` union, a cleaner to `RUN_KINDS` (every payload field gets a default when missing or broken; `null` only when the entry cannot be repaired) and the same arm to `clean_run_item` in `show.rs`; then regenerate the parity cases and add one for the new kind. Payloads hold references (ids, canon ranges) or what the user typed, never protected text: text from works goes on air only through the guard when the entry is shown. Unknown kinds are dropped by `checkShow`, so an older app would lose such entries when it saves: raise `SHOW_SCHEMA` (older apps then open the show read-only) unless losing them is acceptable. In the window, `BibleLayers.goRun` puts an entry on air (one `kind` branch per kind) and `runLabel` in `VersePanel.tsx` names it in the list.
+- **Adding a run-sheet kind** (e.g. studio content on air, PLAN §13): every entry is an envelope `{ id, kind }` plus the payload of its kind (`RunBase<K>` in `model.ts`). A new kind adds its interface to the `RunItem` union, a cleaner to `RUN_KINDS` (every payload field gets a default when missing or broken; `null` only when the entry cannot be repaired) and the same arm to `clean_run_item` in `show.rs`; then regenerate the parity cases and add one for the new kind. Payloads hold references (ids, canon ranges) or what the user typed, never protected text: text from works goes on air only through the guard when the entry is shown. Unknown kinds are dropped by `checkShow`, so an older app would lose such entries when it saves: raise `SHOW_SCHEMA` (older apps then open the show read-only) unless losing them is acceptable. In the window, `BibleLayers.goRun` puts an entry on air (one `kind` branch per kind; studio-content kinds go to `takeContent`, package S3) and `runLabel` in `VersePanel.tsx` names it in the list (`contentLabel` for studio content).
 - **Content protection**: the edition picker and every way in (typed passage, cue from a workspace window, recent verse, run-sheet entry) accept only free editions (`isFreeEdition`: not an imported module, not protected); an imported module (`U_…`) is refused with a message. Works, footnotes and glossaries have no way onto a Bible layer.
 - **Session log**: every page shown while live is marked with its verse, as before.
 - **Engine**: the drawer no longer calls `LiveEngine.setLowerThird`. `setComposition` still empties the show's first lower-third verse source when its id changes (`composition.lowerThird`); the runner notices and sends both layers again. Package M can drop `setLowerThird` and `composition.lowerThird` from `engine.ts`/`composition.ts`.
@@ -147,6 +147,70 @@ The program sound is mixed in the Live Studio window (`src/live/audio/`, panel `
 - **L** (hotkeys): mute/unmute and push-to-talk per channel, with `setMix` + `patchChannel` (`audio/plan.ts`).
 - **P** (layout): the mixer is a dock panel (`.live-dock-panel.live-mixer`) and can move as it is; the settings sheet is fixed next to the side bar.
 - **WebKit**: whether WKWebView captures two microphones at once (owner's hand test); desktop audio on macOS needs the ScreenCaptureKit helper.
+
+## Studio content on air (package S3)
+
+Everything made in Studio reaches the stream as **run-sheet entries** (PLAN §13.3): the show model has all fourteen kinds (`RunItem` in `scene/model.ts`, cleaners in `RUN_KINDS`, the same arms in `show.rs`, parity cases for each), the envelope fields `group` (`{ docId, cueId, title, plannedS }`) and `notes` (private, ≤ 4,000 characters), the `card` source kind (`placement: 'lowerThird' | 'side' | 'full'`, `style`) and `show.look` (`{ style, lowerThirdS }`). Later packages do not touch `model.ts`, `show.rs` or the parity file for their kinds. `SHOW_SCHEMA` stays 1: no released version reads `runSheet` (v0.5.0 has none).
+
+- **Take** (`content/run.ts`, one controller per window): E's `goRun` hands every kind but `verse` and `quiz` to `takeContent`. The controller builds the entry's pages, finds or makes its slot in the scene on air (`content/slots.ts`: a `card` source of the placement the kind wants, with a box in every format), puts the card on air (`contentStateOf(store).card`), takes the verse and quiz layers off and moves E's run-sheet position (`runItem`). A verse or quiz going on air takes the card off. A take that fails (the guard refuses, no card for the kind, the scene is full) changes nothing on air and says why.
+- **Next / Back / Take / Clear**: next and back turn the card's or the verse's pages first, then step through the run sheet; take puts the cued entry on air (`cue(id)`: verb `next`, S4's "Follow the sermon"), else the position again after a clear, else the next entry; clear takes cards, verse and quiz off with their fade and keeps the position (`contentStateOf(store).clears` counts clears for sources of other kinds). Lower-third cards hide themselves after `look.lowerThirdS` seconds (0 = never). Every take is one session-log mark: the label, "author, work" for a quote (a protected card's `mark` never gets its pages). The newest take wins across layers: a card take drops a passage E is still loading (`BibleLayers.cancelPending()`), clear does too, and a verse take drops a card still waiting for the guard. A document sent again (same `group.docId`) replaces its entries in place and keeps their ids; when the ids change, the position, the cue and the card on air follow the entry of the same `cueId` (`follow(moved)`). The bridge state cuts labels as Rust does and leaves out entries past 64 KB, so the acknowledgement always gets through.
+- **Slots and safe areas** (`content/safe.ts`, the only place that says where text may sit): title-safe (5 % of the shorter side) everywhere; in portrait formats also clear of the vertical-video apps' parts (`PLATFORM_ZONES`), of the platforms whose destinations are routed to that format, all of them when none is. The union equals S2's `PORTRAIT_COVERED` (`safe.test.ts`). Default slots: lower third = `lowerThirdBox`, side = the right 40 % of the safe area (16:9) or its lower part (9:16), full = the whole canvas with the text kept clear by the painter. E's default 9:16 lower third (`lowerThirdBox`, used for new verse layers and `bibleLayout`) now sits above the apps' captions and left of their buttons; 16:9 is unchanged and saved layouts are never moved.
+- **Cards** (`content/cards/draw.ts` on E's card code): a band for lower thirds (E's lower-third band: ground at 90 %, rubric bar, type scaled to the 1080p unit, kicker, main text, foot) and a panel for side and full slots (E's verse card: share-card ground, margin strip with the wordmark, type steps of the nearest share format). An attribution kicker is never cut: the main text gives way. The page is painted on a canvas and sent as a bitmap; no text reaches the worker or the DOM.
+- **Free entries** next in line get their pages built ahead; protected ones never.
+
+Registration API for S4–S7 (all at module load of the package's own module, imported once by the Live Studio):
+
+```ts
+// A card kind (S4 outline/recap, S6 quote/word/compare, S7 person/timeline/picture/dossier/plan):
+import { provideCard } from '../content/cards';
+import { drawCard } from '../content/cards/draw';
+provideCard('word', {
+  placement: (e) => 'side',                       // 'lowerThird' | 'side' | 'full'
+  pages: async (e, ctx) => [{ kicker: e.strong, main: e.lemma, foot: e.gloss }], // plain data; throw to refuse
+  draw: (c2d, page, env) => drawCard(c2d, page as never, env), // or an own painter; returns text boxes
+  protected: false,                               // true: never built ahead (protected text via ctx.quote only)
+  mark: (e) => e.lemma,                           // session-log label (default: the run-sheet label)
+});
+// A kind that is not a card (S5 `slide`): put it on air yourself.
+import { provideTaker } from '../content/cards';
+provideTaker('slide', async (entry, ctx) => { /* ctx.live, ctx.show, ctx.quote */ return true; });
+// A painted source kind (S5's slide source): D's picture runner makes one painter per source.
+import { providePainter } from '../sources/pictures';
+providePainter('slide', ({ store, sink, deps, onError }) => painter); // env: box, unit, format, layout, onAir …
+// Bridge messages of another type (S5 `slide`):
+import { provideMessageHandler } from '../content/receiver';
+provideMessageHandler('slide', (message, live) => { … });
+```
+
+`TakeContext.quote(ref)` reads a work quote through the guard (`live_quote`, `ExportKind::Stream`): the first take of a reference in a window session is one export action, later takes and pages come from the window's memory (`content/quotes.ts`, at most 64 references, never written anywhere). S3's plain quote card (`cards/text.ts`, `provideFallbackCard`) shows "author, work" from the guard's answer and the text in pages until S6 registers its own.
+
+From a workspace panel (`content/send.ts`, light enough for the start chunk):
+
+```ts
+import { sendToLive, verseEntry } from '../../live/content/send';
+import { newId } from '../../live/scene/model';
+await sendToLive({ type: 'items', verb: 'queue', entries: [
+  verseEntry('LUT1912', canonIds, { group: { docId, cueId, title, plannedS: null }, notes }),
+  { id: newId(), kind: 'point', number: '1', title: 'Gott ist einer', sub: '' },
+  { id: newId(), kind: 'quote', workId, blockId, start, end, author, work }, // never the text
+] }, true); // true: opens a closed Live Studio, which takes the message when it has loaded
+await sendToLive({ type: 'control', action: 'next' }); // 'next' | 'prev' | 'take' | 'clear'
+```
+
+Verbs: `queue` appends, `next` inserts after the position and cues the first entry, `show` inserts after the position and takes the first entry. Entries of a document already on the run sheet (same `group.docId`) replace that document's entries in place. Entries are cleaned with the show's cleaners before they travel and again when the Live Studio takes them; verse entries in an edition that may not go on air fall back to the studio's edition, with a message. Labels are plain text and are only ever rendered as text.
+
+**Receiver and state** (`content/receiver.ts`, `content/publish.ts`): the Live Studio listens to `live:item` first and holds the events until persistence has loaded the show (at most 5 s), then takes the pending messages and applies everything once, in `seq` order; a gap takes the pending ones again, messages Rust dropped are skipped. The state for the workspace (`live_publish`, at most every 100 ms when it changed) holds the phase, `ack`, the entry on air and the next one, and each entry's id, kind, label and group: never payloads, notes or text.
+
+**UI**: the drawer "Studio content" under the run sheet (`ui/ContentPanel.tsx`) with Back, Take, Next and Clear, on air and up next, the entry's notes (here only), the look (colourway of new layers, "Apply to all layers", lower-third hiding time); `card` sources in the Sources panel (placement and style). Workspace: "Add to run sheet" next to "Show on stream" for verses and search hits; palette actions "Live: next entry", "Live: previous entry", "Live: take the next entry", "Live: clear overlays" (with the Live Studio closed they say so).
+
+Open for later packages:
+
+- **I** (studio mode, landed): a take puts its slot into the **program** scene in both modes (`slots.ts` `slotSceneId`), so a run entry goes on air at once and the preview stays the user's to edit. A card source in the preview scene shows the same picture (one picture per source, like D's and E's). When the program goes to a scene without the card's slot, the card goes off; the next take adds the slot to that scene.
+- **S4**: `cue(id)` for "Follow the sermon"; groups and notes are already in the model and the state; the Presenter dock (S8) reads `contentStateOf`, `nextId()`, `onAirId()`.
+- **S5**: `provideTaker('slide', …)`, `providePainter('slide', …)`, `provideMessageHandler('slide', …)`; clear: watch `contentStateOf(store).clears`.
+- **S6**: `provideCard('quote' | 'word' | 'compare', …)`; `quote` replaces S3's plain card. O10 personal books: `text` entries with `source`.
+- **SW**: card painters get the format they paint for (`ProvidedPaintEnv.format`, E's `paintFormat` rule); per-format bitmaps then paint once per active format.
+- **N** (templates): `slotLayout(placement, format, destinations)` gives a slot's natural box; `applyStyleToAll(show, style)` the look.
 
 ## Commands
 

@@ -713,7 +713,7 @@ E's envelope `{ id, kind }` gains two optional fields, cleaned for every kind:
 - **Verse entries** come only in free editions (E's `isFreeEdition`). A sermon in a module edition falls back to the Live Studio's current edition, and says so.
 - **`notes` are private.** The run sheet, the Presenter dock and the prompter show them. No painter or worker message receives them: painters take the payload only.
 
-**Take (S3).** A take puts the entry into a **slot** of the scene on air. Once I has added studio mode, the slot is in the preview scene, unless the setting "straight to program" is on.
+**Take (S3).** A take puts the entry into a **slot** of the scene on air: the program scene, in studio mode too (a take of the run sheet goes on air at once; the preview stays the user's to edit). A switch to a scene without the slot takes the card off; the next take adds the slot there.
 - Slots by kind:
   - `verse` and `quiz` go to E's layers;
   - `slide` goes to a slide source;
@@ -1033,3 +1033,16 @@ What S1 built, where it differs from §13.3, and what S3 needs to know. Code: `s
 **Security review (2026-12-19, independent reviewer):** no new path to work text, footnotes or glossaries. Deck ids cannot leave the decks folder, and `sanitize_deck` runs on every load. Fixed after the review: `live_take_pending` runs off the main thread and the waiting messages are capped at 4 MB; the close handler emits off the main thread; the close watcher survives a publish in flight while the window closes; puts are capped per hour; pictures over 8192 pixels per side are refused before a thumbnail is made. Left as it is: Rust drops only `text` on quote objects. It keeps no allow-list of their fields, because the Live Studio's cleaners check the shape.
 
 **For E:** S1 changes none of E's files. The two deck reads are on the `live` allow-list. `live:cue`, `live:quiz` and `live:run-cue` stay as they are.
+
+### 13.10 S3 notes (studio content in the run sheet)
+
+What S3 built and where it differs from §13.3; the registration API for S4–S7 is in `SHOWS.md` ("Studio content on air").
+
+- **Safe areas have one source**, `src/live/content/safe.ts`, derived from `PLATFORM_ZONES`; its union equals S2's `PORTRAIT_COVERED` (test). E's default 9:16 lower third (`lowerThirdBox` default argument) now keeps clear of the apps' captions and buttons; 16:9 is unchanged, saved layouts are not moved.
+- **`show.look`** also holds `lowerThirdS` (lower thirds hide themselves after that many seconds, 0 = off; §13.3 "per show, off by default").
+- **Painter registry**: `providePainter(kind, factory)` in `sources/pictures.ts`. Provided kinds are painted for E's `paintFormat` (the format shown, while broadcasting an encoded one) and get `format`, `layout` and `unit` besides D's surroundings.
+- **Two more extension points**: `provideTaker` (kinds that are not cards, S5's `slide`) and `provideMessageHandler` (bridge messages of other types, S5's `slide`).
+- **Take after a clear** puts the entry of the run-sheet position on air again; **next/back** turn pages first (cards and verses), like a clicker.
+- **Quote grants** stay in the window's memory per reference (at most 64), so a re-take does not charge the guard again; nothing of them is written.
+- **No `SHOW_SCHEMA` raise**: v0.5.0 (main) does not read `runSheet`.
+

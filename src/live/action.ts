@@ -5,6 +5,7 @@
 import { registerAction } from '../app/actions';
 import { addTexts } from '../app/i18n';
 import { liveApi } from '../ipc/api';
+import './content/palette';
 
 addTexts({
   de: { 'action.live-studio': 'Live-Studio öffnen' },

@@ -27,8 +27,8 @@ import { clampCrop, deriveTransform, FIT_MODES, fullCanvas, normaliseRotation, t
 
 export const SHOW_SCHEMA = 1;
 
-export type SourceKind = 'camera' | 'screen' | 'image' | 'slideshow' | 'video' | 'colour' | 'text' | 'verse' | 'slide' | 'quiz';
-export const SOURCE_KINDS: readonly SourceKind[] = ['camera', 'screen', 'image', 'slideshow', 'video', 'colour', 'text', 'verse', 'slide', 'quiz'];
+export type SourceKind = 'camera' | 'screen' | 'image' | 'slideshow' | 'video' | 'colour' | 'text' | 'verse' | 'slide' | 'quiz' | 'card';
+export const SOURCE_KINDS: readonly SourceKind[] = ['camera', 'screen', 'image', 'slideshow', 'video', 'colour', 'text', 'verse', 'slide', 'quiz', 'card'];
 
 interface SourceBase<K extends SourceKind> {
   id: string;
@@ -167,7 +167,20 @@ export interface QuizSource extends SourceBase<'quiz'> {
   style?: VerseStyle;
 }
 
-export type Source = CameraSource | ScreenSource | ImageSource | SlideshowSource | VideoSource | ColourSource | TextSource | VerseSource | SlideSource | QuizSource;
+/** Where a card slot sits: a band at the bottom, a card at the side, or the whole frame. */
+export type CardPlacement = 'lowerThird' | 'side' | 'full';
+export const CARD_PLACEMENTS: readonly CardPlacement[] = ['lowerThird', 'side', 'full'];
+/**
+ * A slot for studio content on air (PLAN §13.3, package S3, `src/live/content/`): it shows the card
+ * of the run-sheet entry taken into it (points, texts, quotes, word studies …). Nothing it shows is
+ * saved: only where it sits and its colourway. Created on the first take that needs it.
+ */
+export interface CardSource extends SourceBase<'card'> {
+  placement: CardPlacement;
+  style: VerseStyle;
+}
+
+export type Source = CameraSource | ScreenSource | ImageSource | SlideshowSource | VideoSource | ColourSource | TextSource | VerseSource | SlideSource | QuizSource | CardSource;
 
 /** Placement of an item in one canvas format; `hidden` hides it in this format only. */
 export interface ItemLayout extends Transform {
@@ -221,11 +234,29 @@ export interface CanvasFormat {
  * air, PLAN §13) add an interface here and a cleaner to `RUN_KINDS` (and `show.rs`); see
  * `docs/livestream/SHOWS.md`.
  */
-export type RunItem = RunVerse | RunQuiz;
+export type RunItem = RunVerse | RunQuiz | RunPoint | RunOutline | RunText | RunQuote | RunWord | RunCompare | RunPerson | RunTimeline | RunPicture | RunDossier | RunPlan | RunSlide;
 export type RunKind = RunItem['kind'];
+/** The run entry of one kind. */
+export type RunItemOf<K extends RunKind> = Extract<RunItem, { kind: K }>;
+/**
+ * The document and cue an entry was built from (studio content on air, PLAN §13.3): a sermon and
+ * its cue, a note document, a book-builder project. Entries of one document are replaced together
+ * when it is sent again; `plannedS` is the cue's planned length for the presenter's run clock.
+ */
+export interface RunGroup {
+  docId: string;
+  /** '' when the document has no cues. */
+  cueId: string;
+  title: string;
+  plannedS: number | null;
+}
 interface RunBase<K extends string> {
   id: string;
   kind: K;
+  /** Only on entries built from a document (missing otherwise). */
+  group?: RunGroup;
+  /** The speaker's own notes (missing when empty): run sheet, presenter and prompter only, never painted. */
+  notes?: string;
 }
 export interface RunVerse extends RunBase<'verse'> {
   ranges: [number, number][];
@@ -236,6 +267,107 @@ export interface RunQuiz extends RunBase<'quiz'> {
   options: string[];
   /** Index of the right option. */
   answer: number;
+}
+/** A point of a sermon or a heading: "1." and its title, a line below (own text). */
+export interface RunPoint extends RunBase<'point'> {
+  number: string;
+  title: string;
+  sub: string;
+}
+/** A sermon outline with the point being preached (`active`, null = none yet). */
+export interface RunOutline extends RunBase<'outline'> {
+  title: string;
+  points: string[];
+  active: number | null;
+}
+/**
+ * Text on a card: own text (an illustration, a paragraph), or a passage of a personal book with its
+ * attribution in `source` (owner decision O10; '' for own text).
+ */
+export interface RunText extends RunBase<'text'> {
+  title: string;
+  text: string;
+  source: string;
+}
+/**
+ * A work quote, as a reference only (PLAN §13.4): its text comes through the guard
+ * (`live_quote`) when it is taken. `start`/`end` are character offsets in the block (null: the
+ * whole block, clamped by the guard). `author` and `work` are labels for the run sheet; the card
+ * prints the guard's attribution.
+ */
+export interface RunQuote extends RunBase<'quote'> {
+  workId: number;
+  blockId: number;
+  start: number | null;
+  end: number | null;
+  author: string;
+  work: string;
+}
+/** A word study (free lexicon fields, resolved in the workspace) with its licence line. */
+export interface RunWord extends RunBase<'word'> {
+  lemma: string;
+  hebrew: boolean;
+  translit: string;
+  strong: string;
+  gloss: string;
+  meaning: string;
+  licence: string;
+}
+/** One passage in two or three free editions side by side. */
+export interface RunCompare extends RunBase<'compare'> {
+  ranges: [number, number][];
+  editions: string[];
+}
+/** A person (own summaries; `portrait`: id of a portrait shipped with the app, or null). */
+export interface RunPerson extends RunBase<'person'> {
+  name: string;
+  dates: string;
+  role: string;
+  portrait: string | null;
+}
+export interface RunTimelineEvent {
+  year: number;
+  label: string;
+}
+/** A segment of a timeline around `focus` (an index into `events`). */
+export interface RunTimeline extends RunBase<'timeline'> {
+  title: string;
+  events: RunTimelineEvent[];
+  focus: number;
+}
+/** A picture of the media library (a map snapshot) with its caption and data credit. */
+export interface RunPicture extends RunBase<'picture'> {
+  mediaId: string;
+  caption: string;
+  credit: string;
+}
+/** A dispute dossier by its free index fields (the excerpt comes through the guard when taken, O9). */
+export interface RunDossier extends RunBase<'dossier'> {
+  dossierId: string;
+  title: string;
+  question: string;
+  reference: string;
+}
+/** A reading plan's day with its readings (canon ranges). */
+export interface RunPlan extends RunBase<'plan'> {
+  plan: string;
+  day: number;
+  readings: [number, number][];
+}
+/** A slide of a saved deck. */
+export interface RunSlide extends RunBase<'slide'> {
+  deckId: string;
+  index: number;
+}
+
+/**
+ * One look per show (PLAN §13.3 "Cards and look"): the colourway new verse, quiz and card sources
+ * start with ("Apply to all layers" sets it on every one), and whether card lower thirds hide
+ * themselves after `lowerThirdS` seconds (0 = they stay).
+ */
+export interface ShowLook {
+  style: VerseStyle;
+  lowerThirdS: number;
 }
 
 /** How the program changes to another scene (package I): a cut, a cross-fade or a slide. */
@@ -274,12 +406,14 @@ export interface LiveShow {
   scenes: Scene[];
   /** The scene on air. */
   programSceneId: string;
-  /** Prepared verses and quiz cards for the service (package E); missing = empty. */
+  /** Prepared verses, quiz cards and studio content for the service (packages E, S3); missing = empty. */
   runSheet?: RunItem[];
   /** Audio mixer (package H, `src/live/audio/model.ts`); absent = the default mix. */
   audio?: AudioMix;
   /** Studio mode and transitions (package I); missing = quick mode with cuts (`studioOf`). */
   studio?: StudioMode;
+  /** The show's look (package S3); missing = the default look (`lookOf`). */
+  look?: ShowLook;
 }
 
 export const MAX_FORMATS = 4;
@@ -303,6 +437,29 @@ export const MAX_QUIZ_OPTION = 120;
 export const MIN_TRANSITION_MS = 50;
 export const MAX_TRANSITION_MS = 5000;
 export const DEFAULT_TRANSITION_MS = 300;
+
+/** Studio content on air (package S3): limits of the run entries and their envelope. */
+export const MAX_RUN_NOTES = 4000;
+/** Titles, captions, work titles, outline points. */
+export const MAX_RUN_TITLE = 200;
+/** Lines under a title, questions. */
+export const MAX_RUN_LINE = 300;
+/** Short fields: author, name, dates, role, reference, plan name, group title, event labels, gloss, lemma. */
+export const MAX_RUN_LABEL = 120;
+/** Point numbers ("1.", "II"), Strong numbers. */
+export const MAX_RUN_TAG = 16;
+export const MAX_WORD_MEANING = 600;
+export const MAX_OUTLINE_POINTS = 40;
+export const MAX_TIMELINE_EVENTS = 12;
+export const MAX_COMPARE_EDITIONS = 3;
+/** Largest slide index of a slide entry. */
+export const MAX_SLIDE_INDEX = 999;
+/** Largest work, block and plan-day number; largest character offset of a quote. */
+export const MAX_REF_NUMBER = 2147483647;
+/** At most this many quote references in one message (PLAN §13.4 no. 3, Rust `MAX_QUOTE_REFS`). */
+export const MAX_QUOTE_REFS = 40;
+/** Card lower thirds hide themselves after at most this many seconds. */
+export const MAX_LOWER_THIRD_S = 600;
 /** Frame sizes Rust accepts (`commands/live.rs::check_start`): even, 160..3840. */
 export const MIN_SIDE = 160;
 export const MAX_SIDE = 3840;
@@ -452,6 +609,14 @@ export function studioOf(show: LiveShow): StudioMode {
     transition: s?.transition ?? DEFAULT_TRANSITION,
     panicSceneId: has(s?.panicSceneId) ? s.panicSceneId : null,
   };
+}
+
+/** The look of a show without one: ink, card lower thirds stay. */
+export const DEFAULT_LOOK: ShowLook = { style: 'ink', lowerThirdS: 0 };
+
+/** The show's look, or the default. */
+export function lookOf(show: LiveShow): ShowLook {
+  return show.look ?? DEFAULT_LOOK;
 }
 
 export function activeFormats(show: LiveShow): CanvasFormat[] {
@@ -621,6 +786,8 @@ function cleanSource(v: unknown): Source | null {
       return { id, name, kind: 'slide', deckId: idOrNull(v.deckId), follow: bool(v.follow, true) };
     case 'quiz':
       return { id, name, kind: 'quiz', style: oneOf(v.style, VERSE_STYLES, 'ink') };
+    case 'card':
+      return { id, name, kind: 'card', placement: oneOf(v.placement, CARD_PLACEMENTS, 'lowerThird'), style: oneOf(v.style, VERSE_STYLES, 'ink') };
   }
 }
 
@@ -686,37 +853,152 @@ const EDITION_CODE = /^[A-Za-z0-9_-]{1,40}$/;
 const MIN_CANON = 1_000_000;
 const MAX_CANON = 66_999_999;
 const canon = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= MIN_CANON && v <= MAX_CANON ? v : null);
+/** An integer within [lo, hi], else null. */
+const intIn = (v: unknown, lo: number, hi: number): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi ? v : null);
+/** Ids of the documents and cues an entry was built from (sermon, note and project ids). */
+const GROUP_ID = /^[A-Za-z0-9_.:-]{1,64}$/;
+const groupId = (v: unknown): v is string => typeof v === 'string' && GROUP_ID.test(v);
+/** Highest plan day (27 years of daily readings). */
+const MAX_PLAN_DAY = 9999;
+/** Years of timeline events. */
+const MIN_YEAR = -9999;
+const MAX_YEAR = 9999;
+
+/** Canon ranges of verse, compare and plan entries: one book per range, in order, at most `MAX_RUN_RANGES`. */
+function cleanRanges(v: unknown): [number, number][] {
+  const ranges: [number, number][] = [];
+  for (const r of Array.isArray(v) ? v : []) {
+    if (ranges.length >= MAX_RUN_RANGES) break;
+    if (!Array.isArray(r) || r.length !== 2) continue;
+    const from = canon(r[0]);
+    const to = canon(r[1]);
+    if (from === null || to === null || to < from || Math.floor(from / 1_000_000) !== Math.floor(to / 1_000_000)) continue;
+    ranges.push([from, to]);
+  }
+  return ranges;
+}
+
+/** Strings of a list, at most `max` of them, each cut to `chars`. */
+const strings = (v: unknown, max: number, chars: number): string[] =>
+  (Array.isArray(v) ? v : [])
+    .filter((o): o is string => typeof o === 'string')
+    .slice(0, max)
+    .map((o) => text(o, chars));
 
 /**
  * Payload cleaners per run-sheet kind: every field gets its default when missing or broken; null
- * when the entry cannot be repaired (no valid range, too few options). Unknown kinds are dropped.
+ * when the entry cannot be repaired (no valid range, too few options, nothing to show). Unknown
+ * kinds and unknown fields are dropped: a quote keeps its reference and two labels, never a text.
+ * `show.rs::clean_run_item` has the same arms (parity cases in `check-show.cases.json`).
  */
-const RUN_KINDS: { [K in RunKind]: (v: Obj, id: string) => Extract<RunItem, { kind: K }> | null } = {
+const RUN_KINDS: { [K in RunKind]: (v: Obj, id: string) => RunItemOf<K> | null } = {
   verse: (v, id) => {
     if (typeof v.edition !== 'string' || !EDITION_CODE.test(v.edition)) return null;
-    const ranges: [number, number][] = [];
-    for (const r of Array.isArray(v.ranges) ? v.ranges : []) {
-      if (ranges.length >= MAX_RUN_RANGES) break;
-      if (!Array.isArray(r) || r.length !== 2) continue;
-      const from = canon(r[0]);
-      const to = canon(r[1]);
-      // One book per range, in order.
-      if (from === null || to === null || to < from || Math.floor(from / 1_000_000) !== Math.floor(to / 1_000_000)) continue;
-      ranges.push([from, to]);
-    }
+    const ranges = cleanRanges(v.ranges);
     return ranges.length > 0 ? { id, kind: 'verse', ranges, edition: v.edition } : null;
   },
   quiz: (v, id) => {
-    const options = (Array.isArray(v.options) ? v.options : []).filter((o): o is string => typeof o === 'string').slice(0, MAX_QUIZ_OPTIONS).map((o) => text(o, MAX_QUIZ_OPTION));
+    const options = strings(v.options, MAX_QUIZ_OPTIONS, MAX_QUIZ_OPTION);
     if (options.length < 2) return null;
     return { id, kind: 'quiz', question: text(v.question, MAX_QUIZ_QUESTION), options, answer: Math.round(num(v.answer, 0, options.length - 1, 0)) };
   },
+  point: (v, id) => {
+    const p: RunPoint = { id, kind: 'point', number: text(v.number, MAX_RUN_TAG), title: text(v.title, MAX_RUN_TITLE), sub: text(v.sub, MAX_RUN_LINE) };
+    return p.number === '' && p.title === '' && p.sub === '' ? null : p;
+  },
+  outline: (v, id) => {
+    const points = strings(v.points, MAX_OUTLINE_POINTS, MAX_RUN_TITLE);
+    if (points.length === 0) return null;
+    return { id, kind: 'outline', title: text(v.title, MAX_RUN_TITLE), points, active: intIn(v.active, 0, points.length - 1) };
+  },
+  text: (v, id) => {
+    const t: RunText = { id, kind: 'text', title: text(v.title, MAX_RUN_TITLE), text: text(v.text, MAX_TEXT), source: text(v.source, MAX_RUN_TITLE) };
+    return t.title === '' && t.text === '' ? null : t;
+  },
+  quote: (v, id) => {
+    const workId = intIn(v.workId, 1, MAX_REF_NUMBER);
+    const blockId = intIn(v.blockId, 0, MAX_REF_NUMBER);
+    if (workId === null || blockId === null) return null;
+    const start = intIn(v.start, 0, MAX_REF_NUMBER);
+    const end = intIn(v.end, 0, MAX_REF_NUMBER);
+    // An end at or before the start: to the end of the block.
+    return { id, kind: 'quote', workId, blockId, start, end: start !== null && end !== null && end <= start ? null : end, author: text(v.author, MAX_RUN_LABEL), work: text(v.work, MAX_RUN_TITLE) };
+  },
+  word: (v, id) => {
+    const lemma = text(v.lemma, MAX_RUN_LABEL);
+    if (lemma === '') return null;
+    return {
+      id,
+      kind: 'word',
+      lemma,
+      hebrew: bool(v.hebrew, false),
+      translit: text(v.translit, MAX_RUN_LABEL),
+      strong: text(v.strong, MAX_RUN_TAG),
+      gloss: text(v.gloss, MAX_RUN_LABEL),
+      meaning: text(v.meaning, MAX_WORD_MEANING),
+      licence: text(v.licence, MAX_RUN_TITLE),
+    };
+  },
+  compare: (v, id) => {
+    const ranges = cleanRanges(v.ranges);
+    const editions = [...new Set((Array.isArray(v.editions) ? v.editions : []).filter((e): e is string => typeof e === 'string' && EDITION_CODE.test(e)))].slice(0, MAX_COMPARE_EDITIONS);
+    return ranges.length > 0 && editions.length >= 2 ? { id, kind: 'compare', ranges, editions } : null;
+  },
+  person: (v, id) => {
+    const name = text(v.name, MAX_RUN_LABEL);
+    if (name === '') return null;
+    return { id, kind: 'person', name, dates: text(v.dates, MAX_RUN_LABEL), role: text(v.role, MAX_RUN_TITLE), portrait: idOrNull(v.portrait) };
+  },
+  timeline: (v, id) => {
+    const events = (Array.isArray(v.events) ? v.events : [])
+      .filter((e): e is Obj => isObj(e) && intIn(e.year, MIN_YEAR, MAX_YEAR) !== null)
+      .slice(0, MAX_TIMELINE_EVENTS)
+      .map((e) => ({ year: e.year as number, label: text(e.label, MAX_RUN_LABEL) }));
+    if (events.length === 0) return null;
+    return { id, kind: 'timeline', title: text(v.title, MAX_RUN_TITLE), events, focus: Math.round(num(v.focus, 0, events.length - 1, 0)) };
+  },
+  picture: (v, id) => (validId(v.mediaId) ? { id, kind: 'picture', mediaId: v.mediaId, caption: text(v.caption, MAX_RUN_TITLE), credit: text(v.credit, MAX_RUN_TITLE) } : null),
+  dossier: (v, id) =>
+    validId(v.dossierId) ? { id, kind: 'dossier', dossierId: v.dossierId, title: text(v.title, MAX_RUN_TITLE), question: text(v.question, MAX_RUN_LINE), reference: text(v.reference, MAX_RUN_LABEL) } : null,
+  plan: (v, id) => {
+    const readings = cleanRanges(v.readings);
+    return readings.length > 0 ? { id, kind: 'plan', plan: text(v.plan, MAX_RUN_LABEL), day: Math.round(num(v.day, 1, MAX_PLAN_DAY, 1)), readings } : null;
+  },
+  slide: (v, id) => (validId(v.deckId) ? { id, kind: 'slide', deckId: v.deckId, index: Math.round(num(v.index, 0, MAX_SLIDE_INDEX, 0)) } : null),
 };
 
-/** A run-sheet entry: a valid id, a known kind and its cleaned payload, or null. */
-function cleanRunItem(v: unknown): RunItem | null {
+/** The run-sheet kinds `checkShow` keeps. */
+export const RUN_KIND_LIST: readonly RunKind[] = Object.keys(RUN_KINDS) as RunKind[];
+
+/** `group` of an entry: a document id is needed; the rest gets defaults. */
+function cleanGroup(v: unknown): RunGroup | null {
+  if (!isObj(v) || !groupId(v.docId)) return null;
+  return {
+    docId: v.docId,
+    cueId: groupId(v.cueId) ? v.cueId : '',
+    title: text(v.title, MAX_RUN_LABEL),
+    plannedS: v.plannedS == null ? null : Math.round(num(v.plannedS, 0, MAX_VIDEO_S, 0)),
+  };
+}
+
+/**
+ * A run-sheet entry: a valid id, a known kind and its cleaned payload with the envelope's `group`
+ * and `notes` (left out when missing or empty), or null. Also checks every entry a workspace
+ * window sends (`src/live/content/`).
+ */
+export function cleanRunItem(v: unknown): RunItem | null {
   if (!isObj(v) || !validId(v.id) || typeof v.kind !== 'string' || !Object.hasOwn(RUN_KINDS, v.kind)) return null;
-  return RUN_KINDS[v.kind as RunKind](v, v.id);
+  const item = RUN_KINDS[v.kind as RunKind](v, v.id);
+  if (!item) return null;
+  const group = cleanGroup(v.group);
+  const notes = text(v.notes, MAX_RUN_NOTES);
+  return { ...item, ...(group ? { group } : {}), ...(notes !== '' ? { notes } : {}) };
+}
+
+/** The look with its defaults for what is missing or broken. */
+function cleanLook(v: unknown): ShowLook {
+  const o = isObj(v) ? v : {};
+  return { style: oneOf(o.style, VERSE_STYLES, DEFAULT_LOOK.style), lowerThirdS: Math.round(num(o.lowerThirdS, 0, MAX_LOWER_THIRD_S, DEFAULT_LOOK.lowerThirdS)) };
 }
 
 /** Brings an older schema to the current one (schema 1 is the first). */
@@ -811,5 +1093,7 @@ export function checkShow(raw: unknown): ShowCheck {
   // Studio mode: only kept when the show has it (absent = quick mode with cuts).
   const studio = v.studio === undefined ? null : cleanStudio(v.studio, new Set(scenes.map((s) => s.id)), programSceneId, repairs);
   if (studio) show.studio = studio;
+  // The look (package S3): only written when the show has one, so older shows keep their shape.
+  if (v.look !== undefined) show.look = cleanLook(v.look);
   return { ok: true, show, repairs };
 }

@@ -10,7 +10,9 @@
 import { wrapText, type FontSpec, type Measure } from '../panels/slides/layout';
 import { cssFont } from '../panels/slides/render';
 import { SLIDE_COLORS } from '../panels/slides/themes';
+import { defaultZones, safeEdges } from './content/safe';
 import type { VerseStyle } from './scene/model';
+import type { PlatformZone } from './scene/snap';
 import type { Size } from './scene/transform';
 
 export interface LowerThird {
@@ -133,16 +135,19 @@ export function layoutLowerThird(lt: LowerThird, width: number, height: number, 
 
 /**
  * Natural box of a new lower-third layer in a canvas of `base` pixels, in fractions of the canvas:
- * inside the title-safe area at the bottom, as high as a band with its lines (`maxTextLines`) at
- * the largest step (the painted band keeps a small margin inside it).
+ * inside the safe area at the bottom (`content/safe.ts`: title-safe, and in portrait formats above
+ * and beside what the vertical-video apps cover, `zones` defaulting to all of them), as high as a
+ * band with its lines (`maxTextLines`) at the largest step (the painted band keeps a small margin
+ * inside it). Saved layouts keep where they are; this places new layers only.
  */
-export function lowerThirdBox(base: Size): { x: number; y: number; w: number; h: number } {
+export function lowerThirdBox(base: Size, zones: readonly PlatformZone[] = defaultZones(base)): { x: number; y: number; w: number; h: number } {
   const unit = Math.min(base.w, base.h) / 1080;
-  const safe = Math.round(Math.min(base.w, base.h) * SAFE_MARGIN);
-  const band = bandHeight(TEXT_STEPS[0]! * unit, maxTextLines(base.w - 2 * safe, unit), Math.round(PAD * unit));
+  const safe = safeEdges(base, zones);
+  const w = base.w - safe.left - safe.right;
+  const band = bandHeight(TEXT_STEPS[0]! * unit, maxTextLines(w, unit), Math.round(PAD * unit));
   // Two pixels to spare: the box's own margin is rounded and fractions do not map back exactly.
-  const h = Math.min(base.h - 2 * safe, Math.ceil(band / (1 - 2 * SAFE_MARGIN)) + 2);
-  return { x: safe / base.w, y: (base.h - safe - h) / base.h, w: (base.w - 2 * safe) / base.w, h: h / base.h };
+  const h = Math.min(base.h - safe.top - safe.bottom, Math.ceil(band / (1 - 2 * SAFE_MARGIN)) + 2);
+  return { x: safe.left / base.w, y: (base.h - safe.bottom - h) / base.h, w: w / base.w, h: h / base.h };
 }
 
 type Ctx2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
