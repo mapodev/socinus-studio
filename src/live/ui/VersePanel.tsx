@@ -505,9 +505,14 @@ function QuizBox({ bible }: { bible: BibleLayers }) {
 
 /** Label of a run-sheet entry: the passage in its edition's reference language, or the question. */
 function runLabel(item: RunItem, bible: BibleLayers, t: T): { text: string; detail: string } {
-  if (item.kind === 'quiz') return { text: item.question || item.options.map((o, i) => `${optionLetter(i)}) ${o}`).join(' '), detail: t('live.bible.quizTitle') };
-  const edition = bible.state.getState().editions.find((e) => e.code === item.edition);
-  return { text: passageLabel(rangesOfPairs(item.ranges), edition), detail: item.edition };
+  switch (item.kind) {
+    case 'quiz':
+      return { text: item.question || item.options.map((o, i) => `${optionLetter(i)}) ${o}`).join(' '), detail: t('live.bible.quizTitle') };
+    case 'verse': {
+      const edition = bible.state.getState().editions.find((e) => e.code === item.edition);
+      return { text: passageLabel(rangesOfPairs(item.ranges), edition), detail: item.edition };
+    }
+  }
 }
 
 function RunSheet({ bible }: { bible: BibleLayers }) {
