@@ -139,17 +139,32 @@ export interface TextSource extends SourceBase<'text'> {
   ticker: boolean;
   tickerSpeed: number;
 }
-/** What the verse box puts on air; the verse text itself is never saved with the show. */
+/** Colourways of the Bible layers, the four styles of the share card (`src/share/cardTheme.ts`). */
+export type VerseStyle = 'paper' | 'ink' | 'ultramarine' | 'carmine';
+export const VERSE_STYLES: readonly VerseStyle[] = ['paper', 'ink', 'ultramarine', 'carmine'];
+
+/**
+ * What the verse box puts on air (package E, `sources/verse.ts`): every verse source shows the
+ * verse box's current page, as a lower third or a full-screen card. The verse text itself is never
+ * saved with the show. `style` is optional in the type so older literals stay valid; `checkShow`
+ * always sets it (default `ink`).
+ */
 export interface VerseSource extends SourceBase<'verse'> {
   layout: 'lowerThird' | 'fullScreen';
+  style?: VerseStyle;
 }
 /** A deck of the slides panel; `follow` = the presentation's current slide, else its own cursor. */
 export interface SlideSource extends SourceBase<'slide'> {
   deckId: string | null;
   follow: boolean;
 }
-/** The card of a running Bible quiz ("Show on stream" in its presenter). */
-export type QuizSource = SourceBase<'quiz'>;
+/**
+ * A quiz card: the card of a running Bible quiz ("Show on stream" in its presenter), or a question
+ * with answer options prepared in the Live Studio (verse box, run sheet). `style` as for verses.
+ */
+export interface QuizSource extends SourceBase<'quiz'> {
+  style?: VerseStyle;
+}
 
 export type Source = CameraSource | ScreenSource | ImageSource | SlideshowSource | VideoSource | ColourSource | TextSource | VerseSource | SlideSource | QuizSource;
 
@@ -197,6 +212,31 @@ export interface CanvasFormat {
   active: boolean;
 }
 
+/**
+ * An entry of the run sheet (package E): an envelope (`id`, `kind`) and the payload of its kind.
+ * Only references and what the user typed are saved, never protected text: a verse entry holds
+ * canon id ranges `[from, to]` (one book per range, `to` may end in verse 999 = end of chapter)
+ * and its edition code, and its text is loaded when it goes on air. New kinds (studio content on
+ * air, PLAN §13) add an interface here and a cleaner to `RUN_KINDS` (and `show.rs`); see
+ * `docs/livestream/SHOWS.md`.
+ */
+export type RunItem = RunVerse | RunQuiz;
+export type RunKind = RunItem['kind'];
+interface RunBase<K extends string> {
+  id: string;
+  kind: K;
+}
+export interface RunVerse extends RunBase<'verse'> {
+  ranges: [number, number][];
+  edition: string;
+}
+export interface RunQuiz extends RunBase<'quiz'> {
+  question: string;
+  options: string[];
+  /** Index of the right option. */
+  answer: number;
+}
+
 export interface LiveShow {
   schema: number;
   formats: CanvasFormat[];
@@ -204,6 +244,8 @@ export interface LiveShow {
   scenes: Scene[];
   /** The scene on air (studio mode adds a preview scene later as an optional field). */
   programSceneId: string;
+  /** Prepared verses and quiz cards for the service (package E); missing = empty. */
+  runSheet?: RunItem[];
 }
 
 export const MAX_FORMATS = 4;
@@ -218,6 +260,11 @@ export const MAX_MEDIA_IDS = 500;
 export const MAX_COLOUR_STOPS = 8;
 /** In and out points of a video source lie within this many seconds (24 hours). */
 export const MAX_VIDEO_S = 86_400;
+export const MAX_RUN_ITEMS = 200;
+export const MAX_RUN_RANGES = 16;
+export const MAX_QUIZ_OPTIONS = 6;
+export const MAX_QUIZ_QUESTION = 300;
+export const MAX_QUIZ_OPTION = 120;
 /** Frame sizes Rust accepts (`commands/live.rs::check_start`): even, 160..3840. */
 export const MIN_SIDE = 160;
 export const MAX_SIDE = 3840;
@@ -376,7 +423,7 @@ export function defaultShow(landscape: VideoSettings, portrait: VideoSettings): 
     ],
     sources: [
       { id: 'camera-1', kind: 'camera', name: '', deviceId: '', mirror: true },
-      { id: 'verse-1', kind: 'verse', name: '', layout: 'lowerThird' },
+      { id: 'verse-1', kind: 'verse', name: '', layout: 'lowerThird', style: 'ink' },
     ],
     scenes: [
       {
@@ -513,11 +560,11 @@ function cleanSource(v: unknown): Source | null {
         tickerSpeed: num(v.tickerSpeed, 10, 2000, 150),
       };
     case 'verse':
-      return { id, name, kind: 'verse', layout: oneOf(v.layout, ['lowerThird', 'fullScreen'] as const, 'lowerThird') };
+      return { id, name, kind: 'verse', layout: oneOf(v.layout, ['lowerThird', 'fullScreen'] as const, 'lowerThird'), style: oneOf(v.style, VERSE_STYLES, 'ink') };
     case 'slide':
       return { id, name, kind: 'slide', deckId: idOrNull(v.deckId), follow: bool(v.follow, true) };
     case 'quiz':
-      return { id, name, kind: 'quiz' };
+      return { id, name, kind: 'quiz', style: oneOf(v.style, VERSE_STYLES, 'ink') };
   }
 }
 
@@ -577,6 +624,45 @@ function uniqueList<T extends { id: string }>(raw: unknown, clean: (v: unknown, 
   return out;
 }
 
+/** Edition codes of verse entries (`bible.szdb` codes, `M_LXXG`, module codes). */
+const EDITION_CODE = /^[A-Za-z0-9_-]{1,40}$/;
+/** Lowest and highest canon id (`core/bibleref/canon.ts`: book 1–66, chapter and verse 0–999). */
+const MIN_CANON = 1_000_000;
+const MAX_CANON = 66_999_999;
+const canon = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= MIN_CANON && v <= MAX_CANON ? v : null);
+
+/**
+ * Payload cleaners per run-sheet kind: every field gets its default when missing or broken; null
+ * when the entry cannot be repaired (no valid range, too few options). Unknown kinds are dropped.
+ */
+const RUN_KINDS: { [K in RunKind]: (v: Obj, id: string) => Extract<RunItem, { kind: K }> | null } = {
+  verse: (v, id) => {
+    if (typeof v.edition !== 'string' || !EDITION_CODE.test(v.edition)) return null;
+    const ranges: [number, number][] = [];
+    for (const r of Array.isArray(v.ranges) ? v.ranges : []) {
+      if (ranges.length >= MAX_RUN_RANGES) break;
+      if (!Array.isArray(r) || r.length !== 2) continue;
+      const from = canon(r[0]);
+      const to = canon(r[1]);
+      // One book per range, in order.
+      if (from === null || to === null || to < from || Math.floor(from / 1_000_000) !== Math.floor(to / 1_000_000)) continue;
+      ranges.push([from, to]);
+    }
+    return ranges.length > 0 ? { id, kind: 'verse', ranges, edition: v.edition } : null;
+  },
+  quiz: (v, id) => {
+    const options = (Array.isArray(v.options) ? v.options : []).filter((o): o is string => typeof o === 'string').slice(0, MAX_QUIZ_OPTIONS).map((o) => text(o, MAX_QUIZ_OPTION));
+    if (options.length < 2) return null;
+    return { id, kind: 'quiz', question: text(v.question, MAX_QUIZ_QUESTION), options, answer: Math.round(num(v.answer, 0, options.length - 1, 0)) };
+  },
+};
+
+/** A run-sheet entry: a valid id, a known kind and its cleaned payload, or null. */
+function cleanRunItem(v: unknown): RunItem | null {
+  if (!isObj(v) || !validId(v.id) || typeof v.kind !== 'string' || !Object.hasOwn(RUN_KINDS, v.kind)) return null;
+  return RUN_KINDS[v.kind as RunKind](v, v.id);
+}
+
 /** Brings an older schema to the current one (schema 1 is the first). */
 function migrate(raw: Obj): Obj {
   return raw;
@@ -633,5 +719,7 @@ export function checkShow(raw: unknown): ShowCheck {
     programSceneId = scenes[0]!.id;
     repairs.push('programSceneId: unknown, first scene used');
   }
-  return { ok: true, show: { schema: SHOW_SCHEMA, formats, sources, scenes, programSceneId }, repairs };
+  // Only written when it has entries, so shows without a run sheet keep their shape.
+  const runSheet = uniqueList(v.runSheet, (r) => cleanRunItem(r), MAX_RUN_ITEMS, repairs, 'runSheet');
+  return { ok: true, show: { schema: SHOW_SCHEMA, formats, sources, scenes, programSceneId, ...(runSheet.length > 0 ? { runSheet } : {}) }, repairs };
 }

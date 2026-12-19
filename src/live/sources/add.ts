@@ -3,6 +3,7 @@
  * its scene, except a colour, which is meant as a background and lands at the bottom.
  */
 import { palettes } from '../../theme/colors';
+import { lowerThirdBox } from '../overlay';
 import { MAX_ITEMS, MAX_SOURCES, newId, type CanvasFormat, type ItemLayout, type LiveShow, type SceneItem, type Source, type SourceKind } from '../scene/model';
 import { fullCanvas } from '../scene/transform';
 import { LINE_HEIGHT, PADDING } from './text';
@@ -44,9 +45,11 @@ export function newPictureSource(kind: PictureKind, id: string, name: string, te
 
 /**
  * First layout of a new item in `format`: pictures and colours fill the canvas (pictures fitted,
- * colours stretched); a text gets a band across the middle, as high as one line of its size.
+ * colours stretched); a text gets a band across the middle, as high as one line of its size; a
+ * verse lower third (package E) the title-safe band at the bottom.
  */
 export function firstLayout(source: Source, format: CanvasFormat): ItemLayout {
+  if (source.kind === 'verse' && source.layout === 'lowerThird') return { ...fullCanvas('fit'), ...lowerThirdBox(format.base), hidden: false };
   if (source.kind === 'text') {
     const h = Math.min(1, (source.size * (LINE_HEIGHT + 2 * PADDING)) / format.base.h);
     return { ...fullCanvas('fit'), x: 0.1, w: 0.8, y: (1 - h) / 2, h, hidden: false };
@@ -73,7 +76,10 @@ export function canAdd(show: LiveShow, sceneId: string, fresh: boolean): boolean
 export function addSourceItem(show: LiveShow, sceneId: string, source: Source, format: CanvasFormat, itemId: string = newId()): LiveShow {
   const fresh = !show.sources.some((s) => s.id === source.id);
   if (!canAdd(show, sceneId, fresh)) return show;
-  const item: SceneItem = { id: itemId, sourceId: source.id, name: '', visible: true, locked: false, opacity: 1, layouts: { [format.id]: firstLayout(source, format) } };
+  // A verse lower third gets its own band in every format: one derived from 16:9 would be a thin strip in 9:16.
+  const formats = source.kind === 'verse' && source.layout === 'lowerThird' ? show.formats : [format];
+  const layouts = Object.fromEntries(formats.map((f) => [f.id, firstLayout(source, f)]));
+  const item: SceneItem = { id: itemId, sourceId: source.id, name: '', visible: true, locked: false, opacity: 1, layouts };
   const bottom = source.kind === 'colour';
   return {
     ...show,

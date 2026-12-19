@@ -240,7 +240,8 @@
             "id": "verse-1",
             "name": "",
             "kind": "verse",
-            "layout": "lowerThird"
+            "layout": "lowerThird",
+            "style": "ink"
           }
         ],
         "scenes": [
@@ -1166,13 +1167,15 @@
             "id": "verse",
             "name": "",
             "kind": "verse",
-            "layout": "fullScreen"
+            "layout": "fullScreen",
+            "style": "ink"
           },
           {
             "id": "verse-2",
             "name": "",
             "kind": "verse",
-            "layout": "lowerThird"
+            "layout": "lowerThird",
+            "style": "ink"
           },
           {
             "id": "deck",
@@ -1191,7 +1194,8 @@
           {
             "id": "quiz",
             "name": "Quiz",
-            "kind": "quiz"
+            "kind": "quiz",
+            "style": "ink"
           }
         ],
         "scenes": [
@@ -1748,7 +1752,8 @@
           {
             "id": "q",
             "name": "",
-            "kind": "quiz"
+            "kind": "quiz",
+            "style": "ink"
           }
         ],
         "scenes": [
@@ -3061,6 +3066,438 @@
           }
         ],
         "programSceneId": "scene-1"
+      },
+      "repairs": []
+    }
+  },
+  {
+    "name": "bible layers and the run sheet",
+    "input": {
+      "schema": 1,
+      "formats": [
+        {
+          "id": "landscape",
+          "base": {
+            "w": 1920,
+            "h": 1080
+          },
+          "active": true
+        }
+      ],
+      "sources": [
+        {
+          "id": "verse-a",
+          "kind": "verse",
+          "name": "",
+          "layout": "fullScreen",
+          "style": "carmine"
+        },
+        {
+          "id": "verse-b",
+          "kind": "verse",
+          "name": "",
+          "layout": "sideways",
+          "style": "neon"
+        },
+        {
+          "id": "quiz-a",
+          "kind": "quiz",
+          "name": "Quiz",
+          "style": "paper"
+        },
+        {
+          "id": "quiz-b",
+          "kind": "quiz",
+          "name": ""
+        }
+      ],
+      "scenes": [
+        {
+          "id": "s",
+          "name": "",
+          "items": []
+        }
+      ],
+      "programSceneId": "s",
+      "runSheet": [
+        {
+          "id": "r1",
+          "kind": "verse",
+          "ranges": [
+            [
+              43003016,
+              43003018
+            ]
+          ],
+          "edition": "LUT1912"
+        },
+        {
+          "id": "r2",
+          "kind": "verse",
+          "ranges": [
+            [
+              43003016,
+              44001001
+            ],
+            [
+              43003018,
+              43003016
+            ],
+            [
+              43003016.5,
+              43003017
+            ],
+            [
+              1,
+              2
+            ],
+            "x",
+            [
+              45008028,
+              45008039,
+              1
+            ],
+            [
+              45008028,
+              45008039
+            ]
+          ],
+          "edition": "M_LXXG"
+        },
+        {
+          "id": "r3",
+          "kind": "verse",
+          "ranges": [
+            [
+              43003016,
+              43003016
+            ]
+          ],
+          "edition": "bad code!"
+        },
+        {
+          "id": "r4",
+          "kind": "verse",
+          "ranges": [
+            [
+              43003018,
+              43003016
+            ]
+          ],
+          "edition": "KJV"
+        },
+        {
+          "id": "r5",
+          "kind": "quiz",
+          "question": "Wer baute die Arche?",
+          "options": [
+            "Noah",
+            "Mose",
+            3,
+            "Abraham"
+          ],
+          "answer": 2.6
+        },
+        {
+          "id": "r6",
+          "kind": "quiz",
+          "question": "One option",
+          "options": [
+            "only"
+          ],
+          "answer": 0
+        },
+        {
+          "id": "r7",
+          "kind": "quiz",
+          "question": "QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+          "options": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h"
+          ],
+          "answer": -3
+        },
+        {
+          "id": "r8",
+          "kind": "quiz",
+          "options": [
+            "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "y"
+          ],
+          "answer": "1"
+        },
+        {
+          "id": "r1",
+          "kind": "quiz",
+          "question": "dup",
+          "options": [
+            "a",
+            "b"
+          ],
+          "answer": 0
+        },
+        {
+          "id": "r9",
+          "kind": "slide",
+          "deckId": "d"
+        },
+        {
+          "id": "Bad Id",
+          "kind": "verse",
+          "ranges": [
+            [
+              43003016,
+              43003016
+            ]
+          ],
+          "edition": "KJV"
+        },
+        "nonsense"
+      ]
+    },
+    "expect": {
+      "show": {
+        "schema": 1,
+        "formats": [
+          {
+            "id": "landscape",
+            "name": "",
+            "base": {
+              "w": 1920,
+              "h": 1080
+            },
+            "output": {
+              "w": 1920,
+              "h": 1080
+            },
+            "fps": 30,
+            "videoKbps": 4500,
+            "active": true
+          }
+        ],
+        "sources": [
+          {
+            "id": "verse-a",
+            "name": "",
+            "kind": "verse",
+            "layout": "fullScreen",
+            "style": "carmine"
+          },
+          {
+            "id": "verse-b",
+            "name": "",
+            "kind": "verse",
+            "layout": "lowerThird",
+            "style": "ink"
+          },
+          {
+            "id": "quiz-a",
+            "name": "Quiz",
+            "kind": "quiz",
+            "style": "paper"
+          },
+          {
+            "id": "quiz-b",
+            "name": "",
+            "kind": "quiz",
+            "style": "ink"
+          }
+        ],
+        "scenes": [
+          {
+            "id": "s",
+            "name": "",
+            "items": []
+          }
+        ],
+        "programSceneId": "s",
+        "runSheet": [
+          {
+            "id": "r1",
+            "kind": "verse",
+            "ranges": [
+              [
+                43003016,
+                43003018
+              ]
+            ],
+            "edition": "LUT1912"
+          },
+          {
+            "id": "r2",
+            "kind": "verse",
+            "ranges": [
+              [
+                45008028,
+                45008039
+              ]
+            ],
+            "edition": "M_LXXG"
+          },
+          {
+            "id": "r5",
+            "kind": "quiz",
+            "question": "Wer baute die Arche?",
+            "options": [
+              "Noah",
+              "Mose",
+              "Abraham"
+            ],
+            "answer": 2
+          },
+          {
+            "id": "r7",
+            "kind": "quiz",
+            "question": "QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ",
+            "options": [
+              "a",
+              "b",
+              "c",
+              "d",
+              "e",
+              "f"
+            ],
+            "answer": 0
+          },
+          {
+            "id": "r8",
+            "kind": "quiz",
+            "question": "",
+            "options": [
+              "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "y"
+            ],
+            "answer": 0
+          }
+        ]
+      },
+      "repairs": [
+        "runSheet[2]: dropped",
+        "runSheet[3]: dropped",
+        "runSheet[5]: dropped",
+        "runSheet[8]: duplicate id dropped",
+        "runSheet[9]: dropped",
+        "runSheet[10]: dropped",
+        "runSheet[11]: dropped"
+      ]
+    }
+  },
+  {
+    "name": "run sheet that is not a list",
+    "input": {
+      "schema": 1,
+      "formats": [
+        {
+          "id": "landscape",
+          "base": {
+            "w": 1280,
+            "h": 720
+          },
+          "active": true
+        }
+      ],
+      "scenes": [
+        {
+          "id": "s",
+          "items": []
+        }
+      ],
+      "programSceneId": "s",
+      "runSheet": "all of it"
+    },
+    "expect": {
+      "show": {
+        "schema": 1,
+        "formats": [
+          {
+            "id": "landscape",
+            "name": "",
+            "base": {
+              "w": 1280,
+              "h": 720
+            },
+            "output": {
+              "w": 1280,
+              "h": 720
+            },
+            "fps": 30,
+            "videoKbps": 4500,
+            "active": true
+          }
+        ],
+        "sources": [],
+        "scenes": [
+          {
+            "id": "s",
+            "name": "",
+            "items": []
+          }
+        ],
+        "programSceneId": "s"
+      },
+      "repairs": [
+        "runSheet: not a list"
+      ]
+    }
+  },
+  {
+    "name": "an empty run sheet is not written",
+    "input": {
+      "schema": 1,
+      "formats": [
+        {
+          "id": "landscape",
+          "base": {
+            "w": 1280,
+            "h": 720
+          },
+          "active": true
+        }
+      ],
+      "scenes": [
+        {
+          "id": "s",
+          "items": []
+        }
+      ],
+      "programSceneId": "s",
+      "runSheet": []
+    },
+    "expect": {
+      "show": {
+        "schema": 1,
+        "formats": [
+          {
+            "id": "landscape",
+            "name": "",
+            "base": {
+              "w": 1280,
+              "h": 720
+            },
+            "output": {
+              "w": 1280,
+              "h": 720
+            },
+            "fps": 30,
+            "videoKbps": 4500,
+            "active": true
+          }
+        ],
+        "sources": [],
+        "scenes": [
+          {
+            "id": "s",
+            "name": "",
+            "items": []
+          }
+        ],
+        "programSceneId": "s"
       },
       "repairs": []
     }

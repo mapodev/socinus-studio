@@ -96,6 +96,35 @@ The track offered is the `<video>` element itself (muted until `attach` says it 
 - **WebM metadata** (media library): the import reads picture size and length only from MP4/MOV, so WebM files show neither in the library (the player learns them from the element).
 - **GIFs on the Mac**: would need frames decoded outside the webview (e.g. by the Rust core) or `ImageDecoder` in WebKit.
 
+## Bible layers (package E)
+
+Verse lower thirds, full-screen verses and quiz cards as scene sources; the verse box, quiz card and run sheet in the studio's side drawer.
+
+| Part | Where |
+|---|---|
+| What is on air (verse, page, quiz, recent verses, run-sheet actions) | `src/live/sources/bible.ts` (`BibleLayers`, one per studio window; `bibleLayersOf(store)` finds it) |
+| Painters of the verse and quiz layers, layouts | `src/live/sources/verse.ts` (`startBibleLayers`, `bibleLayout`, `switchVerseLayout`) |
+| Verse card and quiz card (share-card look) | `src/live/sources/verseCard.ts` |
+| Lower third (band in a layer's box) | `src/live/overlay.ts` (`drawLowerThird`, `lowerThirdBox`) |
+| Verse pages, references, neighbouring verses, recent verses, quiz labels | `src/live/verses.ts` |
+| Drawer UI, source kinds and properties views | `src/live/ui/VersePanel.tsx` (+ `.css`) |
+
+- **Layers**: a verse source (`layout` `lowerThird` or `fullScreen`, `style` `paper`/`ink`/`ultramarine`/`carmine`, default `ink`) and a quiz source (`style`) are bitmap sources like D's: painted at the item's box in the displayed output, sent with `sourceBitmap`, faded in and out (250 ms) and cross-faded on a new page (150 ms). Every verse layer shows the same verse box: a lower third as a band at the bottom of its box (type scaled to the format's 1080p unit, smaller when the box is low; three lines of text in a 16:9-wide band, up to six in a narrow 9:16 band, `maxTextLines` in `overlay.ts`), a full-screen verse as a share card (format nearest to the box, text, reference with the part of a split verse "Joh 3,17 (1/2)", edition, wordmark). Several verse layers may sit in one scene; each item is positioned, sized and hidden per scene and format as any other. "Add source" puts a new lower third in the title-safe band at the bottom, with its own band in every format (a band derived from 16:9 would be a thin strip in 9:16); switching a verse source between lower third and full screen gives its unlocked items the natural box of the new layout in every format.
+- **Quiz card**: question, two to six options with letters, the right one marked on "Reveal" (filled in the rubric colour with ✓, the others dimmed). Kept simple on purpose: no timer, no audience answers; the workspace Bible quiz (`live:quiz`) still sends its own card, which wins over the studio's. When the scene on air has no visible quiz layer, the card goes to the lower thirds as text (`quizLowerThird`). One Bible item is on air at a time: showing the quiz takes the verse off and the other way round.
+- **Verse box**: reference in DE/EN/PL forms and ranges ("Joh 3,16", "John 3:16", "J 3,16-18", "Röm 8,28; 1 Kor 13"), Enter shows it; parts of long verses (`MAX_SLIDE_CHARS`), previous/next verse beyond the passage (crossing chapters, stopping at the end of the book), automatic paging by reading time (stops at the last part), show/hide, edition switch on air (same passage and part). Recent passages (references only, at most 12) are kept in the window's `localStorage`, not in the show.
+- **Run sheet** (`show.runSheet`, saved with the scene collection): at most 200 entries, verse entries as canon-id ranges (≤ 16) plus edition code, quiz entries as question (≤ 300), options (2–6, ≤ 120 each) and right answer. Never verse text. `checkShow` and `show.rs` drop broken entries and leave the field out when the list is empty. Drawer: click to show, previous/next entry, drag or Alt+↑/↓ to reorder, Delete to remove.
+- **Adding a run-sheet kind** (e.g. studio content on air, PLAN §13): every entry is an envelope `{ id, kind }` plus the payload of its kind (`RunBase<K>` in `model.ts`). A new kind adds its interface to the `RunItem` union, a cleaner to `RUN_KINDS` (every payload field gets a default when missing or broken; `null` only when the entry cannot be repaired) and the same arm to `clean_run_item` in `show.rs`; then regenerate the parity cases and add one for the new kind. Payloads hold references (ids, canon ranges) or what the user typed, never protected text: text from works goes on air only through the guard when the entry is shown. Unknown kinds are dropped by `checkShow`, so an older app would lose such entries when it saves: raise `SHOW_SCHEMA` (older apps then open the show read-only) unless losing them is acceptable. In the window, `BibleLayers.goRun` puts an entry on air (one `kind` branch per kind) and `runLabel` in `VersePanel.tsx` names it in the list.
+- **Content protection**: the edition picker and every way in (typed passage, cue from a workspace window, recent verse, run-sheet entry) accept only free editions (`isFreeEdition`: not an imported module, not protected); an imported module (`U_…`) is refused with a message. Works, footnotes and glossaries have no way onto a Bible layer.
+- **Session log**: every page shown while live is marked with its verse, as before.
+- **Engine**: the drawer no longer calls `LiveEngine.setLowerThird`. `setComposition` still empties the show's first lower-third verse source when its id changes (`composition.lowerThird`); the runner notices and sends both layers again. Package M can drop `setLowerThird` and `composition.lowerThird` from `engine.ts`/`composition.ts`.
+
+Open for later packages:
+
+- **SW** (per-format pictures): one bitmap per Bible layer serves every format. It is painted for the format shown in the editor and preview (`paintFormat`; while a broadcast runs only when that format is encoded, else for the first encoded one), so 16:9 gets a band lower third and a landscape card, 9:16 a narrower band with more lines and a story card. The other output shows that bitmap fitted (centred) into its own box: a 16:9 band in a 9:16 box comes out smaller, a 9:16 card in a 16:9 frame as a column. Switching the view while both formats are on air repaints for the newly shown one. SW gives `sourceBitmap` a format; the runner in `sources/verse.ts` then paints once per active format with `layerEnvs(show, formatId)`.
+- **L** (hotkeys): `bibleLayersOf(store)` → `page(±1)`, `verseStep(±1)`, `stepRun(±1)`, `setShown`, `reveal`, `hideQuiz`.
+- **N** (templates): `newVerseSource`/`newQuizSource` and `bibleLayout` give sources and items with their natural boxes.
+- Slides and scene changes as run-sheet entries; a timer or audience answers for the quiz card.
+
 ## Commands
 
 All refuse calls from any window but `live` (`require_live` and `WINDOW_COMMANDS`).
