@@ -99,7 +99,8 @@ function step(name, cmd, cmdArgs, { cwd = ROOT, env = {}, count, min, scrub = SC
       const ran = Number(/(\d+) passed/.exec(detail)?.[1] ?? 0);
       const ok = code === 0 && (min === undefined || ran >= min);
       if (code === 0 && !ok) text += `\nrelease-tests: only ${ran} tests ran, expected at least ${min}\n`;
-      results.push({ name, ok, ms, detail, log });
+      // A failed step keeps the end of its output: stepWithRetry reads the failed tests from it.
+      results.push({ name, ok, ms, detail, log, ...(ok ? {} : { text: text.slice(-200_000) }) });
       console.log(`${ok ? 'ok' : 'FAILED'} (${fmt(ms)}${detail ? `, ${detail}` : ''})`);
       if (!ok) {
         const lines = process.env.GITHUB_ACTIONS === 'true' ? publicLines(text) : text.trimEnd().split('\n');
@@ -109,6 +110,57 @@ function step(name, cmd, cmdArgs, { cwd = ROOT, env = {}, count, min, scrub = SC
       done(ok);
     });
   });
+}
+
+/** At most this many failed tests (or flows) are taken for runner noise and run once more. */
+const RETRY_MAX_FAILED = 3;
+
+/**
+ * `step`, and when it fails with at most RETRY_MAX_FAILED failed tests, once more: GitHub's shared
+ * runners (above all the Intel Macs) now and then miss a timing or a wait that passes on every
+ * other run (runs 50404840101, 50416190476). `failedOf(text)` gives the failed tests of the first
+ * run – an empty list means "not a few failed tests" (a crash, a build error, a count below `min`)
+ * and is never retried; `retryArgs(failed)` the arguments of the second run (default: the same).
+ * Both runs stay in the log and the summary; the step passes only when the second run passes, and
+ * is then listed as `ok*` with the tests that failed the first time. SOZZINI_RELEASE_NO_RETRY=1
+ * turns this off.
+ */
+async function stepWithRetry(name, cmd, cmdArgs, opts, { failedOf, retryArgs = () => cmdArgs, retryOpts = () => opts } = {}) {
+  if (await step(name, cmd, cmdArgs, opts)) return true;
+  const first = results.at(-1);
+  const failed = process.env.SOZZINI_RELEASE_NO_RETRY === '1' ? [] : failedOf(first.text ?? '');
+  if (failed.length === 0 || failed.length > RETRY_MAX_FAILED) return false;
+  console.log(`release-tests: ${name}: ${failed.length} failed (${failed.join(', ')}); running it once more`);
+  const ok = await step(`${name} (second run)`, cmd, retryArgs(failed), retryOpts(failed));
+  const second = results.pop();
+  results.pop();
+  results.push(
+    ok
+      ? { name, ok: true, flaky: true, ms: first.ms + second.ms, detail: `${second.detail}; second run, first failed: ${failed.join(', ')}`, log: second.log }
+      : { name, ok: false, ms: first.ms + second.ms, detail: `${first.detail}; second run failed too: ${second.detail}`, log: second.log },
+  );
+  return ok;
+}
+
+/** Failed Rust tests of `cargo test` (`test <path> ... FAILED`). */
+export function cargoFailed(text) {
+  return [...text.matchAll(/^test (\S+) \.\.\. FAILED$/gm)].map((m) => m[1]);
+}
+/** Failed flows of ui-flows.mjs (`ui-flows: FAIL <area> › <flow>`). */
+export function uiFailed(text) {
+  return [...text.matchAll(/^ui-flows: FAIL (.+)$/gm)].map((m) => m[1].trim());
+}
+/** Failed files of vitest (` FAIL  <file> > …`), or the error kinds of a run whose tests all passed. */
+export function vitestFailed(text) {
+  const plain = text.replace(/\x1b\[[0-9;]*m/g, '');
+  const files = [...new Set([...plain.matchAll(/^\s*FAIL\s+(\S+)/gm)].map((m) => m[1]))];
+  if (files.length) return files;
+  // All tests passed, yet vitest failed: an error outside the tests (EnvironmentTeardownError).
+  return /Tests\s+(?!.*failed)[^\n]*passed/.test(plain) ? [...new Set([...plain.matchAll(/^\s*(\w*Error)\b/gm)].map((m) => m[1]))].slice(0, 1) : [];
+}
+/** Failed cases of e2e:dnd (`FAIL  <browser>/<case>`). */
+export function e2eFailed(text) {
+  return [...text.matchAll(/FAIL\s+(\S+\/[^\n]+)/g)].map((m) => m[1].trim());
 }
 
 /**
@@ -187,11 +239,11 @@ function summary() {
   const total = results.reduce((a, r) => a + r.ms, 0);
   const failed = results.filter((r) => !r.ok);
   console.log(`\nrelease-tests ${stage}: ${failed.length ? 'FAILED' : 'PASSED'} in ${fmt(total)}`);
-  for (const r of results) console.log(`  ${r.skipped ? 'SKIP' : r.ok ? 'ok  ' : 'FAIL'}  ${r.name.padEnd(46)} ${r.skipped ? '' : fmt(r.ms).padStart(6)}  ${r.detail}`);
+  for (const r of results) console.log(`  ${r.skipped ? 'SKIP' : r.flaky ? 'ok* ' : r.ok ? 'ok  ' : 'FAIL'}  ${r.name.padEnd(46)} ${r.skipped ? '' : fmt(r.ms).padStart(6)}  ${r.detail}`);
   console.log(`  logs: ${LOGS}`);
   // GitHub Actions: the step names and counts on the run page (no output of the app or the tests).
   if (process.env.GITHUB_STEP_SUMMARY) {
-    const rows = results.map((r) => `| ${r.name} | ${r.skipped ? 'SKIP' : r.ok ? 'ok' : '**FAIL**'} | ${r.skipped ? '' : fmt(r.ms)} | ${String(r.detail).replace(/\|/g, '/')} |`);
+    const rows = results.map((r) => `| ${r.name} | ${r.skipped ? 'SKIP' : r.flaky ? 'ok (second run)' : r.ok ? 'ok' : '**FAIL**'} | ${r.skipped ? '' : fmt(r.ms)} | ${String(r.detail).replace(/\|/g, '/')} |`);
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n### Release tests, stage ${stage} (${process.platform}): ${failed.length ? 'FAILED' : 'PASSED'}\n\n| Step | Result | Time | Detail |\n|---|---|---:|---|\n${rows.join('\n')}\n`);
   }
   process.exit(failed.length ? 1 : 0);
@@ -236,16 +288,22 @@ async function source() {
   const cwd = join(ROOT, 'src-tauri');
   await step('repository check (check-repo --all)', 'node', ['scripts/check-repo.mjs', '--all']);
   await step('TypeScript (tsc --noEmit)', 'npx', ['tsc', '-p', 'tsconfig.json', '--noEmit']);
-  await step('vitest (frontend + release scripts)', 'npx', ['vitest', 'run'], { env: { SOZZINI_TIMING_SCALE: tolerantScale() }, count: vitestCount, min: 2000 });
+  await stepWithRetry('vitest (frontend + release scripts)', 'npx', ['vitest', 'run'], { env: { SOZZINI_TIMING_SCALE: tolerantScale() }, count: vitestCount, min: 2000 }, { failedOf: vitestFailed });
   // Tab drag and drop in the real frontend, headless WebKit + Chromium (scripts/e2e/dnd.mjs).
   if (process.env.SOZZINI_RELEASE_NO_E2E === '1') skipped('tab drag and drop (e2e:dnd)', 'SOZZINI_RELEASE_NO_E2E=1');
-  else await step('tab drag and drop (e2e:dnd, WebKit + Chromium)', 'node', ['scripts/e2e/dnd.mjs'], { count: e2eCount, min: 20 });
+  else await stepWithRetry('tab drag and drop (e2e:dnd, WebKit + Chromium)', 'node', ['scripts/e2e/dnd.mjs'], { count: e2eCount, min: 20 }, { failedOf: e2eFailed });
   // Syntax of the bundle probes (parsed only: no __pycache__ in the tree).
   await step('python probes parse', 'python3', ['-I', '-c', 'import ast, sys\nfor f in sys.argv[1:]: ast.parse(open(f, encoding="utf-8").read(), f)', 'scripts/release/mcp_probe.py', 'scripts/release/old_data_probe.py']);
   // The timing budgets fail under parallel load: everything else in parallel with the load-tolerant
   // scale for the remaining timing assertions, the budgets alone in the perf gate (scripts/release/perf.mjs;
   // on GitHub its own workflow step, so `--no-perf` here).
-  await step(`Rust tests${release ? ' (release profile)' : ''}`, 'cargo', ['test', '--lib', ...profile, '--', '--skip', RUST_FILTER], { cwd, env: { ...rustEnv, SOZZINI_TIMING_SCALE: tolerantScale() }, count: cargoCount, min: 900 });
+  const rustOpts = { cwd, env: { ...rustEnv, SOZZINI_TIMING_SCALE: tolerantScale() }, count: cargoCount, min: 900 };
+  await stepWithRetry(`Rust tests${release ? ' (release profile)' : ''}`, 'cargo', ['test', '--lib', ...profile, '--', '--skip', RUST_FILTER], rustOpts, {
+    failedOf: cargoFailed,
+    // Only the failed tests, each by its exact name; all of them must run again.
+    retryArgs: (failed) => ['test', '--lib', ...profile, '--', '--exact', ...failed],
+    retryOpts: (failed) => ({ ...rustOpts, min: failed.length }),
+  });
   if (args.includes('--no-perf')) skipped('performance budgets (perf gate)', '--no-perf');
   else await step('performance budgets (perf gate)', 'node', ['scripts/release/perf.mjs', ...(release ? [] : ['--debug'])], { env: rustEnv, count: perfCount });
   const dirs = matrixDirs();
@@ -365,7 +423,8 @@ async function ui() {
   const [cmd, cmdArgs] = headless
     ? ['xvfb-run', ['-a', '-s', '-screen 0 1600x1000x24', 'node', join(ROOT, 'scripts/release/ui-flows.mjs'), resolve(bin), ...only]]
     : ['node', [join(ROOT, 'scripts/release/ui-flows.mjs'), resolve(bin), ...only]];
-  await withAppLock(() => step('feature flows in the app (scripts/release/flows)', cmd, cmdArgs, { env: { SOZZINI_CONTENT_DIR: content }, count: uiCount }));
+  // A second run starts the app afresh and runs every flow again (later flows build on earlier ones).
+  await withAppLock(() => stepWithRetry('feature flows in the app (scripts/release/flows)', cmd, cmdArgs, { env: { SOZZINI_CONTENT_DIR: content }, count: uiCount }, { failedOf: uiFailed }));
   summary();
 }
 
