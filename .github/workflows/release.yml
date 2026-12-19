@@ -5,6 +5,9 @@
 # stages source and ui (job tests) on every OS, audits the dependencies (job audit), signs the
 # updater packages and leaves everything as a DRAFT release with latest.json and SHA256SUMS. It
 # never publishes: a person reviews and publishes the draft.
+# The Windows job also builds the Microsoft Store package of the Store edition (unsigned .msix,
+# scripts/release/build-msix.sh); it rides on the draft for the Partner Center upload, because the
+# job cleanup deletes every build artifact of the run (docs/RELEASING.md §8).
 #
 # Starts only by hand (scripts/release/ci-prepare.mjs) or by a pushed tag v*; never on pull
 # requests, whose code must not reach the release secrets. The secrets live in the environment
@@ -240,6 +243,7 @@ jobs:
       - name: Build, check and test (Windows, native)
         id: build_windows
         if: matrix.os == 'windows'
+        # NSIS setup, then the Microsoft Store package (.msix) of the same version.
         run: |
           # The vendored OpenSSL of SQLCipher needs a Windows Perl (Strawberry), not the one of Git Bash.
           perl=C:/Strawberry/perl/bin/perl.exe
@@ -416,6 +420,7 @@ jobs:
       - name: Build, check and test (Windows, native)
         id: build_windows
         if: matrix.os == 'windows'
+        # NSIS setup, then the Microsoft Store package (.msix) of the same version.
         run: |
           # The vendored OpenSSL of SQLCipher needs a Windows Perl (Strawberry), not the one of Git Bash.
           perl=C:/Strawberry/perl/bin/perl.exe

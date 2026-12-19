@@ -3,9 +3,9 @@
 # its own: no key-material source file and no plaintext SQLite file next to the encrypted *.szdb
 # (except the open data package open.sqlite, ADR 0006, whose schema check-package.mjs checks).
 #
-#   sh scripts/release/check-bundle.sh <.app | .dmg | .deb | .AppImage | .exe | directory>
+#   sh scripts/release/check-bundle.sh <.app | .dmg | .deb | .AppImage | .exe | .msix | directory>
 #
-# .AppImage and .exe are unpacked in a throw-away Docker container (squashfs-tools, 7-Zip), so this
+# .AppImage, .exe and .msix (a zip) are unpacked in a throw-away Docker container (squashfs-tools, 7-Zip), so this
 # also works on macOS; without Docker (Windows runners) or with SOZZINI_EXTRACT=local the local
 # `7z` / `unsquashfs` + python3 do it. Text samples come from the plaintext library.db
 # (SOZZINI_LIBRARY_DB) or, on CI runners, from the encrypted needles file SOZZINI_CHECK_NEEDLES.
@@ -79,7 +79,7 @@ print(shoff+shentsize*shnum)" "$f")
     fi
     dir="$work/root"
     ;;
-  *.exe)
+  *.exe | *.msix)
     if [ "$extract" = local ]; then
       7z x -y -bd "-o$work/root" "$target" >/dev/null
     else

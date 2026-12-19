@@ -5,8 +5,11 @@
 import { invoke } from './invoke';
 import { listenAll } from './windows';
 
-/** `install`: download, verify, install, restart. `notice`: only point to the download page (.deb, debug builds). */
-export type UpdateMode = 'install' | 'notice';
+/**
+ * `install`: download, verify, install, restart. `notice`: only point to the download page (.deb,
+ * debug builds). `store`: the Microsoft Store edition, which the Store updates (never checks itself).
+ */
+export type UpdateMode = 'install' | 'notice' | 'store';
 
 export interface UpdateInfo {
   version: string;
@@ -29,6 +32,8 @@ export const updatesApi = {
   install: () => invoke<void>('update_install'),
   restart: () => invoke<void>('update_restart'),
   openPage: () => invoke<void>('update_open_page'),
+  /** How this build is updated (`store`: by the Microsoft Store, the app never checks). */
+  mode: () => invoke<UpdateMode>('update_mode'),
   onProgress: (cb: (p: UpdateProgress) => void) => listenAll<UpdateProgress>('update-progress', (e) => cb(e.payload)),
   /** Every window: write pending edits now, the installer may end the app; then call `flushed`. */
   onFlush: (cb: () => void) => listenAll<null>('update-flush', () => cb()),

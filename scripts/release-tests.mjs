@@ -11,7 +11,8 @@
  *   npm run test:release bundle <path>         a built bundle: .app/.dmg (smoke-macos.sh, on macOS),
  *                                              .deb [+ .AppImage] (smoke-linux.sh, Docker), Windows
  *                                              setup .exe (smoke-windows.sh on Windows, else
- *                                              smoke-windows-wine.sh, Docker + Wine)
+ *                                              smoke-windows-wine.sh, Docker + Wine), Microsoft
+ *                                              Store .msix (smoke-msix.ps1, on Windows)
  *   npm run test:release ui [<debug binary>] [--only <area>,…]
  *                                              feature flows in the running app through the QA hook of
  *                                              debug builds (scripts/release/ui-flows.mjs, flows in
@@ -354,7 +355,7 @@ async function withAppLock(fn) {
 async function bundle() {
   const files = args.filter((a) => !a.startsWith('--'));
   if (!files.length) {
-    console.error('release-tests: bundle <.app | .dmg | .deb [.AppImage] | setup .exe>');
+    console.error('release-tests: bundle <.app | .dmg | .deb [.AppImage] | setup .exe | .msix>');
     process.exit(2);
   }
   for (const f of files) {
@@ -375,6 +376,13 @@ async function bundle() {
     const appimage = files.find((f) => f.endsWith('.AppImage'));
     const arch = /arm64|aarch64/.test(basename(first)) ? 'arm64' : 'amd64';
     await step(`Linux bundle ${basename(first)}${appimage ? ' + AppImage' : ''} (Docker)`, 'sh', [script('smoke-linux.sh'), resolve(first), appimage ? resolve(appimage) : '-', arch], { scrub: SCRUB_BUNDLE });
+  } else if (first.endsWith('.msix')) {
+    // The Microsoft Store package: installed test-signed and started from the package, on Windows only.
+    if (process.platform !== 'win32') {
+      console.error('release-tests: an MSIX package is tested on Windows');
+      process.exit(2);
+    }
+    await step(`Microsoft Store package ${basename(first)} (test-signed install, MCP, GUI, AppData virtualisation)`, 'powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script('smoke-msix.ps1'), resolve(first), '180'], { scrub: SCRUB_BUNDLE });
   } else if (first.endsWith('.exe')) {
     // On Windows itself (CI runner) the setup is installed and started natively, GUI included.
     if (process.platform === 'win32') await step(`Windows setup ${basename(first)} (install, MCP, GUI)`, 'sh', [script('smoke-windows.sh'), resolve(first), '180'], { scrub: SCRUB_BUNDLE });

@@ -4,6 +4,10 @@ All notable changes to Socinus Studio are documented here. The format follows [K
 
 ## [Unreleased]
 
+### Added
+
+- **Microsoft Store package:** every release now also builds a Microsoft Store edition of Studio for Windows (an MSIX package). It is the same program without its own updater: the Microsoft Store installs new versions, and Help › Check for Updates… and Settings › Updates say so. The website installers keep updating themselves as before.
+
 ## [0.5.0] – 2026-12-17
 
 A preview of live streaming and a round of speed and reliability work. The new Live Studio sends your camera and Bible verses straight to YouTube or any other RTMP(S) service, with no extra software. AI assistants connected through MCP can now work in the app when you allow it, the Racovian New Testament 1630 is free to quote and export, and tabs get a richer context menu. New study tools: your own cross references and chains, reading progress with a coverage map, Bible quizzes, a teleprompter, echoes in the library, a reading edition of the Racovian New Testament as PDF or EPUB, and sync of all of them with your other computers and the Socinus Bible app (new sync sets are encrypted by default). Under the hood, Studio starts and switches faster, keeps heavy work off the main thread, and a third review round closed gaps around quitting, updating, sync and backups. Installations of 0.3.x and 0.4.x update themselves (or use Check for Updates…).

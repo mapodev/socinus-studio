@@ -2,7 +2,7 @@
  * The update dialog (V030-PLAN §14): version, release notes and "Install and restart" / "Later" /
  * "Skip this version", then the download progress. Mounted once per workspace window; the main
  * window also runs the quiet daily check, and every window writes its pending edits when an update
- * is about to be installed.
+ * is about to be installed. The Microsoft Store edition only says that the Store updates it.
  */
 import { useEffect, useRef } from 'react';
 import { version as APP_VERSION } from '../../../package.json';
@@ -12,7 +12,7 @@ import { useDialogFocus } from '../focusTrap';
 import { useT } from '../i18n';
 import { Markdown } from '../Markdown';
 import { useSettings } from '../store';
-import { checkForUpdates, closeUpdate, flushPendingEdits, installUpdate, skipVersion, startupCheck, useUpdateDialog } from './updates';
+import { checkForUpdates, closeUpdate, flushPendingEdits, installUpdate, loadUpdateMode, skipVersion, startupCheck, useUpdateDialog } from './updates';
 import './texts';
 import './updates.css';
 
@@ -30,6 +30,8 @@ export function UpdateDialog() {
 
   useEffect(() => {
     if (!inTauri()) return;
+    // How this build is updated (the Store edition shows the Store notice instead), known before any click.
+    void loadUpdateMode();
     const timer = window.setTimeout(() => startupCheck(), STARTUP_DELAY_MS);
     const stop = updatesApi.onFlush(() => void flushPendingEdits());
     return () => {
@@ -55,6 +57,7 @@ export function UpdateDialog() {
         onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), closeUpdate())}
       >
         <h2>{title}</h2>
+        {phase.kind === 'store' && <p role="status">{t('updates.store', { version: APP_VERSION })}</p>}
         {phase.kind === 'checking' && <p role="status">{t('updates.checking')}</p>}
         {phase.kind === 'current' && <p role="status">{t('updates.current', { version: APP_VERSION })}</p>}
         {phase.kind === 'error' && (

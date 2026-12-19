@@ -11,6 +11,9 @@
 //!
 //! Installs where the updater cannot replace the program (a `.deb` package) get a notice with the
 //! download page instead ([`Mode::Notice`]). Debug builds never check (`update_check` answers `None`).
+//! The Microsoft Store edition (Cargo feature `store`, [`STORE_EDITION`]) has no updater at all: the
+//! plugin is not registered, nothing is ever requested, and the UI says the Store updates it
+//! ([`Mode::Store`], `update_mode`).
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -40,6 +43,8 @@ pub const READ_TIMEOUT: Duration = Duration::from_secs(60);
 pub const FLUSH_TIMEOUT: Duration = Duration::from_secs(5);
 /// User agent of the package download: no version, no ids (the request itself is all that is sent).
 const DOWNLOAD_USER_AGENT: &str = "socinus-studio-updater";
+/// The Microsoft Store edition (`--features store`, the MSIX package): the Store installs updates.
+pub const STORE_EDITION: bool = cfg!(feature = "store");
 
 #[derive(Default)]
 pub struct UpdateState {
@@ -102,6 +107,8 @@ pub enum Mode {
     Install,
     /// Only tell the user and open the download page (`.deb`, debug builds).
     Notice,
+    /// The Microsoft Store edition: the Store installs updates, the app never checks.
+    Store,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -121,19 +128,32 @@ struct Progress {
     total: Option<u64>,
 }
 
-/// The update mode of a build: AppImage is the only Linux format the updater replaces in place
-/// (`APPIMAGE` is set by the AppImage runtime); a debug build is never replaced.
-pub fn install_mode(os: &str, debug: bool, appimage: bool) -> Mode {
-    match (debug, os) {
-        (true, _) => Mode::Notice,
-        (false, "macos" | "windows") => Mode::Install,
-        (false, "linux") if appimage => Mode::Install,
+/// The update mode of a build: the Store edition is updated by the Store only; AppImage is the only
+/// Linux format the updater replaces in place (`APPIMAGE` is set by the AppImage runtime); a debug
+/// build is never replaced.
+pub fn install_mode(os: &str, debug: bool, appimage: bool, store: bool) -> Mode {
+    match (store, debug, os) {
+        (true, _, _) => Mode::Store,
+        (false, true, _) => Mode::Notice,
+        (false, false, "macos" | "windows") => Mode::Install,
+        (false, false, "linux") if appimage => Mode::Install,
         _ => Mode::Notice,
     }
 }
 
 fn current_mode() -> Mode {
-    install_mode(std::env::consts::OS, cfg!(debug_assertions), std::env::var_os("APPIMAGE").is_some())
+    install_mode(std::env::consts::OS, cfg!(debug_assertions), std::env::var_os("APPIMAGE").is_some(), STORE_EDITION)
+}
+
+/// Whether a build asks the release endpoint at all: never a debug build, never the Store edition.
+pub fn checks_releases(debug: bool, mode: Mode) -> bool {
+    !debug && mode != Mode::Store
+}
+
+/// How this build is updated; the UI shows the Store notice instead of the updater for `store`.
+#[tauri::command]
+pub fn update_mode() -> Mode {
+    current_mode()
 }
 
 /// Whether a package URL from the manifest belongs to this repository's release downloads.
@@ -155,8 +175,9 @@ fn info(release: &RemoteRelease, current: &str, mode: Mode) -> UpdateInfo {
 /// platform (e.g. no x86_64 AppImage) still yields a notice, so nobody misses a version.
 #[tauri::command]
 pub async fn update_check(app: AppHandle, state: State<'_, UpdateState>) -> Result<Option<UpdateInfo>, String> {
-    // The updater is off in debug builds: never a network request, never a pending package.
-    if cfg!(debug_assertions) {
+    // The updater is off in debug builds and in the Store edition (which has no updater plugin):
+    // never a network request, never a pending package.
+    if !checks_releases(cfg!(debug_assertions), current_mode()) {
         return Ok(None);
     }
     // A package left by an install that ended the process (Windows) or by a failed download;
@@ -387,14 +408,46 @@ mod tests {
 
     #[test]
     fn installs_in_place_only_where_the_updater_can_replace_the_program() {
-        assert_eq!(install_mode("macos", false, false), Mode::Install);
-        assert_eq!(install_mode("windows", false, false), Mode::Install);
-        assert_eq!(install_mode("linux", false, true), Mode::Install);
+        assert_eq!(install_mode("macos", false, false, false), Mode::Install);
+        assert_eq!(install_mode("windows", false, false, false), Mode::Install);
+        assert_eq!(install_mode("linux", false, true, false), Mode::Install);
         // .deb (no APPIMAGE variable) and debug builds: notice + download page.
-        assert_eq!(install_mode("linux", false, false), Mode::Notice);
-        assert_eq!(install_mode("macos", true, false), Mode::Notice);
-        assert_eq!(install_mode("linux", true, true), Mode::Notice);
-        assert_eq!(install_mode("freebsd", false, false), Mode::Notice);
+        assert_eq!(install_mode("linux", false, false, false), Mode::Notice);
+        assert_eq!(install_mode("macos", true, false, false), Mode::Notice);
+        assert_eq!(install_mode("linux", true, true, false), Mode::Notice);
+        assert_eq!(install_mode("freebsd", false, false, false), Mode::Notice);
+    }
+
+    /// The Store edition never asks GitHub, on any OS and in any profile; the website builds keep
+    /// their updater (release builds check, debug builds do not).
+    #[test]
+    fn the_store_edition_never_checks_for_updates() {
+        for (os, debug, appimage) in [("windows", false, false), ("windows", true, false), ("macos", false, false), ("linux", false, true)] {
+            assert_eq!(install_mode(os, debug, appimage, true), Mode::Store, "{os} debug={debug}");
+            assert!(!checks_releases(debug, Mode::Store));
+        }
+        assert!(checks_releases(false, Mode::Install));
+        assert!(checks_releases(false, Mode::Notice), "a .deb still hears about new versions");
+        assert!(!checks_releases(true, Mode::Install));
+        assert_eq!(serde_json::to_value(Mode::Store).unwrap(), "store");
+        assert_eq!(update_mode() == Mode::Store, cfg!(feature = "store"));
+        assert_eq!(STORE_EDITION, cfg!(feature = "store"));
+    }
+
+    /// `update_check` returns before it builds the updater (the only network path) when the build
+    /// does not check, and the Store edition does not even register the updater plugin.
+    #[test]
+    fn the_store_edition_has_no_updater_plugin() {
+        let source = include_str!("updates.rs");
+        let check = &source[source.find("pub async fn update_check").unwrap()..source.find("pub const PACKAGE_FILE").unwrap()];
+        let guard = check.find("if !checks_releases(cfg!(debug_assertions), current_mode()) {\n        return Ok(None);").expect("guard first");
+        assert!(guard < check.find(".updater_builder()").unwrap(), "the guard runs before any request");
+        let lib = include_str!("../lib.rs");
+        let plugin = lib.find(".plugin(tauri_plugin_updater::Builder::new().build())").expect("updater plugin");
+        let before = &lib[..plugin];
+        let cfg = before.rfind("#[cfg(not(feature = \"store\"))]").expect("updater plugin behind cfg(not(feature = \"store\"))");
+        assert!(!lib[cfg..plugin].contains(';'), "the cfg attribute belongs to the statement that registers the updater");
+        assert_eq!(lib.matches("tauri_plugin_updater::").count(), 1, "registered in one place only");
     }
 
     #[test]

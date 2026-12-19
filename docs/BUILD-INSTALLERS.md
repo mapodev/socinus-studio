@@ -20,6 +20,10 @@ emergencies only, when GitHub Actions cannot build.
 | `smoke-linux.sh <.deb> <.AppImage> [arch]` | installs the `.deb` in a clean Debian 12 container, MCP probe + GUI under Xvfb, MCP probe of the AppImage |
 | `smoke-windows-wine.sh <setup.exe>` | unpacks the NSIS setup and runs `sozzini-studio.exe --mcp` under Wine 10 (linux/amd64 container); no GUI |
 | `smoke-windows.sh <setup.exe>` | on Windows: installs the setup silently, MCP probes, GUI start up to the first readable chapter (WebView2) |
+| `build-msix.sh` | on Windows, after `build-windows.sh native`: Store edition (`tauri build --no-bundle --features store`), layout like the NSIS install, `msix.mjs` + `build-msix.ps1`, package check, `smoke-msix.ps1`, publishes `Socinus-Studio-<version>-Windows-x64.msix` ([Microsoft Store package](#microsoft-store-package-msix)) |
+| `msix.mjs` | writes `AppxManifest.xml` from `msix/AppxManifest.xml` with the package version `X.Y.Z.0`; `msix.test.mjs` keeps identity, binary, scheme, file type and images in step |
+| `build-msix.ps1` | draws the tile and icon images from `src-tauri/icons/icon.png`, `makepri` (resources.pri), `makeappx pack` (Windows SDK); unsigned |
+| `smoke-msix.ps1 <.msix>` | on a throw-away Windows machine: test-signed install, MCP and GUI through the alias `socinus-studio.exe`, user data and log in the package's private AppData, removal |
 | `mcp_probe.py [launcher] <binary>` | runs `<binary> --mcp`: John 3:16 and a search in the works must come back |
 | `common.sh` | shared preflight (versions, key material ↔ content, `Assets.car`), updater signing after the build (`updater_signing`, `sign_update`) and `publish` (copy + `SHA256SUMS`) |
 | `make-latest-json.mjs` | writes `latest.json` (update manifest) from the signed updater packages in the release dir ([`UPDATER.md`](UPDATER.md) §3) |
@@ -40,7 +44,7 @@ draft. It starts only by hand (`workflow_dispatch`, normally through `ci-prepare
 | Plan | `ubuntu-24.04` | version, tag, content build id (`ci.mjs plan`); stops if the release is already published |
 | macOS-aarch64 | `macos-15` (Apple silicon) | `build-macos.sh aarch64` in three jobs: **Compile** (`build-macos`, `SOZZINI_MACOS_PHASE=compile`, `tauri build --no-bundle`; the job references no Apple secret, and every build script, proc macro and the frontend build run here) → **Sign** (`sign-macos`, `SOZZINI_MACOS_PHASE=sign`: the compiled binary, `npm ci --ignore-scripts`, `tauri bundle`, Developer ID signing in a temporary keychain with a non-exportable key, notarisation and stapling of `.app` and `.dmg`, updater `.app.tar.gz`; runs no build code and never starts the app) → **Verify** (`verify-macos`, `SOZZINI_MACOS_PHASE=verify`, no Apple secret: signature, stapled tickets and `spctl` of the signed files, package check, release tests `bundle` – MCP, GUI, data of 0.3.1) |
 | macOS-x86_64 | `macos-15-intel` | the same natively on Intel |
-| Windows-x64 | `windows-2025` | `build-windows.sh native` (MSVC, Strawberry Perl for the vendored OpenSSL), package check (7-Zip), `smoke-windows.sh`: silent install, MCP probes, GUI start with WebView2; unsigned as before |
+| Windows-x64 | `windows-2025` | `build-windows.sh native` (MSVC, Strawberry Perl for the vendored OpenSSL), package check (7-Zip), `smoke-windows.sh`: silent install, MCP probes, GUI start with WebView2; unsigned as before. Then `build-msix.sh`: the Microsoft Store package of the Store edition, package check, `smoke-msix.ps1` (test-signed install, MCP, GUI, AppData virtualisation) |
 | Linux-amd64, Linux-arm64 | `ubuntu-24.04`, `ubuntu-24.04-arm` | `build-linux.sh` in the Debian 12 container as on the Mac, natively on both architectures (so the x86_64 AppImage exists now), package check, `smoke-linux.sh` |
 | Tests (5 jobs: Windows-x64, Linux-amd64, Linux-arm64, macOS-aarch64, macOS-x86_64) | the runner of the matrix row | release tests stage `source` (repository check, tsc, vitest with the flow coverage gate, tab drag and drop in Playwright WebKit/Chromium, every Rust test in the release profile with the content package; `SOZZINI_RELEASE_NO_PRIVATE_DOCS=1`) and stage `ui` (debug build of the app, feature flows through the QA hook; Linux on the runner with WebKitGTK and Xvfb); parallel to the builds, the draft needs all five green (`docs/RELEASE.md`, "Release tests") |
 | Draft release | `ubuntu-24.04` | `ci-assemble.sh`: takes exactly the expected files of the five build jobs (any other file stops it), checks each job's `SHA256SUMS`, signs the updater packages with the minisign key, writes `SHA256SUMS` and `latest.json`, `verify-updater.mjs` against the key of the previous tag; replaces an earlier draft of the tag by a fresh one pointing at the built commit (`--prerelease` for test versions), uploads `latest.json` last, checks that it is still a draft, that name, size and SHA-256 of every asset match and that `releases/latest` is unchanged |
@@ -238,9 +242,83 @@ prints the content keys. Both tools therefore need the Cargo feature `tools`
 `scripts/check-package.mjs` pass `--features tools`, a plain `tauri build` never builds them, and
 `build-macos.sh` deletes stale tool binaries from the target dir before bundling.
 
-`.AppImage` and `.exe` are unpacked in a small Debian container (`squashfs-tools`, `p7zip-full`);
+`.AppImage`, `.exe` and `.msix` are unpacked in a small Debian container (`squashfs-tools`, `p7zip-full`; on the Windows runner with the local 7-Zip);
 the `.dmg` is mounted read-only, the `.deb` is unpacked with `ar` + `tar`. Symlinks are not
 followed (the `.dmg` links to `/Applications`).
+
+## Microsoft Store package (MSIX)
+
+The Microsoft Store gets its own **edition** of the same code: `tauri build --features store` (Cargo
+feature `store` in `src-tauri/Cargo.toml`). It registers no updater plugin, `update_check` never
+sends a request, the start check is off, and `update_mode` answers `store`, so Help › Check for
+Updates… and Settings › Updates say in DE/EN/PL that the Microsoft Store updates it. Everything else is
+the website build: the frontend is the same bundle, it asks Rust which edition it runs in (one switch,
+the two halves cannot disagree). The start log line names the edition (`…, Microsoft Store edition`);
+`build-msix.sh` refuses a binary without it.
+
+**Package.** `build-msix.sh` runs on the Windows runner right after the NSIS setup (same job, same
+target dir: only the app crate is compiled again). Layout as the NSIS setup installs it:
+`sozzini-studio.exe`, `WebView2Loader.dll` when the build has one, `content\`. `msix.mjs` writes
+`AppxManifest.xml` from [`scripts/release/msix/AppxManifest.xml`](../scripts/release/msix/AppxManifest.xml):
+
+| Field | Value |
+|---|---|
+| Identity Name / Publisher | `MarcinPoholski.SocinusStudio` / `CN=B3CB66F4-DE51-4C05-B849-76384185BB1E` (Partner Center, product `9NQPBBV17BPN`; PFN `MarcinPoholski.SocinusStudio_j0kd9vr0jm1yw`) |
+| PublisherDisplayName, DisplayName | `Marcin Poholski`, `Socinus Studio` |
+| Version | `X.Y.Z.0` from the app version; a test version `X.Y.Z-ci.N` gives `X.Y.Z.0` too (never submitted). The Store reserves the fourth part (0) and refuses a first part of 0, so 0.x packages install and pass WACK but Partner Center does not take them |
+| Device family | `Windows.Desktop`, MinVersion `10.0.17763.0` (1809), MaxVersionTested `10.0.26100.0` |
+| Application | `sozzini-studio.exe`, `Windows.FullTrustApplication`, capability `runFullTrust` only |
+| Extensions | `socinusstudio://` (protocol) and `.sstudy` (file type), both passing `"%1"` like the NSIS registration; alias `socinus-studio.exe` |
+| Images | `build-msix.ps1` draws them from `src-tauri/icons/icon.png`: Square44x44Logo (scales and target sizes 16–256, plated, unplated, light unplated), Square150x150Logo, Wide310x150Logo, SmallTile, LargeTile, StoreLogo (scales 100–400); `makepri` indexes them into `resources.pri` |
+
+The package stays **unsigned**: Partner Center re-signs every MSIX with a Microsoft certificate.
+`check-bundle.sh` unpacks it (a zip) for the package check; the release tests (stage bundle,
+`smoke-msix.ps1`) sign a copy with a throw-away self-signed certificate whose subject is the
+publisher, trust it in `LocalMachine\TrustedPeople`, install it, run the MCP probe and the GUI start
+twice through the alias (with `SOZZINI_BUDGET`, up to `chapter-ready`), check the edition in the log
+and where the data went, then remove package, certificate and trust. The release job attaches the
+`.msix` to the draft ([`RELEASING.md`](RELEASING.md#8-microsoft-store-marcin) §8: why there and not as an
+artifact, and the submission steps).
+
+**On a Windows test machine** (by hand; never with the real certificate store of someone's PC
+without asking):
+
+```powershell
+$pub = 'CN=B3CB66F4-DE51-4C05-B849-76384185BB1E'
+$cert = New-SelfSignedCertificate -Type Custom -Subject $pub -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My `
+  -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
+Copy-Item Socinus-Studio-X.Y.Z-Windows-x64.msix test.msix
+& "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.0.19041.0\x64\signtool.exe" sign /fd SHA256 /sha1 $cert.Thumbprint test.msix
+Export-Certificate -Cert $cert -FilePath test.cer; Import-Certificate -FilePath test.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople  # admin
+Add-AppxPackage test.msix        # remove: Remove-AppxPackage (Get-AppxPackage MarcinPoholski.SocinusStudio).PackageFullName
+& "${env:ProgramFiles(x86)}\Windows Kits\10\App Certification Kit\appcert.exe" test -appxpackagepath <unsigned .msix> -reportoutputpath wack.xml  # admin
+```
+
+WACK 10.0.19041 on Windows 10 22H2 (0.5.0-ci.7, 2026-12-19, without the three tests that start the
+app): overall PASS. The one failure is the optional test "Blocked executables": it flags the
+`CreateProcessW`/`ShellExecuteW` imports of the program (Rust's process API, opening links and files) and
+byte patterns such as `cmd` or `reg` inside the encrypted content and `open.sqlite`. It only matters for
+Windows in S mode and does not block a Store submission.
+
+**Data under MSIX.** The Store edition runs as a packaged full-trust app, so Windows virtualises
+`AppData` (Windows 10 1903 and later): files and folders it **creates** there (user.db, logs, the
+WebView2 profile, caches) land in `%LOCALAPPDATA%\Packages\MarcinPoholski.SocinusStudio_j0kd9vr0jm1yw\LocalCache\{Roaming,Local}\de.mapodev.socinusstudio`
+and the app sees them at the usual paths; uninstalling the Store app deletes them. Files that
+**already exist** in the real AppData are read and changed in place: a user who had the website
+build installed keeps their data in the Store edition (the same `user.db`), and should not run both
+editions. A test start of the Store edition on a machine with website-build data therefore changes that
+data. Everything outside AppData is not virtualised: the sync file, the Markdown mirror and backup
+folders the user picks (Documents, OneDrive, iCloud Drive, a USB disk) work as before, and the sync
+passphrase stays in the Windows Credential Manager.
+
+The package has no WebView2 bootstrapper (the NSIS setup downloads one when needed): it relies on the
+WebView2 runtime that Windows 11 and current Windows 10 ship.
+
+Known limits of the packaged app (not yet handled): Settings › AI access shows and "Add to Claude
+Desktop" writes the program path inside `C:\Program Files\WindowsApps\…`, which changes with every
+Store update (the stable command is the alias `socinus-studio.exe --mcp`), and if Claude Desktop's
+configuration file does not exist yet, the new file lands in the package's private AppData where
+Claude Desktop does not see it.
 
 ## macOS: signing, notarisation, Gatekeeper, icon
 

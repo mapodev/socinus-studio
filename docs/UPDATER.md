@@ -4,7 +4,10 @@ Since 0.3.0 Socinus Studio updates itself from the GitHub releases of `mapodev/s
 (V030-PLAN §14; owner decision of 2026-12-08: "automatic updating via GitHub shall and may happen").
 This was the app's first network exception; since 0.4.0 the module catalogue is the second
 (§6, ADR 0007). Everything else stays offline. Installations of 0.2.0
-and older have no updater: those users install 0.3.0 by hand once.
+and older have no updater: those users install 0.3.0 by hand once. The Microsoft Store edition
+(Cargo feature `store`, [`BUILD-INSTALLERS.md`](BUILD-INSTALLERS.md#microsoft-store-package-msix)) has
+no updater at all: it never asks GitHub, and its Check for Updates… and Settings › Updates say that the
+Microsoft Store updates it.
 
 ## 1. What the app does
 

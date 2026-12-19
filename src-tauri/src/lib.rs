@@ -89,10 +89,12 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(navlock::plugin())
         .plugin(tauri_plugin_opener::init())
-        // Updates from the GitHub releases, driven only by `commands::updates` (no web view access).
-        .plugin(tauri_plugin_updater::Builder::new().build())
         // Quick lookup hotkey (FEATURES N44); shortcuts are registered from `quick::init`.
         .plugin(tauri_plugin_global_shortcut::Builder::new().with_handler(|app, shortcut, event| quick::on_shortcut(app, shortcut, event.state)).build());
+    // Updates from the GitHub releases, driven only by `commands::updates` (no web view access).
+    // The Microsoft Store edition has no updater: the Store installs new versions.
+    #[cfg(not(feature = "store"))]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     // Native menu bar on macOS only (the frontend sends language and state at start); Windows and
     // Linux show the in-app menu bar of the same model in their undecorated windows.
     #[cfg(target_os = "macos")]
@@ -126,7 +128,8 @@ pub fn run() {
             applog::on_error(move || {
                 let _ = handle.emit("app-log-error", ());
             });
-            log::info!("Socinus Studio {} started ({} {})", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
+            let edition = if commands::updates::STORE_EDITION { ", Microsoft Store edition" } else { "" };
+            log::info!("Socinus Studio {} started ({} {}{edition})", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
             app.manage(windows::Windows::new(app.path().app_data_dir().ok().as_deref()));
             app.manage(quick::Quick::new(app.path().app_data_dir().ok().as_deref()));
             app.manage(sync::runtime::SyncState::new(app.path().app_data_dir().ok()));

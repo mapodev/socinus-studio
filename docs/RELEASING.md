@@ -11,15 +11,18 @@ files:
 | macOS Apple silicon | `Socinus-Studio-X.Y.Z-macOS-aarch64.dmg` (Developer ID signed, notarised, stapled) | `…-macOS-aarch64.app.tar.gz` + `.sig` |
 | macOS Intel | `Socinus-Studio-X.Y.Z-macOS-x86_64.dmg` (the same) | `…-macOS-x86_64.app.tar.gz` + `.sig` |
 | Windows x64 | `Socinus-Studio-X.Y.Z-Windows-x64-setup.exe` (no Authenticode signature: SmartScreen warns) | the setup itself + `.sig` |
+| Microsoft Store (Windows x64) | `Socinus-Studio-X.Y.Z-Windows-x64.msix` (Store edition, unsigned: for Partner Center only, [§8](#8-microsoft-store-marcin)) | none: the Store updates it |
 | Linux amd64 | `Socinus-Studio-X.Y.Z-Linux-amd64.deb`, `…-Linux-x86_64.AppImage` | the AppImage + `.sig` |
 | Linux arm64 | `Socinus-Studio-X.Y.Z-Linux-arm64.deb`, `…-Linux-aarch64.AppImage` | the AppImage + `.sig` |
 
 Each release also carries `SHA256SUMS` and `latest.json`. `latest.json` is the update manifest for all
 five platforms. It is signed with the updater key and checked against the key of the previous release.
+The `.msix` is listed in `SHA256SUMS` but never in `latest.json`: the Store edition has no updater.
 
 Before the draft exists, every installer has been package-checked, which proves it contains no
 plaintext, no keys and no build tools. Every installer has also been installed and started on its own
-OS: the MCP probes, the GUI start and the data of 0.3.1.
+OS: the MCP probes, the GUI start and the data of 0.3.1 (the `.msix`: test-signed install, MCP, GUI
+start, data in the package's private AppData).
 
 ## 1. Set the version (on `develop`)
 
@@ -88,8 +91,9 @@ fails, nothing is published, and a later run replaces the draft.
 
 - The run summary lists every asset with its size and SHA-256. The release must be a draft and must
   not be the latest release.
-- `gh release view vX.Y.Z --repo mapodev/socinus-studio` must show 16 assets: 2 `.dmg`, 2
-  `.app.tar.gz`, the Windows setup, 2 `.deb`, 2 AppImages, 5 `.sig`, `SHA256SUMS` and `latest.json`.
+- `gh release view vX.Y.Z --repo mapodev/socinus-studio` must show 17 assets: 2 `.dmg`, 2
+  `.app.tar.gz`, the Windows setup, the `.msix`, 2 `.deb`, 2 AppImages, 5 `.sig`, `SHA256SUMS` and
+  `latest.json`.
   The macOS update packages are separate files; for Windows and Linux the setup and the AppImage are
   themselves the update packages.
 - Download at least one installer per OS and install it on a test machine. The `.dmg` must open
@@ -114,6 +118,35 @@ npm run test:release updater --release vX.Y.Z --remote
   redirect to studio.socinianism.com. Update only the "New: Studio X.Y" banner on their start pages.
 - Check that every download link answers with HTTP 200.
 - README EN/DE: update the direct download links if they name the version.
+- Microsoft Store: submit the `.msix` of the release ([§8](#8-microsoft-store-marcin)).
+
+## 8. Microsoft Store (Marcin)
+
+The Windows job also builds the **Store edition** (`--features store`: no updater; Help › Check for
+Updates… and Settings › Updates say that the Microsoft Store updates it) and packs it as
+`Socinus-Studio-X.Y.Z-Windows-x64.msix` with the identity Partner Center reserved (product
+`9NQPBBV17BPN`, `MarcinPoholski.SocinusStudio`, [`BUILD-INSTALLERS.md`](BUILD-INSTALLERS.md#microsoft-store-package-msix)).
+Before the draft exists it was package-checked, installed test-signed on the runner, started (MCP,
+first readable chapter, data in the package's private AppData) and removed again.
+
+The package is attached to the draft, not kept as a workflow artifact: the last job of every run deletes
+all build artifacts (installers must not stay downloadable from the public run page), and an artifact
+lives one day at most, while a Store submission may come days later. On the release it is the exact file
+of the tagged build, listed in `SHA256SUMS`. It is unsigned: Windows does not install it by double-click,
+and the download page of studio.socinianism.com does not list it (it picks files by name).
+
+1. Download the `.msix` from the release (or the draft) and check its line in `SHA256SUMS`.
+2. Partner Center › Apps and games › Socinus Studio › the open submission (or "Update" for a new one) ›
+   **Packages**: upload the `.msix`. Partner Center checks identity, publisher and version; it re-signs
+   the package with a Microsoft certificate after certification. Never upload a test-signed copy.
+3. Every submission needs a higher package version than the one published before. The package version
+   is `X.Y.Z.0`; Partner Center refuses a first part of 0, so 0.x builds can be packed and tested but not
+   submitted (the build log says so).
+4. First submission only: Pricing and availability (free), Properties (category, privacy policy URL
+   https://studio.socinianism.com/privacy/), Age ratings (IARC questionnaire), Store listings (EN, DE, PL:
+   description, at least one screenshot of 1366×768 or larger, logo), then **Submit to the Store**.
+5. After certification the Store updates installed copies by itself; the website installers keep their
+   own updater.
 
 ## Test builds
 

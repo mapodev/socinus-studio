@@ -27,6 +27,9 @@ addTexts({
     'updates.checkNow': 'Jetzt suchen',
     'updates.lastCheck': 'Zuletzt gesucht: {date}',
     'undo.updates.autoCheck': 'Automatische Updatesuche',
+    'updates.store': 'Installiert ist Socinus Studio {version} aus dem Microsoft Store. Updates kommen über den Microsoft Store, der neue Versionen selbst installiert.',
+    'updates.storeLabel': 'Über den Microsoft Store',
+    'updates.storeHint': 'Diese Ausgabe wird vom Microsoft Store aktualisiert. Das Programm selbst sucht nie nach Updates und sendet dafür keine Anfragen.',
   },
   en: {
     'updates.title': 'Update Available',
@@ -53,6 +56,9 @@ addTexts({
     'updates.checkNow': 'Check Now',
     'updates.lastCheck': 'Last checked: {date}',
     'undo.updates.autoCheck': 'Automatic update check',
+    'updates.store': 'You have Socinus Studio {version} from the Microsoft Store. Updates come from the Microsoft Store, which installs new versions itself.',
+    'updates.storeLabel': 'Through the Microsoft Store',
+    'updates.storeHint': 'This edition is updated by the Microsoft Store. The app itself never checks for updates and sends no requests for them.',
   },
   pl: {
     'updates.title': 'Dostępna nowa wersja',
@@ -79,5 +85,8 @@ addTexts({
     'updates.checkNow': 'Sprawdź teraz',
     'updates.lastCheck': 'Ostatnio sprawdzono: {date}',
     'undo.updates.autoCheck': 'Automatyczne sprawdzanie aktualizacji',
+    'updates.store': 'Zainstalowano Socinus Studio {version} z Microsoft Store. Aktualizacje dostarcza Microsoft Store, który sam instaluje nowe wersje.',
+    'updates.storeLabel': 'Przez Microsoft Store',
+    'updates.storeHint': 'Ta edycja jest aktualizowana przez Microsoft Store. Sam program nigdy nie sprawdza aktualizacji i nie wysyła w tym celu żadnych zapytań.',
   },
 });

@@ -6,7 +6,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { inTauri } from '../../ipc/api';
-import { updatesApi, type UpdateInfo } from '../../ipc/updates';
+import { updatesApi, type UpdateInfo, type UpdateMode } from '../../ipc/updates';
 import { currentLabel } from '../../ipc/windows';
 import { settleSaves } from '../autosave';
 import { useSettings } from '../store';
@@ -23,6 +23,8 @@ export const useUpdatePrefs = create<UpdatePrefs>()(persist((): UpdatePrefs => (
 
 export type UpdatePhase =
   | { kind: 'closed' }
+  /** The Microsoft Store edition: "Check for Updates…" says the Store updates the app. */
+  | { kind: 'store' }
   | { kind: 'checking' }
   | { kind: 'current' }
   | { kind: 'error'; message: string; info: UpdateInfo | null }
@@ -39,9 +41,37 @@ const busy = () => {
   return k === 'checking' || k === 'downloading' || k === 'installing';
 };
 
-/** Checks for a newer version; `manual` opens the dialog at once and also reports "up to date". */
+/** How this build is updated (Rust `update_mode`), asked once per window; null until known or off Tauri. */
+export const useUpdateMode = create<{ mode: UpdateMode | null }>()(() => ({ mode: null }));
+
+let modeAsked: Promise<UpdateMode | null> | null = null;
+
+/** Asks Rust once how this build is updated; a failed answer counts as unknown (the website build's behaviour). */
+export function loadUpdateMode(): Promise<UpdateMode | null> {
+  if (!inTauri()) return Promise.resolve(null);
+  modeAsked ??= Promise.resolve()
+    .then(() => updatesApi.mode())
+    .then(
+      (mode) => {
+        useUpdateMode.setState({ mode });
+        return mode;
+      },
+      () => null,
+    );
+  return modeAsked;
+}
+
+/**
+ * Checks for a newer version; `manual` opens the dialog at once and also reports "up to date". The
+ * Microsoft Store edition never checks: asked by the user, it says that the Store updates it.
+ */
 export async function checkForUpdates(manual: boolean): Promise<void> {
   if (!inTauri() || busy()) return;
+  if ((await loadUpdateMode()) === 'store') {
+    if (manual) setPhase({ kind: 'store' });
+    return;
+  }
+  if (busy()) return;
   if (manual) setPhase({ kind: 'checking' });
   try {
     const info = await updatesApi.check();
@@ -58,7 +88,7 @@ export async function checkForUpdates(manual: boolean): Promise<void> {
 
 /** The automatic check, from the main window only and at most once a day. */
 export function startupCheck(now = Date.now()): boolean {
-  if (!inTauri() || currentLabel() !== 'main') return false;
+  if (!inTauri() || currentLabel() !== 'main' || useUpdateMode.getState().mode === 'store') return false;
   if (!dueForCheck(useSettings.getState().autoUpdateCheck, useUpdatePrefs.getState().lastCheck, now)) return false;
   void checkForUpdates(false);
   return true;

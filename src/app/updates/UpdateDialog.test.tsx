@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { UpdateInfo } from '../../ipc/updates';
+import type { UpdateInfo, UpdateMode } from '../../ipc/updates';
 
 const api = vi.hoisted(() => ({
   check: vi.fn<() => Promise<UpdateInfo | null>>(),
@@ -11,13 +11,15 @@ const api = vi.hoisted(() => ({
   onProgress: vi.fn(() => Promise.resolve(() => undefined)),
   onFlush: vi.fn(() => Promise.resolve(() => undefined)),
   flushed: vi.fn<() => Promise<void>>(() => Promise.resolve()),
+  mode: vi.fn<() => Promise<UpdateMode>>(() => Promise.resolve('install')),
 }));
 vi.mock('../../ipc/updates', () => ({ updatesApi: api }));
 vi.mock('../../ipc/api', async (orig) => ({ ...(await orig<typeof import('../../ipc/api')>()), inTauri: () => true }));
 vi.mock('../../ipc/windows', async (orig) => ({ ...(await orig<typeof import('../../ipc/windows')>()), currentLabel: () => 'main' }));
 
 const { UpdateDialog } = await import('./UpdateDialog');
-const { checkForUpdates, flushPendingEdits, installUpdate, startupCheck, useUpdateDialog, useUpdatePrefs } = await import('./updates');
+const { UpdateSettings } = await import('./UpdateSettings');
+const { checkForUpdates, flushPendingEdits, installUpdate, loadUpdateMode, startupCheck, useUpdateDialog, useUpdatePrefs } = await import('./updates');
 const { useSettings } = await import('../store');
 const { trackSave } = await import('../autosave');
 
@@ -106,6 +108,14 @@ describe('update flow', () => {
     expect(startupCheck(now + 25 * 3_600_000)).toBe(true);
     useSettings.setState({ autoUpdateCheck: false });
     expect(startupCheck(now + 50 * 3_600_000)).toBe(false);
+  });
+
+  it('keeps the updater settings of the website build', async () => {
+    render(<UpdateSettings />);
+    expect(await act(() => loadUpdateMode())).toBe('install');
+    expect(screen.getByRole('switch', { name: 'Check for updates automatically' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Check Now' })).toBeTruthy();
+    expect(screen.queryByText(/Microsoft Store/)).toBeNull();
   });
 
   it('confirms the flush only after the saves it started are written', async () => {

@@ -1,12 +1,14 @@
 /**
  * Settings › About › Updates: "Check for updates automatically" (default on, undoable through
- * `recordSettingsChange`), "Check Now" and the time of the last check.
+ * `recordSettingsChange`), "Check Now" and the time of the last check. The Microsoft Store edition
+ * shows only that the Store updates it.
  */
+import { useEffect } from 'react';
 import { inTauri } from '../../ipc/api';
 import { useT } from '../i18n';
 import { useSettings } from '../store';
 import { recordSettingsChange } from '../undo';
-import { checkForUpdates, useUpdatePrefs } from './updates';
+import { checkForUpdates, loadUpdateMode, useUpdateMode, useUpdatePrefs } from './updates';
 import './texts';
 
 export function UpdateSettings() {
@@ -14,7 +16,22 @@ export function UpdateSettings() {
   const lang = useSettings((s) => s.uiLang);
   const auto = useSettings((s) => s.autoUpdateCheck);
   const lastCheck = useUpdatePrefs((s) => s.lastCheck);
+  const mode = useUpdateMode((s) => s.mode);
+  useEffect(() => void loadUpdateMode(), []);
   const toggle = () => recordSettingsChange('undo.updates.autoCheck', () => useSettings.setState({ autoUpdateCheck: !auto }));
+  if (mode === 'store') {
+    return (
+      <>
+        <div className="set-group-title">{t('updates.settings')}</div>
+        <div className="set-row">
+          <div className="set-row-text">
+            <div className="set-label">{t('updates.storeLabel')}</div>
+            <div className="set-hint">{t('updates.storeHint')}</div>
+          </div>
+        </div>
+      </>
+    );
+  }
   return (
     <>
       <div className="set-group-title">{t('updates.settings')}</div>
