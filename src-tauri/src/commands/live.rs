@@ -18,7 +18,7 @@ use crate::live::config::{self, LiveConfig, Preset};
 use crate::live::flv::StreamMeta;
 use crate::live::keys::{self, Keychain};
 use crate::live::rtmp::Target;
-use crate::live::session::{DestinationSpec, Hooks, OutputFormat, Session, SessionStatus};
+use crate::live::session::{DestState, DestinationSpec, Hooks, OutputFormat, Session, SessionStatus};
 use crate::live::{platform, LiveCue, LiveState, Platform, WINDOW_LABEL};
 use crate::AppState;
 
@@ -129,7 +129,7 @@ pub struct LiveSettings {
 fn settings_of(app: &AppHandle, config: LiveConfig, moved_keys: Vec<String>) -> LiveSettings {
     let id = identifier(app);
     let keys = config.destinations.iter().filter(|d| keys::has_key(&Keychain, &id, &d.id)).map(|d| d.id.clone()).collect();
-    let presets = [Preset::Youtube, Preset::Tiktok, Preset::Custom].into_iter().map(|p| PresetInfo { preset: p, server: p.default_server() }).collect();
+    let presets = Preset::ALL.into_iter().map(|p| PresetInfo { preset: p, server: p.default_server() }).collect();
     LiveSettings { config, keys, presets, platform: platform(), moved_keys }
 }
 
@@ -145,7 +145,8 @@ pub async fn live_settings(app: AppHandle, webview: Webview) -> Result<LiveSetti
 }
 
 /// Saves the destinations; a key pasted into a server URL moves to the keychain, and the key of
-/// a destination that is gone is deleted.
+/// a destination that is gone is deleted. While live, the running session follows: destinations
+/// turned on, added or changed (re)start, those turned off or removed stop ([`session_changes`]).
 #[tauri::command]
 pub async fn live_settings_set(app: AppHandle, webview: Webview, config: LiveConfig) -> Result<LiveSettings> {
     require_live(&webview)?;
@@ -154,17 +155,103 @@ pub async fn live_settings_set(app: AppHandle, webview: Webview, config: LiveCon
         let id = identifier(&app);
         let previous = config::load(&dir, &Keychain, &id);
         let (cfg, moved) = config::store(&dir, config, &previous, &Keychain, &id)?;
+        sync_session(&app.state::<LiveState>(), &previous, &cfg, &id);
         Ok(settings_of(&app, cfg, moved))
     })
     .await
 }
 
-/// Stores the stream key of a destination in the keychain (write-only).
+/// Stores the stream key of a destination in the keychain (write-only). While live, an enabled
+/// destination of the session that is not turned off reconnects with the new key (a refused key
+/// is fixed without ending the stream).
 #[tauri::command]
 pub async fn live_key_set(app: AppHandle, webview: Webview, destination: String, key: String) -> Result<()> {
     require_live(&webview)?;
+    let dir = data_dir(&app)?;
     let id = identifier(&app);
-    crate::commands::blocking(move || Ok(keys::store_key(&Keychain, &id, &destination, &key)?)).await
+    crate::commands::blocking(move || {
+        keys::store_key(&Keychain, &id, &destination, &key)?;
+        let state = app.state::<LiveState>();
+        let in_session = state.with_session(|s| s.destination_states().iter().any(|(d, st)| *d == destination && *st != DestState::Off));
+        if in_session == Some(true) {
+            let cfg = config::load(&dir, &Keychain, &id);
+            if let Some(d) = cfg.destinations.iter().find(|d| d.id == destination && d.enabled) {
+                start_in_session(&state, d, &id);
+            }
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// What saving the destinations changes in a running session (PLAN W9: on and off while live).
+#[derive(Debug, PartialEq, Eq)]
+pub enum SessionChange {
+    /// Start the destination, or restart it with its new settings.
+    Start(String),
+    /// Turn it off; the others go on.
+    Stop(String),
+}
+
+/// Compares the saved destinations with the ones before. A destination of the session that is
+/// disabled or removed stops; an enabled one starts when it was turned on, added, or got a new
+/// server or output, or when it is in the session but turned off. One that gave up is left alone
+/// until one of those happens (turning it off and on again retries it).
+pub fn session_changes(previous: &LiveConfig, next: &LiveConfig, running: &[(String, DestState)]) -> Vec<SessionChange> {
+    let mut out = Vec::new();
+    for (id, state) in running {
+        let on = next.destinations.iter().any(|d| d.id == *id && d.enabled);
+        if !on && *state != DestState::Off {
+            out.push(SessionChange::Stop(id.clone()));
+        }
+    }
+    for d in next.destinations.iter().filter(|d| d.enabled) {
+        let changed = previous.destinations.iter().find(|p| p.id == d.id).is_none_or(|p| !p.enabled || p.server != d.server || p.output != d.output);
+        let off = running.iter().any(|(id, state)| *id == d.id && *state == DestState::Off);
+        if changed || off {
+            out.push(SessionChange::Start(d.id.clone()));
+        }
+    }
+    out
+}
+
+/// (Re)starts one destination in the running session. Its key is read before the session is
+/// locked; without a server or key, or when its format is not on air, it stays out (logged; the
+/// Live Studio shows why from the settings).
+fn start_in_session(state: &LiveState, d: &config::Destination, identifier: &str) {
+    if d.server.is_empty() {
+        log::warn!("live: destination {} not started: no server URL", d.id);
+        return;
+    }
+    let Some(key) = keys::load_key(&Keychain, identifier, &d.id) else {
+        log::warn!("live: destination {} not started: no stream key", d.id);
+        return;
+    };
+    let target = match Target::new(&d.server, &key) {
+        Ok(t) => t,
+        Err(e) => return log::warn!("live: destination {} not started: {}", d.id, crate::live::rtmp::redact(&e.to_string(), &key)),
+    };
+    let spec = DestinationSpec { id: d.id.clone(), output: d.output, target };
+    if let Some(Err(e)) = state.with_session(|s| s.start_destination(spec)) {
+        log::warn!("live: destination {} not started: {e}", d.id);
+    }
+}
+
+/// Applies [`session_changes`] to the running session (nothing when not live).
+fn sync_session(state: &LiveState, previous: &LiveConfig, next: &LiveConfig, identifier: &str) {
+    let Some(running) = state.with_session(|s| s.destination_states()) else { return };
+    for change in session_changes(previous, next, &running) {
+        match change {
+            SessionChange::Stop(id) => {
+                state.with_session(|s| s.stop_destination(&id));
+            }
+            SessionChange::Start(id) => {
+                if let Some(d) = next.destinations.iter().find(|d| d.id == id) {
+                    start_in_session(state, d, identifier);
+                }
+            }
+        }
+    }
 }
 
 #[tauri::command]
@@ -351,5 +438,57 @@ mod tests {
         let mut r = request();
         r.outputs.clear();
         assert!(check_start(&r).is_err());
+    }
+
+    fn dest(id: &str, server: &str, enabled: bool) -> config::Destination {
+        config::Destination { id: id.into(), name: id.into(), preset: Preset::Custom, server: server.into(), output: OutputFormat::Landscape, enabled }
+    }
+
+    fn cfg(destinations: Vec<config::Destination>) -> LiveConfig {
+        LiveConfig { destinations, video: config::VideoPreset::P720p30 }
+    }
+
+    fn running(list: &[(&str, DestState)]) -> Vec<(String, DestState)> {
+        list.iter().map(|(id, s)| (id.to_string(), *s)).collect()
+    }
+
+    #[test]
+    fn saving_destinations_while_live_turns_them_on_and_off() {
+        use SessionChange::{Start, Stop};
+        let before = cfg(vec![dest("yt", "rtmps://a/live2", true), dest("tw", "rtmps://b/app", true), dest("fb", "rtmps://c/rtmp", false)]);
+        let live = running(&[("yt", DestState::Live), ("tw", DestState::Live)]);
+        assert_eq!(session_changes(&before, &before, &live), vec![], "nothing changed, nothing restarts");
+        // A rename or another platform name restarts nothing.
+        let mut renamed = cfg(before.destinations.clone());
+        renamed.destinations[0].name = "Main".into();
+        renamed.destinations[0].preset = Preset::Youtube;
+        assert_eq!(session_changes(&before, &renamed, &live), vec![]);
+
+        let off = cfg(vec![dest("yt", "rtmps://a/live2", true), dest("tw", "rtmps://b/app", false), dest("fb", "rtmps://c/rtmp", true)]);
+        assert_eq!(session_changes(&before, &off, &live), vec![Stop("tw".into()), Start("fb".into())]);
+        let removed = cfg(vec![dest("tw", "rtmps://b/app", true)]);
+        assert_eq!(session_changes(&before, &removed, &live), vec![Stop("yt".into())]);
+        let moved = cfg(vec![dest("yt", "rtmps://a2/live2", true), dest("tw", "rtmps://b/app", true)]);
+        assert_eq!(session_changes(&before, &moved, &live), vec![Start("yt".into())], "a new server restarts it");
+        let mut portrait = cfg(before.destinations.clone());
+        portrait.destinations[1].output = OutputFormat::Portrait;
+        assert_eq!(session_changes(&before, &portrait, &live), vec![Start("tw".into())], "a new route restarts it");
+        let added = cfg([before.destinations.clone(), vec![dest("new", "rtmp://d/x", true)]].concat());
+        assert_eq!(session_changes(&before, &added, &live), vec![Start("new".into())]);
+    }
+
+    #[test]
+    fn destinations_already_off_or_given_up_are_handled_once() {
+        use SessionChange::{Start, Stop};
+        let before = cfg(vec![dest("yt", "rtmps://a/live2", true), dest("tw", "rtmps://b/app", false)]);
+        // Turned off earlier: disabling it again does nothing, enabling it starts it.
+        let states = running(&[("yt", DestState::Stopped), ("tw", DestState::Off)]);
+        assert_eq!(session_changes(&before, &before, &states), vec![], "a destination that gave up waits for the user");
+        let on = cfg(vec![dest("yt", "rtmps://a/live2", true), dest("tw", "rtmps://b/app", true)]);
+        assert_eq!(session_changes(&before, &on, &states), vec![Start("tw".into())]);
+        // Off in the session but enabled in the file (its start failed earlier): tried again.
+        assert_eq!(session_changes(&on, &on, &states), vec![Start("tw".into())]);
+        let none = cfg(vec![]);
+        assert_eq!(session_changes(&before, &none, &states), vec![Stop("yt".into())]);
     }
 }

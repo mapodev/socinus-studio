@@ -17,22 +17,47 @@ const MAX_DESTINATIONS: usize = 16;
 const MAX_NAME_CHARS: usize = 60;
 const MAX_FILE_BYTES: u64 = 256 * 1024;
 
-/// Destination presets (PLAN §8). TikTok hands out server URL and key only to accounts it has
-/// granted LIVE Producer access (O1): the preset has no default server and the UI says so.
+/// Platform presets of a destination (PLAN §8, §12 package J). Servers, limits and hints of each
+/// platform live in `src/live/platforms.ts`, cited from the platforms' own documentation; Rust
+/// knows the ids and the server of the default destination. A preset written by a newer version
+/// reads as `custom` (the destination keeps its server URL).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Preset {
     Youtube,
+    /// The 9:16 stream of a YouTube dual-format broadcast (Shorts feed).
+    YoutubeShorts,
     Tiktok,
+    Twitch,
+    Facebook,
+    Instagram,
+    Kick,
+    Linkedin,
+    X,
+    #[serde(other)]
     Custom,
 }
 
 impl Preset {
-    /// Default server URL (the user can edit it; YouTube shows its own in YouTube Studio).
+    pub const ALL: [Preset; 10] = [
+        Preset::Youtube,
+        Preset::YoutubeShorts,
+        Preset::Tiktok,
+        Preset::Twitch,
+        Preset::Facebook,
+        Preset::Instagram,
+        Preset::Kick,
+        Preset::Linkedin,
+        Preset::X,
+        Preset::Custom,
+    ];
+
+    /// Server URL of the default destination (YouTube's primary RTMPS ingest, the same as in
+    /// `platforms.ts`); the Live Studio fills the others from `platforms.ts`.
     pub fn default_server(self) -> &'static str {
         match self {
             Preset::Youtube => "rtmps://a.rtmps.youtube.com/live2",
-            Preset::Tiktok | Preset::Custom => "",
+            _ => "",
         }
     }
 }
@@ -204,6 +229,21 @@ mod tests {
 
     fn dest(id: &str, server: &str) -> Destination {
         Destination { id: id.into(), name: "  Main\u{7}  ".into(), preset: Preset::Custom, server: server.into(), output: OutputFormat::Landscape, enabled: true }
+    }
+
+    #[test]
+    fn presets_read_by_id_and_unknown_ones_as_custom() {
+        for p in Preset::ALL {
+            let text = serde_json::to_string(&p).unwrap();
+            assert_eq!(serde_json::from_str::<Preset>(&text).unwrap(), p, "{text}");
+        }
+        assert_eq!(serde_json::to_string(&Preset::YoutubeShorts).unwrap(), "\"youtubeShorts\"");
+        assert_eq!(serde_json::to_string(&Preset::Linkedin).unwrap(), "\"linkedin\"");
+        assert_eq!(serde_json::from_str::<Preset>("\"vimeo\"").unwrap(), Preset::Custom, "a preset of a newer version");
+        let mut file = serde_json::to_value(LiveConfig::default()).unwrap();
+        file["destinations"][0]["preset"] = "someNewPlatform".into();
+        let cfg: LiveConfig = serde_json::from_value(file).unwrap();
+        assert_eq!((cfg.destinations[0].preset, cfg.destinations[0].server.as_str()), (Preset::Custom, "rtmps://a.rtmps.youtube.com/live2"));
     }
 
     #[test]

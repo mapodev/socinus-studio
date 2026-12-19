@@ -253,7 +253,10 @@ pub enum DestState {
     Connecting,
     Live,
     Reconnecting,
+    /// Gave up (refused key, no connection for [`RETRY_TOTAL`]); the error stays.
     Stopped,
+    /// Turned off by the user while the session goes on ([`Session::stop_destination`]).
+    Off,
 }
 
 /// Health of one destination (PLAN §2.6 "Health").
@@ -287,6 +290,10 @@ struct Dest {
     queue: Queue,
     stats: Mutex<DestStats>,
     stop: AtomicBool,
+    /// Stopped by the user ([`Session::stop_destination`]): it ends as [`DestState::Off`].
+    off: AtomicBool,
+    /// Frames an earlier run of this destination dropped (restarted while live), counted on.
+    dropped_before: u64,
 }
 
 impl Dest {
@@ -315,10 +322,11 @@ impl Dest {
             id: self.spec.id.clone(),
             state: s.state,
             error: s.error.clone(),
-            kbps: s.kbps,
+            // The meter keeps its last value once the worker ends; nothing is sent any more.
+            kbps: if matches!(s.state, DestState::Off | DestState::Stopped) { 0 } else { s.kbps },
             bytes_sent: s.bytes_sent,
             queue_ms: self.queue.span_ms(),
-            dropped: self.queue.dropped(),
+            dropped: self.dropped_before + self.queue.dropped(),
             reconnects: s.reconnects,
             uptime_s: s.live_since.map_or(0, |t| t.elapsed().as_secs()),
         }
@@ -432,6 +440,8 @@ impl Session {
                 queue: Queue::default(),
                 stats: Mutex::new(DestStats { state: DestState::Connecting, error: None, bytes_sent: 0, kbps: 0, reconnects: 0, live_since: None }),
                 stop: AtomicBool::new(false),
+                off: AtomicBool::new(false),
+                dropped_before: 0,
             });
             dest.queue.restart();
             let (d, h, k) = (dest.clone(), headers.clone(), hooks.clone());
@@ -576,6 +586,71 @@ impl Session {
     }
 }
 
+/// At most this many destinations in a session (`config::MAX_DESTINATIONS`).
+const MAX_SESSION_DESTINATIONS: usize = 16;
+
+/// Destinations on and off while live (PLAN W9): one destination stops or (re)starts without
+/// touching the encoder or the other destinations.
+impl Session {
+    /// Turns a destination off: it unpublishes and stays in the status as [`DestState::Off`].
+    /// False when the session has no destination with this id.
+    pub fn stop_destination(&mut self, id: &str) -> bool {
+        let Some(d) = self.dests.iter().find(|d| d.spec.id == id) else { return false };
+        d.off.store(true, Ordering::SeqCst);
+        d.stop.store(true, Ordering::SeqCst);
+        d.queue.close();
+        d.set_state(DestState::Off);
+        log::info!("live: destination {id} turned off");
+        true
+    }
+
+    /// Starts a destination while live, or restarts the one with this id (turned on again, new
+    /// key or server, retry after giving up). A restarted destination keeps its counters. It
+    /// connects at once, gets the stream headers and resumes at the next key frame.
+    pub fn start_destination(&mut self, spec: DestinationSpec) -> Result<(), LiveError> {
+        if !self.outputs.contains(&spec.output) {
+            return Err(LiveError::Config(format!("destination {} has no output of its format", spec.id)));
+        }
+        let old = self.dests.iter().position(|d| d.spec.id == spec.id);
+        if old.is_none() && self.dests.len() >= MAX_SESSION_DESTINATIONS {
+            return Err(LiveError::Config(format!("at most {MAX_SESSION_DESTINATIONS} destinations")));
+        }
+        let mut stats = DestStats { state: DestState::Connecting, error: None, bytes_sent: 0, kbps: 0, reconnects: 0, live_since: None };
+        let mut dropped_before = 0;
+        if let Some(prev) = old.map(|i| &self.dests[i]) {
+            // The earlier run unpublishes and ends on its own thread.
+            prev.stop.store(true, Ordering::SeqCst);
+            prev.queue.close();
+            let s = prev.stats.lock();
+            stats.bytes_sent = s.bytes_sent;
+            stats.reconnects = s.reconnects;
+            dropped_before = prev.dropped_before + prev.queue.dropped();
+        }
+        let dest = Arc::new(Dest { spec, queue: Queue::default(), stats: Mutex::new(stats), stop: AtomicBool::new(false), off: AtomicBool::new(false), dropped_before });
+        dest.queue.restart();
+        let (d, h, k) = (dest.clone(), self.headers.clone(), self.hooks.clone());
+        let worker = std::thread::Builder::new().name(format!("live-{}", dest.spec.id)).spawn(move || run_destination(&d, &h, &k)).map_err(LiveError::Io)?;
+        log::info!("live: destination {} {}", dest.spec.id, if old.is_some() { "restarted" } else { "added" });
+        match old {
+            Some(i) => self.dests[i] = dest,
+            None => self.dests.push(dest),
+        }
+        // Threads of earlier runs that have ended are joined; one still closing ends on its own.
+        let (done, running): (Vec<_>, Vec<_>) = std::mem::take(&mut self.workers).into_iter().partition(JoinHandle::is_finished);
+        for w in done {
+            let _ = w.join();
+        }
+        self.workers = running;
+        self.workers.push(worker);
+        Ok(())
+    }
+
+    /// Ids and states of the session's destinations.
+    pub fn destination_states(&self) -> Vec<(String, DestState)> {
+        self.dests.iter().map(|d| (d.spec.id.clone(), d.stats.lock().state)).collect()
+    }
+}
+
 impl Drop for Session {
     /// A session dropped without `stop` (start error, app exit) still closes its destinations.
     fn drop(&mut self) {
@@ -670,7 +745,7 @@ fn run_destination(dest: &Dest, headers: &Mutex<HeaderSet>, hooks: &Hooks) {
             }
         }
     }
-    dest.set_state(DestState::Stopped);
+    dest.set_state(if dest.off.load(Ordering::SeqCst) { DestState::Off } else { DestState::Stopped });
 }
 
 /// Timestamps of one connection: rebased to start at 0, never decreasing per message type.
@@ -1042,5 +1117,116 @@ mod tests {
         let hooks = Hooks { connect: Box::new(|_| Err(LiveError::Closed)), request_key: Box::new(|| {}) };
         let r = Session::start(&[(OutputFormat::Landscape, meta())], vec![DestinationSpec { id: "v".into(), output: OutputFormat::Portrait, target }], hooks);
         assert!(r.is_err());
+    }
+
+    /// Hooks that publish to the mock servers, except with the stream key `refused`.
+    fn routed_hooks() -> Hooks {
+        Hooks {
+            connect: Box::new(|target| {
+                if target.stream == "refused" {
+                    Err(LiveError::Rejected("NetStream.Publish.BadName".into()))
+                } else {
+                    rtmp::connect(target, scaled(CONNECT_TIMEOUT))
+                }
+            }),
+            request_key: Box::new(|| {}),
+        }
+    }
+
+    fn spec(id: &str, url: &str, key: &str) -> DestinationSpec {
+        DestinationSpec { id: id.into(), output: OutputFormat::Landscape, target: Target::new(url, key).unwrap() }
+    }
+
+    fn wait_for(session: &Session, id: &str, what: &str, done: impl Fn(&DestStatus) -> bool) -> DestStatus {
+        let until = Instant::now() + scaled(Duration::from_secs(8));
+        loop {
+            let d = session.status().destinations.into_iter().find(|d| d.id == id).expect("destination in the status");
+            if done(&d) {
+                return d;
+            }
+            assert!(Instant::now() < until, "{id} not {what}: {d:?}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn destinations_turn_off_and_on_while_the_others_stay_live() {
+        let (port_a, server_a) = mock_server(Mode::Accept);
+        let (port_b, server_b) = mock_server(Mode::Accept);
+        let url_a = format!("rtmp://127.0.0.1:{port_a}/live");
+        let url_b = format!("rtmp://127.0.0.1:{port_b}/live");
+        let mut session = Session::start(&[(OutputFormat::Landscape, meta())], vec![spec("a", &url_a, "key-a"), spec("b", "rtmp://127.0.0.1:1/live", "refused")], routed_hooks()).unwrap();
+        wait_for(&session, "a", "live", |d| d.state == DestState::Live);
+        wait_for(&session, "b", "failing", |d| d.error.is_some());
+
+        // Off: b unpublishes and says so; a is not touched.
+        assert!(session.stop_destination("b"));
+        assert!(!session.stop_destination("nope"));
+        let b = wait_for(&session, "b", "off", |d| d.state == DestState::Off);
+        assert_eq!(b.kbps, 0, "a destination that is off sends nothing");
+        let a = session.status().destinations[0].clone();
+        assert_eq!((a.state, a.reconnects), (DestState::Live, 0));
+
+        // On again with a new key and server: b connects, a still runs on its first connection.
+        let reconnects_before = session.status().destinations[1].reconnects;
+        session.start_destination(spec("b", &url_b, "key-b")).unwrap();
+        let b = wait_for(&session, "b", "live", |d| d.state == DestState::Live);
+        assert!(b.error.is_none());
+        assert_eq!(b.reconnects, reconnects_before, "counters go on after a restart");
+        assert_eq!(session.status().destinations.len(), 2, "restarted in place, not added");
+        assert_eq!(session.status().destinations[0].state, DestState::Live);
+        assert_eq!(session.destination_states(), vec![("a".to_string(), DestState::Live), ("b".to_string(), DestState::Live)]);
+
+        // Turning a off ends its connection with an unpublish; b goes on.
+        session.stop_destination("a");
+        let seen_a = server_a.join().unwrap();
+        assert_eq!(seen_a.commands.iter().map(|c| c[0].as_str().unwrap()).next_back(), Some("deleteStream"));
+        assert_eq!(session.status().destinations[1].state, DestState::Live);
+        session.stop();
+        let seen_b = server_b.join().unwrap();
+        assert_eq!(seen_b.commands.iter().map(|c| c[0].as_str().unwrap()).next_back(), Some("deleteStream"));
+    }
+
+    #[test]
+    fn a_destination_joins_a_running_session_with_the_stream_headers() {
+        let (port, server) = mock_server(Mode::Accept);
+        let mut session = offline_session(Box::new(|| {}));
+        let mut b = Vec::new();
+        entry(&mut b, TRACK_VIDEO_LANDSCAPE, FLAG_CONFIG, 1000, &AVCC);
+        entry(&mut b, TRACK_VIDEO_LANDSCAPE, FLAG_KEY, 1000, &[0, 0, 0, 2, 0x65, 0x88]);
+        entry(&mut b, TRACK_AUDIO, FLAG_CONFIG, 1000, &WEBKIT_ESDS);
+        session.push_batch(&b).unwrap();
+        // The joining destination uses the network; the offline one keeps failing.
+        session.hooks = Arc::new(routed_hooks());
+        session.start_destination(spec("late", &format!("rtmp://127.0.0.1:{port}/live"), "late-key")).unwrap();
+        wait_for(&session, "late", "live", |d| d.state == DestState::Live);
+        let mut b = Vec::new();
+        entry(&mut b, TRACK_VIDEO_LANDSCAPE, FLAG_KEY, 34_000, &[0, 0, 0, 2, 0x65, 0x89]);
+        session.push_batch(&b).unwrap();
+        wait_for(&session, "late", "sending", |d| d.bytes_sent > 0);
+        let until = Instant::now() + scaled(Duration::from_secs(5));
+        while !session.dests[1].queue.state.lock().items.is_empty() {
+            assert!(Instant::now() < until, "the queue was not sent");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        session.stop();
+        let seen = server.join().unwrap();
+        let kinds: Vec<(u8, Vec<u8>)> = seen.media.iter().map(|m| (m.type_id, m.payload[..2.min(m.payload.len())].to_vec())).collect();
+        // Metadata, then the kept AVC and AAC sequence headers, then the next key frame.
+        assert_eq!(kinds, vec![(MSG_DATA_AMF0, kinds[0].1.clone()), (MSG_VIDEO, vec![0x17, 0x00]), (MSG_AUDIO, vec![0xAF, 0x00]), (MSG_VIDEO, vec![0x17, 0x01])]);
+    }
+
+    #[test]
+    fn starting_a_destination_needs_its_output_and_room() {
+        let mut session = offline_session(Box::new(|| {}));
+        let portrait = DestinationSpec { id: "v".into(), output: OutputFormat::Portrait, target: Target::new("rtmp://127.0.0.1:1/live", "k").unwrap() };
+        assert!(session.start_destination(portrait).is_err(), "no portrait output in this session");
+        for i in 1..MAX_SESSION_DESTINATIONS {
+            session.start_destination(spec(&format!("d{i}"), "rtmp://127.0.0.1:1/live", "k")).unwrap();
+        }
+        assert_eq!(session.status().destinations.len(), MAX_SESSION_DESTINATIONS);
+        assert!(session.start_destination(spec("one-more", "rtmp://127.0.0.1:1/live", "k")).is_err());
+        session.start_destination(spec("d3", "rtmp://127.0.0.1:1/live", "k2")).expect("a restart needs no room");
+        session.stop();
     }
 }

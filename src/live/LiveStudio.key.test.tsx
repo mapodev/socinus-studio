@@ -81,11 +81,17 @@ async function settle() {
   for (let i = 0; i < 20; i++) await act(async () => undefined);
 }
 
+/** The key fields are in the destination's editor (collapsed once a key is stored). */
+async function openEditor() {
+  await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Edit' })));
+}
+
 describe('Live Studio stream key', () => {
   it('keeps the key when the confirmation is cancelled', async () => {
     state.answer = false;
     render(<LiveStudio />);
     await settle();
+    await openEditor();
     await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Remove key' })));
     await settle();
     expect(state.asked).toEqual(['Remove the stream key for “YouTube” from the keychain? Without it you cannot go live.']);
@@ -97,6 +103,7 @@ describe('Live Studio stream key', () => {
     state.answer = true;
     render(<LiveStudio />);
     await settle();
+    await openEditor();
     await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Remove key' })));
     await settle();
     expect(state.deleted).toEqual(['d1']);

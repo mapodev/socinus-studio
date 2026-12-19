@@ -320,6 +320,8 @@ See §8 for each destination with sources. In short:
 
 Checked 2026-12-14. Platforms change their rules often; the destination presets carry the server URL only as a default the user can edit, and where a platform hands out the URL per broadcast the user pastes it.
 
+**2026-12-19 (package J):** the presets now live in `src/live/platforms.ts` — YouTube, YouTube Shorts (9:16 key of dual format), TikTok, Twitch (default ingest `rtmps://ingest.global-contribute.live-video.net/app` from Twitch's ingest list, 1080p60 at 6,000 kbit/s at most, 2 s key frames), Facebook (RTMPS only, per-broadcast URL, ranges per size), Instagram, Kick, LinkedIn, X, custom — each fact re-read from the platform's own documentation and cited there with its URL and date; that file supersedes the notes below where they differ. Destinations are switched on and off while live without touching the others (`live_settings_set` syncs the running session; a new key reconnects a destination).
+
 **YouTube**
 - Ingest protocols: RTMP/RTMPS (H.264), HLS (H.264, HEVC, HDR), DASH (H.264, VP9); SRT and WHIP are not listed. <https://developers.google.com/youtube/v3/live/guides/ingestion-protocol-comparison>
 - Encoder settings: up to 60 fps, key frame every 2 s (never more than 4 s), CBR; H.264 recommended 720p30 ≈ 8 Mbit/s (min 3), 1080p30 ≈ 14 Mbit/s (min 5), 1080p60 ≈ 17 Mbit/s (min 6); HEVC/AV1 also accepted over RTMP(S) (Enhanced RTMP); audio AAC or MP3, 128 kbit/s stereo recommended. <https://support.google.com/youtube/answer/2853702>

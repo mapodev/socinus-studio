@@ -1,15 +1,19 @@
 /**
  * Status around the preview: the on-air badge with the running time, the health line (frame rate,
- * bitrate, drops, queue, destination state and backlog warnings) and the message line. Polls the
- * session's health every second while live.
+ * encoded bitrate, drops, longest queue; a traffic light with how many destinations are live and
+ * what they send together; each destination's state and error; backlog warnings) and the message
+ * line. Polls the session's health every second while live.
  */
 import { useEffect } from 'react';
 import { useT } from '../../app/i18n';
 import { liveApi } from '../../ipc/api';
 import { applyStatus } from '../broadcast';
+import '../destinationTexts';
+import { health } from '../destinations';
 import { PUSH_BACKLOG_WARN } from '../engine';
 import { liveErrorText } from '../errors';
 import { useFail, useLive, useLiveStore, useSpeech } from '../store';
+import './DestinationPanel.css';
 
 function clock(seconds: number): string {
   const h = Math.floor(seconds / 3600);
@@ -40,7 +44,7 @@ export function HealthLine() {
   const stats = useLive((s) => s.stats);
   const status = useLive((s) => s.status);
   const engine = useLive((s) => s.engine);
-  const destName = useLive((s) => s.settings.config.destinations[0]?.name);
+  const dests = useLive((s) => s.settings.config.destinations);
 
   useEffect(() => {
     if (phase !== 'live') return;
@@ -55,25 +59,37 @@ export function HealthLine() {
     return () => clearInterval(timer);
   }, [phase, store, speech, fail]);
 
-  const destStatus = status?.destinations[0];
+  const list = status?.destinations ?? [];
+  const sum = health(list);
   const backlog = engine?.backlog ?? 0;
+  const nameOf = (id: string) => dests.find((d) => d.id === id)?.name || id;
   return (
     <div className="live-health">
       {stats && (
         <span>
           {t('live.health', {
             fps: stats.fps,
-            kbps: destStatus?.kbps ?? status?.inputKbps ?? 0,
-            dropped: (stats.dropped ?? 0) + (destStatus?.dropped ?? 0),
-            queue: destStatus?.queueMs ?? 0,
+            kbps: status?.inputKbps ?? 0,
+            dropped: (stats.dropped ?? 0) + sum.dropped,
+            queue: sum.queueMs,
           })}
         </span>
       )}
+      {list.length > 0 && (
+        <span>
+          <span className="live-health-light" data-level={sum.level} role="img" aria-label={t(`live.health.level.${sum.level}`)} title={t(`live.health.level.${sum.level}`)} />
+          {t('live.health.total', { live: sum.live, total: sum.total, kbps: sum.kbps })}
+        </span>
+      )}
       <span className="live-health-alerts" role="status">
-        {destStatus && (
-          <span className={`live-state live-state-${destStatus.state}`}>
-            {destName}: {t(`live.state.${destStatus.state}`)}
-            {destStatus.error ? ` · ${liveErrorText(destStatus.error, t)}` : ''}
+        {list.length > 0 && (
+          <span className="live-health-dests">
+            {list.map((d) => (
+              <span key={d.id} className={`live-state live-state-${d.state}`}>
+                {nameOf(d.id)}: {t(`live.state.${d.state}`)}
+                {d.error && d.state !== 'live' && d.state !== 'off' ? ` · ${liveErrorText(d.error, t)}` : ''}
+              </span>
+            ))}
           </span>
         )}
         {backlog > PUSH_BACKLOG_WARN && <span className="live-warn">{t('live.backlog', { n: backlog })}</span>}

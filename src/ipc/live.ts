@@ -10,7 +10,8 @@ import { convertFileSrc } from '@tauri-apps/api/core';
 import { invoke } from './invoke';
 import { emitToWindow } from './windows';
 
-export type LivePreset = 'youtube' | 'tiktok' | 'custom';
+/** Platform presets of a destination (`live::config::Preset`; data in `src/live/platforms.ts`). */
+export type LivePreset = 'youtube' | 'youtubeShorts' | 'tiktok' | 'twitch' | 'facebook' | 'instagram' | 'kick' | 'linkedin' | 'x' | 'custom';
 export type LiveOutputFormat = 'landscape' | 'portrait';
 export type LiveVideoPreset = '720p30' | '1080p30';
 
@@ -68,7 +69,8 @@ export interface LiveStartRequest {
   destinations: string[];
 }
 
-export type LiveDestState = 'connecting' | 'live' | 'reconnecting' | 'stopped';
+/** `stopped`: gave up (the error stays); `off`: turned off while the others stay live. */
+export type LiveDestState = 'connecting' | 'live' | 'reconnecting' | 'stopped' | 'off';
 
 export interface LiveDestStatus {
   id: string;
@@ -198,8 +200,9 @@ export const liveApi = {
   open: (cue: LiveCue | null) => invoke<void>('live_open', { cue }),
   takeCue: () => invoke<LiveCue | null>('live_take_cue'),
   settings: () => invoke<LiveSettings>('live_settings'),
+  /** Saves the destinations; while live, destinations turned on or off start or stop at once. */
   setSettings: (config: LiveConfig) => invoke<LiveSettings>('live_settings_set', { config }),
-  /** Stores the stream key in the OS keychain (write-only). */
+  /** Stores the stream key in the OS keychain (write-only); while live, its destination reconnects with it. */
   keySet: (destination: string, key: string) => invoke<void>('live_key_set', { destination, key }),
   keyDelete: (destination: string) => invoke<void>('live_key_delete', { destination }),
   start: (request: LiveStartRequest) => invoke<void>('live_start', { request }),

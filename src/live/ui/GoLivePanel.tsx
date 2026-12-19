@@ -1,6 +1,6 @@
-/** Go live / Stop. Going live needs a destination with a server and a stored key. */
+/** Go live / Stop. Going live needs an enabled destination with a server, a stored key and its format on air. */
 import { useT } from '../../app/i18n';
-import { endBroadcast, goLive } from '../broadcast';
+import { endBroadcast, goLive, readyDestinations } from '../broadcast';
 import { useLive, useLiveStore, useSpeech } from '../store';
 
 export function GoLivePanel() {
@@ -8,10 +8,7 @@ export function GoLivePanel() {
   const store = useLiveStore();
   const speech = useSpeech();
   const phase = useLive((s) => s.phase);
-  const canGoLive = useLive((s) => {
-    const dest = s.settings.config.destinations[0];
-    return s.phase === 'off' && !!dest && dest.server !== '' && s.settings.keys.includes(dest.id);
-  });
+  const canGoLive = useLive((s) => s.phase === 'off' && readyDestinations(s).length > 0);
   return (
     <section className="live-section live-go">
       {phase === 'live' || phase === 'stopping' ? (

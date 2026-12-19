@@ -4,12 +4,13 @@
  * up) and the close request of the window.
  */
 import { errorText } from '../app/userData';
-import { liveApi, preachingApi, type LiveSessionStatus } from '../ipc/api';
+import { liveApi, preachingApi, type LiveOutputRequest, type LiveSessionStatus } from '../ipc/api';
 import { dateLabel } from '../panels/preachinglog/chapters';
 import { SessionRecorder } from '../panels/preachinglog/recorder';
-import { AUDIO, videoSettings } from './encode';
+import { broadcastOver, goLiveIds } from './destinations';
+import { AUDIO, videoSettings, type VideoSettings } from './encode';
 import { liveErrorText } from './errors';
-import type { LiveStore, Speech } from './store';
+import type { LiveState, LiveStore, Speech } from './store';
 
 /**
  * Saves the session log of the broadcast that just ended in the preaching log (nothing for a short
@@ -63,30 +64,39 @@ export function engineFailed(store: LiveStore, sp: Speech, m: string): void {
   void endBroadcast(store, sp, why);
 }
 
-/** Health while live. When every destination has given up (refused key, no connection for 10 min), the broadcast ends and their error stays visible. */
+/**
+ * Health while live. When no destination is on air any more (each gave up — refused key, no
+ * connection for 10 min — or was turned off), the broadcast ends and the error stays visible.
+ */
 export function applyStatus(store: LiveStore, sp: Speech, s: LiveSessionStatus | null): void {
   store.setState({ status: s });
   const dests = s?.destinations ?? [];
-  if (store.getState().phase !== 'live' || dests.length === 0 || !dests.every((d) => d.state === 'stopped')) return;
-  const error = dests.find((d) => d.error)?.error;
-  void endBroadcast(store, sp, sp.t('live.broadcastEnded', { message: error ? liveErrorText(error, sp.t) : sp.t('live.state.stopped') }));
+  if (store.getState().phase !== 'live' || !broadcastOver(dests)) return;
+  const error = dests.find((d) => d.state === 'stopped' && d.error)?.error;
+  const why = error ? liveErrorText(error, sp.t) : sp.t(dests.some((d) => d.state === 'stopped') ? 'live.state.stopped' : 'live.dest.allOff');
+  void endBroadcast(store, sp, sp.t('live.broadcastEnded', { message: why }));
+}
+
+/** The encoder outputs of a broadcast started now. */
+function outputsOf(state: LiveState): { video: VideoSettings; outputs: LiveOutputRequest[] } {
+  const video = videoSettings(state.settings.config.video);
+  return { video, outputs: [{ format: 'landscape', width: video.width, height: video.height, fps: video.fps, videoKbps: video.kbps }] };
+}
+
+/** Destinations a broadcast started now goes to: enabled, with server and key, routed to one of its outputs. */
+export function readyDestinations(state: LiveState): string[] {
+  return goLiveIds(state.settings.config, state.settings.keys, outputsOf(state).outputs.map((o) => o.format));
 }
 
 /** Starts the session in Rust, then the encoders; on air once both run. */
 export async function goLive(store: LiveStore, sp: Speech): Promise<void> {
-  const { engine, settings } = store.getState();
-  const dest = settings.config.destinations[0];
-  if (!engine || !dest) return;
-  const video = videoSettings(settings.config.video);
+  const { engine } = store.getState();
+  const { video, outputs } = outputsOf(store.getState());
+  const destinations = readyDestinations(store.getState());
+  if (!engine || destinations.length === 0) return;
   store.setState({ phase: 'starting', message: null });
   try {
-    await liveApi.start({
-      outputs: [{ format: 'landscape', width: video.width, height: video.height, fps: video.fps, videoKbps: video.kbps }],
-      audioKbps: AUDIO.kbps,
-      sampleRate: engine.sampleRate,
-      channels: AUDIO.channels,
-      destinations: [dest.id],
-    });
+    await liveApi.start({ outputs, audioKbps: AUDIO.kbps, sampleRate: engine.sampleRate, channels: AUDIO.channels, destinations });
   } catch (e) {
     store.setState({ message: liveErrorText(e, sp.t), phase: 'off' });
     return;
