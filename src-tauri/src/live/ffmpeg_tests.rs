@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use super::flv::StreamMeta;
 use super::rtmp::Target;
-use super::session::{DestinationSpec, Hooks, OutputFormat, Session, FLAG_CONFIG, FLAG_KEY, TRACK_AUDIO, TRACK_VIDEO_LANDSCAPE};
+use super::session::{DestinationSpec, Hooks, OutputFormat, OutputSpec, Session, FLAG_CONFIG, FLAG_KEY, TRACK_AUDIO, TRACK_VIDEO_LANDSCAPE};
 
 const FPS: i64 = 30;
 const SECONDS: i64 = 6;
@@ -158,7 +158,7 @@ fn publishes_h264_and_aac_that_ffmpeg_accepts() {
         .unwrap();
     let meta = StreamMeta { width: 1280, height: 720, fps: FPS as f64, video_kbps: 4500, audio_kbps: 128, sample_rate: 48_000, channels: 2 };
     let target = Target::new(&format!("rtmp://127.0.0.1:{port}/live"), "test-key").unwrap();
-    let mut session = Session::start(&[(OutputFormat::Landscape, meta)], vec![DestinationSpec { id: "ffmpeg".into(), output: OutputFormat::Landscape, target }], Hooks::network(Box::new(|| {}))).unwrap();
+    let mut session = Session::start(&[OutputSpec { format: OutputFormat::Landscape, track: TRACK_VIDEO_LANDSCAPE, meta }], vec![DestinationSpec { id: "ffmpeg".into(), output: OutputFormat::Landscape, target }], Hooks::network(Box::new(|| {}))).unwrap();
     let until = Instant::now() + crate::budget::scaled(Duration::from_secs(15));
     while session.status().destinations[0].state != super::session::DestState::Live {
         assert!(Instant::now() < until, "ffmpeg did not accept the stream: {:?}", session.status().destinations[0]);

@@ -8,50 +8,18 @@
  *   latest `AUTOSAVE_MAX_WAIT_MS` after the first unsaved one, and when the window is hidden or
  *   closed. Rust checks the show again and writes it through a temporary file (crash-safe).
  * - **The show's canvas formats are the one source of truth for picture sizes, frame rate and
- *   bitrate.** The quality preset of `live.json` (`settings.config.video`, still chosen in the
- *   destination panel until the formats panel of package M replaces it) only seeds a new show
- *   (`createLiveStore`, the migration of 0.4.x settings) and, when changed, is applied to every
- *   format of the show (`withQuality`). When a loaded show matches a preset, the store's preset
- *   follows the show (in memory), so panels that still read the preset agree with it.
+ *   bitrate**; the formats panel (`ui/FormatsPanel.tsx`) edits them. The quality preset of
+ *   `live.json` (`settings.config.video`) only seeds a new show (`createLiveStore`, the migration
+ *   of 0.4.x settings, and "New" in the scene collection panel).
  */
 import { createAutosave, flushOnHide, trackSave } from '../app/autosave';
-import { liveApi, type LiveShowMeta, type LiveVideoPreset } from '../ipc/api';
+import { liveApi, type LiveShowMeta } from '../ipc/api';
 import { videoSettings } from './encode';
-import { checkShow, defaultShow, newId, orientationOf, scaledOutput, type CanvasFormat, type LiveShow } from './scene/model';
+import { checkShow, defaultShow, newId, type LiveShow } from './scene/model';
 import type { LiveShowFile, LiveStore } from './store';
 
 export const AUTOSAVE_DELAY_MS = 1000;
 export const AUTOSAVE_MAX_WAIT_MS = 5000;
-
-const PRESETS: readonly LiveVideoPreset[] = ['720p30', '1080p30'];
-
-/** Output size, frame rate and bitrate of `format` under a quality preset (base unchanged). */
-function presetOf(format: CanvasFormat, preset: LiveVideoPreset): Pick<CanvasFormat, 'output' | 'fps' | 'videoKbps'> {
-  const v = videoSettings(preset, orientationOf(format.base) === 'portrait' ? 'portrait' : 'landscape');
-  return { output: scaledOutput(format.base, Math.min(v.width, v.height)), fps: v.fps, videoKbps: v.kbps };
-}
-
-/** The quality preset every format of the show matches, or null (custom settings). */
-export function qualityOf(show: LiveShow): LiveVideoPreset | null {
-  return (
-    PRESETS.find((p) =>
-      show.formats.every((f) => {
-        const t = presetOf(f, p);
-        return f.output.w === t.output.w && f.output.h === t.output.h && f.fps === t.fps && f.videoKbps === t.videoKbps;
-      }),
-    ) ?? null
-  );
-}
-
-/**
- * The show with a quality preset applied to every format: output size (shorter side 720 or
- * 1080, the base's aspect), frame rate and bitrate. The base (the editor's coordinate system)
- * stays, so layouts and text sizes keep their look. Unchanged shows are returned as they are.
- */
-export function withQuality(show: LiveShow, preset: LiveVideoPreset): LiveShow {
-  if (qualityOf(show) === preset) return show;
-  return { ...show, formats: show.formats.map((f) => ({ ...f, ...presetOf(f, preset) })) };
-}
 
 export interface PersistHooks {
   /** A load or save failed (once per run of failures; a success ends the run). */
@@ -121,25 +89,17 @@ export function startShowPersistence(store: LiveStore, hooks: PersistHooks, timi
   );
   const stopHideFlush = flushOnHide(autosave);
 
-  /** Puts a show from disk into the store; the preset follows a show that matches one. */
+  /** Puts a show from disk into the store. */
   const apply = (show: LiveShow, file: LiveShowFile) => {
     applying = true;
     try {
-      const { settings } = store.getState();
-      const quality = qualityOf(show);
-      const follow = quality !== null && quality !== settings.config.video;
-      store.setState({ show, showFile: file, ...(follow ? { settings: { ...settings, config: { ...settings.config, video: quality } } } : {}) });
+      store.setState({ show, showFile: file });
     } finally {
       applying = false;
     }
   };
 
   const unsubscribe = store.subscribe((s, prev) => {
-    if (s.settings.config.video !== prev.settings.config.video) {
-      const next = withQuality(s.show, s.settings.config.video);
-      // Re-enters this listener with the new show, which schedules the save.
-      if (next !== s.show) return store.setState({ show: next });
-    }
     if (s.show !== prev.show && s.showFile && !applying) autosave.touch();
   });
 

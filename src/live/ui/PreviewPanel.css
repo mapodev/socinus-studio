@@ -1,8 +1,24 @@
-/* Program preview (PreviewPanel.tsx): the compositor's frame rate and frame time in a corner. */
+/*
+ * Program preview (PreviewPanel.tsx). The wrap keeps a 16:9 box at full width whatever format is
+ * shown; the canvas is letterboxed and centred in it (PreviewPanel sizes it with `fitViewport`,
+ * like the editor's overlay), so a 9:16 preview never grows the page.
+ */
 .live-preview {
   position: relative;
+  flex: none;
+  width: 100%;
+  aspect-ratio: 16 / 9;
 }
 
+.live-preview > .live-canvas {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  max-width: none;
+  max-height: none;
+}
+
+/* The compositor's frame rate and frame time in a corner. */
 .live-preview-stats {
   position: absolute;
   right: 8px;

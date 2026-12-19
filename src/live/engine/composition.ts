@@ -2,17 +2,24 @@
  * The show (`scene/model.ts`) resolved into what the compositor worker draws and encodes (pure, no
  * DOM): outputs, sources, the program scene's layers, and which sources the camera picker and the
  * verse box feed. `LiveEngine.setComposition` sends it; `PreviewPanel` derives it from the store.
+ *
+ * Outputs: every active canvas format is encoded (dual output, package M); the format open in the
+ * canvas editor is the one the preview shows, and when it is off it is drawn for the preview only.
  */
-import type { LiveVideoPreset } from '../../ipc/api';
-import { videoSettings, type VideoSettings } from '../encode';
+import type { LiveOutputRequest } from '../../ipc/api';
+import type { VideoSettings } from '../encode';
 import { activeFormats, assignTracks, workerLayers, type CanvasFormat, type LiveShow } from '../scene/model';
 import { workerSourceOf } from '../sources/feed';
+import { codecFor } from './outputs';
 import type { WorkerLayer, WorkerOutput, WorkerSource } from './protocol';
+
+export { codecFor };
 
 /** What the compositor draws and encodes, resolved from the show (`compositionOf`). */
 export interface Composition {
-  /** Composed and encoded outputs; the first is shown in the window. */
+  /** Composed outputs: the encoded ones (active formats, show order), then a preview-only one. */
   outputs: WorkerOutput[];
+  /** The output the window's canvas shows. */
   display: string;
   sources: WorkerSource[];
   sceneId: string;
@@ -24,50 +31,56 @@ export interface Composition {
   lowerThird: string | null;
 }
 
-/** H.264 profile and level for a frame size and rate (Main 3.1 up to 720p30, as the presets of `encode.ts`). */
-export function codecFor(width: number, height: number, fps: number): string {
-  const frame = Math.ceil(width / 16) * Math.ceil(height / 16);
-  const rate = frame * fps;
-  if (frame <= 3600 && rate <= 108_000) return 'avc1.4d401f';
-  if (frame <= 8192 && rate <= 245_760) return 'avc1.640028';
-  if (frame <= 8704 && rate <= 522_240) return 'avc1.64002a';
-  return 'avc1.640033';
-}
-
-/**
- * Encoder settings of a canvas format. Until the formats panel (package M), the quality preset of
- * the destination panel sets size, rate and bitrate of the 16:9 and 9:16 formats, so the stream
- * Rust is told about (`broadcast.ts`) and the encoded picture agree.
- */
-export function formatVideo(format: CanvasFormat, preset: LiveVideoPreset): VideoSettings {
-  if (format.id === 'landscape' || format.id === 'portrait') return videoSettings(preset, format.id);
+/** Encoder settings of a canvas format: its output size, frame rate and bitrate. */
+export function formatVideo(format: CanvasFormat): VideoSettings {
   const { w, h } = format.output;
   return { width: w, height: h, fps: format.fps, kbps: format.videoKbps, codec: codecFor(w, h, format.fps) };
 }
 
-/** The format shown in the window and encoded: the first active one (one output until package M). */
-function displayFormat(show: LiveShow): CanvasFormat {
-  return activeFormats(show)[0] ?? show.formats[0]!;
+/** The format the preview shows: the one open in the canvas editor (or the first). */
+export function displayFormat(show: LiveShow, editorFormatId: string): CanvasFormat {
+  return show.formats.find((f) => f.id === editorFormatId) ?? show.formats[0]!;
 }
 
-/** Frame size and rate of the displayed output (a new value needs a new engine, `PreviewPanel`). */
-export function displayVideo(show: LiveShow, preset: LiveVideoPreset): VideoSettings {
-  return formatVideo(displayFormat(show), preset);
+/** The primary output: the first active format. The camera opens at its size. */
+export function primaryVideo(show: LiveShow): VideoSettings {
+  return formatVideo(activeFormats(show)[0] ?? show.formats[0]!);
 }
 
-/** The show as the compositor draws it: the displayed format as the one output, its sources and the program scene. */
-export function compositionOf(show: LiveShow, preset: LiveVideoPreset): Composition {
-  const format = displayFormat(show);
+/** The encoded outputs of the show: every active format with its batch track. */
+export function encodedOutputs(show: LiveShow): WorkerOutput[] {
   const tracks = assignTracks(show.formats);
+  return activeFormats(show).map((f) => ({ format: f.id, base: f.base, video: formatVideo(f), track: tracks.get(f.id) ?? 0 }));
+}
+
+/** What Rust is told about the encoded outputs when going live (`liveApi.start`). */
+export function startOutputs(show: LiveShow): LiveOutputRequest[] {
+  return encodedOutputs(show).map((o) => ({ format: o.format, track: o.track, width: o.video.width, height: o.video.height, fps: o.video.fps, videoKbps: o.video.kbps }));
+}
+
+/**
+ * The show as the compositor draws it: the active formats as encoded outputs and, when the format
+ * open in the editor (`editorFormatId`) is off, that one for the preview only; its sources and the
+ * program scene.
+ */
+export function compositionOf(show: LiveShow, editorFormatId: string): Composition {
+  const shown = displayFormat(show, editorFormatId);
   const scene = show.scenes.find((s) => s.id === show.programSceneId) ?? show.scenes[0];
+  const outputs = encodedOutputs(show);
+  const layers = scene ? workerLayers(show, scene) : {};
+  if (!shown.active) {
+    // Track -1: never encoded. Its layers as if it were on (derived from the other formats alike).
+    outputs.push({ format: shown.id, base: shown.base, video: formatVideo(shown), track: -1, encode: false });
+    const on = { ...show, formats: show.formats.map((f) => (f.id === shown.id ? { ...f, active: true } : f)) };
+    layers[shown.id] = scene ? (workerLayers(on, scene)[shown.id] ?? []) : [];
+  }
   return {
-    outputs: [{ format: format.id, base: format.base, video: formatVideo(format, preset), track: tracks.get(format.id) ?? 0 }],
-    display: format.id,
+    outputs,
+    display: shown.id,
     sources: show.sources.map(workerSourceOf),
     sceneId: scene?.id ?? '',
-    layers: scene ? workerLayers(show, scene) : {},
+    layers,
     camera: show.sources.find((s) => s.kind === 'camera')?.id ?? null,
     lowerThird: show.sources.find((s) => s.kind === 'verse' && s.layout === 'lowerThird')?.id ?? null,
   };
 }
-

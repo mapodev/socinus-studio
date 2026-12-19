@@ -25,6 +25,7 @@ const state = vi.hoisted(() => ({
   saved: [] as LiveConfig[],
   keySet: [] as [string, string][],
   starts: [] as string[][],
+  outputs: [] as string[][],
   status: null as LiveSessionStatus | null,
 }));
 
@@ -59,7 +60,10 @@ vi.mock('../ipc/api', async (original) => ({
     showSave: async (id: string) => ({ id, name: '', updatedAt: 0, scenes: 1, readOnly: false }),
     showList: async () => [],
     mediaList: async () => ({ items: [], totalBytes: 0, maxBytes: 0, maxItems: 0 }),
-    start: async (req: { destinations: string[] }) => void state.starts.push(req.destinations),
+    start: async (req: { destinations: string[]; outputs: { format: string }[] }) => {
+      state.starts.push(req.destinations);
+      state.outputs.push(req.outputs.map((o) => o.format));
+    },
     stop: async () => undefined,
   },
 }));
@@ -106,6 +110,7 @@ beforeEach(() => {
   state.saved = [];
   state.keySet = [];
   state.starts = [];
+  state.outputs = [];
   state.status = null;
   Object.defineProperty(navigator, 'mediaDevices', {
     configurable: true,
@@ -136,13 +141,17 @@ async function poll(status: LiveSessionStatus['destinations']) {
 const checkbox = (name: string) => screen.getByRole('checkbox', { name: `Stream to ${name}` }) as HTMLInputElement;
 
 describe('Live Studio destinations', () => {
-  it('goes live to every ready destination of a running format and turns one off while the other stays on air', async () => {
+  it('goes live to every ready destination, each format they are routed to, and turns one off while the others stay on air', async () => {
     render(<LiveStudio />);
     await settle();
+    // The formats panel says where each format goes.
+    expect(screen.getByText('Goes live to TikTok')).toBeTruthy();
     await click(screen.getByRole('button', { name: 'Go live' }));
-    // TikTok is routed to 9:16, which is not on air: skipped, and the row says so.
-    expect(state.starts).toEqual([['yt', 'tw']]);
+    // TikTok is routed to 9:16: that format goes on air too (dual output).
+    expect(state.starts).toEqual([['yt', 'tw', 'tiktok']]);
+    expect(state.outputs).toEqual([['landscape', 'portrait']]);
 
+    // The health of YouTube and Twitch is followed here; TikTok's is left out.
     await poll([st('yt', 'live', 4500), st('tw', 'live', 4400)]);
     expect(screen.getByText('2 of 2 destinations live · 8900 kbit/s')).toBeTruthy();
     const alerts = screen.getAllByRole('status').find((e) => e.classList.contains('live-health-alerts'))!;
@@ -164,6 +173,10 @@ describe('Live Studio destinations', () => {
 
     await click(checkbox('Twitch'));
     expect(state.saved.at(-1)!.destinations.find((d) => d.id === 'tw')!.enabled).toBe(true);
+
+    // TikTok off: 9:16 still runs (the outputs stay until the end), with no destination on it.
+    await click(checkbox('TikTok'));
+    expect(screen.getByText('Running, but no destination takes this format right now')).toBeTruthy();
   });
 
   it('ends the broadcast when the remaining destination gives up', async () => {

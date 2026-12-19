@@ -8,7 +8,7 @@ What the automated tests cover and what needs a person at the machine. Plan: `do
 |---|---|
 | FLV tags, AMF0, RTMP chunking, handshake and publish against an in-test mock server, session queue/reconnect, key redaction, keychain paths (mocked), settings, permission handler, command allow-list of the `live` window | `cd src-tauri && cargo test --lib live:: commands::` |
 | Real H.264/AAC through the session into a real RTMP server, checked with `ffprobe` (codecs, 1280×720, 48 kHz stereo, A/V start offset < 40 ms, key frames every 2 s) | `cd src-tauri && cargo test --lib live::ffmpeg_tests -- --ignored --nocapture` (needs `ffmpeg` and `ffprobe` on `PATH`) |
-| Batch format, frame and audio clocks, encoder settings, push backlog drop-to-key-frame, encoder start refusal/rebuild/failure in the worker (fake WebCodecs), placement, lower-third layout, support check, verse pages, error texts | `NODE_OPTIONS=--no-experimental-webstorage npx vitest run src/live` |
+| Batch format, frame and audio clocks, encoder settings, push backlog drop-to-key-frame, encoder start refusal/rebuild/failure in the worker (fake WebCodecs), outputs (one encoder per active format, each fed from a copy of its own region, preview-only formats, frame thinning, lag fallback), placement, lower-third layout, support check, verse pages, error texts | `NODE_OPTIONS=--no-experimental-webstorage npx vitest run src/live` |
 
 ## Local server by hand (no account needed)
 
@@ -17,6 +17,15 @@ What the automated tests cover and what needs a person at the machine. Plan: `do
 3. After a minute: End stream. `ffprobe /tmp/live-test.flv` shows h264 + aac; the file plays in QuickTime/VLC with picture, sound and lower third.
 
 The warning "Unencrypted RTMP" is expected for `rtmp://`.
+
+### Dual output (16:9 + 9:16) against two local servers (1.0.0, package M)
+
+1. Two terminals: `ffmpeg -listen 1 -i rtmp://127.0.0.1:1935/live/wide -c copy /tmp/live-wide.flv` and `ffmpeg -listen 1 -i rtmp://127.0.0.1:1936/live/tall -c copy /tmp/live-tall.flv`.
+2. Two destinations, both "Custom RTMP server": `rtmp://127.0.0.1:1935/live` with key `wide` for the 16:9 format and `rtmp://127.0.0.1:1936/live` with key `tall` for the 9:16 format.
+3. Output formats: 16:9 1920×1080 and 9:16 1080×1920, 30 fps. Each format's line says "Goes live to …" with its destination (a format no ready destination is routed to stays off air). The eye of each format shows it in the preview; switching it while live changes only the preview.
+4. Go live. Each format's line in "Output formats" counts encoded and dropped frames; after 30 minutes the dropped share stays below 1 % (PLAN §12.2 acceptance) and no format says "reduced" or "stopped".
+5. End stream. `ffprobe /tmp/live-wide.flv` shows h264 1920×1080 + aac, `ffprobe /tmp/live-tall.flv` h264 1080×1920 + aac; both play with the same picture laid out for their format.
+6. Encoder too slow (a weaker machine, or 60 fps on both): after 4 seconds over 5 % dropped frames the 9:16 output drops to 720×1280 (status line and its format line say so); if it still lags, it stops and 16:9 goes on alone. The 16:9 output is never touched.
 
 ## Owner's hand tests (a signed dev or release build on the Mac)
 
@@ -38,6 +47,6 @@ Open the Live Studio from the one box ("Open Live Studio") or from the context m
 
 ## Not covered yet
 
-- Dual output 16:9 + 9:16 (prepared in the formats; second encoder in W10).
+- Dual output on an Intel Mac (package M was measured on Apple silicon only).
 - Scenes, recording, multistreaming UI (W4–W11); screen capture: choosing a real surface in the system picker (owner's consent; the rest ran in the real app with a stand-in track, `SCREEN.md`).
 - Windows (WebView2) and Linux (greyed out, O3).

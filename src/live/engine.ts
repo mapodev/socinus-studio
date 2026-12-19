@@ -8,10 +8,10 @@
  * both reach the worker through `sources/feed.ts` (camera as a transferred track, or frames from a
  * hidden `<video>` where the webview cannot transfer tracks, PLAN §10).
  */
-import { liveApi } from '../ipc/api';
+import { liveApi, type LiveOutputRequest } from '../ipc/api';
 import { slideFontsReady } from '../panels/slides/render';
 import { nowMs } from './clock';
-import { AUDIO, type VideoSettings } from './encode';
+import { AUDIO, videoSettings } from './encode';
 import { BacklogGate } from './backlog';
 import { drawLowerThird, type LowerThird } from './overlay';
 import type { Composition } from './engine/composition';
@@ -27,7 +27,11 @@ export interface EngineEvents {
   recovered: (message: string) => void;
   /** The encoders failed for good while live: encoding has stopped, the stream must stop. */
   failed: (message: string) => void;
+  /** The encoders could not keep up: the secondary output was reduced or stopped; the stream goes on. */
+  degraded?: (d: Degraded) => void;
 }
+
+export type Degraded = Omit<Extract<FromWorker, { type: 'degraded' }>, 'type'>;
 
 export { PUSH_BACKLOG_WARN } from './backlog';
 
@@ -146,6 +150,9 @@ export class LiveEngine {
           break;
         case 'recovered':
           this.events.recovered(m.message);
+          break;
+        case 'degraded':
+          this.events.degraded?.({ format: m.format, action: m.action, width: m.width, height: m.height });
           break;
         case 'failed':
           // The worker sent its last batch before this; nothing follows.
@@ -467,16 +474,25 @@ export class LiveEngine {
   }
 
   /**
-   * Starts encoding; batches go to Rust from now on (the session must be started with `video`).
-   * Rejects when the worker cannot configure the encoders, or when `video` is not what the
-   * displayed output encodes; nothing is pushed then.
+   * Starts encoding; batches go to Rust from now on (the session must be started with `outputs`).
+   * Rejects when the worker cannot configure the encoders, or when `outputs` are not what the
+   * composition encodes (format, track, size, rate); nothing is pushed then.
    */
-  async startEncoding(video: VideoSettings): Promise<void> {
+  async startEncoding(outputs: readonly LiveOutputRequest[]): Promise<void> {
     if (this.dead) throw new Error(this.dead);
-    const out = this.composition?.outputs[0]?.video;
-    if (out && (out.width !== video.width || out.height !== video.height || out.fps !== video.fps)) {
-      throw new Error(`[live] settings: the stream is ${video.width}×${video.height}, the canvas ${out.width}×${out.height}`);
+    const encoded = (this.composition?.outputs ?? []).filter((o) => o.encode !== false);
+    const same =
+      encoded.length === outputs.length &&
+      encoded.every((o, i) => {
+        const r = outputs[i]!;
+        return o.format === r.format && o.track === r.track && o.video.width === r.width && o.video.height === r.height && o.video.fps === r.fps;
+      });
+    if (this.composition && !same) {
+      const list = (l: readonly { format: string }[]) => l.map((o) => o.format).join('+') || '-';
+      throw new Error(`[live] settings: the stream is ${list(outputs)}, the canvas ${list(encoded)}`);
     }
+    // `start.video` only matters to a worker without outputs (an engine made without a composition).
+    const video = encoded[0]?.video ?? { ...videoSettings('720p30'), width: this.size.width, height: this.size.height, fps: this.size.fps };
     this.pushing = true;
     this.pushErrors = 0;
     this.pushFailuresInRow = 0;

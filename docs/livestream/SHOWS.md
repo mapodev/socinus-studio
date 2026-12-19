@@ -8,7 +8,7 @@ What the Live Studio keeps between sessions: its **show** (scenes, sources, canv
 | Media library, `livemedia:` protocol | `src-tauri/src/live/media.rs` (registered in `lib.rs`) |
 | Commands (Live Studio window only) | `src-tauri/src/commands/live_show.rs`, allow-list in `commands/mod.rs` |
 | Typed calls | `src/ipc/live.ts` (`liveApi.show*`, `liveApi.media*`, `liveMediaUrl`) |
-| Load, autosave, quality ↔ formats | `src/live/persist.ts` |
+| Load, autosave | `src/live/persist.ts` |
 | UI ("Scene collection", "Media") | `src/live/ui/LibraryPanel.tsx` (also starts the persistence) |
 | Cases both validations agree on | `src/live/scene/check-show.cases.json` (`showParity.test.ts`, `live::show` tests) |
 
@@ -23,13 +23,7 @@ What the Live Studio keeps between sessions: its **show** (scenes, sources, canv
 
 ## One source of truth for picture formats
 
-**The show's canvas formats** (`show.formats`: base, output size, fps, bitrate, active) are the source of truth. `settings.config.video` in `live.json` (the 0.4.x quality preset `720p30`/`1080p30`) stays only as:
-
-1. **Migration seed**: the first show of an installation is built from it (`createLiveStore` → `defaultShow`) and saved as the first scene collection.
-2. **Legacy control** until package M's formats panel replaces the quality select of the destination panel: picking a preset applies it to every format of the current show (`withQuality`: output size with the shorter side 720/1080 in the base's aspect, fps, bitrate; the base — the editor's coordinates — stays, so layouts and text sizes keep their look) and the show is autosaved.
-3. **Follower**: when a loaded show matches a preset (`qualityOf`), the store's preset is set to it (in memory), so code that still reads the preset until package M (`formatVideo` in `engine/composition.ts` for the 16:9 and 9:16 formats, `broadcast.ts`) agrees with the show. A show with custom formats leaves the preset as it is.
-
-When M lands: the formats panel edits `show.formats` directly, `broadcast.ts` builds `outputs` from `activeFormats(show)`, the quality select goes; then `withQuality`/`qualityOf` and the subscription in `persist.ts` can go too, and `config.video` only seeds new shows.
+**The show's canvas formats** (`show.formats`: base, output size, fps, bitrate, active) are the source of truth since package M: the formats panel (`src/live/ui/FormatsPanel.tsx`) edits them. Going live puts on air the formats that ready destinations are routed to (`goLiveFormats` in `destinations.ts`, at most two, in the show's order; it sets `active`), `broadcast.ts` starts one output per active format (`startOutputs`) and the worker encodes exactly those. `settings.config.video` in `live.json` (the 0.4.x quality preset `720p30`/`1080p30`) only seeds the first show of an installation (`createLiveStore` → `defaultShow`); changing it later leaves the show alone. Old shows load unchanged: their formats already carry sizes, rates and bitrates.
 
 ## Media library
 

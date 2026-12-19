@@ -18,7 +18,7 @@ use crate::live::config::{self, LiveConfig, Preset};
 use crate::live::flv::StreamMeta;
 use crate::live::keys::{self, Keychain};
 use crate::live::rtmp::Target;
-use crate::live::session::{DestState, DestinationSpec, Hooks, OutputFormat, Session, SessionStatus};
+use crate::live::session::{DestState, DestinationSpec, Hooks, OutputFormat, OutputSpec, Session, SessionStatus};
 use crate::live::{platform, LiveCue, LiveState, Platform, WINDOW_LABEL};
 use crate::AppState;
 
@@ -231,7 +231,7 @@ fn start_in_session(state: &LiveState, d: &config::Destination, identifier: &str
         Ok(t) => t,
         Err(e) => return log::warn!("live: destination {} not started: {}", d.id, crate::live::rtmp::redact(&e.to_string(), &key)),
     };
-    let spec = DestinationSpec { id: d.id.clone(), output: d.output, target };
+    let spec = DestinationSpec { id: d.id.clone(), output: d.output.clone(), target };
     if let Some(Err(e)) = state.with_session(|s| s.start_destination(spec)) {
         log::warn!("live: destination {} not started: {e}", d.id);
     }
@@ -261,11 +261,13 @@ pub async fn live_key_delete(app: AppHandle, webview: Webview, destination: Stri
     crate::commands::blocking(move || Ok(keys::delete_key(&Keychain, &id, &destination)?)).await
 }
 
-/// One encoded picture format of the session.
+/// One encoded picture format of the session (an active canvas format of the show).
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OutputRequest {
     pub format: OutputFormat,
+    /// Batch track of its video (`assignTracks`).
+    pub track: u8,
     pub width: u32,
     pub height: u32,
     pub fps: f64,
@@ -283,9 +285,13 @@ pub struct StartRequest {
     pub destinations: Vec<String>,
 }
 
+/// Outputs encoded at once (`MAX_ACTIVE_FORMATS` of the show model): two 1080p encoders keep up
+/// on the Macs and PCs the Live Studio supports (PLAN §12.2), more are not offered.
+pub const MAX_OUTPUTS: usize = 2;
+
 /// Checks the encoder settings the window announces (they end up in `onMetaData`).
-pub fn check_start(request: &StartRequest) -> Result<Vec<(OutputFormat, StreamMeta)>> {
-    if request.outputs.is_empty() || request.outputs.len() > 2 {
+pub fn check_start(request: &StartRequest) -> Result<Vec<OutputSpec>> {
+    if request.outputs.is_empty() || request.outputs.len() > MAX_OUTPUTS {
         return Err(other("[live] one or two outputs"));
     }
     if !matches!(request.sample_rate, 44_100 | 48_000) || !matches!(request.channels, 1 | 2) || !(32..=512).contains(&request.audio_kbps) {
@@ -297,13 +303,17 @@ pub fn check_start(request: &StartRequest) -> Result<Vec<(OutputFormat, StreamMe
         if !size_ok || !(1.0..=60.0).contains(&o.fps) || !(300..=51_000).contains(&o.video_kbps) {
             return Err(other("[live] unsupported video settings"));
         }
-        if out.iter().any(|(f, _)| *f == o.format) {
+        if !OutputSpec::video_track(o.track) {
+            return Err(other("[live] unsupported video track"));
+        }
+        if out.iter().any(|p: &OutputSpec| p.format == o.format || p.track == o.track) {
             return Err(other("[live] duplicate output"));
         }
-        out.push((
-            o.format,
-            StreamMeta { width: o.width, height: o.height, fps: o.fps, video_kbps: o.video_kbps, audio_kbps: request.audio_kbps, sample_rate: request.sample_rate, channels: request.channels },
-        ));
+        out.push(OutputSpec {
+            format: o.format.clone(),
+            track: o.track,
+            meta: StreamMeta { width: o.width, height: o.height, fps: o.fps, video_kbps: o.video_kbps, audio_kbps: request.audio_kbps, sample_rate: request.sample_rate, channels: request.channels },
+        });
     }
     Ok(out)
 }
@@ -327,7 +337,7 @@ pub async fn live_start(app: AppHandle, webview: Webview, request: StartRequest)
                 return Err(other(format!("[live] {}: no server URL", d.name)));
             }
             let key = keys::load_key(&Keychain, &id, &d.id).ok_or_else(|| other(format!("[live] {}: no stream key", d.name)))?;
-            specs.push(DestinationSpec { id: d.id.clone(), output: d.output, target: Target::new(&d.server, &key)? });
+            specs.push(DestinationSpec { id: d.id.clone(), output: d.output.clone(), target: Target::new(&d.server, &key)? });
         }
         if specs.is_empty() {
             return Err(other("[live] no destination selected"));
@@ -407,7 +417,7 @@ mod tests {
 
     fn request() -> StartRequest {
         StartRequest {
-            outputs: vec![OutputRequest { format: OutputFormat::Landscape, width: 1280, height: 720, fps: 30.0, video_kbps: 4500 }],
+            outputs: vec![OutputRequest { format: OutputFormat::Landscape, track: 0, width: 1280, height: 720, fps: 30.0, video_kbps: 4500 }],
             audio_kbps: 160,
             sample_rate: 48_000,
             channels: 2,
@@ -417,12 +427,23 @@ mod tests {
 
     #[test]
     fn start_settings_are_checked() {
-        let meta = check_start(&request()).unwrap();
-        assert_eq!(meta[0].1.width, 1280);
-        assert_eq!(meta[0].1.audio_kbps, 160);
+        let outputs = check_start(&request()).unwrap();
+        assert_eq!((outputs[0].meta.width, outputs[0].meta.audio_kbps, outputs[0].track), (1280, 160, 0));
         let mut r = request();
-        r.outputs.push(OutputRequest { format: OutputFormat::Portrait, width: 1080, height: 1920, fps: 30.0, video_kbps: 8000 });
+        r.outputs.push(OutputRequest { format: OutputFormat::Portrait, track: 2, width: 1080, height: 1920, fps: 30.0, video_kbps: 8000 });
         assert_eq!(check_start(&r).unwrap().len(), 2, "dual output fits the request");
+        r.outputs[1].format = OutputFormat::new("square").unwrap();
+        r.outputs[1].track = 3;
+        let outputs = check_start(&r).unwrap();
+        assert_eq!((outputs[1].format.as_str(), outputs[1].track), ("square", 3), "any canvas format on its own track");
+        r.outputs.push(OutputRequest { format: OutputFormat::Portrait, track: 2, width: 1080, height: 1920, fps: 30.0, video_kbps: 8000 });
+        assert!(check_start(&r).is_err(), "at most two outputs");
+        let mut r = request();
+        r.outputs[0].track = 1;
+        assert!(check_start(&r).is_err(), "video on the audio track");
+        let mut r = request();
+        r.outputs.push(OutputRequest { format: OutputFormat::Portrait, track: 0, width: 1080, height: 1920, fps: 30.0, video_kbps: 8000 });
+        assert!(check_start(&r).is_err(), "two outputs on one track");
         let mut r = request();
         r.outputs[0].width = 1281;
         assert!(check_start(&r).is_err());
@@ -433,7 +454,7 @@ mod tests {
         r.sample_rate = 22_050;
         assert!(check_start(&r).is_err());
         let mut r = request();
-        r.outputs.push(OutputRequest { format: OutputFormat::Landscape, width: 1280, height: 720, fps: 30.0, video_kbps: 4500 });
+        r.outputs.push(OutputRequest { format: OutputFormat::Landscape, track: 2, width: 1280, height: 720, fps: 30.0, video_kbps: 4500 });
         assert!(check_start(&r).is_err(), "two landscape outputs");
         let mut r = request();
         r.outputs.clear();

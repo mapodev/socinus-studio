@@ -4,12 +4,14 @@
  * up) and the close request of the window.
  */
 import { errorText } from '../app/userData';
-import { liveApi, preachingApi, type LiveOutputRequest, type LiveSessionStatus } from '../ipc/api';
+import { liveApi, preachingApi, type LiveSessionStatus } from '../ipc/api';
 import { dateLabel } from '../panels/preachinglog/chapters';
 import { SessionRecorder } from '../panels/preachinglog/recorder';
-import { broadcastOver, goLiveIds } from './destinations';
-import { AUDIO, videoSettings, type VideoSettings } from './encode';
+import { broadcastOver, goLiveFormats, goLiveIds } from './destinations';
+import { AUDIO } from './encode';
+import { startOutputs } from './engine/composition';
 import { liveErrorText } from './errors';
+import { activeFormats, type LiveShow } from './scene/model';
 import type { LiveState, LiveStore, Speech } from './store';
 
 /**
@@ -77,23 +79,37 @@ export function applyStatus(store: LiveStore, sp: Speech, s: LiveSessionStatus |
   void endBroadcast(store, sp, sp.t('live.broadcastEnded', { message: why }));
 }
 
-/** The encoder outputs of a broadcast started now. */
-function outputsOf(state: LiveState): { video: VideoSettings; outputs: LiveOutputRequest[] } {
-  const video = videoSettings(state.settings.config.video);
-  return { video, outputs: [{ format: 'landscape', width: video.width, height: video.height, fps: video.fps, videoKbps: video.kbps }] };
+/**
+ * Canvas formats of the broadcast: off air the ones a broadcast started now encodes (every format
+ * a ready destination is routed to, `goLiveFormats`), else the ones on air since going live.
+ */
+export function outputFormats(state: LiveState): string[] {
+  if (state.phase === 'off') return goLiveFormats(state.settings.config, state.settings.keys, state.show.formats);
+  return activeFormats(state.show).map((f) => f.id);
 }
 
-/** Destinations a broadcast started now goes to: enabled, with server and key, routed to one of its outputs. */
+/** Destinations of the broadcast: enabled, with server and key, routed to one of its formats. */
 export function readyDestinations(state: LiveState): string[] {
-  return goLiveIds(state.settings.config, state.settings.keys, outputsOf(state).outputs.map((o) => o.format));
+  return goLiveIds(state.settings.config, state.settings.keys, outputFormats(state));
+}
+
+/** `show` with exactly the formats `ids` on air (the same show when nothing changes). */
+function withOnAir(show: LiveShow, ids: readonly string[]): LiveShow {
+  if (show.formats.every((f) => f.active === ids.includes(f.id))) return show;
+  return { ...show, formats: show.formats.map((f) => ({ ...f, active: ids.includes(f.id) })) };
 }
 
 /** Starts the session in Rust, then the encoders; on air once both run. */
 export async function goLive(store: LiveStore, sp: Speech): Promise<void> {
-  const { engine } = store.getState();
-  const { video, outputs } = outputsOf(store.getState());
-  const destinations = readyDestinations(store.getState());
+  const state = store.getState();
+  const { engine } = state;
+  const destinations = readyDestinations(state);
   if (!engine || destinations.length === 0) return;
+  // The routed formats go on air; the compositor follows the show at once (store subscription),
+  // and the engine checks it encodes exactly these outputs.
+  const show = withOnAir(state.show, outputFormats(state));
+  if (show !== state.show) store.setState({ show });
+  const outputs = startOutputs(show);
   store.setState({ phase: 'starting', message: null });
   try {
     await liveApi.start({ outputs, audioKbps: AUDIO.kbps, sampleRate: engine.sampleRate, channels: AUDIO.channels, destinations });
@@ -102,7 +118,7 @@ export async function goLive(store: LiveStore, sp: Speech): Promise<void> {
     return;
   }
   try {
-    await engine.startEncoding(video);
+    await engine.startEncoding(outputs);
   } catch (e) {
     // The session runs but nothing would feed it: end it before saying why.
     await liveApi.stop().catch(() => undefined);

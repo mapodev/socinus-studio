@@ -53,7 +53,7 @@ vi.mock('../ipc/api', async (original) => ({
   },
 }));
 
-const { startShowPersistence, qualityOf, withQuality, AUTOSAVE_DELAY_MS, AUTOSAVE_MAX_WAIT_MS } = await import('./persist');
+const { startShowPersistence, AUTOSAVE_DELAY_MS, AUTOSAVE_MAX_WAIT_MS } = await import('./persist');
 const { createLiveStore } = await import('./store');
 
 const settings = (video: '720p30' | '1080p30' = '720p30'): LiveSettings => ({
@@ -83,23 +83,6 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-describe('quality presets and show formats', () => {
-  it('reads the preset a show matches and applies one to every format', () => {
-    expect(qualityOf(show720())).toBe('720p30');
-    expect(qualityOf(show1080())).toBe('1080p30');
-    const up = withQuality(show720(), '1080p30');
-    // Output, frame rate and bitrate change; the base (editor coordinates) stays.
-    expect(up.formats.map((f) => [f.id, f.base, f.output, f.fps, f.videoKbps])).toEqual([
-      ['landscape', { w: 1280, h: 720 }, { w: 1920, h: 1080 }, 30, 8000],
-      ['portrait', { w: 720, h: 1280 }, { w: 1080, h: 1920 }, 30, 8000],
-    ]);
-    expect(qualityOf(up)).toBe('1080p30');
-    const same = show720();
-    expect(withQuality(same, '720p30')).toBe(same);
-    expect(qualityOf({ ...same, formats: same.formats.map((f) => ({ ...f, videoKbps: 6000 })) })).toBeNull();
-  });
-});
-
 describe('show persistence', () => {
   it('saves the first show of a fresh install from the window (migration of the preset)', async () => {
     const store = createLiveStore(settings('1080p30'));
@@ -108,11 +91,14 @@ describe('show persistence', () => {
     const file = store.getState().showFile!;
     expect(file.id).toMatch(/^[a-z0-9-]{1,64}$/);
     expect(disk.shows.get(file.id)!.show).toEqual(store.getState().show);
-    expect(qualityOf(store.getState().show)).toBe('1080p30');
+    expect(store.getState().show.formats.map((f) => f.output)).toEqual([
+      { w: 1920, h: 1080 },
+      { w: 1080, h: 1920 },
+    ]);
     p.dispose();
   });
 
-  it('reopens the last show, follows its quality and does not save it again', async () => {
+  it('reopens the last show and does not save it again', async () => {
     disk.shows.set('sunday', { name: 'Sunday', show: renamed(show1080(), 'Welcome'), updatedAt: 1 });
     disk.last = 'sunday';
     const store = createLiveStore(settings('720p30'));
@@ -120,7 +106,7 @@ describe('show persistence', () => {
     await p.ready;
     expect(store.getState().showFile).toEqual({ id: 'sunday', name: 'Sunday' });
     expect(store.getState().show.scenes[0]!.name).toBe('Welcome');
-    expect(store.getState().settings.config.video).toBe('1080p30');
+    expect(store.getState().show.formats[0]!.output).toEqual({ w: 1920, h: 1080 });
     await vi.advanceTimersByTimeAsync(AUTOSAVE_MAX_WAIT_MS * 2);
     expect(disk.saves).toEqual([]);
     p.dispose();
@@ -150,16 +136,16 @@ describe('show persistence', () => {
     p.dispose();
   });
 
-  it('applies a new quality preset to the show and saves it', async () => {
+  it('leaves the show alone when the quality preset changes (it only seeds new shows)', async () => {
     const store = createLiveStore(settings('720p30'));
     const p = startShowPersistence(store, { failed: vi.fn() });
     await p.ready;
-    const id = store.getState().showFile!.id;
+    const before = store.getState().show;
     disk.saves = [];
     store.setState((s) => ({ settings: { ...s.settings, config: { ...s.settings.config, video: '1080p30' } } }));
-    expect(store.getState().show.formats[0]!.output).toEqual({ w: 1920, h: 1080 });
+    expect(store.getState().show).toBe(before);
     await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
-    expect(disk.saves).toEqual([{ id, name: null }]);
+    expect(disk.saves).toEqual([]);
     p.dispose();
   });
 

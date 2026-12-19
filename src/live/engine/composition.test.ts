@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { videoSettings } from '../encode';
 import { canvasFormat, defaultShow, type LiveShow } from '../scene/model';
 import { rgbaOf, workerSourceOf } from '../sources/feed';
-import { codecFor, compositionOf, displayVideo } from './composition';
+import { codecFor, compositionOf, primaryVideo, startOutputs } from './composition';
 
 const show = (): LiveShow => defaultShow(videoSettings('720p30'), videoSettings('720p30', 'portrait'));
 
 describe('composition of a show', () => {
   it('the fresh studio: camera full frame and the verse lower third, in 16:9', () => {
-    const c = compositionOf(show(), '720p30');
+    const c = compositionOf(show(), 'landscape');
     expect(c.outputs).toEqual([{ format: 'landscape', base: { w: 1280, h: 720 }, video: videoSettings('720p30'), track: 0 }]);
     expect(c.display).toBe('landscape');
     expect(c.sources).toEqual([
@@ -23,21 +23,44 @@ describe('composition of a show', () => {
     expect([c.camera, c.lowerThird]).toEqual(['camera-1', 'verse-1']);
   });
 
-  it('the quality preset sets the 16:9 and 9:16 outputs (the base stays)', () => {
-    const c = compositionOf(show(), '1080p30');
-    expect(c.outputs[0]).toMatchObject({ base: { w: 1280, h: 720 }, video: { width: 1920, height: 1080, codec: 'avc1.640028' } });
-    const portrait = show();
-    portrait.formats = portrait.formats.map((f) => ({ ...f, active: f.id === 'portrait' }));
-    const p = compositionOf(portrait, '1080p30');
-    expect(p.outputs).toEqual([expect.objectContaining({ format: 'portrait', track: 2, video: videoSettings('1080p30', 'portrait') })]);
-    expect(p.layers.portrait).toHaveLength(2);
-    expect(displayVideo(portrait, '720p30')).toMatchObject({ width: 720, height: 1280 });
+  it('every active format is an encoded output with its own track; the primary is the first', () => {
+    const s = show();
+    s.formats = s.formats.map((f) => ({ ...f, active: true, output: f.id === 'portrait' ? { w: 1080, h: 1920 } : f.output, videoKbps: f.id === 'portrait' ? 8000 : f.videoKbps }));
+    const c = compositionOf(s, 'landscape');
+    expect(c.outputs.map((o) => [o.format, o.track, o.video.width, o.video.height, o.encode])).toEqual([
+      ['landscape', 0, 1280, 720, undefined],
+      ['portrait', 2, 1080, 1920, undefined],
+    ]);
+    expect(c.outputs[1]!.video).toMatchObject({ kbps: 8000, codec: 'avc1.640028' });
+    expect(Object.keys(c.layers)).toEqual(['landscape', 'portrait']);
+    expect(primaryVideo(s)).toMatchObject({ width: 1280, height: 720 });
+    expect(startOutputs(s)).toEqual([
+      { format: 'landscape', track: 0, width: 1280, height: 720, fps: 30, videoKbps: 4500 },
+      { format: 'portrait', track: 2, width: 1080, height: 1920, fps: 30, videoKbps: 8000 },
+    ]);
+    // Showing the 9:16 format changes nothing but the display.
+    const p = compositionOf(s, 'portrait');
+    expect([p.display, p.outputs.length]).toEqual(['portrait', 2]);
+  });
+
+  it('a format that is off is drawn for the preview only while it is open in the editor', () => {
+    const c = compositionOf(show(), 'portrait');
+    expect(c.display).toBe('portrait');
+    expect(c.outputs.map((o) => [o.format, o.track, o.encode ?? true])).toEqual([
+      ['landscape', 0, true],
+      ['portrait', -1, false],
+    ]);
+    // Its layers derive from 16:9 like those of an active format.
+    expect(c.layers.portrait?.map((l) => l.source)).toEqual(['camera-1', 'verse-1']);
+    expect(startOutputs(show())).toHaveLength(1);
+    // An unknown editor format shows the first format.
+    expect(compositionOf(show(), 'gone').display).toBe('landscape');
   });
 
   it('other formats encode their own output size, rate and bitrate', () => {
     const s = show();
     s.formats = [canvasFormat('square', { w: 1080, h: 1080 }, { fps: 30, kbps: 6000 }, true), ...s.formats.map((f) => ({ ...f, active: false }))];
-    const c = compositionOf(s, '720p30');
+    const c = compositionOf(s, 'square');
     expect(c.outputs).toEqual([{ format: 'square', base: { w: 1080, h: 1080 }, video: { width: 1080, height: 1080, fps: 30, kbps: 6000, codec: 'avc1.640028' }, track: 3 }]);
   });
 
@@ -45,7 +68,7 @@ describe('composition of a show', () => {
     const s = show();
     s.sources = [{ id: 'verse-1', kind: 'verse', name: '', layout: 'fullScreen' }];
     s.scenes[0]!.items = s.scenes[0]!.items.filter((i) => i.sourceId === 'verse-1');
-    const c = compositionOf(s, '720p30');
+    const c = compositionOf(s, 'landscape');
     expect([c.camera, c.lowerThird]).toEqual([null, null]);
   });
 

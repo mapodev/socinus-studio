@@ -4,7 +4,7 @@
  * (`avc.format: "avc"`), constant bitrate, a key frame every 2 s and on request; AAC-LC stereo
  * 48 kHz. Pure functions; the encoders themselves run in the compositor worker.
  */
-import type { LiveOutputFormat, LiveVideoPreset } from '../ipc/api';
+import type { LiveVideoPreset } from '../ipc/api';
 
 export interface VideoSettings {
   width: number;
@@ -20,13 +20,14 @@ const LANDSCAPE: Readonly<Record<LiveVideoPreset, VideoSettings>> = {
   '1080p30': { width: 1920, height: 1080, fps: 30, kbps: 8000, codec: 'avc1.640028' },
 };
 
-/** Portrait sizes of the second output (dual output, O2). */
+/** Portrait sizes of the 9:16 format of a new show. */
 const PORTRAIT: Readonly<Record<LiveVideoPreset, VideoSettings>> = {
   '720p30': { width: 720, height: 1280, fps: 30, kbps: 4500, codec: 'avc1.4d401f' },
   '1080p30': { width: 1080, height: 1920, fps: 30, kbps: 8000, codec: 'avc1.640028' },
 };
 
-export function videoSettings(preset: LiveVideoPreset, format: LiveOutputFormat = 'landscape'): VideoSettings {
+/** Settings of a quality preset (`live.json`); they only seed the formats of a new show. */
+export function videoSettings(preset: LiveVideoPreset, format: 'landscape' | 'portrait' = 'landscape'): VideoSettings {
   return (format === 'portrait' ? PORTRAIT : LANDSCAPE)[preset];
 }
 

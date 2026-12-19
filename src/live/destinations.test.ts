@@ -1,7 +1,7 @@
 /** Destinations (package J): ids, routes, who goes live, turning off while live, health of all. */
 import { describe, expect, it } from 'vitest';
 import type { LiveConfig, LiveDestination, LiveDestStatus } from '../ipc/api';
-import { broadcastOver, destinationId, goLiveIds, health, isLastActive, isReady, isRoute, newDestination, routeFor, routeOptions } from './destinations';
+import { broadcastOver, destinationId, goLiveFormats, goLiveIds, health, isLastActive, isReady, isRoute, newDestination, routeFor, routeOptions } from './destinations';
 import { canvasFormat } from './scene/model';
 
 const LANDSCAPE = canvasFormat('landscape', { w: 1280, h: 720 }, { fps: 30, kbps: 4500 }, true);
@@ -32,9 +32,10 @@ describe('destinations', () => {
     for (const id of [destinationId('youtubeShorts', []), destinationId('linkedin', ['linkedin'])]) expect(id).toMatch(/^[a-z0-9-]{1,32}$/);
   });
 
-  it('route only to formats Rust streams, by the platform orientation', () => {
-    expect(routeOptions(FORMATS).map((f) => f.id)).toEqual(['landscape', 'portrait']);
-    expect(isRoute('square')).toBe(false);
+  it('route to any canvas format, by the platform orientation', () => {
+    expect(routeOptions(FORMATS).map((f) => f.id)).toEqual(['landscape', 'portrait', 'square']);
+    expect(isRoute('square')).toBe(true);
+    expect(isRoute('Square')).toBe(false);
     expect(routeFor('tiktok', FORMATS)).toBe('portrait');
     expect(routeFor('twitch', FORMATS)).toBe('landscape');
     expect(routeFor('custom', FORMATS, 'portrait'), 'custom keeps its route').toBe('portrait');
@@ -69,6 +70,17 @@ describe('destinations', () => {
     expect(goLiveIds(cfg, keys, ['landscape'])).toEqual(['yt', 'tw']);
     expect(goLiveIds(cfg, keys, ['landscape', 'portrait'])).toEqual(['yt', 'tiktok', 'tw']);
     expect(goLiveIds(cfg, [], ['landscape'])).toEqual([]);
+  });
+
+  it('encode the formats ready destinations are routed to, at most two, in the show order', () => {
+    const keys = ['yt', 'tiktok', 'ig', 'off'];
+    const cfg = config([dest('tiktok', { output: 'portrait' }), dest('yt'), dest('off', { output: 'square', enabled: false }), dest('nokey', { output: 'square' })]);
+    expect(goLiveFormats(cfg, keys, FORMATS)).toEqual(['landscape', 'portrait']);
+    expect(goLiveFormats(config([dest('tiktok', { output: 'portrait' })]), keys, FORMATS), 'portrait alone').toEqual(['portrait']);
+    const three = config([...cfg.destinations, dest('ig', { output: 'square' })]);
+    expect(goLiveFormats(three, keys, FORMATS), 'the third format stays off').toEqual(['landscape', 'portrait']);
+    expect(goLiveFormats(three, keys, [SQUARE, PORTRAIT, LANDSCAPE])).toEqual(['square', 'portrait']);
+    expect(goLiveFormats(config([dest('gone', { output: 'deleted' })]), ['gone'], FORMATS), 'a route to a removed format').toEqual([]);
   });
 
   it('keep the last destination on air from being turned off', () => {

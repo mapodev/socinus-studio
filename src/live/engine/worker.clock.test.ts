@@ -60,6 +60,16 @@ class FakeVideoFrame {
 class FakeAudioData {
   close(): void {}
 }
+/** Canvases (the window's, the atlas, the encoders' copies): every 2D call is a no-op. */
+class FakeOffscreen {
+  constructor(
+    public width = 0,
+    public height = 0,
+  ) {}
+  getContext() {
+    return new Proxy({}, { get: (_t, key) => (key === 'createLinearGradient' ? () => ({ addColorStop: () => undefined }) : () => undefined), set: () => true });
+  }
+}
 
 const posted: FromWorker[] = [];
 const scope: { postMessage: (m: FromWorker) => void; onmessage: ((e: { data: ToWorker }) => void) | null } = {
@@ -75,6 +85,7 @@ beforeAll(async () => {
   vi.stubGlobal('AudioEncoder', FakeEncoder);
   vi.stubGlobal('VideoFrame', FakeVideoFrame);
   vi.stubGlobal('AudioData', FakeAudioData);
+  vi.stubGlobal('OffscreenCanvas', FakeOffscreen);
   await import('./worker');
 });
 
@@ -85,7 +96,7 @@ afterAll(() => {
 
 describe('compositor frame clock', () => {
   it('a render spanning Go live does not stall the new clock', async () => {
-    send({ type: 'init', canvas: { width: 0, height: 0 } as unknown as OffscreenCanvas, width: 1280, height: 720, fps: 30, testLabel: 'Test' });
+    send({ type: 'init', canvas: new FakeOffscreen() as unknown as OffscreenCanvas, width: 1280, height: 720, fps: 30, testLabel: 'Test' });
     const video = videoSettings('720p30');
     send({ type: 'canvas', outputs: [{ format: 'landscape', base: { w: 1280, h: 720 }, video, track: 0 }], display: 'landscape' });
     send({ type: 'sources', sources: [{ id: 'camera-1', feed: 'video', mirror: true }] });

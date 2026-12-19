@@ -12,6 +12,7 @@ import { probeEnvironment, supportOf, type Support } from './support';
 import { EditorToolbar } from './ui/CanvasEditor';
 import { DestinationPanel } from './ui/DestinationPanel';
 import { DevicesPanel } from './ui/DevicesPanel';
+import { FormatsPanel } from './ui/FormatsPanel';
 import { GoLivePanel } from './ui/GoLivePanel';
 import { LayersPanel } from './ui/LayersPanel';
 import { LibraryPanel } from './ui/LibraryPanel';
@@ -83,6 +84,7 @@ function Studio({ initial }: { initial: LiveSettings }) {
         <aside className="live-side">
           <DevicesPanel />
           <VersePanel />
+          <FormatsPanel />
           <DestinationPanel />
           <GoLivePanel />
           <LibraryPanel />

@@ -5,9 +5,11 @@
 //! others. A lost connection reconnects with backoff (1 s → 30 s), resends metadata and sequence
 //! headers and resumes at a key frame.
 //!
-//! Outputs: one per picture format. 0.4.2 starts with landscape only; the batch format, the
-//! header set and destination routing already carry the portrait output (dual output, O2).
+//! Outputs: one per active canvas format of the show (dual output: YouTube 16:9 and TikTok 9:16
+//! in one session). Each carries its video on its own batch track ([`OutputSpec`]); destinations
+//! name the format they take and get that output's video plus the shared audio.
 
+use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -21,10 +23,13 @@ use super::flv::{self, StreamMeta};
 use super::rtmp::{self, Publisher, Target, MSG_AUDIO, MSG_DATA_AMF0, MSG_VIDEO};
 use super::LiveError;
 
-/// Track ids of the batch format (`src/live/batch.ts`).
+/// Track ids of the batch format (`src/live/batch.ts`, `assignTracks` of the show model): the
+/// landscape output's video on 0, audio on 1, portrait on 2, other formats from 3.
 pub const TRACK_VIDEO_LANDSCAPE: u8 = 0;
 pub const TRACK_AUDIO: u8 = 1;
 pub const TRACK_VIDEO_PORTRAIT: u8 = 2;
+/// Track ids are below this.
+pub const MAX_TRACKS: u8 = 16;
 /// Entry flags: key frame; decoder configuration (avcC / AAC description) instead of a frame.
 pub const FLAG_KEY: u8 = 1;
 pub const FLAG_CONFIG: u8 = 2;
@@ -83,7 +88,7 @@ pub fn parse_batch(bytes: &[u8]) -> Result<Vec<Entry<'_>>, LiveError> {
         if len == 0 || len > MAX_ENTRY_BYTES {
             return Err(LiveError::Protocol(format!("batch entry of {len} bytes")));
         }
-        if !matches!(track, TRACK_VIDEO_LANDSCAPE | TRACK_AUDIO | TRACK_VIDEO_PORTRAIT) {
+        if track >= MAX_TRACKS {
             return Err(LiveError::Protocol(format!("unknown track {track}")));
         }
         if !(0..=i64::MAX / 2).contains(&ts_us) {
@@ -97,28 +102,49 @@ pub fn parse_batch(bytes: &[u8]) -> Result<Vec<Entry<'_>>, LiveError> {
     Ok(out)
 }
 
-/// Picture format of an output.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum OutputFormat {
-    Landscape,
-    Portrait,
-}
+/// Picture format of an output: the id of a canvas format of the show (`CanvasFormat.id`,
+/// `[a-z0-9-]{1,32}`; well-known `landscape`, `portrait`, `square`). Destinations name the format
+/// they take; `live.json` stores it as that string.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+#[serde(transparent)]
+pub struct OutputFormat(Cow<'static, str>);
 
+// Named like the variants of the former enum, which `live.json` and its callers still use.
+#[allow(non_upper_case_globals)]
 impl OutputFormat {
-    fn index(self) -> usize {
-        match self {
-            OutputFormat::Landscape => 0,
-            OutputFormat::Portrait => 1,
-        }
+    pub const Landscape: OutputFormat = OutputFormat(Cow::Borrowed("landscape"));
+    pub const Portrait: OutputFormat = OutputFormat(Cow::Borrowed("portrait"));
+
+    /// The format with id `id`; `None` unless it is 1–32 of `a-z`, `0-9` and `-`.
+    pub fn new(id: &str) -> Option<OutputFormat> {
+        let valid = (1..=32).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+        valid.then(|| OutputFormat(Cow::Owned(id.to_owned())))
     }
 
-    fn of_track(track: u8) -> Option<OutputFormat> {
-        match track {
-            TRACK_VIDEO_LANDSCAPE => Some(OutputFormat::Landscape),
-            TRACK_VIDEO_PORTRAIT => Some(OutputFormat::Portrait),
-            _ => None,
-        }
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl<'de> Deserialize<'de> for OutputFormat {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let id = String::deserialize(d)?;
+        OutputFormat::new(&id).ok_or_else(|| serde::de::Error::custom("invalid output format id"))
+    }
+}
+
+/// An encoded output of a session: its format, the batch track of its video and its metadata.
+#[derive(Debug, Clone)]
+pub struct OutputSpec {
+    pub format: OutputFormat,
+    pub track: u8,
+    pub meta: StreamMeta,
+}
+
+impl OutputSpec {
+    /// Whether `track` can carry an output's video (not audio, within [`MAX_TRACKS`]).
+    pub fn video_track(track: u8) -> bool {
+        track != TRACK_AUDIO && track < MAX_TRACKS
     }
 }
 
@@ -136,16 +162,24 @@ pub struct Packet {
 /// What a converted batch entry is: a frame, or a sequence header to keep for reconnects.
 enum Kind {
     Frame,
-    Avc(OutputFormat),
+    /// AVC sequence header of output `n` (index into the session's outputs).
+    Avc(usize),
     Aac,
 }
 
 /// Metadata and sequence headers, resent on every (re)connect.
 #[derive(Debug, Default, Clone)]
 struct HeaderSet {
-    meta: [Option<Arc<Packet>>; 2],
-    avc: [Option<Arc<Packet>>; 2],
+    /// Per output, in the session's order.
+    video: Vec<OutputHeaders>,
     aac: Option<Arc<Packet>>,
+}
+
+#[derive(Debug, Clone)]
+struct OutputHeaders {
+    format: OutputFormat,
+    meta: Arc<Packet>,
+    avc: Option<Arc<Packet>>,
 }
 
 #[derive(Debug, Default)]
@@ -364,6 +398,8 @@ pub struct SessionStatus {
 /// A running session.
 pub struct Session {
     outputs: Vec<OutputFormat>,
+    /// Batch track of each output's video (same order as `outputs`).
+    tracks: Vec<u8>,
     headers: Arc<Mutex<HeaderSet>>,
     dests: Vec<Arc<Dest>>,
     workers: Vec<JoinHandle<()>>,
@@ -371,7 +407,7 @@ pub struct Session {
     /// Last key-frame request after a queue overflow (rate limit, [`KEY_REQUEST_EVERY`]).
     last_key_request: Option<Instant>,
     start_us: Option<i64>,
-    last_ts: [u32; 3],
+    last_ts: [u32; MAX_TRACKS as usize],
     started: Instant,
     video_frames: u64,
     audio_frames: u64,
@@ -405,15 +441,19 @@ impl RateMeter {
 
 impl Session {
     /// Starts the destination threads; they connect at once and wait for the first key frame.
-    pub fn start(outputs: &[(OutputFormat, StreamMeta)], destinations: Vec<DestinationSpec>, hooks: Hooks) -> Result<Session, LiveError> {
+    pub fn start(outputs: &[OutputSpec], destinations: Vec<DestinationSpec>, hooks: Hooks) -> Result<Session, LiveError> {
         if outputs.is_empty() || destinations.is_empty() {
             return Err(LiveError::Config("no output or no destination".into()));
         }
-        let mut headers = HeaderSet::default();
-        for (format, meta) in outputs {
-            headers.meta[format.index()] = Some(Arc::new(Packet { type_id: MSG_DATA_AMF0, ts_ms: 0, key: false, header: true, body: flv::set_data_frame(meta) }));
+        for (i, o) in outputs.iter().enumerate() {
+            let taken = outputs[..i].iter().any(|p| p.format == o.format || p.track == o.track);
+            if taken || !OutputSpec::video_track(o.track) {
+                return Err(LiveError::Config(format!("output {} on track {}", o.format.as_str(), o.track)));
+            }
         }
-        let formats: Vec<OutputFormat> = outputs.iter().map(|(f, _)| *f).collect();
+        let video = outputs.iter().map(|o| OutputHeaders { format: o.format.clone(), meta: Arc::new(Packet { type_id: MSG_DATA_AMF0, ts_ms: 0, key: false, header: true, body: flv::set_data_frame(&o.meta) }), avc: None });
+        let headers = HeaderSet { video: video.collect(), aac: None };
+        let formats: Vec<OutputFormat> = outputs.iter().map(|o| o.format.clone()).collect();
         if let Some(d) = destinations.iter().find(|d| !formats.contains(&d.output)) {
             return Err(LiveError::Config(format!("destination {} has no output of its format", d.id)));
         }
@@ -421,13 +461,14 @@ impl Session {
         let hooks = Arc::new(hooks);
         let mut session = Session {
             outputs: formats,
+            tracks: outputs.iter().map(|o| o.track).collect(),
             headers: headers.clone(),
             dests: Vec::new(),
             workers: Vec::new(),
             hooks: hooks.clone(),
             last_key_request: None,
             start_us: None,
-            last_ts: [0; 3],
+            last_ts: [0; MAX_TRACKS as usize],
             started: Instant::now(),
             video_frames: 0,
             audio_frames: 0,
@@ -454,11 +495,13 @@ impl Session {
         Ok(session)
     }
 
-    /// Queues `p` for every destination of `output` (`None`: all); true when a queue overflowed.
-    fn dispatch(&self, output: Option<OutputFormat>, p: &Arc<Packet>) -> bool {
+    /// Queues `p` for every destination of output `output` (index into `outputs`; `None`: all);
+    /// true when a queue overflowed.
+    fn dispatch(&self, output: Option<usize>, p: &Arc<Packet>) -> bool {
+        let format = output.map(|i| &self.outputs[i]);
         let mut overflowed = false;
         for d in &self.dests {
-            if output.is_none_or(|o| d.spec.output == o) {
+            if format.is_none_or(|f| d.spec.output == *f) {
                 overflowed |= d.queue.push(p.clone());
             }
         }
@@ -483,7 +526,7 @@ impl Session {
         let mut start_us = self.start_us;
         let mut last_ts = self.last_ts;
         let mut reordered = false;
-        let mut planned: Vec<(Option<OutputFormat>, Kind, Packet)> = Vec::with_capacity(entries.len());
+        let mut planned: Vec<(Option<usize>, Kind, Packet)> = Vec::with_capacity(entries.len());
         for e in entries {
             let start = *start_us.get_or_insert(e.ts_us);
             let ms = ((e.ts_us - start).max(0) / 1000).min(i64::from(u32::MAX)) as u32;
@@ -491,13 +534,19 @@ impl Session {
             let ts_ms = ms.max(last_ts[track]);
             last_ts[track] = ts_ms;
             let config = e.flags & FLAG_CONFIG != 0;
-            match OutputFormat::of_track(e.track) {
-                Some(format) => {
-                    if !self.outputs.contains(&format) {
-                        return Err(LiveError::Protocol("video for an output that is not running".into()));
-                    }
+            if e.track == TRACK_AUDIO {
+                if config {
+                    let asc = flv::audio_specific_config(e.data)?;
+                    planned.push((None, Kind::Aac, Packet { type_id: MSG_AUDIO, ts_ms, key: false, header: true, body: flv::aac_sequence_header(&asc) }));
+                } else {
+                    planned.push((None, Kind::Frame, Packet { type_id: MSG_AUDIO, ts_ms, key: false, header: false, body: flv::aac_frame(e.data) }));
+                }
+                continue;
+            }
+            match self.tracks.iter().position(|&t| t == e.track) {
+                Some(output) => {
                     if config {
-                        planned.push((Some(format), Kind::Avc(format), Packet { type_id: MSG_VIDEO, ts_ms, key: true, header: true, body: flv::avc_sequence_header(e.data)? }));
+                        planned.push((Some(output), Kind::Avc(output), Packet { type_id: MSG_VIDEO, ts_ms, key: true, header: true, body: flv::avc_sequence_header(e.data)? }));
                     } else {
                         // WebCodecs hands out frames in decode order with presentation times and
                         // never a decode time. The H.264 encoders of WebKit and Chromium do not
@@ -507,17 +556,10 @@ impl Session {
                         // would mean reordering: the frame keeps the clamped time and it is logged.
                         reordered |= ms < ts_ms;
                         let key = e.flags & FLAG_KEY != 0;
-                        planned.push((Some(format), Kind::Frame, Packet { type_id: MSG_VIDEO, ts_ms, key, header: false, body: flv::avc_frame(e.data, key, 0) }));
+                        planned.push((Some(output), Kind::Frame, Packet { type_id: MSG_VIDEO, ts_ms, key, header: false, body: flv::avc_frame(e.data, key, 0) }));
                     }
                 }
-                None => {
-                    if config {
-                        let asc = flv::audio_specific_config(e.data)?;
-                        planned.push((None, Kind::Aac, Packet { type_id: MSG_AUDIO, ts_ms, key: false, header: true, body: flv::aac_sequence_header(&asc) }));
-                    } else {
-                        planned.push((None, Kind::Frame, Packet { type_id: MSG_AUDIO, ts_ms, key: false, header: false, body: flv::aac_frame(e.data) }));
-                    }
-                }
+                None => return Err(LiveError::Protocol("video for an output that is not running".into())),
             }
         }
         self.start_us = start_us;
@@ -533,7 +575,7 @@ impl Session {
             match kind {
                 Kind::Frame if p.type_id == MSG_VIDEO => self.video_frames += 1,
                 Kind::Frame => self.audio_frames += 1,
-                Kind::Avc(format) => self.headers.lock().avc[format.index()] = Some(p.clone()),
+                Kind::Avc(output) => self.headers.lock().video[output].avc = Some(p.clone()),
                 Kind::Aac => self.headers.lock().aac = Some(p.clone()),
             }
             overflowed |= self.dispatch(output, &p);
@@ -719,8 +761,8 @@ fn run_destination(dest: &Dest, headers: &Mutex<HeaderSet>, hooks: &Hooks) {
         dest.queue.restart();
         (hooks.request_key)();
         let set = headers.lock().clone();
-        let output = dest.spec.output.index();
-        let initial: Vec<Arc<Packet>> = [set.meta[output].clone(), set.avc[output].clone(), set.aac.clone()].into_iter().flatten().collect();
+        let own = set.video.iter().find(|h| h.format == dest.spec.output);
+        let initial: Vec<Arc<Packet>> = [own.map(|h| h.meta.clone()), own.and_then(|h| h.avc.clone()), set.aac.clone()].into_iter().flatten().collect();
         let mut conn = Connection::new();
         let mut went_live = false;
         let result = initial.iter().try_for_each(|p| conn.send(dest, &mut publisher, p)).and_then(|()| {
@@ -820,6 +862,10 @@ mod tests {
         StreamMeta { width: 1280, height: 720, fps: 30.0, video_kbps: 4500, audio_kbps: 160, sample_rate: 48_000, channels: 2 }
     }
 
+    fn landscape() -> OutputSpec {
+        OutputSpec { format: OutputFormat::Landscape, track: TRACK_VIDEO_LANDSCAPE, meta: meta() }
+    }
+
     #[test]
     fn batch_round_trip_and_bounds() {
         let mut b = Vec::new();
@@ -833,8 +879,11 @@ mod tests {
         assert!(parse_batch(&b[..b.len() - 1]).is_err(), "data truncated");
         assert!(parse_batch(&b[..5]).is_err(), "header truncated");
         let mut bad = Vec::new();
-        entry(&mut bad, 7, 0, 0, &[1]);
+        entry(&mut bad, MAX_TRACKS, 0, 0, &[1]);
         assert!(parse_batch(&bad).is_err(), "unknown track");
+        let mut other = Vec::new();
+        entry(&mut other, 3, 0, 0, &[1]);
+        assert_eq!(parse_batch(&other).unwrap()[0].track, 3, "a third format's track");
         let mut bad = Vec::new();
         entry(&mut bad, 0, 0, -5, &[1]);
         assert!(parse_batch(&bad).is_err(), "negative timestamp");
@@ -898,7 +947,7 @@ mod tests {
             k.fetch_add(1, Ordering::SeqCst);
         }));
         let target = Target::new(&format!("rtmp://127.0.0.1:{port}/live"), "session-key").unwrap();
-        let mut session = Session::start(&[(OutputFormat::Landscape, meta())], vec![DestinationSpec { id: "yt".into(), output: OutputFormat::Landscape, target }], hooks).unwrap();
+        let mut session = Session::start(&[landscape()], vec![DestinationSpec { id: "yt".into(), output: OutputFormat::Landscape, target }], hooks).unwrap();
         // Wait until the destination is live (connected and published).
         let until = Instant::now() + scaled(Duration::from_secs(5));
         while session.status().destinations[0].state != DestState::Live {
@@ -955,7 +1004,7 @@ mod tests {
     fn failing_destination_reconnects_and_reports_without_the_key() {
         let hooks = Hooks { connect: Box::new(|_| Err(LiveError::Rejected("NetStream.Publish.BadName: hidden-key-77".into()))), request_key: Box::new(|| {}) };
         let target = Target::new("rtmp://127.0.0.1:1/live", "hidden-key-77").unwrap();
-        let session = Session::start(&[(OutputFormat::Landscape, meta())], vec![DestinationSpec { id: "x".into(), output: OutputFormat::Landscape, target }], hooks).unwrap();
+        let session = Session::start(&[landscape()], vec![DestinationSpec { id: "x".into(), output: OutputFormat::Landscape, target }], hooks).unwrap();
         let until = Instant::now() + scaled(Duration::from_secs(5));
         loop {
             let d = &session.status().destinations[0];
@@ -984,7 +1033,7 @@ mod tests {
             request_key: Box::new(|| {}),
         };
         let target = Target::new("rtmp://127.0.0.1:1/live", "k").unwrap();
-        let session = Session::start(&[(OutputFormat::Landscape, meta())], vec![DestinationSpec { id: "h".into(), output: OutputFormat::Landscape, target }], hooks).unwrap();
+        let session = Session::start(&[landscape()], vec![DestinationSpec { id: "h".into(), output: OutputFormat::Landscape, target }], hooks).unwrap();
         std::thread::sleep(Duration::from_millis(50));
         let t = Instant::now();
         session.stop();
@@ -1003,7 +1052,7 @@ mod tests {
             request_key: Box::new(|| {}),
         };
         let target = Target::new("rtmp://127.0.0.1:1/live", "k").unwrap();
-        let session = Session::start(&[(OutputFormat::Landscape, meta())], vec![DestinationSpec { id: "d".into(), output: OutputFormat::Landscape, target }], hooks).unwrap();
+        let session = Session::start(&[landscape()], vec![DestinationSpec { id: "d".into(), output: OutputFormat::Landscape, target }], hooks).unwrap();
         let until = Instant::now() + scaled(Duration::from_secs(2));
         while attempts.load(Ordering::SeqCst) == 0 {
             assert!(Instant::now() < until);
@@ -1030,7 +1079,7 @@ mod tests {
     fn a_refused_stream_key_stops_the_destination_and_keeps_the_error() {
         let attempts = Arc::new(std::sync::atomic::AtomicU32::new(0));
         let target = Target::new("rtmp://127.0.0.1:1/live", "secret-key-9").unwrap();
-        let session = Session::start(&[(OutputFormat::Landscape, meta())], vec![DestinationSpec { id: "r".into(), output: OutputFormat::Landscape, target }], counting_rejecting_hooks(attempts.clone())).unwrap();
+        let session = Session::start(&[landscape()], vec![DestinationSpec { id: "r".into(), output: OutputFormat::Landscape, target }], counting_rejecting_hooks(attempts.clone())).unwrap();
         // Backoff 1 s + 2 s between the three attempts.
         let until = Instant::now() + scaled(Duration::from_secs(8));
         while session.status().destinations[0].state != DestState::Stopped {
@@ -1055,17 +1104,20 @@ mod tests {
         assert!(gives_up(0, RETRY_TOTAL), "PLAN W9: reconnecting ends after 10 min");
     }
 
-    fn offline_session(request_key: Box<dyn Fn() + Send + Sync>) -> Session {
-        // The destination never connects, so nothing leaves its queue.
-        let hooks = Hooks {
+    /// Hooks whose destinations never connect, so nothing leaves their queues.
+    fn offline_hooks(request_key: Box<dyn Fn() + Send + Sync>) -> Hooks {
+        Hooks {
             connect: Box::new(|_| {
                 std::thread::sleep(Duration::from_millis(200));
                 Err(LiveError::Closed)
             }),
             request_key,
-        };
+        }
+    }
+
+    fn offline_session(request_key: Box<dyn Fn() + Send + Sync>) -> Session {
         let target = Target::new("rtmp://127.0.0.1:1/live", "k").unwrap();
-        Session::start(&[(OutputFormat::Landscape, meta())], vec![DestinationSpec { id: "q".into(), output: OutputFormat::Landscape, target }], hooks).unwrap()
+        Session::start(&[landscape()], vec![DestinationSpec { id: "q".into(), output: OutputFormat::Landscape, target }], offline_hooks(request_key)).unwrap()
     }
 
     #[test]
@@ -1077,7 +1129,7 @@ mod tests {
         entry(&mut b, TRACK_AUDIO, FLAG_CONFIG, 2000, &[0x03]);
         assert!(session.push_batch(&b).is_err());
         assert_eq!(session.dests[0].queue.state.lock().items.len(), 0, "nothing of the batch was queued");
-        assert!(session.headers.lock().avc[0].is_none(), "its header was not kept either");
+        assert!(session.headers.lock().video[0].avc.is_none(), "its header was not kept either");
         assert_eq!((session.status().video_frames, session.start_us), (0, None));
         // A good batch afterwards goes through whole.
         let mut b = Vec::new();
@@ -1115,7 +1167,7 @@ mod tests {
     fn portrait_destination_needs_a_portrait_output() {
         let target = Target::new("rtmp://127.0.0.1:1/live", "k").unwrap();
         let hooks = Hooks { connect: Box::new(|_| Err(LiveError::Closed)), request_key: Box::new(|| {}) };
-        let r = Session::start(&[(OutputFormat::Landscape, meta())], vec![DestinationSpec { id: "v".into(), output: OutputFormat::Portrait, target }], hooks);
+        let r = Session::start(&[landscape()], vec![DestinationSpec { id: "v".into(), output: OutputFormat::Portrait, target }], hooks);
         assert!(r.is_err());
     }
 
@@ -1155,7 +1207,7 @@ mod tests {
         let (port_b, server_b) = mock_server(Mode::Accept);
         let url_a = format!("rtmp://127.0.0.1:{port_a}/live");
         let url_b = format!("rtmp://127.0.0.1:{port_b}/live");
-        let mut session = Session::start(&[(OutputFormat::Landscape, meta())], vec![spec("a", &url_a, "key-a"), spec("b", "rtmp://127.0.0.1:1/live", "refused")], routed_hooks()).unwrap();
+        let mut session = Session::start(&[landscape()], vec![spec("a", &url_a, "key-a"), spec("b", "rtmp://127.0.0.1:1/live", "refused")], routed_hooks()).unwrap();
         wait_for(&session, "a", "live", |d| d.state == DestState::Live);
         wait_for(&session, "b", "failing", |d| d.error.is_some());
 
@@ -1227,6 +1279,68 @@ mod tests {
         assert_eq!(session.status().destinations.len(), MAX_SESSION_DESTINATIONS);
         assert!(session.start_destination(spec("one-more", "rtmp://127.0.0.1:1/live", "k")).is_err());
         session.start_destination(spec("d3", "rtmp://127.0.0.1:1/live", "k2")).expect("a restart needs no room");
+        session.stop();
+    }
+
+    #[test]
+    fn outputs_need_their_own_format_and_video_track() {
+        let target = || Target::new("rtmp://127.0.0.1:1/live", "k").unwrap();
+        let dest = || vec![DestinationSpec { id: "d".into(), output: OutputFormat::Landscape, target: target() }];
+        let square = |track| OutputSpec { format: OutputFormat::new("square").unwrap(), track, meta: meta() };
+        let refused = |outputs: &[OutputSpec]| Session::start(outputs, dest(), offline_hooks(Box::new(|| {}))).is_err();
+        assert!(refused(&[landscape(), square(TRACK_VIDEO_LANDSCAPE)]), "two outputs on one track");
+        assert!(refused(&[landscape(), square(TRACK_AUDIO)]), "video on the audio track");
+        assert!(refused(&[landscape(), square(MAX_TRACKS)]), "track out of range");
+        assert!(refused(&[landscape(), OutputSpec { track: 3, ..landscape() }]), "one format twice");
+        Session::start(&[landscape(), square(3)], dest(), offline_hooks(Box::new(|| {}))).unwrap().stop();
+    }
+
+    #[test]
+    fn format_ids_are_checked() {
+        assert_eq!(OutputFormat::new("format-2").unwrap().as_str(), "format-2");
+        for bad in ["", "Square", "a b", "../x", &"x".repeat(33)] {
+            assert!(OutputFormat::new(bad).is_none(), "{bad:?}");
+        }
+        let f: OutputFormat = serde_json::from_str("\"portrait\"").unwrap();
+        assert_eq!(f, OutputFormat::Portrait);
+        assert!(serde_json::from_str::<OutputFormat>("\"Portrait\"").is_err());
+        assert_eq!(serde_json::to_string(&OutputFormat::Landscape).unwrap(), "\"landscape\"");
+    }
+
+    #[test]
+    fn each_destination_gets_its_outputs_video_and_the_shared_audio() {
+        let target = || Target::new("rtmp://127.0.0.1:1/live", "k").unwrap();
+        let square = OutputFormat::new("square").unwrap();
+        let outputs = [landscape(), OutputSpec { format: square.clone(), track: 3, meta: StreamMeta { width: 1080, height: 1080, ..meta() } }];
+        let dests = vec![
+            DestinationSpec { id: "yt".into(), output: OutputFormat::Landscape, target: target() },
+            DestinationSpec { id: "ig".into(), output: square, target: target() },
+            DestinationSpec { id: "yt2".into(), output: OutputFormat::Landscape, target: target() },
+        ];
+        let mut session = Session::start(&outputs, dests, offline_hooks(Box::new(|| {}))).unwrap();
+        let mut b = Vec::new();
+        entry(&mut b, TRACK_VIDEO_LANDSCAPE, FLAG_CONFIG, 1000, &AVCC);
+        entry(&mut b, TRACK_VIDEO_LANDSCAPE, FLAG_KEY, 1000, &[0, 0, 0, 2, 0x65, 0x88]);
+        entry(&mut b, 3, FLAG_CONFIG, 1000, &AVCC);
+        entry(&mut b, 3, FLAG_KEY, 1000, &[0, 0, 0, 2, 0x65, 0x99]);
+        entry(&mut b, TRACK_AUDIO, 0, 2000, &[0x21, 0x10]);
+        entry(&mut b, 3, 0, 34_333, &[0, 0, 0, 2, 0x41, 0x9B]);
+        session.push_batch(&b).unwrap();
+        let queued = |i: usize| -> Vec<(u8, Vec<u8>)> { session.dests[i].queue.state.lock().items.iter().map(|p| (p.type_id, p.body[p.body.len() - 1..].to_vec())).collect() };
+        let landscape_got = vec![(MSG_VIDEO, vec![AVCC[AVCC.len() - 1]]), (MSG_VIDEO, vec![0x88]), (MSG_AUDIO, vec![0x10])];
+        assert_eq!(queued(0), landscape_got);
+        assert_eq!(queued(2), landscape_got, "two destinations of one format get the same packets");
+        assert_eq!(queued(1), vec![(MSG_VIDEO, vec![AVCC[AVCC.len() - 1]]), (MSG_VIDEO, vec![0x99]), (MSG_AUDIO, vec![0x10]), (MSG_VIDEO, vec![0x9B])]);
+        // Reconnects resend each output's own metadata and sequence header.
+        let set = session.headers.lock().clone();
+        assert_eq!(set.video.iter().map(|h| h.format.as_str()).collect::<Vec<_>>(), ["landscape", "square"]);
+        assert!(set.video.iter().all(|h| h.avc.is_some()));
+        assert_ne!(set.video[0].meta.body, set.video[1].meta.body, "1280×720 and 1080×1080 metadata");
+        assert_eq!(session.status().video_frames, 3);
+        // Video on a track no output runs on rejects the batch.
+        let mut b = Vec::new();
+        entry(&mut b, TRACK_VIDEO_PORTRAIT, FLAG_KEY, 50_000, &[0, 0, 0, 2, 0x65, 0x88]);
+        assert!(session.push_batch(&b).is_err());
         session.stop();
     }
 }

@@ -12,7 +12,11 @@ import { emitToWindow } from './windows';
 
 /** Platform presets of a destination (`live::config::Preset`; data in `src/live/platforms.ts`). */
 export type LivePreset = 'youtube' | 'youtubeShorts' | 'tiktok' | 'twitch' | 'facebook' | 'instagram' | 'kick' | 'linkedin' | 'x' | 'custom';
-export type LiveOutputFormat = 'landscape' | 'portrait';
+/**
+ * Canvas format id an output carries and destinations are routed by (`CanvasFormat.id`,
+ * `[a-z0-9-]{1,32}`; well-known `landscape`, `portrait`, `square`).
+ */
+export type LiveOutputFormat = string;
 export type LiveVideoPreset = '720p30' | '1080p30';
 
 export interface LiveDestination {
@@ -55,6 +59,8 @@ export interface LiveCue {
 
 export interface LiveOutputRequest {
   format: LiveOutputFormat;
+  /** Video track of the batch format (`assignTracks`; never 1, the audio track). */
+  track: number;
   width: number;
   height: number;
   fps: number;

@@ -7,16 +7,16 @@
  */
 import type { LiveConfig, LiveDestination, LiveDestStatus, LivePreset } from '../ipc/api';
 import { platformOf } from './platforms';
-import { orientationOf, type CanvasFormat } from './scene/model';
+import { MAX_ACTIVE_FORMATS, orientationOf, validFormatId, type CanvasFormat } from './scene/model';
 
 /** Rust keeps at most this many (`live::config::MAX_DESTINATIONS`). */
 export const MAX_DESTINATIONS = 16;
 
 export type Route = LiveDestination['output'];
 
-/** Whether Rust can stream a canvas format of this id (only `landscape` and `portrait` until package M). */
+/** Whether Rust can stream a canvas format of this id (any valid format id since package M). */
 export function isRoute(id: string): id is Route {
-  return id === 'landscape' || id === 'portrait';
+  return validFormatId(id);
 }
 
 /** Formats a destination can be routed to, in the show's order. */
@@ -58,6 +58,16 @@ export function newDestination(preset: LivePreset, name: string, config: LiveCon
 /** A server URL and a stored key: the destination can connect. */
 export function isReady(d: LiveDestination, keys: readonly string[]): boolean {
   return d.server !== '' && keys.includes(d.id);
+}
+
+/**
+ * The canvas formats a broadcast started now encodes: those that enabled, ready destinations are
+ * routed to, in the show's order, at most `MAX_ACTIVE_FORMATS` (the destinations of a format past
+ * the limit stay off; the formats panel says so).
+ */
+export function goLiveFormats(config: LiveConfig, keys: readonly string[], formats: readonly CanvasFormat[]): string[] {
+  const routed = new Set(config.destinations.filter((d) => d.enabled && isReady(d, keys)).map((d) => d.output));
+  return formats.filter((f) => routed.has(f.id)).slice(0, MAX_ACTIVE_FORMATS).map((f) => f.id);
 }
 
 /** Ids of the destinations going live: enabled, ready, and routed to a format of `outputs`. */

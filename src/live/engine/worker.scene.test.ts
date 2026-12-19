@@ -1,12 +1,15 @@
 /**
  * Compositor worker v2 against a recording stand-in for WebGL (`gl.ts`): layers drawn bottom first
  * per output region, each new video frame uploaded once however often it is drawn, the source
- * lifecycle (tracks, fallback frames, removal), bitmap fades, the outputs (canvas size, regions,
- * one encoder per output) and the GL quads matching `layerQuad`.
+ * lifecycle (tracks, fallback frames, removal), bitmap fades, the outputs (atlas regions, the
+ * displayed one copied to the window's canvas, one encoder per output fed from a copy of its own
+ * region, preview-only outputs, frame thinning, the lag fallback) and the GL quads matching
+ * `layerQuad`.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { videoSettings } from '../encode';
 import { layerQuad, QUAD_LENGTH } from './fit';
+import { LAG_GRACE_MS, LAG_SECONDS } from './outputs';
 import type { FromWorker, ToWorker, WorkerLayer, WorkerOutput, WorkerSource } from './protocol';
 
 type Call = { op: 'target'; x: number; y: number; w: number; h: number } | { op: 'clear' } | { op: 'tex'; tex: unknown; alpha: number; q: number[] } | { op: 'colour'; rgba: number[]; alpha: number };
@@ -86,20 +89,23 @@ class FakeProcessor {
   }
 }
 
-const encoders: { config: VideoEncoderConfig | null; frames: { init: VideoFrameInit }[]; keys: boolean[] }[] = [];
+const encoders: { config: VideoEncoderConfig | null; configs: VideoEncoderConfig[]; frames: { init: VideoFrameInit; size: [number, number]; source: unknown }[]; keys: boolean[] }[] = [];
+const fakeEncoders: FakeVideoEncoder[] = [];
 class FakeVideoEncoder {
   static isConfigSupported = () => Promise.resolve({ supported: true });
   state = 'unconfigured';
   encodeQueueSize = 0;
-  readonly rec = { config: null as VideoEncoderConfig | null, frames: [] as { init: VideoFrameInit }[], keys: [] as boolean[] };
+  readonly rec = { config: null as VideoEncoderConfig | null, configs: [] as VideoEncoderConfig[], frames: [] as { init: VideoFrameInit; size: [number, number]; source: unknown }[], keys: [] as boolean[] };
   constructor() {
     encoders.push(this.rec);
+    fakeEncoders.push(this);
   }
   configure(c: VideoEncoderConfig): void {
     this.rec.config = c;
+    this.rec.configs.push(c);
     this.state = 'configured';
   }
-  encode(frame: { init: VideoFrameInit }, opts: { keyFrame: boolean }): void {
+  encode(frame: { init: VideoFrameInit; size: [number, number]; source: unknown }, opts: { keyFrame: boolean }): void {
     this.rec.frames.push(frame);
     this.rec.keys.push(opts.keyFrame);
   }
@@ -126,22 +132,37 @@ class FakeAudioEncoder {
 }
 class FakeVideoFrame {
   readonly init: VideoFrameInit;
-  constructor(_source: unknown, init: VideoFrameInit) {
+  readonly size: [number, number];
+  constructor(
+    readonly source: { width: number; height: number },
+    init: VideoFrameInit,
+  ) {
     this.init = { ...init, visibleRect: init.visibleRect ? { ...init.visibleRect } : undefined };
+    this.size = [source.width, source.height];
   }
   close(): void {}
 }
 class FakeAudioData {
   close(): void {}
 }
-/** 2D context of the test picture: every call is a no-op. */
+/** `drawImage` copies between canvases (the displayed output, the encoders' copies). */
+const copies: { to: FakeOffscreen; from: unknown; rect: number[] }[] = [];
+/** Canvases: 2D calls are no-ops, except `drawImage`, which is recorded. */
 class FakeOffscreen {
   constructor(
-    public width: number,
-    public height: number,
+    public width = 0,
+    public height = 0,
   ) {}
   getContext() {
-    return new Proxy({}, { get: (_t, key) => (key === 'createLinearGradient' ? () => ({ addColorStop: () => undefined }) : () => undefined), set: () => true });
+    const to = this;
+    return new Proxy(
+      {},
+      {
+        get: (_t, key) =>
+          key === 'createLinearGradient' ? () => ({ addColorStop: () => undefined }) : key === 'drawImage' ? (from: unknown, ...rect: number[]) => void copies.push({ to, from, rect }) : () => undefined,
+        set: () => true,
+      },
+    );
   }
 }
 
@@ -151,8 +172,19 @@ const scope: { postMessage: (m: FromWorker) => void; onmessage: ((e: { data: ToW
   onmessage: null,
 };
 const send = (m: ToWorker) => scope.onmessage!({ data: m });
-const canvas = { width: 0, height: 0 };
+const canvas = new FakeOffscreen();
 
+/** The hidden GL canvas: the source of the copies to the window's canvas. */
+const atlasOf = () => copies.find((c) => c.to === canvas)!.from as FakeOffscreen;
+const start = async () => {
+  send({ type: 'start', video: L, sampleRate: 48_000 });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(posted.find((m) => m.type === 'started')).toEqual({ type: 'started', ok: true, error: null });
+};
+const stop = async () => {
+  send({ type: 'stop' });
+  await vi.advanceTimersByTimeAsync(0);
+};
 const L = videoSettings('720p30');
 const P = videoSettings('720p30', 'portrait');
 const landscape: WorkerOutput = { format: 'landscape', base: { w: 1280, h: 720 }, video: L, track: 0 };
@@ -200,6 +232,9 @@ beforeEach(async () => {
   gl.uploads.length = 0;
   gl.deleted.length = 0;
   encoders.length = 0;
+  copies.length = 0;
+  for (const e of fakeEncoders) e.encodeQueueSize = 0;
+  fakeEncoders.length = 0;
 });
 
 describe('compositor worker scenes', () => {
@@ -222,7 +257,7 @@ describe('compositor worker scenes', () => {
 
   it('uploads a new frame once for every layer and output, closes it and reports its size once', async () => {
     send({ type: 'canvas', outputs: [landscape, portrait], display: 'landscape' });
-    expect([canvas.width, canvas.height]).toEqual([1280 + 720, 1280]);
+    await start();
     send({ type: 'sources', sources: [CAM] });
     send({ type: 'scene', sceneId: 's', layers: { landscape: [layer('a', 'cam'), layer('b', 'cam', { w: 0.3, h: 0.3 })], portrait: [layer('a', 'cam')] } });
     const f1 = new FakeFrame(1280, 720);
@@ -247,6 +282,7 @@ describe('compositor worker scenes', () => {
       { type: 'sourceSize', id: 'cam', width: 1280, height: 720 },
       { type: 'sourceSize', id: 'cam', width: 640, height: 480 },
     ]);
+    await stop();
   });
 
   it('keeps the frames of a source no layer draws until one does', async () => {
@@ -356,25 +392,46 @@ describe('compositor worker scenes', () => {
 });
 
 describe('compositor worker outputs', () => {
-  it('encodes every output with its own encoder, track and part of the canvas; refuses new outputs while live', async () => {
+  it('lays the outputs out in their order and copies the displayed one onto the window canvas', async () => {
     send({ type: 'canvas', outputs: [landscape, portrait], display: 'portrait' });
-    expect([canvas.width, canvas.height]).toEqual([720 + 1280, 1280]);
-    send({ type: 'start', video: L, sampleRate: 48_000 });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(posted.find((m) => m.type === 'started')).toEqual({ type: 'started', ok: true, error: null });
+    await frame();
+    const atlas = atlasOf();
+    expect([atlas.width, atlas.height]).toEqual([1280 + 720, 1280]);
+    // Off air only the displayed output is drawn; it keeps its place in the atlas.
+    expect(gl.calls.filter((c) => c.op === 'target')).toEqual([{ op: 'target', x: 1280, y: 0, w: 720, h: 1280 }]);
+    expect([canvas.width, canvas.height]).toEqual([720, 1280]);
+    expect(copies.at(-1)!.rect).toEqual([1280, 0, 720, 1280, 0, 0, 720, 1280]);
+    send({ type: 'canvas', outputs: [landscape, portrait], display: 'landscape' });
+    await frame();
+    expect([canvas.width, canvas.height]).toEqual([1280, 720]);
+    expect(copies.at(-1)!.rect).toEqual([0, 0, 1280, 720, 0, 0, 1280, 720]);
+  });
+
+  it('encodes every output with its own encoder and track from a copy of its own region; refuses new outputs while live', async () => {
+    send({ type: 'canvas', outputs: [landscape, portrait], display: 'portrait' });
+    await start();
     expect(encoders.map((e) => [e.config?.width, e.config?.height])).toEqual([
       [1280, 720],
       [720, 1280],
     ]);
+    copies.length = 0;
     await frame(2);
-    // The displayed output (portrait) sits at the left edge.
-    expect(encoders[0]!.frames[0]!.init.visibleRect).toEqual({ x: 720, y: 0, width: 1280, height: 720 });
-    expect(encoders[1]!.frames[0]!.init.visibleRect).toEqual({ x: 0, y: 0, width: 720, height: 1280 });
+    const atlas = atlasOf();
+    // WebKit ignores `visibleRect`: each frame is made from a canvas of exactly the output's size.
+    for (const [i, rect] of [
+      [0, [0, 0, 1280, 720, 0, 0, 1280, 720]],
+      [1, [1280, 0, 720, 1280, 0, 0, 720, 1280]],
+    ] as const) {
+      const f = encoders[i]!.frames[0]!;
+      expect(f.init.visibleRect).toBeUndefined();
+      expect(f.size).toEqual(i === 0 ? [1280, 720] : [720, 1280]);
+      expect(copies.find((c) => c.to === f.source)).toMatchObject({ from: atlas, rect });
+    }
     expect(encoders[0]!.keys[0]).toBe(true);
 
     send({ type: 'canvas', outputs: [landscape], display: 'landscape' });
     expect(posted.at(-1)).toEqual({ type: 'error', message: '[live] settings: the outputs cannot change while live' });
-    expect(canvas.width).toBe(2000);
+    expect([atlas.width, atlas.height]).toEqual([2000, 1280]);
 
     send({ type: 'keyframe' });
     const before = encoders.map((e) => e.keys.length);
@@ -385,18 +442,106 @@ describe('compositor worker outputs', () => {
     await vi.advanceTimersByTimeAsync(1000);
     const stats = posted.filter((m) => m.type === 'stats').at(-1);
     expect(stats?.type === 'stats' && Object.keys(stats.stats.outputs ?? {})).toEqual(['landscape', 'portrait']);
+    expect(stats?.type === 'stats' && stats.stats.outputs?.portrait).toMatchObject({ width: 720, height: 1280, state: 'ok' });
     expect(stats?.type === 'stats' && typeof stats.stats.frameMs).toBe('number');
-    send({ type: 'stop' });
-    await vi.advanceTimersByTimeAsync(0);
+    await stop();
   });
 
-  it('encodes one output on the whole canvas without a visible rect', async () => {
-    send({ type: 'start', video: L, sampleRate: 48_000 });
-    await vi.advanceTimersByTimeAsync(0);
-    await frame();
+  it('while live the displayed format and preview-only outputs may change; those are never encoded', async () => {
+    send({ type: 'canvas', outputs: [landscape], display: 'landscape' });
+    await start();
+    const square: WorkerOutput = { format: 'square', base: { w: 1080, h: 1080 }, video: { ...L, width: 1080, height: 1080 }, track: -1, encode: false };
+    send({ type: 'canvas', outputs: [landscape, square], display: 'square' });
+    expect(posted.some((m) => m.type === 'error')).toBe(false);
+    await frame(2);
+    expect([canvas.width, canvas.height]).toEqual([1080, 1080]);
+    expect(gl.calls.filter((c) => c.op === 'target').slice(-2)).toEqual([
+      { op: 'target', x: 0, y: 0, w: 1280, h: 720 },
+      { op: 'target', x: 1280, y: 0, w: 1080, h: 1080 },
+    ]);
     expect(encoders).toHaveLength(1);
-    expect(encoders[0]!.frames[0]!.init.visibleRect).toBeUndefined();
-    send({ type: 'stop' });
-    await vi.advanceTimersByTimeAsync(0);
+    const encoded = encoders[0]!.frames.length;
+    expect(encoded).toBeGreaterThan(0);
+    // Back to the encoded format: the preview-only output goes, the stream is untouched.
+    send({ type: 'canvas', outputs: [landscape], display: 'landscape' });
+    expect(posted.some((m) => m.type === 'error')).toBe(false);
+    await frame();
+    expect(encoders[0]!.frames.length).toBeGreaterThan(encoded);
+    await stop();
+  });
+
+  it('takes every second clock frame for a 30 fps output next to a 60 fps one', async () => {
+    const fast: WorkerOutput = { ...landscape, video: { ...L, fps: 60 } };
+    send({ type: 'canvas', outputs: [fast, portrait], display: 'landscape' });
+    await start();
+    await vi.advanceTimersByTimeAsync(1000);
+    const [sixty, thirty] = encoders.map((e) => e.frames.length);
+    expect(sixty).toBeGreaterThanOrEqual(58);
+    expect(Math.abs(thirty! * 2 - sixty!)).toBeLessThanOrEqual(2);
+    const ts = encoders[1]!.frames.map((f) => f.init.timestamp!);
+    // One frame per 1/30 s of the 60 fps clock (the first one wherever the new clock began).
+    for (let i = 2; i < ts.length; i++) expect(Math.abs(ts[i]! - ts[i - 1]! - 33_333)).toBeLessThanOrEqual(1);
+    expect(encoders[1]!.frames[0]!.init.duration).toBe(33_333);
+    await stop();
+  });
+
+  it('reduces a lagging secondary output to 720p, then stops it; the primary goes on', async () => {
+    const big: WorkerOutput = { ...portrait, base: { w: 1080, h: 1920 }, video: videoSettings('1080p30', 'portrait') };
+    send({ type: 'canvas', outputs: [landscape, big], display: 'landscape' });
+    await start();
+    // The 9:16 encoder falls behind: every frame finds its queue full.
+    fakeEncoders[1]!.encodeQueueSize = 10;
+    await vi.advanceTimersByTimeAsync(LAG_GRACE_MS + (LAG_SECONDS + 2) * 1000);
+    expect(posted.filter((m) => m.type === 'degraded')).toEqual([{ type: 'degraded', format: 'portrait', action: 'reduced', width: 720, height: 1280 }]);
+    expect(encoders[1]!.configs.at(-1)).toMatchObject({ width: 720, height: 1280, codec: 'avc1.4d401f' });
+    // The atlas makes room for the smaller picture; the next frames are 720×1280 with a key frame.
+    await frame(2);
+    expect(atlasOf().width).toBe(1280 + 720);
+    const reducedFrames = encoders[1]!.frames.length;
+    fakeEncoders[1]!.encodeQueueSize = 0;
+    await frame(2);
+    expect(encoders[1]!.frames.length).toBe(reducedFrames + 1);
+    expect(encoders[1]!.frames.at(-1)!.size).toEqual([720, 1280]);
+    expect(encoders[1]!.keys.at(-1)).toBe(true);
+    // Still lagging: the output stops; 16:9 keeps encoding.
+    fakeEncoders[1]!.encodeQueueSize = 10;
+    await vi.advanceTimersByTimeAsync(LAG_GRACE_MS + (LAG_SECONDS + 2) * 1000);
+    expect(posted.filter((m) => m.type === 'degraded').at(-1)).toEqual({ type: 'degraded', format: 'portrait', action: 'stopped', width: 720, height: 1280 });
+    const stopped = encoders[1]!.frames.length;
+    const primary = encoders[0]!.frames.length;
+    posted.length = 0;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(encoders[1]!.frames.length).toBe(stopped);
+    expect(encoders[0]!.frames.length).toBeGreaterThan(primary + 25);
+    const stats = posted.filter((m) => m.type === 'stats').at(-1);
+    expect(stats?.type === 'stats' && stats.stats.outputs?.portrait?.state).toBe('stopped');
+    expect(posted.some((m) => m.type === 'failed' || m.type === 'recovered')).toBe(false);
+    await stop();
+  });
+
+  it('lag while the encoders settle in (the grace after the start) does not count', async () => {
+    const big: WorkerOutput = { ...portrait, base: { w: 1080, h: 1920 }, video: videoSettings('1080p30', 'portrait') };
+    send({ type: 'canvas', outputs: [landscape, big], display: 'landscape' });
+    await start();
+    fakeEncoders[1]!.encodeQueueSize = 10;
+    await vi.advanceTimersByTimeAsync(LAG_GRACE_MS - 500);
+    fakeEncoders[1]!.encodeQueueSize = 0;
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(posted.filter((m) => m.type === 'degraded')).toEqual([]);
+    await stop();
+  });
+
+  it('a short stall does not degrade anything', async () => {
+    const big: WorkerOutput = { ...portrait, base: { w: 1080, h: 1920 }, video: videoSettings('1080p30', 'portrait') };
+    send({ type: 'canvas', outputs: [landscape, big], display: 'landscape' });
+    await start();
+    await vi.advanceTimersByTimeAsync(LAG_GRACE_MS + 1000);
+    fakeEncoders[1]!.encodeQueueSize = 10;
+    // Two seconds of stall touch at most three seconds of the stats clock.
+    await vi.advanceTimersByTimeAsync((LAG_SECONDS - 2) * 1000);
+    fakeEncoders[1]!.encodeQueueSize = 0;
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(posted.filter((m) => m.type === 'degraded')).toEqual([]);
+    await stop();
   });
 });

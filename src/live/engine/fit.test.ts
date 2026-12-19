@@ -5,9 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { boxOf, cornersOf, fullCanvas, NO_CROP, placeSource, rotatePoint, centreOf, type Crop, type FitMode, type Transform } from '../scene/transform';
-import { videoSettings } from '../encode';
-import { gradientDirection, layerQuad, layoutRegions, QUAD_LENGTH, QUAD_SIZE, QUAD_UV, QUAD_X, QUAD_Y } from './fit';
-import type { WorkerOutput } from './protocol';
+import { gradientDirection, layerQuad, layoutRegions, MAX_ATLAS_WIDTH, QUAD_LENGTH, QUAD_SIZE, QUAD_UV, QUAD_X, QUAD_Y } from './fit';
 
 const q = new Float32Array(QUAD_LENGTH);
 
@@ -94,26 +92,33 @@ describe('layer quads in GL coordinates', () => {
 });
 
 describe('output regions', () => {
-  const out = (format: string, preset: '720p30' | '1080p30', o: 'landscape' | 'portrait'): WorkerOutput => {
-    const video = videoSettings(preset, o);
-    return { format, base: { w: video.width, h: video.height }, video, track: 0 };
-  };
-
   it('one output fills the canvas', () => {
-    const { regions, w, h } = layoutRegions([out('landscape', '1080p30', 'landscape')], 'landscape');
+    const { regions, w, h } = layoutRegions([{ w: 1920, h: 1080 }]);
     expect(regions).toEqual([{ x: 0, y: 0, w: 1920, h: 1080 }]);
     expect([w, h]).toEqual([1920, 1080]);
   });
 
-  it('the displayed output comes first, the others to its right, in the outputs order', () => {
-    const list = [out('landscape', '1080p30', 'landscape'), out('portrait', '1080p30', 'portrait')];
-    const { regions, w, h } = layoutRegions(list, 'portrait');
+  it('outputs lie left to right in their order, top-aligned', () => {
+    const { regions, w, h } = layoutRegions([
+      { w: 1920, h: 1080 },
+      { w: 1080, h: 1920 },
+    ]);
     expect(regions).toEqual([
-      { x: 1080, y: 0, w: 1920, h: 1080 },
-      { x: 0, y: 0, w: 1080, h: 1920 },
+      { x: 0, y: 0, w: 1920, h: 1080 },
+      { x: 1920, y: 0, w: 1080, h: 1920 },
     ]);
     expect([w, h]).toEqual([3000, 1920]);
-    expect(layoutRegions(list, 'unknown').regions[0]).toEqual({ x: 0, y: 0, w: 1920, h: 1080 });
+  });
+
+  it('a row wider than the atlas limit wraps', () => {
+    const { regions, w, h } = layoutRegions([
+      { w: 3840, h: 2160 },
+      { w: 3840, h: 2160 },
+      { w: 2160, h: 3840 },
+    ]);
+    expect(regions[2]).toEqual({ x: 0, y: 2160, w: 2160, h: 3840 });
+    expect(w).toBeLessThanOrEqual(MAX_ATLAS_WIDTH);
+    expect([w, h]).toEqual([7680, 6000]);
   });
 });
 

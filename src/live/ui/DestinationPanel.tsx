@@ -5,18 +5,18 @@
  * (`live_settings_set`) and the others go on. Its settings change off air, or while live once it
  * is turned off or gave up; a new key while live reconnects it. Platform hints and limits show
  * in the editor, with "Apply"/"Fit" for the routed format (shared by every destination on it).
- * The quality preset at the end stays until the formats panel (package M) replaces it.
+ * Frame sizes, rates and bitrates are the show's canvas formats (`FormatsPanel`, package M).
  */
 import { Pencil, RotateCw, TriangleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { confirmPart, confirmStep } from '../../app/confirm';
 import { useT } from '../../app/i18n';
 import { useSettings } from '../../app/store';
-import { liveApi, type LiveConfig, type LiveDestination, type LiveDestStatus, type LivePreset, type LiveVideoPreset } from '../../ipc/api';
+import { liveApi, type LiveConfig, type LiveDestination, type LiveDestStatus, type LivePreset } from '../../ipc/api';
 import { readyDestinations } from '../broadcast';
 import '../destinationTexts';
 import { isActive, isLastActive, isReady, MAX_DESTINATIONS, newDestination, routeFor, routeOptions, type Route } from '../destinations';
-import { videoSettings, type VideoSettings } from '../encode';
+import type { VideoSettings } from '../encode';
 import { liveErrorText } from '../errors';
 import { applySetting, fitFormat, platformName, platformOf, PLATFORMS, routeIssues, serverAllowed, type Platform, type PlatformSetting, type RouteIssue } from '../platforms';
 import type { CanvasFormat } from '../scene/model';
@@ -25,8 +25,6 @@ import { formatName } from './CanvasEditor';
 import './DestinationPanel.css';
 
 type T = (key: string, vars?: Record<string, string | number>) => string;
-
-const QUALITY_PRESETS: LiveVideoPreset[] = ['720p30', '1080p30'];
 
 /** "720p · 30 fps · 4,5 Mbit/s" with the bitrate in the UI language's number format. */
 function qualityLabel(v: Pick<VideoSettings, 'height' | 'fps' | 'kbps'>, lang: string, t: T): string {
@@ -185,16 +183,6 @@ export function DestinationPanel() {
         </button>
       </div>
       {full && <p className="live-note">{t('live.dest.full', { max: MAX_DESTINATIONS })}</p>}
-      <label className="live-field">
-        <span>{t('live.quality')}</span>
-        <select value={config.video} disabled={!offAir} onChange={(e) => void saveConfig({ ...config, video: e.target.value as LiveVideoPreset })}>
-          {QUALITY_PRESETS.map((p) => (
-            <option key={p} value={p}>
-              {qualityLabel(videoSettings(p), uiLang, t)}
-            </option>
-          ))}
-        </select>
-      </label>
     </section>
   );
 }

@@ -64,6 +64,11 @@ export interface OutputStats {
   dropped: number;
   keyFrames: number;
   encodeQueue: number;
+  /** Frame size encoded now (smaller than the output's own after the lag fallback reduced it). */
+  width?: number;
+  height?: number;
+  /** `reduced`/`stopped`: the lag fallback stepped in (`degraded`). */
+  state?: 'ok' | 'reduced' | 'stopped';
 }
 
 export type FromWorker = FromWorkerEngine | FromWorkerV2;
@@ -80,6 +85,11 @@ export type FromWorkerEngine =
   | { type: 'recovered'; message: string }
   /** The encoders failed for good while live: encoding stopped, the stream must stop. */
   | { type: 'failed'; message: string }
+  /**
+   * The encoders could not keep up, so the secondary output was reduced (to `width`×`height`) or
+   * stopped; the stream goes on (docs/livestream/PLAN.md §12.2 "M acceptance").
+   */
+  | { type: 'degraded'; format: string; action: 'reduced' | 'stopped'; width: number; height: number }
   | { type: 'error'; message: string };
 
 // ---------------------------------------------------------------------------------------------
@@ -96,6 +106,11 @@ export interface WorkerOutput {
   video: VideoSettings;
   /** Video track of the batch format (`assignTracks`: landscape 0, portrait 2, others from 3). */
   track: number;
+  /**
+   * False: drawn for the preview only, never encoded (a format that is off, opened in the canvas
+   * editor). Missing = encoded.
+   */
+  encode?: boolean;
 }
 
 /**
@@ -132,10 +147,12 @@ export interface WorkerLayer {
 
 export type ToWorkerV2 =
   /**
-   * The outputs to compose (1..n, at most `MAX_ACTIVE_FORMATS`) and which of them the window's
-   * canvas (`init`) shows. Sent before `start`; while encoding, a changed list is refused with an
-   * `error` (the window stops, sends it and starts again). With outputs set, `start` encodes each
-   * output with its own `video` settings and `start.video` is ignored.
+   * The outputs to compose (encoded ones: 1..n, at most `MAX_ACTIVE_FORMATS`; plus preview-only
+   * ones) and which of them the window's canvas (`init`) shows. Sent before `start`; while
+   * encoding, a change of the encoded outputs is refused with an `error` (the window stops, sends
+   * it and starts again), while the preview-only outputs and `display` may change at any time.
+   * With outputs set, `start` encodes each encoded output with its own `video` settings and
+   * `start.video` is ignored.
    */
   | { type: 'canvas'; outputs: WorkerOutput[]; display: string }
   /** The scene on air: layers per format id, bottom first. Replaces the previous scene. */

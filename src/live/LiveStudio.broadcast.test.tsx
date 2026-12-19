@@ -65,7 +65,7 @@ vi.mock('./engine', () => ({
     setLowerThird = async () => void state.devices++;
     setMirror = () => undefined;
     requestKeyFrame = () => undefined;
-    startEncoding = async (v: { width: number }) => void state.calls.push(`encode ${v.width}`);
+    startEncoding = async (outputs: { width: number }[]) => void state.calls.push(`encode ${outputs[0]!.width}`);
     stopEncoding = async () => void state.calls.push('stopEncoding');
     dispose = () => undefined;
   },

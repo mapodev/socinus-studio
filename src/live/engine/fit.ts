@@ -4,7 +4,7 @@
  * `rotatePoint`): box in fractions of the canvas, crop, fit/fill/stretch, mirroring, rotation
  * clockwise around the box centre; this module turns it into what the vertex shader needs.
  */
-import type { WorkerLayer, WorkerOutput } from './protocol';
+import type { WorkerLayer } from './protocol';
 
 export interface UvRect {
   u0: number;
@@ -107,24 +107,34 @@ export interface Region {
   h: number;
 }
 
+/** Widest row of outputs in the atlas; wider sets start a new row (GPUs allow 8192 at least). */
+export const MAX_ATLAS_WIDTH = 8192;
+
 /**
- * Regions of the outputs in one canvas (same order as `outputs`): the displayed output at the left
- * edge, the others to its right, all top-aligned. One GL context draws them all, so each source
- * picture is uploaded once per frame for every output. Returns the regions and the canvas size.
+ * Regions of the outputs in one canvas (same order as `sizes`): left to right, top-aligned, a new
+ * row when the next one would make the row wider than `MAX_ATLAS_WIDTH`. The order is the outputs
+ * order, so which output the window shows never moves an encoded one. One GL context draws them
+ * all, so each source picture is uploaded once per frame for every output. Returns the regions and
+ * the canvas size.
  */
-export function layoutRegions(outputs: readonly WorkerOutput[], display: string): { regions: Region[]; w: number; h: number } {
-  const regions: Region[] = outputs.map(() => ({ x: 0, y: 0, w: 0, h: 0 }));
-  const first = Math.max(0, outputs.findIndex((o) => o.format === display));
+export function layoutRegions(sizes: readonly { w: number; h: number }[]): { regions: Region[]; w: number; h: number } {
+  const regions: Region[] = [];
+  let x = 0;
+  let y = 0;
+  let rowH = 0;
   let w = 0;
-  let h = 0;
-  for (let k = 0; k < outputs.length; k++) {
-    const i = k === 0 ? first : k <= first ? k - 1 : k;
-    const v = outputs[i]!.video;
-    regions[i] = { x: w, y: 0, w: v.width, h: v.height };
-    w += v.width;
-    h = Math.max(h, v.height);
+  for (const s of sizes) {
+    if (x > 0 && x + s.w > MAX_ATLAS_WIDTH) {
+      y += rowH;
+      x = 0;
+      rowH = 0;
+    }
+    regions.push({ x, y, w: s.w, h: s.h });
+    x += s.w;
+    w = Math.max(w, x);
+    rowH = Math.max(rowH, s.h);
   }
-  return { regions, w, h };
+  return { regions, w, h: y + rowH };
 }
 
 /** Opacity of a fade from `from` to `to` that started at `startMs` and lasts `durationMs`. */

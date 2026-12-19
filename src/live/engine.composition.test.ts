@@ -38,7 +38,7 @@ const show = () => defaultShow(videoSettings('720p30'), videoSettings('720p30', 
 function engine() {
   const events = { stats: vi.fn(), error: vi.fn(), recovered: vi.fn(), failed: vi.fn() };
   const canvas = { transferControlToOffscreen: () => ({}) } as unknown as HTMLCanvasElement;
-  const e = new LiveEngine(canvas, { width: 1280, height: 720, fps: 30 }, 'Test', events, compositionOf(show(), '720p30'));
+  const e = new LiveEngine(canvas, { width: 1280, height: 720, fps: 30 }, 'Test', events, compositionOf(show(), 'landscape'));
   const worker = workers[workers.length - 1]!;
   const reply = (data: unknown) => worker.onmessage!({ data } as MessageEvent);
   const sent = () => worker.posted.splice(0).map((m) => m.type);
@@ -69,16 +69,16 @@ describe('live engine on protocol v2', () => {
     expect(worker.posted.map((m) => m.type)).toEqual(['init', 'canvas', 'sources', 'scene']);
     expect(worker.posted[1]).toMatchObject({ display: 'landscape', outputs: [{ format: 'landscape', track: 0, video: { width: 1280, height: 720 } }] });
     sent();
-    e.setComposition(compositionOf(show(), '720p30'));
+    e.setComposition(compositionOf(show(), 'landscape'));
     expect(sent()).toEqual([]);
     const moved = show();
     moved.scenes[0]!.items[1]!.layouts.landscape!.y = 0.5;
-    e.setComposition(compositionOf(moved, '720p30'));
+    e.setComposition(compositionOf(moved, 'landscape'));
     expect(sent()).toEqual(['scene']);
     const fewer = show();
     fewer.sources = fewer.sources.filter((s) => s.kind !== 'verse');
     fewer.scenes[0]!.items = fewer.scenes[0]!.items.filter((i) => i.sourceId !== 'verse-1');
-    e.setComposition(compositionOf(fewer, '720p30'));
+    e.setComposition(compositionOf(fewer, 'landscape'));
     expect(worker.posted.map((m) => [m.type, m.id])).toEqual([
       ['sourceRemove', 'verse-1'],
       ['scene', undefined],
@@ -129,7 +129,7 @@ describe('live engine on protocol v2', () => {
     const other = show();
     other.sources = [{ id: 'camera-2', kind: 'camera', name: '', deviceId: '', mirror: false }, ...other.sources.filter((s) => s.id !== 'camera-1')];
     other.scenes[0]!.items[0]!.sourceId = 'camera-2';
-    e.setComposition(compositionOf(other, '720p30'));
+    e.setComposition(compositionOf(other, 'landscape'));
     expect(worker.posted.map((m) => [m.type, m.id])).toEqual([
       ['sourceRemove', 'camera-1'],
       ['sources', undefined],
@@ -139,9 +139,27 @@ describe('live engine on protocol v2', () => {
     e.dispose();
   });
 
-  it('refuses a stream whose frame size differs from the canvas', async () => {
+  it('refuses a stream whose outputs differ from what the canvas encodes', async () => {
     const { e, sent } = engine();
     sent();
-    await expect(e.startEncoding(videoSettings('1080p30'))).rejects.toThrow('[live] settings:');
+    const landscape = { format: 'landscape', track: 0, width: 1280, height: 720, fps: 30, videoKbps: 4500 };
+    await expect(e.startEncoding([{ ...landscape, width: 1920, height: 1080 }])).rejects.toThrow('[live] settings:');
+    await expect(e.startEncoding([landscape, { format: 'portrait', track: 2, width: 720, height: 1280, fps: 30, videoKbps: 4500 }])).rejects.toThrow('[live] settings: the stream is landscape+portrait, the canvas landscape');
+    expect(sent()).toEqual([]);
+  });
+
+  it('shows the format open in the editor; an off format is drawn for the preview only, never encoded', () => {
+    const { e, sent } = engine();
+    sent();
+    e.setComposition(compositionOf(show(), 'portrait'));
+    const msg = workers.at(-1)!.posted.find((m) => m.type === 'canvas');
+    expect(msg).toMatchObject({
+      type: 'canvas',
+      display: 'portrait',
+      outputs: [
+        { format: 'landscape', track: 0 },
+        { format: 'portrait', track: -1, encode: false, video: { width: 720, height: 1280 } },
+      ],
+    });
   });
 });

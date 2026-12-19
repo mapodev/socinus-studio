@@ -320,11 +320,11 @@ mod tests {
     }
 
     fn idle_session() -> session::Session {
-        use session::{DestinationSpec, Hooks, OutputFormat};
+        use session::{DestinationSpec, Hooks, OutputFormat, OutputSpec, TRACK_VIDEO_LANDSCAPE};
         let meta = flv::StreamMeta { width: 1280, height: 720, fps: 30.0, video_kbps: 4500, audio_kbps: 160, sample_rate: 48_000, channels: 2 };
         let target = rtmp::Target::new("rtmp://127.0.0.1:1/live", "k").unwrap();
         let hooks = Hooks { connect: Box::new(|_| Err(LiveError::Closed)), request_key: Box::new(|| {}) };
-        session::Session::start(&[(OutputFormat::Landscape, meta)], vec![DestinationSpec { id: "d".into(), output: OutputFormat::Landscape, target }], hooks).unwrap()
+        session::Session::start(&[OutputSpec { format: OutputFormat::Landscape, track: TRACK_VIDEO_LANDSCAPE, meta }], vec![DestinationSpec { id: "d".into(), output: OutputFormat::Landscape, target }], hooks).unwrap()
     }
 
     #[test]

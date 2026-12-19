@@ -2,16 +2,26 @@
  * Compositor worker of the Live Studio (docs/livestream/PLAN.md §6.2 and "1.0.0 plan"). Owns the
  * frame clock and a table of sources (video tracks or frames, bitmaps painted by the window,
  * colours). Every frame it uploads each new video frame once, then draws the scene's layers of
- * every output (`scene` message, bottom first) with WebGL2 into that output's region of the canvas
- * transferred from the window; while live it encodes each output with its own H.264 encoder and
- * batch track, plus one AAC encoder. Encoded chunks leave as one batch per frame tick (`batch.ts`);
- * the window sends them to Rust.
+ * every output (`scene` message, bottom first) with WebGL2 into that output's region of one hidden
+ * canvas (the atlas), and copies the displayed output's region onto the canvas transferred from the
+ * window. While live it encodes each output with its own H.264 encoder and batch track, plus one
+ * AAC encoder. Encoded chunks leave as one batch per frame tick (`batch.ts`); the window sends them
+ * to Rust.
+ *
+ * Dual output (package M): WebKit's encoders ignore `VideoFrame.visibleRect` (measured
+ * 2026-12-19: a frame with the 9:16 region of the atlas as its visible rect came out as the whole
+ * atlas scaled to 1080×1920), so each encoded output's region is copied into a canvas of its own
+ * size (`drawImage`, a GPU copy of well under a millisecond) and its frames are made from that
+ * canvas. The clock runs at the highest frame rate of the encoded outputs and each output takes
+ * only the frames of its own rate. When an output keeps dropping frames, the secondary output is
+ * first reduced to 720p, then stopped (`degraded`), so the primary output goes on cleanly.
  */
 import { BatchBuilder, FLAG_CONFIG, FLAG_KEY, TRACK_AUDIO, TRACK_VIDEO_LANDSCAPE } from '../batch';
 import { AudioClock, dueFrame, frameDelay, frameTimestampUs, nowMs } from '../clock';
 import { MAX_ENCODE_QUEUE, audioEncoderConfig, descriptionBytes, sameBytes, videoEncoderConfig, wantsKeyFrame, AUDIO, type VideoSettings } from '../encode';
 import { palettes } from '../../theme/colors';
 import { fadeAlpha, gradientDirection, layerQuad, layoutRegions, QUAD_LENGTH, type Region } from './fit';
+import { LAG_GRACE_MS, LAG_SECONDS, lagStep, lagging, outputFrameSlot, reducedVideo } from './outputs';
 import { Compositor } from './gl';
 import type { EngineStats, FromWorker, OutputStats, ToWorker, WorkerLayer, WorkerOutput, WorkerSource } from './protocol';
 
@@ -25,7 +35,11 @@ const post = (m: FromWorker, transfer: Transferable[] = []) => scope.postMessage
 const TEST_W = 640;
 const TEST_H = 360;
 
+/** The window's canvas: shows the displayed output (2D copy of its region of the atlas). */
 let canvas: OffscreenCanvas | null = null;
+let view: OffscreenCanvasRenderingContext2D | null = null;
+/** Hidden WebGL2 canvas with every output in its own region (`layoutRegions`). */
+let atlas: OffscreenCanvas | null = null;
 let comp: Compositor | null = null;
 let fps = 30;
 let testLabel = '';
@@ -33,13 +47,19 @@ let testLabel = '';
 // ---------------------------------------------------------------------------------------------
 // Outputs, scene and sources
 
-/** The outputs of the last `canvas` message, and where each lies in the canvas (same order). */
+/** The outputs of the last `canvas` message (encoded ones and preview-only ones). */
 let outputs: WorkerOutput[] = [];
+/** Where each output lies in the atlas (same order as `outputs`). */
 let regions: Region[] = [];
-let outputsKey = '';
-/** The whole canvas while no `canvas` message has set outputs. */
+/** The output shown on the window's canvas (format id). */
+let display = '';
+/** The encoded outputs of the last `canvas` message, as JSON: they cannot change while live. */
+let encodedKey = '';
+/** The whole atlas while no `canvas` message has set outputs. */
 const wholeCanvas: Region = { x: 0, y: 0, w: 0, h: 0 };
 let layers: Record<string, WorkerLayer[]> = {};
+
+const isEncoded = (o: WorkerOutput) => o.encode !== false;
 
 /** One picture of a source in the GL context. */
 interface Picture {
@@ -148,27 +168,45 @@ function removeSource(id: string): void {
   sourceList = [...sources.values()];
 }
 
-function setOutputs(list: WorkerOutput[], display: string): void {
-  const key = JSON.stringify([list, display]);
-  if (key === outputsKey) return;
-  if (encoding) {
+/**
+ * New outputs and display. While live the encoded outputs must stay as they are (refused with an
+ * `error`); preview-only outputs and the displayed one may change at any time.
+ */
+function setOutputs(list: WorkerOutput[], shown: string): void {
+  const key = JSON.stringify(list.filter(isEncoded));
+  if (encoding && key !== encodedKey) {
     post({ type: 'error', message: '[live] settings: the outputs cannot change while live' });
     return;
   }
-  outputsKey = key;
+  encodedKey = key;
   outputs = list.slice();
-  const layout = layoutRegions(outputs, display);
-  regions = layout.regions;
-  if (canvas && outputs.length > 0) {
-    canvas.width = layout.w;
-    canvas.height = layout.h;
-  }
-  const clockFps = outputs.reduce((max, o) => Math.max(max, o.video.fps), 0);
-  if (clockFps > 0 && clockFps !== fps) {
+  display = shown;
+  relayout();
+  // The clock serves the encoded outputs; it never restarts while live.
+  const timed = outputs.some(isEncoded) ? outputs.filter(isEncoded) : outputs;
+  const clockFps = timed.reduce((max, o) => Math.max(max, o.video.fps), 0);
+  if (!encoding && clockFps > 0 && clockFps !== fps) {
     fps = clockFps;
     restartClock();
   }
   markUsed();
+}
+
+/** The frame size an output is drawn at: its own, or the one a lagging encoder was reduced to. */
+function drawnSize(o: WorkerOutput): { w: number; h: number } {
+  const v = encoding?.video(o.format)?.settings ?? o.video;
+  return { w: v.width, h: v.height };
+}
+
+/** Places the outputs in the atlas again (new outputs, or an encoder reduced while live). */
+function relayout(): void {
+  const layout = layoutRegions(outputs.map(drawnSize));
+  regions = layout.regions;
+  if (atlas && outputs.length > 0 && (atlas.width !== layout.w || atlas.height !== layout.h)) {
+    atlas.width = layout.w;
+    atlas.height = layout.h;
+  }
+  encoding?.place(outputs, regions);
 }
 
 /** A video source's new picture; reports a changed size. */
@@ -353,24 +391,47 @@ function drawLayer(l: WorkerLayer, r: Region, now: number): void {
   }
 }
 
-/** Composes every output into its region; before the first `canvas` message, the whole canvas stays black. */
+/** Whether an output is drawn this frame: the displayed one, and those encoded right now. */
+function drawn(o: WorkerOutput): boolean {
+  return o.format === display || (encoding?.encodes(o.format) ?? false);
+}
+
+/**
+ * Composes the drawn outputs into their regions; before the first `canvas` message, the whole
+ * atlas stays black.
+ */
 function render(now: number): void {
   if (!comp) return;
   if (outputs.length === 0) {
-    wholeCanvas.w = canvas?.width ?? 0;
-    wholeCanvas.h = canvas?.height ?? 0;
+    wholeCanvas.w = atlas?.width ?? 0;
+    wholeCanvas.h = atlas?.height ?? 0;
     comp.target(wholeCanvas);
     comp.clear(0, 0, 0);
     return;
   }
   for (let i = 0; i < outputs.length; i++) {
+    const o = outputs[i]!;
+    if (!drawn(o)) continue;
     const r = regions[i]!;
     comp.target(r);
     comp.clear(0, 0, 0);
-    const list = layers[outputs[i]!.format];
+    const list = layers[o.format];
     if (!list) continue;
     for (let j = 0; j < list.length; j++) drawLayer(list[j]!, r, now);
   }
+}
+
+/** Copies the displayed output (before the first `canvas` message: the whole atlas) onto the window's canvas. */
+function present(): void {
+  if (!view || !canvas || !atlas) return;
+  let r: Region | null = outputs.length === 0 ? wholeCanvas : null;
+  for (let i = 0; i < outputs.length; i++) if (outputs[i]!.format === display) r = regions[i]!;
+  if (!r) return;
+  if (canvas.width !== r.w || canvas.height !== r.h) {
+    canvas.width = r.w;
+    canvas.height = r.h;
+  }
+  view.drawImage(atlas, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -415,7 +476,7 @@ function closeQuietly(encoder: VideoEncoder | AudioEncoder): void {
   }
 }
 
-/** The video encoder of one output and its figures. */
+/** The video encoder of one output, the canvas its frames are made from, and its figures. */
 class VideoOut {
   encoder!: VideoEncoder;
   config: Uint8Array | null = null;
@@ -424,24 +485,54 @@ class VideoOut {
   encoded = 0;
   dropped = 0;
   keyFrames = 0;
-  /** Clock frames per encoded frame (an output with a lower frame rate than the clock skips some). */
-  readonly step: number;
+  /** Still encoded (false once the lag fallback stopped it). */
+  active = true;
+  /** Reduced by the lag fallback. */
+  reduced = false;
+  /** What is encoded now: the output's own settings, or reduced ones. */
+  settings: VideoSettings;
+  /** The output's region of the atlas (`relayout`). */
+  region: Region;
+  /** Encoded and dropped frames at the last lag check. */
+  checkedEncoded = 0;
+  checkedDropped = 0;
+  /** The last frame of the output's own rate that was taken (`outputFrameSlot`). */
+  private slot = -1;
+  private crop: OffscreenCanvas | null = null;
+  private cropView: OffscreenCanvasRenderingContext2D | null = null;
   /** Reused for every frame: no allocation per frame beyond the VideoFrame itself. */
   private readonly init: VideoFrameInit;
 
-  constructor(
-    readonly output: WorkerOutput,
-    /** The output's part of the canvas; null = the whole canvas. */
-    region: Region | null,
-  ) {
-    this.step = Math.max(1, Math.round(fps / output.video.fps));
+  constructor(readonly output: WorkerOutput) {
+    this.settings = output.video;
+    this.region = { x: 0, y: 0, w: output.video.width, h: output.video.height };
     this.init = { timestamp: 0, duration: Math.round(1_000_000 / output.video.fps) };
-    if (region) this.init.visibleRect = { x: region.x, y: region.y, width: region.w, height: region.h };
   }
 
+  /**
+   * Whether clock frame `index` is one of this output's frames. Frames of its own rate the clock
+   * skipped are counted as dropped.
+   */
+  takes(index: number): boolean {
+    const slot = outputFrameSlot(index, fps, this.settings.fps);
+    if (slot <= this.slot) return false;
+    this.dropped += slot - this.slot - 1;
+    this.slot = slot;
+    return true;
+  }
+
+  /** A frame of the output's region of `source`, copied into a canvas of exactly its size. */
   frame(source: OffscreenCanvas, index: number): VideoFrame {
+    const { width, height } = this.settings;
+    if (!this.crop || this.crop.width !== width || this.crop.height !== height) {
+      this.crop = new OffscreenCanvas(width, height);
+      this.cropView = this.crop.getContext('2d', { alpha: false });
+    }
+    if (!this.cropView) throw new Error('no 2D canvas');
+    const r = this.region;
+    this.cropView.drawImage(source, r.x, r.y, r.w, r.h, 0, 0, width, height);
     this.init.timestamp = frameTimestampUs(index, fps);
-    return new VideoFrame(source, this.init);
+    return new VideoFrame(this.crop, this.init);
   }
 }
 
@@ -456,10 +547,12 @@ class Encoding {
   private rateWarned = false;
   private recoveries = 0;
   private over = false;
+  /** Seconds in a row in which an output lagged, and when the last fallback step (or the start) was. */
+  private lagSeconds = 0;
+  private lastStep: number;
 
   constructor(
     list: readonly WorkerOutput[],
-    listRegions: readonly Region[] | null,
     readonly sampleRate: number,
     originMs: number,
     /** The encoders cannot go on: the stream must stop. */
@@ -467,9 +560,29 @@ class Encoding {
   ) {
     this.audioClock = new AudioClock(sampleRate, originMs);
     this.lastAudioMs = originMs;
-    this.videos = list.map((o, i) => new VideoOut(o, listRegions?.[i] ?? null));
+    this.lastStep = originMs;
+    this.videos = list.map((o) => new VideoOut(o));
     for (const v of this.videos) v.encoder = this.createVideo(v);
     this.audio = this.createAudio();
+  }
+
+  /** The encoder of output `format` (allocation-free: called per output and frame). */
+  video(format: string): VideoOut | null {
+    for (let i = 0; i < this.videos.length; i++) if (this.videos[i]!.output.format === format) return this.videos[i]!;
+    return null;
+  }
+
+  /** Whether output `format` is encoded right now. */
+  encodes(format: string): boolean {
+    return this.video(format)?.active ?? false;
+  }
+
+  /** The regions of the outputs in the atlas (`relayout`). */
+  place(list: readonly WorkerOutput[], regionList: readonly Region[]): void {
+    for (let i = 0; i < list.length; i++) {
+      const v = this.video(list[i]!.format);
+      if (v && regionList[i]) v.region = regionList[i]!;
+    }
   }
 
   private createVideo(out: VideoOut): VideoEncoder {
@@ -488,7 +601,7 @@ class Encoding {
       },
       error: (e) => this.failed(encoder, `[live] video encoder: ${e.message}`),
     });
-    encoder.configure(videoEncoderConfig(out.output.video));
+    encoder.configure(videoEncoderConfig(out.settings));
     return encoder;
   }
 
@@ -517,7 +630,7 @@ class Encoding {
    */
   private failed(encoder: VideoEncoder | AudioEncoder, message: string): void {
     const video = this.videos.find((v) => v.encoder === encoder);
-    if (this.over || (!video && encoder !== this.audio)) return;
+    if (this.over || (!video && encoder !== this.audio) || (video && !video.active)) return;
     if (this.recoveries >= MAX_RECOVERIES) {
       this.giveUp(message);
       return;
@@ -550,17 +663,12 @@ class Encoding {
     for (const v of this.videos) v.keyRequested = true;
   }
 
-  /** Frames the clock skipped are dropped on every output. */
-  skipped(frames: number): void {
-    for (const v of this.videos) v.dropped += Math.floor(frames / v.step);
-  }
-
   encodeFrames(source: OffscreenCanvas, index: number): void {
     for (let i = 0; i < this.videos.length && !this.over; i++) this.encodeFrame(this.videos[i]!, source, index);
   }
 
   private encodeFrame(v: VideoOut, source: OffscreenCanvas, index: number): void {
-    if (index % v.step !== 0) return;
+    if (!v.active || !v.takes(index)) return;
     if (v.encoder.state === 'closed') {
       this.failed(v.encoder, '[live] video encoder: closed');
       return;
@@ -583,6 +691,46 @@ class Encoding {
       v.keyFrames += 1;
     }
     v.encoded += 1;
+  }
+
+  /**
+   * Once a second: when an output lagged for `LAG_SECONDS` in a row after a grace of
+   * `LAG_GRACE_MS` since the start or the last step (encoders settling in do not count), the
+   * secondary output is reduced to 720p, or stopped when it is that small already. The primary
+   * output is never touched.
+   */
+  checkLag(now: number): void {
+    let lag = false;
+    for (const v of this.videos) {
+      if (!v.active) continue;
+      if (lagging(v.encoded - v.checkedEncoded, v.dropped - v.checkedDropped)) lag = true;
+      v.checkedEncoded = v.encoded;
+      v.checkedDropped = v.dropped;
+    }
+    this.lagSeconds = lag && now - this.lastStep >= LAG_GRACE_MS ? this.lagSeconds + 1 : 0;
+    if (this.over || this.lagSeconds < LAG_SECONDS) return;
+    const step = lagStep(this.videos.map((v) => ({ active: v.active, width: v.settings.width, height: v.settings.height })));
+    if (!step) return;
+    this.lagSeconds = 0;
+    this.lastStep = now;
+    const v = this.videos[step.index]!;
+    if (step.action === 'reduce') {
+      const to = reducedVideo(v.settings);
+      try {
+        v.encoder.configure(videoEncoderConfig(to));
+        v.settings = to;
+        v.reduced = true;
+        v.keyRequested = true;
+        relayout();
+        post({ type: 'degraded', format: v.output.format, action: 'reduced', width: to.width, height: to.height });
+        return;
+      } catch {
+        // The encoder refused the smaller size: stop the output instead.
+      }
+    }
+    v.active = false;
+    closeQuietly(v.encoder);
+    post({ type: 'degraded', format: v.output.format, action: 'stopped', width: v.settings.width, height: v.settings.height });
   }
 
   private encodeSamples(channels: Float32Array[], arrivalMs: number): void {
@@ -650,7 +798,7 @@ class Encoding {
   async finish(): Promise<void> {
     this.over = true;
     try {
-      for (const v of this.videos) if (v.encoder.state === 'configured') await v.encoder.flush();
+      for (const v of this.videos) if (v.active && v.encoder.state === 'configured') await v.encoder.flush();
       if (this.audio.state === 'configured') await this.audio.flush();
     } finally {
       this.takeBatch();
@@ -663,7 +811,15 @@ class Encoding {
     const totals: OutputStats = { encoded: 0, dropped: 0, keyFrames: 0, encodeQueue: 0 };
     const out: Record<string, OutputStats> = {};
     for (const v of this.videos) {
-      const s: OutputStats = { encoded: v.encoded, dropped: v.dropped, keyFrames: v.keyFrames, encodeQueue: v.encoder.encodeQueueSize };
+      const s: OutputStats = {
+        encoded: v.encoded,
+        dropped: v.dropped,
+        keyFrames: v.keyFrames,
+        encodeQueue: v.active ? v.encoder.encodeQueueSize : 0,
+        width: v.settings.width,
+        height: v.settings.height,
+        state: !v.active ? 'stopped' : v.reduced ? 'reduced' : 'ok',
+      };
       out[v.output.format] = s;
       totals.encoded += s.encoded;
       totals.dropped += s.dropped;
@@ -689,11 +845,11 @@ async function tick(): Promise<void> {
     if (needsTestPicture()) drawTestPicture(due.index);
     const now = nowMs();
     render(now);
+    present();
     // The clock restarted (Go live) during the uploads: this frame belongs to the old clock and
     // is neither encoded nor allowed to move `next` (that would stall the new clock).
-    if (epoch === clockEpoch && encoding && canvas) {
-      encoding.skipped(due.skipped);
-      encoding.encodeFrames(canvas, due.index);
+    if (epoch === clockEpoch && encoding && atlas) {
+      encoding.encodeFrames(atlas, due.index);
       if (microphone) encoding?.fillMicrophoneGap(now);
       else encoding?.encodeSilence(now);
       encoding?.takeBatch();
@@ -712,6 +868,7 @@ async function tick(): Promise<void> {
 }
 
 function sendStats(now: number): void {
+  encoding?.checkLag(now);
   const enc = encoding?.stats();
   let trackInWorker = true;
   for (const s of sourceList) if (s.decl.feed === 'video' && s.viaFrames && s.cur.shown) trackInWorker = false;
@@ -746,6 +903,7 @@ let startToken = 0;
 /** The encoders gave up while live (`Encoding.giveUp`): no more batches; the window stops the stream. */
 function encodingFailed(message: string): void {
   encoding = null;
+  relayout();
   post({ type: 'failed', message });
 }
 
@@ -755,18 +913,20 @@ async function startEncoding(video: VideoSettings, sampleRate: number): Promise<
     return;
   }
   const token = ++startToken;
-  const key = outputsKey;
-  // Without outputs set (`canvas`), one output from `start.video` on the 16:9 track.
-  const list: WorkerOutput[] = outputs.length > 0 ? outputs : [{ format: 'landscape', base: { w: video.width, h: video.height }, video, track: TRACK_VIDEO_LANDSCAPE }];
+  const key = encodedKey;
+  // Without encoded outputs set (`canvas`), one output from `start.video` on the 16:9 track.
+  const encoded = outputs.filter(isEncoded);
+  const list: WorkerOutput[] = encoded.length > 0 ? encoded : [{ format: 'landscape', base: { w: video.width, h: video.height }, video, track: TRACK_VIDEO_LANDSCAPE }];
   try {
     const audioConfig = { ...audioEncoderConfig(), sampleRate };
     const [a, ...v] = await Promise.all([AudioEncoder.isConfigSupported(audioConfig), ...list.map((o) => VideoEncoder.isConfigSupported(videoEncoderConfig(o.video)))]);
     const refused = list.find((_, i) => !v[i]?.supported);
     if (refused) throw new Error(`[live] video unsupported: ${refused.video.codec} ${refused.video.width}×${refused.video.height}`);
     if (!a?.supported) throw new Error(`[live] audio unsupported: ${audioConfig.codec} ${sampleRate} Hz`);
-    if (token !== startToken || encoding || key !== outputsKey) throw new Error('[live] settings: start cancelled');
+    if (token !== startToken || encoding || key !== encodedKey) throw new Error('[live] settings: start cancelled');
     restartClock();
-    encoding = new Encoding(list, list.length > 1 ? regions : null, sampleRate, origin, encodingFailed);
+    encoding = new Encoding(list, sampleRate, origin, encodingFailed);
+    relayout();
     post({ type: 'started', ok: true, error: null });
   } catch (err) {
     encoding = null;
@@ -778,6 +938,8 @@ async function stopEncoding(): Promise<void> {
   startToken += 1;
   const e = encoding;
   encoding = null;
+  // An output reduced while live is drawn at its own size again.
+  if (e) relayout();
   if (e) {
     try {
       await e.finish();
@@ -797,9 +959,11 @@ scope.onmessage = (e) => {
       testLabel = m.testLabel;
       canvas.width = m.width;
       canvas.height = m.height;
+      view = canvas.getContext('2d', { alpha: false });
+      atlas = new OffscreenCanvas(m.width, m.height);
       let webgl2 = true;
       try {
-        comp = new Compositor(canvas);
+        comp = new Compositor(atlas);
       } catch (err) {
         webgl2 = false;
         post({ type: 'error', message: `[live] compositor: ${messageOf(err)}` });

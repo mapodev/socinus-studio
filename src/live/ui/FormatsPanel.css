@@ -1,0 +1,94 @@
+/* Output formats panel (FormatsPanel.tsx): one card per canvas format. */
+.live-formats-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.live-format {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--c-separator);
+  border-radius: 8px;
+  background: var(--c-background);
+}
+
+.live-format.is-shown {
+  border-color: var(--c-accent);
+}
+
+.live-format-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.live-format-shape {
+  flex: none;
+  width: 14px;
+  height: 8px;
+  border: 1.5px solid currentColor;
+  border-radius: 2px;
+  color: var(--c-text-secondary);
+}
+
+.live-format-shape.is-portrait {
+  width: 8px;
+  height: 14px;
+}
+
+.live-format-shape.is-square {
+  width: 10px;
+  height: 10px;
+}
+
+.live-format-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-format-route {
+  margin: 0;
+}
+
+.live-format-route.is-live {
+  color: var(--c-accent);
+}
+
+.live-side button.live-format-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 26px;
+  padding: 0;
+}
+
+.live-side button.live-format-icon[aria-pressed='true'] {
+  color: var(--c-accent);
+  border-color: var(--c-accent);
+}
+
+.live-format-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px;
+}
+
+.live-format-fields:has(> :nth-child(2):last-child) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.live-format-stats {
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
