@@ -23,7 +23,8 @@ import { markStartup, setEditionOrder, setEditionTitleLang } from '../ipc/api';
 import { ThemeSwitch } from './ThemeSwitch';
 import { applyZoom } from './zoom';
 import { getDockApi, openPanel, retitlePanels, setDockApi } from './workspaceApi';
-import { connectWindow, flushLayout, restoreWorkspace, startWindowSync, tabContextMenu } from './windows/workspace';
+import { connectWindow, flushLayout, restoreWorkspace, startWindowSync } from './windows/workspace';
+import { connectTabMenus, tabContextMenu } from './windows/tabMenu';
 import { DOCK_THEME, dndStrategyFor } from './windows/tabDrag';
 import { actionForKey, formatKeys, IS_MAC, runAction } from './actions';
 import { AppMenuBar, MenuDialogs } from './menu/AppMenu';
@@ -216,6 +217,8 @@ export function App() {
     setDockApi(event.api);
     connectDockContext(event.api);
     connectFocusMode(event.api);
+    // Menus of the tab strip: tabs (through `getTabContextMenuItems`) and its empty part.
+    connectTabMenus(event.api);
     // Task checklists (FEATURES L05) tick from the window's panels, link groups and actions.
     connectTasks(event.api);
     // This window's layout from the session; zero-config first run: the study layout at John 1.

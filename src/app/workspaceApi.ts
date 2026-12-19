@@ -1,5 +1,5 @@
 /** Zugriff auf den Arbeitsbereich von überall (Befehlspalette, Panels): Panels öffnen, Layouts. */
-import type { DockviewApi } from 'dockview-react';
+import type { DockviewApi, DockviewGroupPanel } from 'dockview-react';
 import { panelDef, type PanelParams } from '../panels/registry';
 import { translate, type UiLang } from './i18n';
 import { useSettings, type LinkGroup } from './store';
@@ -25,8 +25,11 @@ export function retitlePanels(api: Pick<DockviewApi, 'panels'>, from: UiLang, to
   }
 }
 
-/** Öffnet ein Panel; mit `reuse` wird ein vorhandenes gleicher Art aktiviert und aktualisiert. */
-export function openPanel(kind: string, params: PanelParams = {}, opts: { reuse?: boolean; position?: 'right' | 'below' | 'within' } = {}): void {
+/**
+ * Öffnet ein Panel; mit `reuse` wird ein vorhandenes gleicher Art aktiviert und aktualisiert.
+ * `group`: as a new tab of that group (the tab strip's "New Tab"), not next to the active panel.
+ */
+export function openPanel(kind: string, params: PanelParams = {}, opts: { reuse?: boolean; position?: 'right' | 'below' | 'within'; group?: DockviewGroupPanel } = {}): void {
   if (!dock) return;
   const def = panelDef(kind);
   if (!def) return;
@@ -45,9 +48,11 @@ export function openPanel(kind: string, params: PanelParams = {}, opts: { reuse?
     component: kind,
     title: translate(useSettings.getState().uiLang, def.titleKey),
     params: { group: def.linkable ? 'A' : null, ...params },
-    position: active
-      ? { referencePanel: active.id, direction: opts.position === 'below' ? 'below' : opts.position === 'within' ? 'within' : 'right' }
-      : undefined,
+    position: opts.group
+      ? { referenceGroup: opts.group, direction: 'within' }
+      : active
+        ? { referencePanel: active.id, direction: opts.position === 'below' ? 'below' : opts.position === 'within' ? 'within' : 'right' }
+        : undefined,
   });
 }
 

@@ -18,7 +18,7 @@ import type { PresentSource } from '../panels/slides/gather';
 import type { ColorScheme } from '../theme/theme';
 import { COLOR_SCHEMES } from '../theme/colors';
 import { stepZoom } from './zoom';
-import { closePanel } from './undo/handlers/panels';
+import { closePanel, noteClosed, snapshotPanel } from './undo/handlers/panels';
 import { closeAllRecorded, recordLayoutChange } from './undo/handlers/layout';
 import { openFindInActivePanel } from './find/registry';
 import './find/texts';
@@ -106,7 +106,10 @@ export function openAtPassage(kind: string, ref: Ref): void {
 export function closeAllPanels(): void {
   const d = getDockApi();
   if (!d) return;
-  for (const panel of [...d.panels]) panel.api.close();
+  for (const panel of [...d.panels]) {
+    noteClosed(snapshotPanel(d, panel));
+    panel.api.close();
+  }
 }
 
 const SCHEMES: readonly ColorScheme[] = COLOR_SCHEMES;

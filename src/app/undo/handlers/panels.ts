@@ -150,7 +150,30 @@ export function closePanel(panel?: IDockviewPanel | null): void {
 function closeNow(api: DockviewApi, p: IDockviewPanel): void {
   const snap = snapshotPanel(api, p);
   p.api.close();
+  noteClosed(snap);
   recordUi({ type: 'panel.close', labelKey: 'undo.panel.close', args: { title: p.title ?? '' }, scope: 'session', undo: snap, redo: snap });
+}
+
+// --- Reopening closed panels (tab strip menu "Reopen Closed Tab") ------------------------------
+
+/** Panels the user closed in this window, the last closed at the end. */
+const closed: PanelSnapshot[] = [];
+const MAX_CLOSED = 20;
+
+/** Remembers a panel the user closed (taken right before it closed). */
+export function noteClosed(snap: PanelSnapshot): void {
+  closed.push(snap);
+  if (closed.length > MAX_CLOSED) closed.shift();
+}
+
+export function hasClosedPanel(): boolean {
+  return closed.length > 0;
+}
+
+/** Reopens the panel closed last where it sat (or as near as the layout allows); its id or null. */
+export function reopenClosedPanel(api: DockviewApi): string | null {
+  const snap = closed.pop();
+  return snap ? restorePanel(api, snap) : null;
 }
 
 /**

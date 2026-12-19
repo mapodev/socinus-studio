@@ -6,6 +6,7 @@ All notable changes to Socinus Studio are documented here. The format follows [K
 
 ### Added
 
+- **Tab strip menus like in VS Code:** right-clicking the empty part of a tab strip opens a menu for that group: New Tab (any panel, opened in this group), Reopen Closed Tab, Split Right, Split Down, Maximize Group, Close All in This Group, Close All, New Window and Merge All Windows. The tab menu can now also split a tab to the right or below, groups its entries like VS Code (close, layout, windows), lists the other windows under "Move to Window", and is a menu of the system like every other context menu in Studio. Shift+F10 or the context-menu key opens it on a focused tab. Every close entry is one step in Edit › Undo.
 - **Microsoft Store package:** every release now also builds a Microsoft Store edition of Studio for Windows (an MSIX package). It is the same program without its own updater: the Microsoft Store installs new versions, and Help › Check for Updates… and Settings › Updates say so. The website installers keep updating themselves as before.
 
 ## [0.5.0] – 2026-12-17
