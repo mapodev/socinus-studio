@@ -93,3 +93,4 @@ export type {
 } from './rntedition';
 export type { CiteWorkQuote, ErrataContext, CiteAnchor } from './cite';
 export * from './liveBridge';
+export * from './liveRecord';

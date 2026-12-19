@@ -6,7 +6,7 @@
  */
 import { useEffect, useRef } from 'react';
 import { confirmStep } from '../../app/confirm';
-import { listenHere, liveApi, LIVE_CLOSE_REQUESTED, LIVE_RUN_CUE, type LiveRunCue } from '../../ipc/api';
+import { listenHere, liveApi, liveRecordApi, LIVE_CLOSE_REQUESTED, LIVE_RUN_CUE, type LiveRunCue } from '../../ipc/api';
 import { SessionDialog } from '../../panels/preachinglog/SessionDialog';
 import { finishSession } from '../broadcast';
 import { listenerSet, useFail, useLive, useLiveStore, useSpeech } from '../store';
@@ -25,7 +25,9 @@ export function SessionPanel() {
       asking.current = true;
       try {
         const { t } = speech.current;
-        if (await confirmStep(t('live.closeConfirm'), t('live.closeConfirmOk'))) {
+        // Recording off air (package K): closing stops the recording (its files are closed).
+        const recordingOnly = store.getState().phase === 'recording';
+        if (await confirmStep(t(recordingOnly ? 'live.record.closeConfirm' : 'live.closeConfirm'), t('live.closeConfirmOk'))) {
           // The window goes away: the session is saved without its dialog (the preaching log has it).
           await finishSession(store, speech.current, false);
           await liveApi.close();
@@ -49,6 +51,8 @@ export function SessionPanel() {
   useEffect(
     () => () => {
       if (store.getState().phase !== 'off') void liveApi.stop().catch(() => undefined);
+      // A recording ends too: its files are closed and the session with it.
+      if (store.getState().recording) void liveRecordApi.stop().catch(() => undefined);
     },
     [store],
   );

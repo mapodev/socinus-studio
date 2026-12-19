@@ -8,6 +8,11 @@
 //! Outputs: one per active canvas format of the show (dual output: YouTube 16:9 and TikTok 9:16
 //! in one session). Each carries its video on its own batch track ([`OutputSpec`]); destinations
 //! name the format they take and get that output's video plus the shared audio.
+//!
+//! Recording (package K, [`super::record`]): a session may also feed a recording, and runs
+//! without destinations for a recording alone ([`Session::start_encoding`]). Streaming and
+//! recording start and stop independently: [`Session::join_stream`] puts a recording session on
+//! air, [`Session::end_stream`] takes it off air while the recording goes on.
 
 use std::borrow::Cow;
 use std::collections::VecDeque;
@@ -20,6 +25,7 @@ use parking_lot::{Condvar, Mutex};
 use serde::{Deserialize, Serialize};
 
 use super::flv::{self, StreamMeta};
+use super::record::{RecordStatus, Recording};
 use super::rtmp::{self, Publisher, Target, MSG_AUDIO, MSG_DATA_AMF0, MSG_VIDEO};
 use super::LiveError;
 
@@ -413,6 +419,13 @@ pub struct Session {
     audio_frames: u64,
     rate: RateMeter,
     reorder_warned: bool,
+    /// On air: started with destinations or joined by [`Session::join_stream`]; false for a
+    /// recording alone (and after [`Session::end_stream`]).
+    streaming: bool,
+    /// The last decoder configuration per track (the worker sends each only when it changes): a
+    /// recording that starts later needs them.
+    configs: Vec<(u8, Vec<u8>)>,
+    recording: Option<Recording>,
 }
 
 /// Bytes per second over a sliding one-second window.
@@ -445,6 +458,18 @@ impl Session {
         if outputs.is_empty() || destinations.is_empty() {
             return Err(LiveError::Config("no output or no destination".into()));
         }
+        Session::open(outputs, destinations, hooks)
+    }
+
+    /// A session that encodes without destinations, for a recording alone (record-only mode).
+    pub fn start_encoding(outputs: &[OutputSpec], hooks: Hooks) -> Result<Session, LiveError> {
+        if outputs.is_empty() {
+            return Err(LiveError::Config("no output".into()));
+        }
+        Session::open(outputs, Vec::new(), hooks)
+    }
+
+    fn open(outputs: &[OutputSpec], destinations: Vec<DestinationSpec>, hooks: Hooks) -> Result<Session, LiveError> {
         for (i, o) in outputs.iter().enumerate() {
             let taken = outputs[..i].iter().any(|p| p.format == o.format || p.track == o.track);
             if taken || !OutputSpec::video_track(o.track) {
@@ -474,6 +499,9 @@ impl Session {
             audio_frames: 0,
             rate: RateMeter::new(),
             reorder_warned: false,
+            streaming: !destinations.is_empty(),
+            configs: Vec::new(),
+            recording: None,
         };
         for spec in destinations {
             let dest = Arc::new(Dest {
@@ -527,7 +555,7 @@ impl Session {
         let mut last_ts = self.last_ts;
         let mut reordered = false;
         let mut planned: Vec<(Option<usize>, Kind, Packet)> = Vec::with_capacity(entries.len());
-        for e in entries {
+        for e in &entries {
             let start = *start_us.get_or_insert(e.ts_us);
             let ms = ((e.ts_us - start).max(0) / 1000).min(i64::from(u32::MAX)) as u32;
             let track = usize::from(e.track);
@@ -583,11 +611,22 @@ impl Session {
         if overflowed {
             self.request_key();
         }
+        for e in entries.iter().filter(|e| e.flags & FLAG_CONFIG != 0) {
+            match self.configs.iter_mut().find(|(t, _)| *t == e.track) {
+                Some((_, data)) => *data = e.data.to_vec(),
+                None => self.configs.push((e.track, e.data.to_vec())),
+            }
+        }
+        // The same packets, unconverted, to the recording (the batch was accepted as a whole).
+        if let Some(r) = &mut self.recording {
+            r.feed(&entries);
+        }
         Ok(())
     }
 
     pub fn status(&self) -> SessionStatus {
         SessionStatus {
+            // Since going on air (a session that recorded first went on air later).
             uptime_s: self.started.elapsed().as_secs(),
             video_frames: self.video_frames,
             audio_frames: self.audio_frames,
@@ -608,6 +647,11 @@ impl Session {
     /// the threads; one still blocked in a connect or write finishes on its own.
     pub fn stop(mut self) {
         self.signal_stop();
+        // The recording closes its files (bounded by `record::CLOSE_WAIT`) while the destinations
+        // unpublish.
+        if let Some(r) = self.recording.take() {
+            r.finish();
+        }
         let until = Instant::now() + stop_wait();
         let mut workers = std::mem::take(&mut self.workers);
         while !workers.is_empty() && Instant::now() < until {
@@ -650,6 +694,10 @@ impl Session {
     /// key or server, retry after giving up). A restarted destination keeps its counters. It
     /// connects at once, gets the stream headers and resumes at the next key frame.
     pub fn start_destination(&mut self, spec: DestinationSpec) -> Result<(), LiveError> {
+        // A session that only records starts no destination (only `join_stream` puts it on air).
+        if !self.streaming {
+            return Err(LiveError::Config("not live".into()));
+        }
         if !self.outputs.contains(&spec.output) {
             return Err(LiveError::Config(format!("destination {} has no output of its format", spec.id)));
         }
@@ -690,6 +738,93 @@ impl Session {
     /// Ids and states of the session's destinations.
     pub fn destination_states(&self) -> Vec<(String, DestState)> {
         self.dests.iter().map(|d| (d.spec.id.clone(), d.stats.lock().state)).collect()
+    }
+}
+
+/// Recording and going on and off air while the encoder runs (package K).
+impl Session {
+    /// On air (destinations started and not ended with [`Session::end_stream`]).
+    pub fn streaming(&self) -> bool {
+        self.streaming
+    }
+
+    /// Formats and batch tracks of the encoded outputs.
+    pub fn outputs(&self) -> Vec<(OutputFormat, u8)> {
+        self.outputs.iter().cloned().zip(self.tracks.iter().copied()).collect()
+    }
+
+    /// Puts a session that only records on air: every destination starts (none when one of them
+    /// has no output of its format). The on-air time counts from now.
+    pub fn join_stream(&mut self, destinations: Vec<DestinationSpec>) -> Result<(), LiveError> {
+        if self.streaming {
+            return Err(LiveError::Config("already live".into()));
+        }
+        if destinations.is_empty() {
+            return Err(LiveError::Config("no destination".into()));
+        }
+        if let Some(d) = destinations.iter().find(|d| !self.outputs.contains(&d.output)) {
+            return Err(LiveError::Config(format!("destination {} has no output of its format", d.id)));
+        }
+        self.dests.clear();
+        self.streaming = true;
+        for spec in destinations {
+            if let Err(e) = self.start_destination(spec) {
+                self.end_stream();
+                return Err(e);
+            }
+        }
+        self.started = Instant::now();
+        log::info!("live: a recording session went live with {} destination(s)", self.dests.len());
+        Ok(())
+    }
+
+    /// Takes the session off air while it keeps encoding for the recording: every destination
+    /// unpublishes on its own thread (joined by `stop`), none is left in the status.
+    pub fn end_stream(&mut self) {
+        self.signal_stop();
+        self.dests.clear();
+        self.streaming = false;
+        log::info!("live: stream ended, the recording goes on");
+    }
+
+    /// Adds a recording of outputs this session encodes; it starts at their next key frame (one
+    /// is asked for).
+    pub fn attach_recording(&mut self, mut recording: Recording) -> Result<(), LiveError> {
+        if self.recording.is_some() {
+            return Err(LiveError::Record("already recording".into()));
+        }
+        let outputs = self.outputs();
+        if let Some((format, _)) = recording.tracks().into_iter().find(|t| !outputs.contains(t)) {
+            return Err(LiveError::Record(format!("{} is not encoded in this session", format.as_str())));
+        }
+        let configs: Vec<(u8, &[u8])> = self.configs.iter().map(|(t, d)| (*t, d.as_slice())).collect();
+        recording.configs(&configs);
+        self.recording = Some(recording);
+        (self.hooks.request_key)();
+        Ok(())
+    }
+
+    pub fn recording(&self) -> bool {
+        self.recording.is_some()
+    }
+
+    pub fn recording_status(&self) -> Option<RecordStatus> {
+        self.recording.as_ref().map(Recording::status)
+    }
+
+    /// Pauses or resumes the recording (false without one); resuming asks for a key frame.
+    pub fn pause_recording(&mut self, paused: bool) -> bool {
+        let Some(r) = &mut self.recording else { return false };
+        if r.set_paused(paused) {
+            (self.hooks.request_key)();
+        }
+        true
+    }
+
+    /// Detaches the recording; the caller finishes it off the session's lock
+    /// ([`Recording::finish`] waits for the files to close).
+    pub fn take_recording(&mut self) -> Option<Recording> {
+        self.recording.take()
     }
 }
 
@@ -1342,5 +1477,96 @@ mod tests {
         entry(&mut b, TRACK_VIDEO_PORTRAIT, FLAG_KEY, 50_000, &[0, 0, 0, 2, 0x65, 0x88]);
         assert!(session.push_batch(&b).is_err());
         session.stop();
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Recording (package K).
+
+    fn record_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("sstudio-session-rec-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn recording(dir: &std::path::Path) -> crate::live::record::Recording {
+        use crate::live::record::{AudioSpec, FileSpec, RecordSpec, Recording};
+        let file = FileSpec { format: OutputFormat::Landscape, track: TRACK_VIDEO_LANDSCAPE, width: 1280, height: 720, fps: 30.0, video_kbps: 4500 };
+        Recording::new(RecordSpec { files: vec![file], audio: AudioSpec { sample_rate: 48_000, channels: 2, kbps: 160 }, folder: dir.to_path_buf(), stem: "session".into() }).unwrap()
+    }
+
+    /// 30 fps with a key frame every 2 s and the AAC frames of the same time, frames `from..to`.
+    fn frames(session: &mut Session, from: i64, to: i64) {
+        for n in from..to {
+            let ts = n * 1_000_000 / 30;
+            let mut b = Vec::new();
+            let key = n % 60 == 0;
+            entry(&mut b, TRACK_VIDEO_LANDSCAPE, if key { FLAG_KEY } else { 0 }, ts, if key { &[0, 0, 0, 2, 0x65, 0x88] } else { &[0, 0, 0, 2, 0x41, 0x9A] });
+            let (a0, a1) = (ts * 48_000 / 1024 / 1_000_000, (ts + 33_333) * 48_000 / 1024 / 1_000_000);
+            for a in a0..a1 {
+                entry(&mut b, TRACK_AUDIO, 0, a * 1024 * 1_000_000 / 48_000, &[0x21, 0x10]);
+            }
+            session.push_batch(&b).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_session_without_destinations_records_what_is_pushed() {
+        let dir = record_dir("only");
+        let keys = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let k = keys.clone();
+        let hooks = Hooks { connect: Box::new(|_| Err(LiveError::Closed)), request_key: Box::new(move || {
+            k.fetch_add(1, Ordering::SeqCst);
+        }) };
+        assert!(Session::start_encoding(&[], offline_hooks(Box::new(|| {}))).is_err(), "no output");
+        assert!(Session::start(&[landscape()], vec![], offline_hooks(Box::new(|| {}))).is_err(), "streaming still needs a destination");
+        let mut session = Session::start_encoding(&[landscape()], hooks).unwrap();
+        assert!(!session.streaming() && session.status().destinations.is_empty());
+        assert!(session.start_destination(spec("d", "rtmp://127.0.0.1:1/live", "k")).is_err(), "a recording session starts no destination");
+        // The encoder's configurations came before the recording: the session keeps them for it.
+        let mut b = Vec::new();
+        entry(&mut b, TRACK_VIDEO_LANDSCAPE, FLAG_CONFIG, 0, &AVCC);
+        entry(&mut b, TRACK_AUDIO, FLAG_CONFIG, 0, &WEBKIT_ESDS);
+        session.push_batch(&b).unwrap();
+        frames(&mut session, 0, 30);
+        session.attach_recording(recording(&dir)).unwrap();
+        assert!(session.recording() && keys.load(Ordering::SeqCst) == 1, "a key frame was asked for");
+        assert!(session.attach_recording(recording(&dir)).is_err(), "one recording at a time");
+        frames(&mut session, 30, 200);
+        assert_eq!(session.recording_status().unwrap().state, crate::live::record::RecordState::Recording);
+        assert!(session.pause_recording(true) && session.recording_status().unwrap().state == crate::live::record::RecordState::Paused);
+        assert!(session.pause_recording(false) && keys.load(Ordering::SeqCst) == 2, "resuming asks for a key frame");
+        let files = session.take_recording().unwrap().finish();
+        assert!(!session.recording() && !session.pause_recording(true));
+        session.stop();
+        assert_eq!(files.len(), 1);
+        // From the key frame at 2 s to the last frame at 199/30 s.
+        assert!((4_600..=4_700).contains(&files[0].duration_ms), "{files:?}");
+        let bytes = std::fs::read(dir.join(&files[0].name)).unwrap();
+        assert_eq!(&bytes[4..8], b"ftyp");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_recording_session_goes_on_air_and_off_again() {
+        let dir = record_dir("join");
+        let mut session = Session::start_encoding(&[landscape()], offline_hooks(Box::new(|| {}))).unwrap();
+        session.attach_recording(recording(&dir)).unwrap();
+        let portrait = DestinationSpec { id: "v".into(), output: OutputFormat::Portrait, target: Target::new("rtmp://127.0.0.1:1/live", "k").unwrap() };
+        assert!(session.join_stream(vec![]).is_err());
+        assert!(session.join_stream(vec![spec("a", "rtmp://127.0.0.1:1/live", "k"), portrait]).is_err(), "a format that is not encoded");
+        assert!(!session.streaming() && session.status().destinations.is_empty(), "nothing started");
+        session.join_stream(vec![spec("a", "rtmp://127.0.0.1:1/live", "k"), spec("b", "rtmp://127.0.0.1:1/live", "k")]).unwrap();
+        assert!(session.streaming() && session.status().destinations.len() == 2);
+        assert!(session.join_stream(vec![spec("c", "rtmp://127.0.0.1:1/live", "k")]).is_err(), "already live");
+        session.start_destination(spec("c", "rtmp://127.0.0.1:1/live", "k")).expect("on air, destinations come and go");
+        session.end_stream();
+        assert!(!session.streaming() && session.status().destinations.is_empty());
+        assert!(session.recording(), "the recording goes on");
+        assert!(session.start_destination(spec("a", "rtmp://127.0.0.1:1/live", "k")).is_err());
+        let t = Instant::now();
+        session.stop();
+        assert!(t.elapsed() < stop_wait() + scaled(Duration::from_secs(1)), "ended destinations do not hold the stop");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1,12 +1,13 @@
 /**
  * An output stopped while live (package I, `broadcast.ts`): its destinations are turned off the
  * destination panel's way (saved settings; Rust stops them while live), "Resume" encodes it again
- * and turns them on, and the end of the broadcast turns them on for the next one.
+ * and turns them on, and the end of the broadcast turns them on for the next one. While recording
+ * off air (package K) it is only remembered; going live meanwhile leaves its destinations off.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LiveConfig, LiveDestination, LiveSettings } from '../ipc/api';
 
-const state = vi.hoisted(() => ({ saved: [] as LiveConfig[], failSave: false }));
+const state = vi.hoisted(() => ({ saved: [] as LiveConfig[], failSave: false, started: [] as string[][] }));
 
 vi.mock('../ipc/api', async (original) => ({
   ...(await original<typeof import('../ipc/api')>()),
@@ -17,11 +18,12 @@ vi.mock('../ipc/api', async (original) => ({
       return { ...settings(), config: structuredClone(config) };
     },
     stop: async () => undefined,
+    start: async (req: { destinations: string[] }) => void state.started.push(req.destinations),
   },
   preachingApi: { save: async () => ({ id: 's1' }) },
 }));
 
-const { endBroadcast, outputHalted, resumeOutput } = await import('./broadcast');
+const { endBroadcast, goLive, outputHalted, resumeOutput } = await import('./broadcast');
 const { createLiveStore } = await import('./store');
 
 const dest = (id: string, output: string, enabled = true): LiveDestination => ({ id, name: id, preset: 'custom', server: 'rtmp://127.0.0.1/live', output, enabled });
@@ -50,6 +52,7 @@ const enabled = (config: LiveConfig) => config.destinations.filter((d) => d.enab
 beforeEach(() => {
   state.saved = [];
   state.failSave = false;
+  state.started = [];
 });
 
 describe('an output stopped while live', () => {
@@ -111,5 +114,55 @@ describe('an output stopped while live', () => {
     state.failSave = false;
     await outputHalted(store, sp, 'portrait', 'lag');
     expect(store.getState().halted).toEqual([{ format: 'portrait', reason: 'lag', destinations: [] }]);
+  });
+});
+
+describe('an output stopped while recording off air (package K)', () => {
+  /** Recording both formats without a stream; every destination has its key. */
+  function recording() {
+    const { store, engine } = live();
+    store.setState((s) => ({
+      phase: 'recording',
+      recording: { step: 'on', status: null, formats: ['landscape', 'portrait'] },
+      settings: { ...s.settings, keys: ['yt', 'tiktok', 'ig'] },
+      show: { ...s.show, formats: s.show.formats.map((f) => ({ ...f, active: true })) },
+    }));
+    return { store, engine };
+  }
+
+  it('is remembered without turning destinations off; "Resume" encodes it again', async () => {
+    const { store, engine } = recording();
+    await outputHalted(store, sp, 'portrait', 'lag');
+    expect(state.saved).toEqual([]);
+    expect(store.getState().halted).toEqual([{ format: 'portrait', reason: 'lag', destinations: [] }]);
+    expect(await resumeOutput(store, sp, 'portrait')).toBe(true);
+    expect(engine.resumeOutput).toHaveBeenCalledWith('portrait');
+    expect(store.getState().halted).toEqual([]);
+    expect(state.saved).toEqual([]);
+  });
+
+  it('going live leaves its destinations off; ending the stream turns them on, the output stays stopped', async () => {
+    const { store } = recording();
+    await outputHalted(store, sp, 'portrait', 'lag');
+    await goLive(store, sp);
+    expect(state.started).toEqual([['yt']]);
+    expect(state.saved.map(enabled)).toEqual([['yt']]);
+    expect(store.getState().phase).toBe('live');
+    expect(store.getState().halted).toEqual([{ format: 'portrait', reason: 'lag', destinations: ['tiktok', 'ig'] }]);
+    await endBroadcast(store, sp, null);
+    expect(store.getState().phase).toBe('recording');
+    expect(enabled(state.saved.at(-1)!)).toEqual(['yt', 'tiktok', 'ig']);
+    expect(store.getState().halted).toEqual([{ format: 'portrait', reason: 'lag', destinations: [] }]);
+  });
+
+  it('with every format stopped nothing goes live and the window says why', async () => {
+    const { store } = recording();
+    await outputHalted(store, sp, 'landscape', 'lag');
+    await outputHalted(store, sp, 'portrait', 'failed');
+    await goLive(store, sp);
+    expect(state.started).toEqual([]);
+    expect(state.saved).toEqual([]);
+    expect(store.getState().phase).toBe('recording');
+    expect(store.getState().message).toBe('live.record.haltedOnly');
   });
 });

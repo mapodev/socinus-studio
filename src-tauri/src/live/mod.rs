@@ -7,6 +7,8 @@
 //! - [`show`]: saved shows (scenes, sources, formats); [`media`]: the media library and its
 //!   `livemedia:` protocol (`docs/livestream/SHOWS.md`).
 //! - [`permission`]: only the Live Studio window may use camera and microphone (W0).
+//! - [`record`]: recording of the program to fragmented MP4 ([`fmp4`]), with or without a stream
+//!   (`docs/livestream/RECORDING.md`).
 
 pub mod amf0;
 pub mod config;
@@ -17,6 +19,8 @@ pub mod rtmp;
 pub mod session;
 pub mod show;
 pub mod bridge;
+pub mod fmp4;
+pub mod record;
 
 #[cfg(test)]
 mod ffmpeg_tests;
@@ -52,6 +56,8 @@ pub enum LiveError {
     Show(String),
     #[error("[live] media: {0}")]
     Media(String),
+    #[error("[live] record: {0}")]
+    Record(String),
 }
 
 impl From<LiveError> for crate::content::ContentError {
@@ -274,6 +280,28 @@ impl LiveState {
         match &mut *self.session.lock() {
             Slot::Live(s) => Some(f(s)),
             _ => None,
+        }
+    }
+
+    /// Takes the running session to stop it when `f` says so, under one lock (package K: a stop
+    /// keeps a session that still records). A start under way is cancelled as by [`LiveState::take`].
+    pub fn take_if(&self, f: impl FnOnce(&mut session::Session) -> bool) -> Option<session::Session> {
+        let mut slot = self.session.lock();
+        match &mut *slot {
+            Slot::Live(s) => {
+                if !f(s) {
+                    return None;
+                }
+                match std::mem::take(&mut *slot) {
+                    Slot::Live(s) => Some(s),
+                    _ => None,
+                }
+            }
+            Slot::Starting { .. } => {
+                *slot = Slot::Starting { cancelled: true };
+                None
+            }
+            Slot::Idle => None,
         }
     }
 }

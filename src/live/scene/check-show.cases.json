@@ -6508,5 +6508,212 @@
       },
       "repairs": []
     }
+  },
+  {
+    "name": "recording settings keep only their fields (no folder path)",
+    "input": {
+      "schema": 1,
+      "formats": [
+        {
+          "id": "landscape",
+          "name": "",
+          "base": {
+            "w": 1920,
+            "h": 1080
+          },
+          "output": {
+            "w": 1920,
+            "h": 1080
+          },
+          "fps": 30,
+          "videoKbps": 8000,
+          "active": true
+        }
+      ],
+      "sources": [],
+      "scenes": [
+        {
+          "id": "scene-1",
+          "name": "",
+          "items": []
+        }
+      ],
+      "programSceneId": "scene-1",
+      "recording": {
+        "formats": "both",
+        "folder": "/srv/recordings",
+        "extra": 1
+      }
+    },
+    "expect": {
+      "show": {
+        "schema": 1,
+        "formats": [
+          {
+            "id": "landscape",
+            "name": "",
+            "base": {
+              "w": 1920,
+              "h": 1080
+            },
+            "output": {
+              "w": 1920,
+              "h": 1080
+            },
+            "fps": 30,
+            "videoKbps": 8000,
+            "active": true
+          }
+        ],
+        "sources": [],
+        "scenes": [
+          {
+            "id": "scene-1",
+            "name": "",
+            "items": []
+          }
+        ],
+        "programSceneId": "scene-1",
+        "recording": {
+          "formats": "both"
+        }
+      },
+      "repairs": []
+    }
+  },
+  {
+    "name": "recording with an unknown choice records the primary format",
+    "input": {
+      "schema": 1,
+      "formats": [
+        {
+          "id": "landscape",
+          "name": "",
+          "base": {
+            "w": 1920,
+            "h": 1080
+          },
+          "output": {
+            "w": 1920,
+            "h": 1080
+          },
+          "fps": 30,
+          "videoKbps": 8000,
+          "active": true
+        }
+      ],
+      "sources": [],
+      "scenes": [
+        {
+          "id": "scene-1",
+          "name": "",
+          "items": []
+        }
+      ],
+      "programSceneId": "scene-1",
+      "recording": {
+        "formats": "everything"
+      }
+    },
+    "expect": {
+      "show": {
+        "schema": 1,
+        "formats": [
+          {
+            "id": "landscape",
+            "name": "",
+            "base": {
+              "w": 1920,
+              "h": 1080
+            },
+            "output": {
+              "w": 1920,
+              "h": 1080
+            },
+            "fps": 30,
+            "videoKbps": 8000,
+            "active": true
+          }
+        ],
+        "sources": [],
+        "scenes": [
+          {
+            "id": "scene-1",
+            "name": "",
+            "items": []
+          }
+        ],
+        "programSceneId": "scene-1",
+        "recording": {
+          "formats": "primary"
+        }
+      },
+      "repairs": []
+    }
+  },
+  {
+    "name": "recording that is not an object is dropped",
+    "input": {
+      "schema": 1,
+      "formats": [
+        {
+          "id": "landscape",
+          "name": "",
+          "base": {
+            "w": 1920,
+            "h": 1080
+          },
+          "output": {
+            "w": 1920,
+            "h": 1080
+          },
+          "fps": 30,
+          "videoKbps": 8000,
+          "active": true
+        }
+      ],
+      "sources": [],
+      "scenes": [
+        {
+          "id": "scene-1",
+          "name": "",
+          "items": []
+        }
+      ],
+      "programSceneId": "scene-1",
+      "recording": "both"
+    },
+    "expect": {
+      "show": {
+        "schema": 1,
+        "formats": [
+          {
+            "id": "landscape",
+            "name": "",
+            "base": {
+              "w": 1920,
+              "h": 1080
+            },
+            "output": {
+              "w": 1920,
+              "h": 1080
+            },
+            "fps": 30,
+            "videoKbps": 8000,
+            "active": true
+          }
+        ],
+        "sources": [],
+        "scenes": [
+          {
+            "id": "scene-1",
+            "name": "",
+            "items": []
+          }
+        ],
+        "programSceneId": "scene-1"
+      },
+      "repairs": []
+    }
   }
 ]

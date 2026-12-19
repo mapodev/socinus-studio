@@ -65,6 +65,8 @@ const SOURCE_KINDS: &[&str] = &["camera", "screen", "image", "slideshow", "video
 /// `model.ts::CARD_PLACEMENTS`: where a card slot sits.
 const CARD_PLACEMENTS: &[&str] = &["lowerThird", "side", "full"];
 const FIT_MODES: &[&str] = &["fit", "fill", "stretch"];
+/// `model.ts::RECORD_FORMATS`: what a recording takes (package K).
+const RECORD_FORMATS: &[&str] = &["primary", "both"];
 /// `model.ts::SCREEN_SURFACES` and `SCREEN_MAX_HEIGHTS` (screen sources, `sources/screen.ts`).
 const SCREEN_SURFACES: &[&str] = &["any", "monitor", "window"];
 const SCREEN_MAX_HEIGHTS: &[u32] = &[0, 720, 1080, 1440, 2160];
@@ -699,6 +701,10 @@ pub fn check_show(raw: &Value) -> ShowCheck {
     if let Some(raw) = v.get("look") {
         show["look"] = clean_look(raw);
     }
+    // Recording settings (package K, `model.ts::ShowRecording`): kept only when the show has them.
+    if let Some(Value::Object(r)) = v.get("recording") {
+        show["recording"] = json!({ "formats": one_of(r.get("formats"), RECORD_FORMATS, "primary") });
+    }
     ShowCheck::Ok { show, repairs }
 }
 
@@ -1166,6 +1172,7 @@ mod tests {
         assert!(ts.contains("const MAX_EXTENT = 10;") && ts.contains("const MIN_FRACTION = 1e-4;"));
         assert!(include_str!("../../../src/live/scene/transform.ts").contains("export const MIN_VISIBLE = 0.02;"));
         assert!(ts.contains("export const SCREEN_SURFACES: readonly ScreenSurface[] = ['any', 'monitor', 'window'];"));
+        assert!(ts.contains("export const RECORD_FORMATS: readonly RecordFormats[] = ['primary', 'both'];"));
         assert!(ts.contains("export const SCREEN_MAX_HEIGHTS: readonly number[] = [0, 720, 1080, 1440, 2160];"));
         assert_eq!(constant("MIN_TRANSITION_MS"), MIN_TRANSITION_MS as u64);
         assert_eq!(constant("MAX_TRANSITION_MS"), MAX_TRANSITION_MS as u64);

@@ -88,7 +88,7 @@ Open the Live Studio from the one box ("Open Live Studio") or from the context m
 ## Not covered yet
 
 - Dual output on an Intel Mac (package M was measured on Apple silicon only).
-- Scenes, recording, multistreaming UI (W4–W11); screen capture: choosing a real surface in the system picker (owner's consent; the rest ran in the real app with a stand-in track, `SCREEN.md`).
+- Scenes, multistreaming UI (W4–W11); screen capture: choosing a real surface in the system picker (owner's consent; the rest ran in the real app with a stand-in track, `SCREEN.md`).
 - Windows (WebView2) and Linux (greyed out, O3).
 
 ## Studio content on air: bridge (package S1, PLAN §13.5)
@@ -115,3 +115,16 @@ In the real app (debug build with the QA hook, fresh identifier, no stream keys)
 4. A quote entry taken: the text comes through `live_quote` at that moment (`qa_guard_units` export rises once; a second take does not raise it), and the saved show file contains no quote text.
 5. Restart: the run sheet is back.
 
+## Recording (package K, `RECORDING.md`)
+
+Automated: `cargo test --lib -- live::fmp4 live::record live::session commands::live_record`, `cargo test --lib live::ffmpeg_tests -- --ignored --nocapture` (fMP4 through `ffprobe`/`ffmpeg`, crash copy) and `npx vitest run src/live/record.test.ts src/live/LiveStudio.record.test.tsx src/live/broadcast.test.ts` (an output stopped while recording).
+
+In the real app (debug build with the QA hook; test picture "No camera (test picture)"; no stream keys of other builds, a fresh app identifier):
+1. **Record only, 2 min.** "Start recording" off air: the panel shows REC, the time, size, free space and time left; "Recording only, not on air". Stop: the file is in `~/Movies/Socinus Studio` (or the folder set through `live-record-folder.txt`). `ffprobe` shows h264 at the format's size and rate, AAC 48 kHz stereo, about 120 s; QuickTime plays it with picture and sound.
+2. **Recording and stream independently.** A local `ffmpeg -listen 1` server as destination ("Local server by hand"). Record, go live, end the stream (the recording goes on), go live again, stop the recording (the stream goes on), end the stream. The recorded file covers the whole time; the received FLV files cover the stream times.
+3. **Both formats.** 16:9 and 9:16 active, "Every output format, one file each": two files (`… 16x9.mp4`, `… 9x16.mp4`), each at its own size.
+4. **Crash.** `kill -9` the app while recording: the file plays up to its last fragment (at most about 2 s lost); `ffprobe` reads it.
+5. **Disk space.** `live-record-free.txt` with `1500000000`: the start is refused with the free space. With `4000000000` while recording: the low-disk warning; `900000000`: the recording stops within 2 s by itself, "The file is saved completely".
+6. **10 minutes.** Frame time steady, no dropped frames or fragments; the file's frame count matches 10 min at the format's rate.
+7. **Studio mode.** Studio mode on, an empty scene in the preview, the test picture in the program: the recording shows the test picture, never the preview. "Transition": from then on the file shows the new program (with the fade).
+8. **Sound.** A test tone (1 kHz, −18 dBFS) in the audio mixer instead of the microphone: `ffmpeg -af volumedetect` shows about −18 dB peak, the AAC frames follow each other at 21.3 ms without gaps.

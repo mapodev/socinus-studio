@@ -18,6 +18,7 @@ import { LayersPanel } from './ui/LayersPanel';
 import { LibraryPanel } from './ui/LibraryPanel';
 import { MixerPanel } from './ui/MixerPanel';
 import { PreviewPanel } from './ui/PreviewPanel';
+import { RecordPanel } from './ui/RecordPanel';
 import { ScenesPanel } from './ui/ScenesPanel';
 import { ScreenProbePanel } from './ui/ScreenProbePanel';
 import { SessionPanel } from './ui/SessionPanel';
@@ -96,6 +97,7 @@ function Studio({ initial }: { initial: LiveSettings }) {
           <FormatsPanel />
           <DestinationPanel />
           <GoLivePanel />
+          <RecordPanel />
           <LibraryPanel />
           <ScreenProbePanel />
         </aside>

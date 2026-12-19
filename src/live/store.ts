@@ -9,7 +9,7 @@ import { useStore } from 'zustand';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { useT, type UiLang } from '../app/i18n';
 import { useSettings } from '../app/store';
-import type { LiveMediaLibrary, LiveSessionStatus, LiveSettings, PreachingEntry } from '../ipc/api';
+import type { LiveMediaLibrary, LiveRecordedFile, LiveRecordStatus, LiveSessionStatus, LiveSettings, PreachingEntry } from '../ipc/api';
 import type { SessionRecorder } from '../panels/preachinglog/recorder';
 import { videoSettings } from './encode';
 import type { LiveEngine } from './engine';
@@ -19,7 +19,22 @@ import { liveErrorText, mediaErrorText, type MediaDevice } from './errors';
 import { initialEditor, type EditorState } from './scene/edit';
 import { defaultShow, type LiveShow } from './scene/model';
 
-export type Phase = 'off' | 'starting' | 'live' | 'stopping';
+/**
+ * The broadcast: `off` (nothing encodes), `starting`, `live`, `stopping`. `recording` (package K):
+ * off air, but the encoders run for a recording alone; like on air, the encoded formats, the
+ * microphone and the scene collection stay as they are (every `phase === 'off'` check means "not
+ * encoding"). While live, a recording shows only in `recording` below.
+ */
+export type Phase = 'off' | 'starting' | 'live' | 'stopping' | 'recording';
+
+/** A recording (package K, `record.ts`): starting, running (with its last status) or stopping. */
+export interface RecordingState {
+  step: 'starting' | 'on' | 'stopping';
+  /** Last status from Rust (polled every second while `on`); null until the first answer. */
+  status: LiveRecordStatus | null;
+  /** The formats it records (canvas format ids). */
+  formats: string[];
+}
 
 export interface LiveState {
   settings: LiveSettings;
@@ -66,6 +81,10 @@ export interface LiveState {
   outgoing: { sceneId: string; until: number } | null;
   /** Outputs the worker stopped while live and the destinations turned off with them (`broadcast.ts` `outputHalted`). */
   halted: HaltedOutput[];
+  /** The running recording (package K); null when not recording. */
+  recording: RecordingState | null;
+  /** Files of the last recording that ended (for "Show in Finder"). */
+  recordedFiles: LiveRecordedFile[];
 }
 
 /** An output stopped while live (lag fallback, or its encoder failed again; package I). */
@@ -105,6 +124,8 @@ export function createLiveStore(settings: LiveSettings): LiveStore {
     take: null,
     outgoing: null,
     halted: [],
+    recording: null,
+    recordedFiles: [],
   }));
 }
 

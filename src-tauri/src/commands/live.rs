@@ -237,9 +237,10 @@ fn start_in_session(state: &LiveState, d: &config::Destination, identifier: &str
     }
 }
 
-/// Applies [`session_changes`] to the running session (nothing when not live).
+/// Applies [`session_changes`] to the running session (nothing when not live; a session that only
+/// records stays off air).
 fn sync_session(state: &LiveState, previous: &LiveConfig, next: &LiveConfig, identifier: &str) {
-    let Some(running) = state.with_session(|s| s.destination_states()) else { return };
+    let Some(running) = state.with_session(|s| s.streaming().then(|| s.destination_states())).flatten() else { return };
     for change in session_changes(previous, next, &running) {
         match change {
             SessionChange::Stop(id) => {
@@ -291,14 +292,19 @@ pub const MAX_OUTPUTS: usize = 2;
 
 /// Checks the encoder settings the window announces (they end up in `onMetaData`).
 pub fn check_start(request: &StartRequest) -> Result<Vec<OutputSpec>> {
-    if request.outputs.is_empty() || request.outputs.len() > MAX_OUTPUTS {
+    check_outputs(&request.outputs, request.audio_kbps, request.sample_rate, request.channels)
+}
+
+/// [`check_start`] of outputs and audio settings (also for a recording, `live_record_start`).
+pub fn check_outputs(outputs: &[OutputRequest], audio_kbps: u32, sample_rate: u32, channels: u32) -> Result<Vec<OutputSpec>> {
+    if outputs.is_empty() || outputs.len() > MAX_OUTPUTS {
         return Err(other("[live] one or two outputs"));
     }
-    if !matches!(request.sample_rate, 44_100 | 48_000) || !matches!(request.channels, 1 | 2) || !(32..=512).contains(&request.audio_kbps) {
+    if !matches!(sample_rate, 44_100 | 48_000) || !matches!(channels, 1 | 2) || !(32..=512).contains(&audio_kbps) {
         return Err(other("[live] unsupported audio settings"));
     }
     let mut out = Vec::new();
-    for o in &request.outputs {
+    for o in outputs {
         let size_ok = (160..=3840).contains(&o.width) && (160..=3840).contains(&o.height) && o.width % 2 == 0 && o.height % 2 == 0;
         if !size_ok || !(1.0..=60.0).contains(&o.fps) || !(300..=51_000).contains(&o.video_kbps) {
             return Err(other("[live] unsupported video settings"));
@@ -312,13 +318,28 @@ pub fn check_start(request: &StartRequest) -> Result<Vec<OutputSpec>> {
         out.push(OutputSpec {
             format: o.format.clone(),
             track: o.track,
-            meta: StreamMeta { width: o.width, height: o.height, fps: o.fps, video_kbps: o.video_kbps, audio_kbps: request.audio_kbps, sample_rate: request.sample_rate, channels: request.channels },
+            meta: StreamMeta { width: o.width, height: o.height, fps: o.fps, video_kbps: o.video_kbps, audio_kbps, sample_rate, channels },
         });
     }
     Ok(out)
 }
 
-/// Starts streaming: destinations connect at once and wait for the first key frame.
+/// Puts a session that only records on air (package K): the stream must carry exactly the outputs
+/// the recording encodes.
+fn join_recording(session: &mut Session, outputs: &[OutputSpec], specs: Vec<DestinationSpec>) -> Result<()> {
+    if session.streaming() {
+        return Err(other("[live] settings: already live"));
+    }
+    let have = session.outputs();
+    let same = have.len() == outputs.len() && outputs.iter().all(|o| have.contains(&(o.format.clone(), o.track)));
+    if !same {
+        return Err(other("[live] settings: the stream's formats are not the ones being recorded"));
+    }
+    Ok(session.join_stream(specs)?)
+}
+
+/// Starts streaming: destinations connect at once and wait for the first key frame. While a
+/// recording runs without a stream, the destinations join its session (the encoder runs already).
 #[tauri::command]
 pub async fn live_start(app: AppHandle, webview: Webview, request: StartRequest) -> Result<()> {
     require_live(&webview)?;
@@ -328,20 +349,13 @@ pub async fn live_start(app: AppHandle, webview: Webview, request: StartRequest)
     let handle = app.clone();
     crate::commands::blocking(move || {
         let state = handle.state::<LiveState>();
+        if state.with_session(|s| s.recording() && !s.streaming()) == Some(true) {
+            let specs = destination_specs(&dir, &id, &request.destinations)?;
+            return state.with_session(|s| join_recording(s, &outputs, specs)).unwrap_or_else(|| Err(other("[live] record: stopped")));
+        }
         // Reserved under the lock until the session is installed (or the start fails).
         let start = state.begin_start()?;
-        let cfg = config::load(&dir, &Keychain, &id);
-        let mut specs = Vec::new();
-        for d in cfg.destinations.iter().filter(|d| d.enabled && request.destinations.contains(&d.id)) {
-            if d.server.is_empty() {
-                return Err(other(format!("[live] {}: no server URL", d.name)));
-            }
-            let key = keys::load_key(&Keychain, &id, &d.id).ok_or_else(|| other(format!("[live] {}: no stream key", d.name)))?;
-            specs.push(DestinationSpec { id: d.id.clone(), output: d.output.clone(), target: Target::new(&d.server, &key)? });
-        }
-        if specs.is_empty() {
-            return Err(other("[live] no destination selected"));
-        }
+        let specs = destination_specs(&dir, &id, &request.destinations)?;
         let emitter = handle.clone();
         let hooks = Hooks::network(Box::new(move || {
             let _ = emitter.emit_to(WINDOW_LABEL, EV_KEYFRAME, ());
@@ -350,6 +364,23 @@ pub async fn live_start(app: AppHandle, webview: Webview, request: StartRequest)
         Ok(start.finish(session)?)
     })
     .await
+}
+
+/// The enabled destinations of `ids` with their keys (read from the keychain here, in Rust).
+fn destination_specs(dir: &std::path::Path, id: &str, ids: &[String]) -> Result<Vec<DestinationSpec>> {
+    let cfg = config::load(dir, &Keychain, id);
+    let mut specs = Vec::new();
+    for d in cfg.destinations.iter().filter(|d| d.enabled && ids.contains(&d.id)) {
+        if d.server.is_empty() {
+            return Err(other(format!("[live] {}: no server URL", d.name)));
+        }
+        let key = keys::load_key(&Keychain, id, &d.id).ok_or_else(|| other(format!("[live] {}: no stream key", d.name)))?;
+        specs.push(DestinationSpec { id: d.id.clone(), output: d.output.clone(), target: Target::new(&d.server, &key)? });
+    }
+    if specs.is_empty() {
+        return Err(other("[live] no destination selected"));
+    }
+    Ok(specs)
 }
 
 /// Takes one batch of encoded chunks (raw body, format of `src/live/batch.ts`).
@@ -363,11 +394,19 @@ pub async fn live_push(webview: Webview, state: State<'_, LiveState>, request: t
     Ok(())
 }
 
-/// Stops streaming (clean unpublish on every destination).
+/// Stops streaming (clean unpublish on every destination). While recording, only the stream ends:
+/// the session goes on encoding for the recording (package K).
 #[tauri::command]
 pub async fn live_stop(webview: Webview, state: State<'_, LiveState>) -> Result<()> {
     require_live(&webview)?;
-    let session = state.take();
+    let session = state.take_if(|s| {
+        if s.recording() {
+            s.end_stream();
+            false
+        } else {
+            true
+        }
+    });
     if let Some(session) = session {
         crate::commands::blocking(move || {
             session.stop();

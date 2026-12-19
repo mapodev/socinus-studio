@@ -414,7 +414,22 @@ export interface LiveShow {
   studio?: StudioMode;
   /** The show's look (package S3); missing = the default look (`lookOf`). */
   look?: ShowLook;
+  /** Recording settings (package K, `src/live/record.ts`); absent = `DEFAULT_RECORDING`. */
+  recording?: ShowRecording;
 }
+
+/**
+ * What a recording takes (package K): the primary format (the first encoded one), or both encoded
+ * formats as two files side by side (16:9 and 9:16).
+ */
+export type RecordFormats = 'primary' | 'both';
+export const RECORD_FORMATS: readonly RecordFormats[] = ['primary', 'both'];
+
+export interface ShowRecording {
+  formats: RecordFormats;
+}
+
+export const DEFAULT_RECORDING: ShowRecording = { formats: 'primary' };
 
 export const MAX_FORMATS = 4;
 /** Rust `check_start` takes one or two outputs; raise both together. */
@@ -1095,5 +1110,7 @@ export function checkShow(raw: unknown): ShowCheck {
   if (studio) show.studio = studio;
   // The look (package S3): only written when the show has one, so older shows keep their shape.
   if (v.look !== undefined) show.look = cleanLook(v.look);
+  // Recording settings (package K): kept only when the show has them.
+  if (isObj(v.recording)) show.recording = { formats: oneOf(v.recording.formats, RECORD_FORMATS, 'primary') };
   return { ok: true, show, repairs };
 }

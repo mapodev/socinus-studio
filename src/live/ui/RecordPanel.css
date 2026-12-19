@@ -1,0 +1,126 @@
+/* Recording panel (RecordPanel.tsx, package K). */
+.live-record-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.live-record-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--c-text-secondary);
+}
+
+.live-record-state[data-state='recording'] .live-record-dot {
+  background: var(--c-danger);
+  animation: live-record-blink 1.6s ease-in-out infinite;
+}
+
+.live-record-state[data-state='paused'] .live-record-dot {
+  background: var(--c-accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-record-state[data-state='recording'] .live-record-dot {
+    animation: none;
+  }
+}
+
+@keyframes live-record-blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.live-record-label {
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.live-record-clock {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 15px;
+}
+
+.live-record-figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--c-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.live-record-halted {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.live-record-halted > p {
+  flex: 1;
+  margin: 0;
+}
+
+.live-record-halted > button {
+  flex: none;
+}
+
+.live-record-folder {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.live-record-path,
+.live-record-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--c-text);
+}
+
+.live-side .live-record-start {
+  font-weight: 600;
+  border-color: var(--c-danger);
+  color: var(--c-danger);
+}
+
+.live-side .live-record-stop {
+  font-weight: 600;
+  background: var(--c-text);
+  color: var(--c-background);
+  border-color: transparent;
+}
+
+.live-record-files ul {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.live-record-files li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 8px;
+  align-items: center;
+}
+
+.live-record-files li .live-note {
+  grid-column: 1;
+}
+
+.live-record-files li button {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
