@@ -9,10 +9,13 @@ import { errorText } from '../app/userData';
 import { inTauri, liveApi, type LiveSettings } from '../ipc/api';
 import { createLiveStore, LiveStoreContext } from './store';
 import { probeEnvironment, supportOf, type Support } from './support';
+import { EditorToolbar } from './ui/CanvasEditor';
 import { DestinationPanel } from './ui/DestinationPanel';
 import { DevicesPanel } from './ui/DevicesPanel';
 import { GoLivePanel } from './ui/GoLivePanel';
+import { LayersPanel } from './ui/LayersPanel';
 import { PreviewPanel } from './ui/PreviewPanel';
+import { ScenesPanel } from './ui/ScenesPanel';
 import { ScreenProbePanel } from './ui/ScreenProbePanel';
 import { SessionPanel } from './ui/SessionPanel';
 import { HealthLine, MessageLine, OnAirBadge } from './ui/StatusPanel';
@@ -65,9 +68,14 @@ function Studio({ initial }: { initial: LiveSettings }) {
       <div className="live-studio">
         <main className="live-main">
           <OnAirBadge />
+          <EditorToolbar />
           <PreviewPanel />
           <HealthLine />
           <MessageLine />
+          <div className="live-dock">
+            <ScenesPanel />
+            <LayersPanel />
+          </div>
         </main>
         <aside className="live-side">
           <DevicesPanel />

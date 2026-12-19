@@ -15,6 +15,7 @@ import { videoSettings } from './encode';
 import type { LiveEngine } from './engine';
 import type { EngineStats } from './engine/protocol';
 import { liveErrorText, mediaErrorText, type MediaDevice } from './errors';
+import { initialEditor, type EditorState } from './scene/edit';
 import { defaultShow, type LiveShow } from './scene/model';
 
 export type Phase = 'off' | 'starting' | 'live' | 'stopping';
@@ -46,6 +47,8 @@ export interface LiveState {
   recorder: SessionRecorder | null;
   /** The saved session whose outputs dialog is open (after Stop). */
   session: PreachingEntry | null;
+  /** Canvas editor (package B, `ui/CanvasEditor.tsx`): edited format, selection, snapping, undo. */
+  editor: EditorState;
 }
 
 export type LiveStore = StoreApi<LiveState>;
@@ -64,6 +67,7 @@ export function createLiveStore(settings: LiveSettings): LiveStore {
     engineKey: 0,
     recorder: null,
     session: null,
+    editor: initialEditor(),
   }));
 }
 

@@ -11,9 +11,10 @@
 //!   a drag of that text over the window and dropped at its centre, through the same
 //!   drag-destination methods; `in-app` gives the drag a source in this process (a tab drag),
 //!   `external` none (another app). Shows which handler a drag reaches (`dragroute.rs`).
-//! - `eval.js` — JavaScript evaluated in the window `main` (UI actions, IPC calls).
+//! - `eval.js` — JavaScript evaluated in the window `main` (UI actions, IPC calls); a first line
+//!   `@<window label>` evaluates it in that window instead (e.g. `@live`, the Live Studio).
 //! - `snap.txt` — a PNG path: an in-process WebKit snapshot of the window `main` (shell screenshots
-//!   of the window come out dark), written there.
+//!   of the window come out dark), written there; a first line `@<window label>` snaps that window.
 //! - `panel.txt` — `ok` or `cancel`: the button of the open or save panel that is showing (the
 //!   panel runs out of process, so the accessibility tree of the app cannot reach it). With a
 //!   dialog that opened at a hint (`books_pick` with `hint`), `ok` chooses the preselected file.
@@ -70,23 +71,36 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) {
             }
             drag_text(&app, &label, in_app, payload);
         }
-        if let Some(js) = take(&dir.join("eval.js")) {
-            match app.get_webview_window("main") {
+        if let Some(text) = take(&dir.join("eval.js")) {
+            let (label, js) = target_window(&text);
+            match app.get_webview_window(label) {
                 Some(w) => {
-                    if let Err(e) = w.eval(&js) {
+                    if let Err(e) = w.eval(js) {
                         log::warn!("qa hook: eval failed: {e}");
                     }
                 }
-                None => log::warn!("qa hook: no main window"),
+                None => log::warn!("qa hook: no window {label}"),
             }
         }
-        if let Some(target) = take(&dir.join("snap.txt")) {
-            snap(&app, Path::new(target.trim()));
+        if let Some(text) = take(&dir.join("snap.txt")) {
+            let (label, target) = target_window(&text);
+            snap(&app, label, Path::new(target.trim()));
         }
         if let Some(button) = take(&dir.join("panel.txt")) {
             panel(&app, button.trim() == "ok");
         }
     });
+}
+
+/// The window of a request (a first line `@<label>`, default `main`) and the rest of it.
+fn target_window(text: &str) -> (&str, &str) {
+    match text.strip_prefix('@') {
+        Some(rest) => {
+            let (label, body) = rest.split_once('\n').unwrap_or((rest, ""));
+            (label.trim(), body)
+        }
+        None => ("main", text),
+    }
 }
 
 /// The content of a request file, which is removed.
@@ -97,8 +111,8 @@ fn take(file: &Path) -> Option<String> {
 }
 
 #[cfg(target_os = "macos")]
-fn snap<R: Runtime>(app: &AppHandle<R>, target: &Path) {
-    let Some(w) = app.get_webview_window("main") else { return };
+fn snap<R: Runtime>(app: &AppHandle<R>, label: &str, target: &Path) {
+    let Some(w) = app.get_webview_window(label) else { return };
     let (tx, rx) = std::sync::mpsc::channel::<Result<Vec<u8>, String>>();
     let ok = w.with_webview(move |pv| unsafe {
         use objc2::rc::Retained;
@@ -195,7 +209,7 @@ fn panel<R: Runtime>(_app: &AppHandle<R>, _ok: bool) {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn snap<R: Runtime>(_app: &AppHandle<R>, _target: &Path) {
+fn snap<R: Runtime>(_app: &AppHandle<R>, _label: &str, _target: &Path) {
     log::warn!("qa hook: snapshots only on macOS");
 }
 
@@ -406,4 +420,17 @@ fn drag_text<R: Runtime>(app: &AppHandle<R>, label: &str, in_app: bool, text: St
 #[cfg(not(target_os = "macos"))]
 fn drag_text<R: Runtime>(_app: &AppHandle<R>, _label: &str, _in_app: bool, _text: String) {
     log::warn!("qa hook: drags only on macOS");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::target_window;
+
+    #[test]
+    fn requests_name_their_window() {
+        assert_eq!(target_window("document.title"), ("main", "document.title"));
+        assert_eq!(target_window("@live\ndocument.title\n"), ("live", "document.title\n"));
+        assert_eq!(target_window("@live \n/tmp/a.png"), ("live", "/tmp/a.png"));
+        assert_eq!(target_window("@live"), ("live", ""));
+    }
 }

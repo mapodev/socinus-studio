@@ -13,6 +13,7 @@ import { LiveEngine } from '../engine';
 import { compositionOf, displayVideo } from '../engine/composition';
 import { liveErrorText } from '../errors';
 import { listenerSet, useFail, useLive, useLiveStore, useSpeech } from '../store';
+import { CanvasEditor } from './CanvasEditor';
 import './PreviewPanel.css';
 
 addTexts({
@@ -89,6 +90,7 @@ export function PreviewPanel() {
 
   return (
     <div className="live-canvas-wrap live-preview" ref={canvasWrapRef}>
+      <CanvasEditor />
       {fps !== null && frameMs !== null && (
         <span className="live-preview-stats" aria-label={t('live.frameStatsLabel')}>
           {t('live.frameStats', { fps, ms: frameMs.toFixed(1) })}
