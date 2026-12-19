@@ -26,13 +26,14 @@ export function workerSourceOf(source: Source): WorkerSource {
     case 'camera':
       return { id: source.id, feed: 'video', mirror: source.mirror };
     case 'screen':
-    case 'video':
       return { id: source.id, feed: 'video', mirror: false };
     case 'colour':
       // Radial gradients and stops are painted in the window (`colour.ts`).
       if (isPaintedColour(source)) return { id: source.id, feed: 'bitmap' };
       return { id: source.id, feed: 'colour', colour: rgbaOf(source.colour), colour2: source.colour2 === null ? null : rgbaOf(source.colour2), angle: source.angle };
     default:
+      // Video files too: their frames are drawn in the window (`video.ts`), so a source that
+      // ended or has no file yet shows nothing rather than the test picture.
       return { id: source.id, feed: 'bitmap' };
   }
 }

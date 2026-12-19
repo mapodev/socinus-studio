@@ -64,6 +64,38 @@ Image, slideshow, colour and text sources (`src/live/sources/`, properties in `u
 - **Show fields** (defaults in `checkShow` and `show.rs`): slideshow `order` (`sequence`/`shuffle`), `transition` (`fade`/`cut`), `transitionMs` 100–5000; colour `shape` (`linear`/`radial`), `stops` (≤ `MAX_COLOUR_STOPS` = 8, `at` 0–1); text `size` 8–400, `bold`, `outline`, `outlineWidth` 0–40, `shadow`, `wrap`, `ticker`, `tickerSpeed` 10–2000, font also `hebrew`.
 - **For E, F, G**: `provideSourceKind(kind, make)` adds a kind to the "Add source" menu and `provideSourceProperties(kind, View)` its properties view (both at module load of the package's own module), so `SourcesPanel.tsx` does not change.
 
+## Video sources (package F)
+
+A video file of the media library as a scene source (`src/live/sources/video.ts`; menu entry, properties and the runner `VideoSources` in `ui/VideoSourcePanel.tsx`).
+
+- **Playing**: a `<video crossOrigin="anonymous">` on `liveMediaUrl(id)` plays the file (MP4/H.264, MOV, WebM — what the webview decodes). Each new frame (`requestVideoFrameCallback`, else polled at the output rate) is drawn into a bitmap and sent with `LiveEngine.sourceBitmap`, like the picture sources: at most at the highest frame rate of the active outputs (paced by media time: WebKit delivers frame callbacks on display refreshes, 33/17/50 ms apart for a 30 fps file) and at most at their largest side (never enlarged). A video source is therefore declared `feed: 'bitmap'` (`workerSourceOf`): before its first frame and after a "hide" end it shows nothing (no test picture), and a hidden end fades out. No worker or GL change.
+- **Only on air**: a player opens its file when its scene first goes on air (an item drawn in the program scene on an active format) and plays only then; off air it is paused (no decoding). With "restart" on (default, like OBS) it seeks back to its in point when leaving the air, so the first frame is ready when the scene comes back. A source that no scene uses, another file or the end of the window closes the element (`removeAttribute('src')`, `load()`).
+- **Part and end**: `inS`/`outS` (seconds; `outS` null = the end). A whole file loops natively (no gap), a part by seeking back at its out point; without loop the last frame stays (`end: 'hold'`) or fades out over 300 ms (`'hide'`). Play, pause and restart are runtime controls (not saved); the properties show position and length and set in/out points from the current position.
+- **WebM**: WebKit plays WebM from `livemedia:` but treats its frames as foreign despite CORS (the canvas is tainted, the compositor would refuse the bitmaps, and no frame callbacks come). A WebM file up to 256 MB (`MAX_WEBM_BYTES`) is therefore read whole into a `blob:` URL; a larger one is refused and the properties ask to convert it to MP4. As a safety net the first frame drawn of every file is checked (`ForeignFramesError` → error state with a message instead of a silent empty picture).
+- **GIFs**: where the webview has WebCodecs `ImageDecoder`, animated GIFs of the library can be picked too and play frame by frame (only the frame shown is decoded; in/out points and sound do not apply). Without it they are not offered (the image source shows their first frame). WKWebView on macOS has no `ImageDecoder` (checked in the app), and an `<img>` GIF drawn into a canvas does not advance there (measured, in and out of the DOM), so on the Mac GIFs stay first-frame-only for now.
+- **Hidden window**: frame callbacks stop when the webview stops rendering; a watchdog then sends a frame every 250 ms while playing (and checks the out point), so the picture slows down but does not freeze.
+- **Show fields** (defaults in `checkShow` and `show.rs`): `restart` (true), `inS` 0–`MAX_VIDEO_S` (24 h), `outS` null or above `inS` (else null), `end` `hold`/`hide`, `muted` (false), `volume` 0–1 (1).
+
+### Video sound (for package H)
+
+Until the audio mixer exists every video element stays **muted**: no video sound reaches the stream or the speakers (a looped video would otherwise also feed the microphone). The properties say so. The mixer takes over with `provideVideoAudio(sink)` from `sources/video.ts`:
+
+| `VideoAudio` member | Called |
+|---|---|
+| `attach(sourceId, element) → boolean` | once per element when it opens (or for all open ones when the sink is provided): route it into the program mix, e.g. `ctx.createMediaElementSource(element)` in the mixer's `AudioContext` (the element is CORS-clean). `true` = routed: the player unmutes the element (its sound no longer reaches the speakers directly). |
+| `level(sourceId, muted, volume)` | after `attach` and on every change of the source's `muted`/`volume` (0..1). |
+| `detach(sourceId)` | the element goes away (source removed, other file, window closed). |
+
+The track offered is the `<video>` element itself (muted until `attach` says it is routed; CORS-clean, WebM from a `blob:` URL), so the mixer wires it with `createMediaElementSource`; WKWebView has no `HTMLMediaElement.captureStream`. Providing or withdrawing a sink reopens every open element at its position (an element can be routed only once). The mixer also decides monitoring (OBS "monitor off/only/and output") and shows the video as an input with a meter.
+
+### Open points
+
+- **Cheaper frames** (M/I/O): `VideoFrame`s through `sourceFrame` would skip the 2D draw per frame (zero-copy into WebGL). That needs a way to empty a `video` feed without the test picture (e.g. `sourceFrame` with `frame: null`, or a `blank` flag on the `video` declaration) and a fade like bitmaps have; then `video.ts` can switch its sink.
+- **Preview scene** (I): players run only for the program scene; with a preview scene they should also show (paused, first frame) there.
+- **Video posters**: the library has no thumbnails for videos yet; a poster could be painted from the first frame when imported.
+- **WebM metadata** (media library): the import reads picture size and length only from MP4/MOV, so WebM files show neither in the library (the player learns them from the element).
+- **GIFs on the Mac**: would need frames decoded outside the webview (e.g. by the Rust core) or `ImageDecoder` in WebKit.
+
 ## Commands
 
 All refuse calls from any window but `live` (`require_live` and `WINDOW_COMMANDS`).

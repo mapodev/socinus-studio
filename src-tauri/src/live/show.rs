@@ -30,6 +30,8 @@ pub const MAX_NAME: usize = 80;
 pub const MAX_TEXT: usize = 2000;
 pub const MAX_MEDIA_IDS: usize = 500;
 pub const MAX_COLOUR_STOPS: usize = 8;
+/// `model.ts::MAX_VIDEO_S`: in and out points of a video source, in seconds.
+pub const MAX_VIDEO_S: f64 = 86_400.0;
 pub const MIN_SIDE: u32 = 160;
 pub const MAX_SIDE: u32 = 3840;
 const MAX_EXTENT: f64 = 10.0;
@@ -224,7 +226,21 @@ fn clean_source(v: &Value) -> Option<Value> {
                 "transitionMs": js_round(num(o.get("transitionMs"), 100.0, 5000.0, 700.0)),
             })
         }
-        "video" => json!({ "mediaId": id_or_null(o.get("mediaId")), "loop": boolean(o.get("loop"), true) }),
+        "video" => {
+            let in_s = num(o.get("inS"), 0.0, MAX_VIDEO_S, 0.0);
+            // An out point at or before the in point plays to the end.
+            let out_s = if is_nullish(o.get("outS")) { None } else { Some(num(o.get("outS"), 0.0, MAX_VIDEO_S, 0.0)) };
+            json!({
+                "mediaId": id_or_null(o.get("mediaId")),
+                "loop": boolean(o.get("loop"), true),
+                "restart": boolean(o.get("restart"), true),
+                "inS": in_s,
+                "outS": out_s.filter(|out| *out > in_s),
+                "end": one_of(o.get("end"), &["hold", "hide"], "hold"),
+                "muted": boolean(o.get("muted"), false),
+                "volume": num(o.get("volume"), 0.0, 1.0, 1.0),
+            })
+        }
         "colour" => json!({
             "colour": colour(o.get("colour"), "#000000"),
             "colour2": if is_nullish(o.get("colour2")) { Value::Null } else { Value::String(colour(o.get("colour2"), "#000000")) },
@@ -727,6 +743,7 @@ mod tests {
         }
         assert_eq!(constant("MIN_SIDE"), MIN_SIDE as u64);
         assert_eq!(constant("MAX_SIDE"), MAX_SIDE as u64);
+        assert_eq!(constant("MAX_VIDEO_S"), MAX_VIDEO_S as u64);
         assert!(ts.contains("const MAX_EXTENT = 10;") && ts.contains("const MIN_FRACTION = 1e-4;"));
         assert!(include_str!("../../../src/live/scene/transform.ts").contains("export const MIN_VISIBLE = 0.02;"));
         assert!(ts.contains("export const SCREEN_SURFACES: readonly ScreenSurface[] = ['any', 'monitor', 'window'];"));

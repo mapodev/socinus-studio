@@ -75,9 +75,26 @@ export interface SlideshowSource extends SourceBase<'slideshow'> {
   /** Length of a `fade` transition. */
   transitionMs: number;
 }
+/** What a video that does not loop shows after its last frame: that frame, or nothing. */
+export type VideoEnd = 'hold' | 'hide';
+export const VIDEO_ENDS: readonly VideoEnd[] = ['hold', 'hide'];
+/**
+ * A video file (MP4, MOV, WebM) or an animated GIF of the media library (`sources/video.ts`),
+ * played while its scene is on air.
+ */
 export interface VideoSource extends SourceBase<'video'> {
   mediaId: string | null;
   loop: boolean;
+  /** Starts again at `inS` whenever its scene goes on air (else it continues where it stopped). */
+  restart: boolean;
+  /** Part played, in seconds of the file: from `inS` to `outS` (null = to the end). */
+  inS: number;
+  outS: number | null;
+  /** After the last frame of a part that does not loop. */
+  end: VideoEnd;
+  /** Sound of the video in the program audio (the audio mixer of package H); volume 0..1. */
+  muted: boolean;
+  volume: number;
 }
 export type GradientShape = 'linear' | 'radial';
 /** A colour between the two ends of a gradient, `at` 0..1 along it. */
@@ -199,6 +216,8 @@ export const MAX_NAME = 80;
 export const MAX_TEXT = 2000;
 export const MAX_MEDIA_IDS = 500;
 export const MAX_COLOUR_STOPS = 8;
+/** In and out points of a video source lie within this many seconds (24 hours). */
+export const MAX_VIDEO_S = 86_400;
 /** Frame sizes Rust accepts (`commands/live.rs::check_start`): even, 160..3840. */
 export const MIN_SIDE = 160;
 export const MAX_SIDE = 3840;
@@ -445,8 +464,24 @@ function cleanSource(v: unknown): Source | null {
         transitionMs: Math.round(num(v.transitionMs, 100, 5000, 700)),
       };
     }
-    case 'video':
-      return { id, name, kind: 'video', mediaId: idOrNull(v.mediaId), loop: bool(v.loop, true) };
+    case 'video': {
+      const inS = num(v.inS, 0, MAX_VIDEO_S, 0);
+      // An out point at or before the in point plays to the end.
+      const outS = v.outS == null ? null : num(v.outS, 0, MAX_VIDEO_S, 0);
+      return {
+        id,
+        name,
+        kind: 'video',
+        mediaId: idOrNull(v.mediaId),
+        loop: bool(v.loop, true),
+        restart: bool(v.restart, true),
+        inS,
+        outS: outS !== null && outS > inS ? outS : null,
+        end: oneOf(v.end, VIDEO_ENDS, 'hold'),
+        muted: bool(v.muted, false),
+        volume: num(v.volume, 0, 1, 1),
+      };
+    }
     case 'colour':
       return {
         id,

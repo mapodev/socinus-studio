@@ -1088,7 +1088,13 @@
             "name": "",
             "kind": "video",
             "mediaId": null,
-            "loop": true
+            "loop": true,
+            "restart": true,
+            "inS": 0,
+            "outS": null,
+            "end": "hold",
+            "muted": false,
+            "volume": 1
           },
           {
             "id": "col",
@@ -2795,6 +2801,261 @@
                 "locked": false,
                 "opacity": 1,
                 "layouts": {}
+              }
+            ]
+          }
+        ],
+        "programSceneId": "scene-1"
+      },
+      "repairs": []
+    }
+  },
+  {
+    "name": "video sources with their options, defaults and repairs",
+    "input": {
+      "schema": 1,
+      "formats": [
+        {
+          "id": "landscape",
+          "base": {
+            "w": 1920,
+            "h": 1080
+          },
+          "output": {
+            "w": 1920,
+            "h": 1080
+          },
+          "fps": 30,
+          "videoKbps": 6000,
+          "active": true
+        }
+      ],
+      "sources": [
+        {
+          "id": "vid-full",
+          "kind": "video",
+          "name": "Intro",
+          "mediaId": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "loop": false,
+          "restart": false,
+          "inS": 1.5,
+          "outS": 12.25,
+          "end": "hide",
+          "muted": true,
+          "volume": 0.4
+        },
+        {
+          "id": "vid-old",
+          "kind": "video",
+          "mediaId": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        {
+          "id": "vid-odd",
+          "kind": "video",
+          "mediaId": "../x.mp4",
+          "loop": "no",
+          "restart": 1,
+          "inS": -5,
+          "outS": "10",
+          "end": "fade",
+          "muted": "yes",
+          "volume": 7
+        },
+        {
+          "id": "vid-out-before-in",
+          "kind": "video",
+          "mediaId": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "inS": 20,
+          "outS": 10
+        },
+        {
+          "id": "vid-out-equal",
+          "kind": "video",
+          "mediaId": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "inS": 5,
+          "outS": 5
+        },
+        {
+          "id": "vid-huge",
+          "kind": "video",
+          "mediaId": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "inS": 999999,
+          "outS": 9999999,
+          "volume": -1
+        },
+        {
+          "id": "vid-null-out",
+          "kind": "video",
+          "mediaId": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "inS": 3,
+          "outS": null,
+          "end": "hold"
+        }
+      ],
+      "scenes": [
+        {
+          "id": "scene-1",
+          "items": [
+            {
+              "id": "item-1",
+              "sourceId": "vid-full",
+              "layouts": {
+                "landscape": {
+                  "x": 0.5,
+                  "y": 0.5,
+                  "w": 0.5,
+                  "h": 0.5,
+                  "fit": "fill"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "programSceneId": "scene-1"
+    },
+    "expect": {
+      "show": {
+        "schema": 1,
+        "formats": [
+          {
+            "id": "landscape",
+            "name": "",
+            "base": {
+              "w": 1920,
+              "h": 1080
+            },
+            "output": {
+              "w": 1920,
+              "h": 1080
+            },
+            "fps": 30,
+            "videoKbps": 6000,
+            "active": true
+          }
+        ],
+        "sources": [
+          {
+            "id": "vid-full",
+            "name": "Intro",
+            "kind": "video",
+            "mediaId": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            "loop": false,
+            "restart": false,
+            "inS": 1.5,
+            "outS": 12.25,
+            "end": "hide",
+            "muted": true,
+            "volume": 0.4
+          },
+          {
+            "id": "vid-old",
+            "name": "",
+            "kind": "video",
+            "mediaId": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            "loop": true,
+            "restart": true,
+            "inS": 0,
+            "outS": null,
+            "end": "hold",
+            "muted": false,
+            "volume": 1
+          },
+          {
+            "id": "vid-odd",
+            "name": "",
+            "kind": "video",
+            "mediaId": null,
+            "loop": true,
+            "restart": true,
+            "inS": 0,
+            "outS": null,
+            "end": "hold",
+            "muted": false,
+            "volume": 1
+          },
+          {
+            "id": "vid-out-before-in",
+            "name": "",
+            "kind": "video",
+            "mediaId": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            "loop": true,
+            "restart": true,
+            "inS": 20,
+            "outS": null,
+            "end": "hold",
+            "muted": false,
+            "volume": 1
+          },
+          {
+            "id": "vid-out-equal",
+            "name": "",
+            "kind": "video",
+            "mediaId": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            "loop": true,
+            "restart": true,
+            "inS": 5,
+            "outS": null,
+            "end": "hold",
+            "muted": false,
+            "volume": 1
+          },
+          {
+            "id": "vid-huge",
+            "name": "",
+            "kind": "video",
+            "mediaId": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            "loop": true,
+            "restart": true,
+            "inS": 86400,
+            "outS": null,
+            "end": "hold",
+            "muted": false,
+            "volume": 0
+          },
+          {
+            "id": "vid-null-out",
+            "name": "",
+            "kind": "video",
+            "mediaId": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            "loop": true,
+            "restart": true,
+            "inS": 3,
+            "outS": null,
+            "end": "hold",
+            "muted": false,
+            "volume": 1
+          }
+        ],
+        "scenes": [
+          {
+            "id": "scene-1",
+            "name": "",
+            "items": [
+              {
+                "id": "item-1",
+                "sourceId": "vid-full",
+                "name": "",
+                "visible": true,
+                "locked": false,
+                "opacity": 1,
+                "layouts": {
+                  "landscape": {
+                    "x": 0.5,
+                    "y": 0.5,
+                    "w": 0.5,
+                    "h": 0.5,
+                    "rotation": 0,
+                    "crop": {
+                      "l": 0,
+                      "t": 0,
+                      "r": 0,
+                      "b": 0
+                    },
+                    "fit": "fill",
+                    "hidden": false
+                  }
+                }
               }
             ]
           }

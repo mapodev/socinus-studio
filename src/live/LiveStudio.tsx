@@ -23,6 +23,7 @@ import { SessionPanel } from './ui/SessionPanel';
 import { SourcesPanel } from './ui/SourcesPanel';
 import { HealthLine, MessageLine, OnAirBadge } from './ui/StatusPanel';
 import { VersePanel } from './ui/VersePanel';
+import { VideoSources } from './ui/VideoSourcePanel';
 
 export function LiveStudio() {
   const t = useT();
@@ -79,6 +80,7 @@ function Studio({ initial }: { initial: LiveSettings }) {
             <ScenesPanel />
             <LayersPanel />
             <SourcesPanel />
+            <VideoSources />
           </div>
         </main>
         <aside className="live-side">
