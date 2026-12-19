@@ -45,6 +45,20 @@ Open the Live Studio from the one box ("Open Live Studio") or from the context m
 8. **macOS 14** (if a machine is available): the Live Studio opens and streams. On macOS 13 or older the window shows the "needs macOS 14" explanation instead.
 9. **TikTok** (not an acceptance criterion, O1): Platform TikTok shows the hint that a key from LIVE Producer is needed; with such a key the stream works like a custom server.
 
+## Slides in portrait 9:16 (package S2)
+
+- **Automated:** `npx vitest run src/panels/slides`. Every slide kind in all eight themes, laid out in 9:16:
+  - stays on the 1080×1920 canvas;
+  - keeps its text out of the TikTok and Shorts zones (`PLATFORM_ZONES`);
+  - sets no text over other text;
+  - keeps the main text at or above the theme's smallest step.
+
+  16:9 and 4:3 keep their draw operations (snapshot `formats.test.ts`).
+- **By eye:** `node scripts/slides-sheet/run.mjs --out <dir>` paints the sheets with the app's `drawSlide` in headless WebKit. Add `--browser chromium` for the engine of WebView2.
+  - Sheets: `portrait-sheet.png` (every kind × theme), `portrait-limits.png`, `portrait-zones.png` (covered zones tinted) and `portrait-colourways.png`.
+  - Check: no text cut off, small or cramped; sources and headings wrap; comparisons are stacked; the QR code sits below the text.
+- **In the Live Studio:** with the slide source (S5) on a 9:16 output.
+
 ## Not covered yet
 
 - Dual output on an Intel Mac (package M was measured on Apple silicon only).

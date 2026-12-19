@@ -1,10 +1,11 @@
 /**
  * Draws slides on a canvas: the same code paints the thumbnails, the preview, the presentation
  * window and the exported PNG/PDF pages, so all of them look identical. Canvas text also keeps
- * slide text out of the DOM of the presentation window.
+ * slide text out of the DOM of the presentation window. The Live Studio paints slides with it too
+ * (in its window, as bitmaps for the compositor), also in the portrait layout (`format: '9:16'`).
  */
-import type { Slide, SlideFormat, SlideStyle } from './deck';
-import { BLACKOUT_COLOR, FORMAT_SIZE, layoutSlide, type FontSpec, type LayoutLabels, type Measure, type SlideLayout } from './layout';
+import type { Slide, SlideStyle } from './deck';
+import { BLACKOUT_COLOR, FORMAT_SIZE, layoutSlide, type FontSpec, type LayoutFormat, type LayoutLabels, type Measure, type SlideLayout } from './layout';
 import { slideTheme, type ThemeId } from './themes';
 
 const FAMILY: Record<FontSpec['family'], string> = {
@@ -70,9 +71,11 @@ export function slideFontsReady(): Promise<void> {
  * Layouts by slide object: laying out fits the text by trying every size step and measuring every
  * word, but the result (in base pixels) does not depend on the canvas size. A resize, a repaint or
  * the same slide in the list, preview and presenter view reuses it; an edited slide is a new object
- * and is laid out again.
+ * and is laid out again. A few designs are kept per slide, so a slide painted for 16:9 and 9:16
+ * outputs at once (Live Studio) is not laid out again on every repaint.
  */
-const layouts = new WeakMap<Slide, { key: string; layout: SlideLayout }>();
+const layouts = new WeakMap<Slide, Map<string, SlideLayout>>();
+const LAYOUTS_PER_SLIDE = 4;
 const BLANK: Slide = { id: '', kind: 'blank', notes: '' };
 
 function layoutKey(opts: DrawOptions): string {
@@ -84,13 +87,20 @@ function layoutKey(opts: DrawOptions): string {
 export function cachedLayout(slide: Slide | null, opts: DrawOptions): SlideLayout {
   const key = layoutKey(opts);
   const target = slide ?? BLANK;
-  const hit = layouts.get(target);
-  if (hit && hit.key === key) return hit.layout;
+  let byKey = layouts.get(target);
+  const hit = byKey?.get(key);
+  if (hit) return hit;
   const theme = slideTheme(opts.theme, opts.style);
   const layout = slide
     ? layoutSlide(slide, opts.format, opts.labels, canvasMeasure, theme)
     : layoutSlide(BLANK, opts.format, { ...opts.labels, wordmark: '' }, canvasMeasure, theme);
-  layouts.set(target, { key, layout });
+  if (!byKey) {
+    byKey = new Map();
+    layouts.set(target, byKey);
+  }
+  // The oldest design goes first (a Map keeps insertion order).
+  if (byKey.size >= LAYOUTS_PER_SLIDE) byKey.delete(byKey.keys().next().value as string);
+  byKey.set(key, layout);
   return layout;
 }
 
@@ -98,14 +108,15 @@ export interface DrawOptions {
   style: SlideStyle;
   /** Deck theme; missing = Socinus. */
   theme?: ThemeId;
-  format: SlideFormat;
+  /** The deck's format, or `'9:16'` for the portrait layout of the same slide (Live Studio). */
+  format: LayoutFormat;
   labels: LayoutLabels;
   /** Black screen instead of the slide. */
   blackout?: boolean;
 }
 
 /**
- * Draws `slide` into a rectangle of the context (device pixels), letterboxed to the deck format.
+ * Draws `slide` into a rectangle of the context (device pixels), letterboxed to `opts.format`.
  * `null` draws an empty ground (end of the deck).
  */
 export function drawSlide(ctx: Ctx, slide: Slide | null, opts: DrawOptions, width: number, height: number): void {
@@ -160,7 +171,7 @@ export function paintCanvas(canvas: HTMLCanvasElement, slide: Slide | null, opts
   if (ctx) drawSlide(ctx, slide, opts, w, h);
 }
 
-/** Renders a slide as PNG at the full base size of its format (1920×1080 or 1440×1080). */
+/** Renders a slide as PNG at the full base size of its format (1920×1080, 1440×1080 or 1080×1920). */
 export async function slidePng(slide: Slide, opts: DrawOptions): Promise<Uint8Array> {
   const { width, height } = FORMAT_SIZE[opts.format];
   const canvas = document.createElement('canvas');

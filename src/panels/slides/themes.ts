@@ -15,6 +15,24 @@
 import { palettes } from '../../theme/colors';
 import type { SlideFormat, SlideStyle } from './deck';
 
+/**
+ * Formats a slide is laid out in: the two deck formats and the portrait 9:16 (1080×1920) of the
+ * Live Studio. Portrait is a render target only: decks, their Rust checks and the PDF keep
+ * `SlideFormat` (docs/adr/0013-studio-content-on-air.md).
+ */
+export type LayoutFormat = SlideFormat | '9:16';
+export const LAYOUT_FORMATS: readonly LayoutFormat[] = ['16:9', '4:3', '9:16'];
+
+/**
+ * Edges of a 9:16 frame that vertical-video apps cover with their own buttons, captions and tabs,
+ * in base pixels of 1080×1920: the union of the TikTok and YouTube Shorts zones of the Live Studio
+ * (`PLATFORM_ZONES` in src/live/scene/snap.ts, 2026-12: top 7 %, right 15 %, bottom 26 %, left 4 %
+ * of the frame), rounded up. Every text of the portrait layout stays inside (the band's wordmark
+ * moves to the footer line); the ground, the margin band, the frame and the ruled margin may run
+ * underneath (portrait.test.ts checks both against `PLATFORM_ZONES`).
+ */
+export const PORTRAIT_COVERED: Readonly<Padding> = { top: 135, right: 162, bottom: 500, left: 44 };
+
 export type FontFamily = 'display' | 'text' | 'small' | 'hebrew';
 
 export type ColorRole = 'ground' | 'text' | 'rubric' | 'secondary' | 'band' | 'onBand' | 'rule';
@@ -78,8 +96,9 @@ export interface SlideTheme {
   /** Width of the margin band (chrome `band`). */
   band: number;
   wordmark: 'band' | 'footer' | 'none';
-  pad: Readonly<Record<SlideFormat, Padding>>;
-  /** Longest text line in base pixels (16:9); 4:3 uses the column width. */
+  /** Text area per format; in 9:16 it lies inside the platform-safe region (`PORTRAIT_COVERED`). */
+  pad: Readonly<Record<LayoutFormat, Padding>>;
+  /** Longest text line in base pixels (16:9); 4:3 and 9:16 use the column width. */
   measure: number;
   /** How the source (reference, edition, author) is set off: vertical rule, short dash or nothing. */
   sourceMark: 'rule' | 'dash' | 'none';
@@ -144,15 +163,22 @@ function layouts(
   };
 }
 
-const SHARE_PAD: Readonly<Record<SlideFormat, Padding>> = {
+/**
+ * Portrait padding: the text column ends left of the covered right strip (x ≤ 918 incl. band), the
+ * text area ends ~100 px above the covered bottom so the footer line fits in between, and the left
+ * margin leaves room for verse numbers in the margin.
+ */
+const SHARE_PAD: Readonly<Record<LayoutFormat, Padding>> = {
   '16:9': { left: 176, right: 128, top: 112, bottom: 104 },
   '4:3': { left: 128, right: 96, top: 104, bottom: 96 },
+  '9:16': { left: 140, right: 96, top: 220, bottom: 600 },
 };
 
-function pad(left: number, right: number, top: number, bottom: number): Readonly<Record<SlideFormat, Padding>> {
+function pad(left: number, right: number, top: number, bottom: number, portrait: Padding): Readonly<Record<LayoutFormat, Padding>> {
   return {
     '16:9': { left, right, top, bottom },
     '4:3': { left: Math.round(left * 0.74), right: Math.round(right * 0.74), top, bottom },
+    '9:16': portrait,
   };
 }
 
@@ -203,7 +229,7 @@ const THEMES: Readonly<Record<ThemeId, SlideTheme>> = {
     chrome: 'topRule',
     band: 0,
     wordmark: 'footer',
-    pad: pad(200, 200, 150, 140),
+    pad: pad(200, 200, 150, 140, { left: 148, right: 168, top: 270, bottom: 600 }),
     measure: 1400,
     sourceMark: 'dash',
     layouts: layouts('left', { main: display600, title: display700 }),
@@ -217,7 +243,7 @@ const THEMES: Readonly<Record<ThemeId, SlideTheme>> = {
     chrome: 'none',
     band: 0,
     wordmark: 'none',
-    pad: pad(200, 200, 140, 130),
+    pad: pad(200, 200, 140, 130, { left: 120, right: 168, top: 230, bottom: 600 }),
     measure: 1440,
     sourceMark: 'none',
     marginNumbers: false,
@@ -232,7 +258,7 @@ const THEMES: Readonly<Record<ThemeId, SlideTheme>> = {
     chrome: 'none',
     band: 0,
     wordmark: 'none',
-    pad: pad(260, 260, 170, 160),
+    pad: pad(260, 260, 170, 160, { left: 150, right: 190, top: 270, bottom: 620 }),
     measure: 1300,
     sourceMark: 'none',
     marginNumbers: false,
@@ -253,7 +279,7 @@ const THEMES: Readonly<Record<ThemeId, SlideTheme>> = {
     chrome: 'footer',
     band: 0,
     wordmark: 'footer',
-    pad: pad(190, 190, 130, 170),
+    pad: pad(190, 190, 130, 170, { left: 140, right: 168, top: 230, bottom: 640 }),
     measure: 1480,
     layouts: layouts('left', { main: display600, title: display700 }),
   },
@@ -266,7 +292,7 @@ const THEMES: Readonly<Record<ThemeId, SlideTheme>> = {
     chrome: 'frame',
     band: 0,
     wordmark: 'none',
-    pad: pad(220, 220, 150, 140),
+    pad: pad(220, 220, 150, 140, { left: 136, right: 176, top: 260, bottom: 610 }),
     measure: 1360,
     sourceMark: 'dash',
     marginNumbers: false,
@@ -281,7 +307,7 @@ const THEMES: Readonly<Record<ThemeId, SlideTheme>> = {
     chrome: 'none',
     band: 0,
     wordmark: 'none',
-    pad: pad(120, 120, 90, 90),
+    pad: pad(120, 120, 90, 90, { left: 124, right: 164, top: 180, bottom: 580 }),
     measure: 1680,
     maxVerseChars: 170,
     leading: [1.16, 1.28],
@@ -303,7 +329,7 @@ const THEMES: Readonly<Record<ThemeId, SlideTheme>> = {
     chrome: 'margin',
     band: 0,
     wordmark: 'footer',
-    pad: pad(230, 180, 130, 140),
+    pad: pad(230, 180, 130, 140, { left: 168, right: 168, top: 230, bottom: 610 }),
     measure: 1420,
     sourceMark: 'none',
     layouts: layouts('left', { main: display600, title: display700 }),

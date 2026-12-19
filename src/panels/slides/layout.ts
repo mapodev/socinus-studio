@@ -4,28 +4,37 @@
  * right, main text in Inter Display, the source behind a rubric rule.
  *
  * Pure: `layoutSlide` turns a slide into drawing operations on a base canvas (1920×1080 for 16:9,
- * 1440×1080 for 4:3); text widths come from an injected `measure`, so tests run without a canvas.
+ * 1440×1080 for 4:3, 1080×1920 for the Live Studio's portrait 9:16); text widths come from an
+ * injected `measure`, so tests run without a canvas.
  * Text takes the largest size step at which everything fits, below the table in 10 % steps. The
  * same operations are painted on canvas (screen, PNG) and set by Typst (vector PDF).
+ *
+ * Portrait (9:16) is a layout of its own, not a crop: every text stays inside the region vertical-
+ * video apps leave free (`PORTRAIT_COVERED`), sources and headings wrap instead of being cut,
+ * comparisons stack their editions, closing slides put the QR code below the text, and the footer
+ * line sits above the apps' caption area. Decks never use it; the PDF stays 16:9 or 4:3.
  */
-import type { ClosingSlide, CompareSlide, SectionSlide, Slide, SlideFormat, SlideStyle } from './deck';
+import type { ClosingSlide, CompareSlide, SectionSlide, Slide, SlideStyle } from './deck';
 import { encodeQr } from './qr';
 import {
   BODY_STEPS,
   GLOSS_STEPS,
+  LAYOUT_FORMATS,
   MAIN_STEPS,
+  PORTRAIT_COVERED,
   SLIDE_COLORS,
   slideTheme,
   type ColorRole,
   type FontFamily,
+  type LayoutFormat,
   type LayoutKind,
   type LayoutTokens,
   type SlideColors,
   type SlideTheme,
 } from './themes';
 
-export { MAIN_STEPS, SLIDE_COLORS };
-export type { ColorRole, FontFamily, SlideColors };
+export { LAYOUT_FORMATS, MAIN_STEPS, PORTRAIT_COVERED, SLIDE_COLORS };
+export type { ColorRole, FontFamily, LayoutFormat, SlideColors };
 
 export interface FontSpec {
   family: FontFamily;
@@ -66,10 +75,14 @@ export interface SlideLayout {
 /** Black screen (key B) in every theme. */
 export const BLACKOUT_COLOR = '#000000';
 
-export const FORMAT_SIZE: Readonly<Record<SlideFormat, { width: number; height: number }>> = {
+export const FORMAT_SIZE: Readonly<Record<LayoutFormat, { width: number; height: number }>> = {
   '16:9': { width: 1920, height: 1080 },
   '4:3': { width: 1440, height: 1080 },
+  '9:16': { width: 1080, height: 1920 },
 };
+
+/** Baseline of the portrait footer line: above the covered bottom, below every theme's text area. */
+const PORTRAIT_FOOTER = FORMAT_SIZE['9:16'].height - PORTRAIT_COVERED.bottom - 30;
 
 const MIN_FALLBACK = 20;
 const WORDMARK = { size: 22, tracking: 0.02 };
@@ -181,12 +194,15 @@ interface Geo {
   colX: number;
   colW: number;
   align: 'left' | 'center';
+  portrait: boolean;
+  /** Leftmost x any text may reach (margin numbers): the canvas edge, in 9:16 the covered strip. */
+  minX: number;
   ruleWidth: number;
   ruleGap: number;
   citationGap: number;
 }
 
-function geometry(theme: SlideTheme, format: SlideFormat, align: 'left' | 'center'): Geo {
+function geometry(theme: SlideTheme, format: LayoutFormat, align: 'left' | 'center'): Geo {
   const { width: W, height: H } = FORMAT_SIZE[format];
   const p = theme.pad[format];
   const left = p.left;
@@ -195,7 +211,23 @@ function geometry(theme: SlideTheme, format: SlideFormat, align: 'left' | 'cente
   const colW = format === '16:9' ? Math.min(avail, theme.measure) : avail;
   const colX = align === 'center' ? left + (avail - colW) / 2 : left;
   const wide = format === '16:9';
-  return { W, H, left, right, top: p.top, bottom: H - p.bottom, colX, colW, align, ruleWidth: 6, ruleGap: wide ? 28 : 26, citationGap: wide ? 60 : 52 };
+  const portrait = format === '9:16';
+  return {
+    W,
+    H,
+    left,
+    right,
+    top: p.top,
+    bottom: H - p.bottom,
+    colX,
+    colW,
+    align,
+    portrait,
+    minX: portrait ? PORTRAIT_COVERED.left : 0,
+    ruleWidth: 6,
+    ruleGap: wide ? 28 : 26,
+    citationGap: wide ? 60 : portrait ? 56 : 52,
+  };
 }
 
 /** Anchor x of a line in the column for an alignment. */
@@ -226,30 +258,67 @@ function sourceMark(theme: SlideTheme, g: Geo): 'rule' | 'dash' | 'none' {
   return theme.sourceMark;
 }
 
-function sourceHeight(theme: SlideTheme, g: Geo, src: Source | null): number {
-  if (!src || (!src.first && !src.second)) return 0;
-  const lines = (src.first ? theme.reference.line : 0) + (src.second ? theme.detail.line : 0);
-  return lines + (sourceMark(theme, g) === 'dash' ? DASH.h + DASH.gap : 0);
+/** `text` shortened with an ellipsis until it fits `maxW`. */
+function shorten(text: string, font: FontSpec, maxW: number, measure: Measure): string {
+  let t = text;
+  while (t.length > 1 && measure(t, font) > maxW) t = `${t.slice(0, -2).trimEnd()}…`;
+  return t;
 }
 
-/** The source behind the theme's mark: first line in the rubric colour, second in secondary. */
 /** A single line that must fit `maxW`: smaller down to 70 %, then shortened with an ellipsis. */
 function fitLine(text: string, font: FontSpec, maxW: number, measure: Measure): { text: string; font: FontSpec } {
   let f = font;
   const min = Math.round(font.size * 0.7);
   while (measure(text, f) > maxW && f.size > min) f = { ...f, size: f.size - 1 };
-  let t = text;
-  while (t.length > 1 && measure(t, f) > maxW) t = `${t.slice(0, -2).trimEnd()}…`;
-  return { text: t, font: f };
+  return { text: shorten(text, f, maxW, measure), font: f };
 }
 
-function pushSource(ops: DrawOp[], theme: SlideTheme, g: Geo, src: Source, top: number, measure: Measure): void {
+/**
+ * A label line (source, heading) within `maxW`: in the deck formats one line, set smaller and then
+ * shortened; in portrait wrapped at full size to at most `most` lines, the last one shortened.
+ */
+function labelLines(text: string, font: FontSpec, maxW: number, most: number, g: Geo, measure: Measure): { text: string; font: FontSpec }[] {
+  if (!g.portrait) return [fitLine(text, font, maxW, measure)];
+  const lines = wrapText(text, maxW, font, measure);
+  const kept = lines.length > most ? [...lines.slice(0, most - 1), lines.slice(most - 1).join(' ')] : lines;
+  return kept.map((t) => ({ text: shorten(t, font, maxW, measure), font }));
+}
+
+interface SourceLine {
+  text: string;
+  font: FontSpec;
+  color: ColorRole;
+  /** Line box height and the size its baseline is placed for (the theme's, also when set smaller). */
+  line: number;
+  size: number;
+}
+
+interface SourceBlock {
+  lines: SourceLine[];
+  height: number;
+}
+
+/** The source set for the column: first part in the rubric colour, second in secondary. */
+function sourceBlock(theme: SlideTheme, g: Geo, src: Source | null, measure: Measure): SourceBlock | null {
+  if (!src || (!src.first && !src.second)) return null;
   const mark = sourceMark(theme, g);
-  const h = sourceHeight(theme, g, src);
+  const maxW = g.align === 'center' || mark !== 'rule' ? g.colW : g.colW - g.ruleWidth - g.ruleGap;
+  const lines: SourceLine[] = [];
+  const add = (text: string, font: FontSpec, color: ColorRole, box: { line: number; size: number }, most: number) => {
+    if (text) for (const l of labelLines(text, font, maxW, most, g, measure)) lines.push({ ...l, color, line: box.line, size: box.size });
+  };
+  add(src.first, { family: 'text', weight: theme.reference.weight, size: theme.reference.size }, 'rubric', theme.reference, 4);
+  add(src.second, { family: 'text', weight: 400, size: theme.detail.size }, 'secondary', theme.detail, 4);
+  const height = lines.reduce((a, l) => a + l.line, 0) + (mark === 'dash' ? DASH.h + DASH.gap : 0);
+  return { lines, height };
+}
+
+function pushSource(ops: DrawOp[], theme: SlideTheme, g: Geo, block: SourceBlock, top: number): void {
+  const mark = sourceMark(theme, g);
   let x = g.colX;
   let y = top;
   if (mark === 'rule') {
-    ops.push({ t: 'rect', x: g.colX, y: top + 6, w: g.ruleWidth, h: h - 12, color: 'rubric' });
+    ops.push({ t: 'rect', x: g.colX, y: top + 6, w: g.ruleWidth, h: block.height - 12, color: 'rubric' });
     x = g.colX + g.ruleWidth + g.ruleGap;
   } else if (mark === 'dash') {
     const dx = g.align === 'center' ? g.colX + g.colW / 2 - DASH.w / 2 : g.colX;
@@ -257,15 +326,9 @@ function pushSource(ops: DrawOp[], theme: SlideTheme, g: Geo, src: Source, top: 
     y += DASH.h + DASH.gap;
   }
   const at = g.align === 'center' ? { x: g.colX + g.colW / 2, align: 'center' as const } : { x, align: 'left' as const };
-  const maxW = g.align === 'center' ? g.colW : g.colX + g.colW - x;
-  if (src.first) {
-    const line = fitLine(src.first, { family: 'text', weight: theme.reference.weight, size: theme.reference.size }, maxW, measure);
-    ops.push({ t: 'text', x: at.x, y: baseline(y, theme.reference.line, theme.reference.size), text: line.text, font: line.font, color: 'rubric', align: at.align });
-    y += theme.reference.line;
-  }
-  if (src.second) {
-    const line = fitLine(src.second, { family: 'text', weight: 400, size: theme.detail.size }, maxW, measure);
-    ops.push({ t: 'text', x: at.x, y: baseline(y, theme.detail.line, theme.detail.size), text: line.text, font: line.font, color: 'secondary', align: at.align });
+  for (const l of block.lines) {
+    ops.push({ t: 'text', x: at.x, y: baseline(y, l.line, l.size), text: l.text, font: l.font, color: l.color, align: at.align });
+    y += l.line;
   }
 }
 
@@ -282,7 +345,8 @@ function textWithSource(
   tokens: LayoutTokens,
   opts: { color?: ColorRole; marginLabel?: string; bar?: boolean; lead?: number } = {},
 ): { size: number; top: number } {
-  const srcH = sourceHeight(theme, g, src);
+  const source = sourceBlock(theme, g, src, measure);
+  const srcH = source?.height ?? 0;
   const gap = srcH > 0 ? g.citationGap : 0;
   const barH = (opts.bar ? BAR.h + BAR.gap : 0) + (opts.lead ?? 0);
   const availH = g.bottom - g.top - srcH - gap - barH;
@@ -300,18 +364,22 @@ function textWithSource(
   }
   pushLines(ops, fitted, top, opts.color ?? tokens.color, anchorX(g, g.align, rtl), rtl);
   if (opts.marginLabel && g.align === 'left' && theme.marginNumbers) {
-    const size = Math.max(22, Math.min(40, Math.round(fitted.font.size * 0.4)));
+    const label = opts.marginLabel;
+    let size = Math.max(22, Math.min(40, Math.round(fitted.font.size * 0.4)));
+    // Portrait: a long label („8,28“, „119“) in the narrow margin is set smaller instead of
+    // reaching into the covered strip.
+    while (g.portrait && size > 16 && g.colX - Math.round(size * 0.75) - measure(label, { family: 'text', weight: 600, size }) < g.minX) size--;
     ops.push({
       t: 'text',
       x: g.colX - Math.round(size * 0.75),
       y: baseline(top, fitted.lineHeight, fitted.font.size) - Math.round((fitted.font.size - size) * CAP),
-      text: opts.marginLabel,
+      text: label,
       font: { family: 'text', weight: 600, size },
       color: 'rubric',
       align: 'right',
     });
   }
-  if (src && srcH > 0) pushSource(ops, theme, g, src, top + fitted.height + gap, measure);
+  if (source) pushSource(ops, theme, g, source, top + fitted.height + gap);
   return { size: fitted.font.size, top: blockTop };
 }
 
@@ -319,13 +387,14 @@ function textWithSource(
 // Chrome
 // -------------------------------------------------------------------------------------------------
 
-function footerBaseline(theme: SlideTheme, format: SlideFormat, H: number): number {
+function footerBaseline(theme: SlideTheme, format: LayoutFormat, H: number): number {
+  if (format === '9:16') return PORTRAIT_FOOTER;
   return H - theme.pad[format].bottom * 0.42 + (CAP * FOOTER.size) / 2;
 }
 
-const frameInset = (format: SlideFormat) => (format === '16:9' ? 52 : 44);
+const frameInset = (format: LayoutFormat) => (format === '16:9' ? 52 : 44);
 
-function frame(ops: DrawOp[], theme: SlideTheme, format: SlideFormat, labels: LayoutLabels, footerRef: string): void {
+function frame(ops: DrawOp[], theme: SlideTheme, format: LayoutFormat, labels: LayoutLabels, footerRef: string, measure: Measure): void {
   const g = geometry(theme, format, 'left');
   const { W, H } = g;
   ops.push({ t: 'rect', x: 0, y: 0, w: W, h: H, color: 'ground' });
@@ -337,7 +406,8 @@ function frame(ops: DrawOp[], theme: SlideTheme, format: SlideFormat, labels: La
       ops.push({ t: 'rect', x: g.left, y: g.top - 64, w: g.right - g.left, h: 2, color: 'rule' });
       break;
     case 'footer':
-      ops.push({ t: 'rect', x: g.left, y: g.bottom + 52, w: g.right - g.left, h: 2, color: 'rule' });
+      // Portrait: the same distance to the footer line as in 16:9, above the covered bottom.
+      ops.push({ t: 'rect', x: g.left, y: g.portrait ? PORTRAIT_FOOTER - 56 : g.bottom + 52, w: g.right - g.left, h: 2, color: 'rule' });
       break;
     case 'frame': {
       const inset = frameInset(format);
@@ -355,7 +425,9 @@ function frame(ops: DrawOp[], theme: SlideTheme, format: SlideFormat, labels: La
     case 'none':
       break;
   }
-  if (labels.wordmark && theme.wordmark === 'band' && theme.band > 0) {
+  // Portrait: the band lies in the strip the apps cover, so its wordmark moves to the footer line.
+  const bandMark = labels.wordmark && theme.wordmark === 'band' && theme.band > 0;
+  if (bandMark && !g.portrait) {
     const font: FontSpec = { family: 'display', weight: 600, size: WORDMARK.size, tracking: WORDMARK.tracking };
     ops.push({
       t: 'text',
@@ -370,14 +442,17 @@ function frame(ops: DrawOp[], theme: SlideTheme, format: SlideFormat, labels: La
   }
   // Inside a frame the footer line sits above the bottom frame line.
   const fy = theme.chrome === 'frame' ? Math.min(footerBaseline(theme, format, H), H - frameInset(format) - 3 - 30) : footerBaseline(theme, format, H);
-  if (labels.wordmark && theme.wordmark === 'footer') {
-    ops.push({ t: 'text', x: g.right, y: fy, text: labels.wordmark, font: { family: 'display', weight: 600, size: WORDMARK.size, tracking: 0.04 }, color: 'secondary', align: 'right' });
-  }
+  const markFont: FontSpec = { family: 'display', weight: 600, size: WORDMARK.size, tracking: 0.04 };
+  const footerMark = labels.wordmark && (theme.wordmark === 'footer' || (bandMark && g.portrait));
+  if (footerMark) ops.push({ t: 'text', x: g.right, y: fy, text: labels.wordmark, font: markFont, color: 'secondary', align: 'right' });
   if (footerRef) {
     const centre = theme.layouts.verse.align === 'center';
-    const font: FontSpec = { family: 'text', weight: FOOTER.weight, size: FOOTER.size };
     const x = centre ? g.left + (g.right - g.left) / 2 : g.left;
-    ops.push({ t: 'text', x, y: fy, text: footerRef, font, color: 'secondary', align: centre ? 'center' : 'left' });
+    const font: FontSpec = { family: 'text', weight: FOOTER.weight, size: FOOTER.size };
+    // Portrait: a long reference is set smaller (or shortened) rather than run into the wordmark.
+    const maxW = g.right - g.left - (footerMark ? measure(labels.wordmark, markFont) + 48 : 0);
+    const line = g.portrait ? fitLine(footerRef, font, maxW, measure) : { text: footerRef, font };
+    ops.push({ t: 'text', x, y: fy, text: line.text, font: line.font, color: 'secondary', align: centre ? 'center' : 'left' });
   }
 }
 
@@ -468,25 +543,27 @@ function pushQr(ops: DrawOp[], theme: SlideTheme, url: string, x: number, y: num
   return true;
 }
 
-function layoutClosing(ops: DrawOp[], theme: SlideTheme, g: Geo, format: SlideFormat, slide: ClosingSlide, measure: Measure): number {
+function layoutClosing(ops: DrawOp[], theme: SlideTheme, g: Geo, format: LayoutFormat, slide: ClosingSlide, measure: Measure): number {
   const tokens = theme.layouts.closing;
   // Only finished http(s) links become a QR code (the editor stores what is typed).
   const hasQr = /^https?:\/\/[^\s/]+\.\S+$/i.test(slide.url) && encodeQr(slide.url) !== null;
   const centre = g.align === 'center';
-  const qrSize = hasQr ? (centre ? (format === '16:9' ? 250 : 230) : format === '16:9' ? 360 : 300) : 0;
+  // Centred layouts and portrait put the QR code below the text, the others beside it.
+  const stacked = centre || g.portrait;
+  const qrSize = hasQr ? (g.portrait ? 280 : centre ? (format === '16:9' ? 250 : 230) : format === '16:9' ? 360 : 300) : 0;
   const caption: FontSpec = { family: 'text', weight: 500, size: 22 };
   const captionH = hasQr ? 46 : 0;
   const crossH = theme.cross ? 92 + 56 : 0;
-  const textW = hasQr && !centre ? g.colW - qrSize - 96 : g.colW;
-  const availH = g.bottom - g.top - crossH - (hasQr && centre ? qrSize + captionH + 48 : 0);
+  const textW = hasQr && !stacked ? g.colW - qrSize - 96 : g.colW;
+  const availH = g.bottom - g.top - crossH - (hasQr && stacked ? qrSize + captionH + 48 : 0);
   const sub = slide.subtitle.trim();
   const title = fitText(slide.title, textW, sub ? availH * 0.55 : availH, tokens.steps, tokens.main, measure, Infinity, theme);
   const body = sub ? fitText(sub, textW, availH - title.height - 36, BODY_STEPS.map((s) => Math.round(s * 1.1)), { family: 'text', weight: 400 }, measure, Infinity, theme) : null;
   const textH = crossH + title.height + (body ? 36 + body.height : 0);
-  const blockH = centre && hasQr ? textH + 48 + qrSize + captionH : Math.max(textH, qrSize + captionH);
+  const blockH = stacked && hasQr ? textH + 48 + qrSize + captionH : Math.max(textH, qrSize + captionH);
   let y = g.top + Math.max(0, (g.bottom - g.top - blockH) * 0.44);
   const top = y;
-  if (!centre && hasQr) y = top + Math.max(0, (blockH - textH) / 2);
+  if (!stacked && hasQr) y = top + Math.max(0, (blockH - textH) / 2);
   const at = anchorX(g, g.align, false, g.colX, textW);
   if (theme.cross) {
     pushCross(ops, centre ? g.colX + g.colW / 2 : g.colX + 29, y);
@@ -499,8 +576,8 @@ function layoutClosing(ops: DrawOp[], theme: SlideTheme, g: Geo, format: SlideFo
     y += 36 + body.height;
   }
   if (hasQr) {
-    const qx = centre ? g.colX + g.colW / 2 - qrSize / 2 : g.colX + g.colW - qrSize;
-    const qy = centre ? y + 48 : top + Math.max(0, (blockH - qrSize - captionH) / 2);
+    const qx = centre ? g.colX + g.colW / 2 - qrSize / 2 : stacked ? g.colX : g.colX + g.colW - qrSize;
+    const qy = stacked ? y + 48 : top + Math.max(0, (blockH - qrSize - captionH) / 2);
     pushQr(ops, theme, slide.url, qx, qy, qrSize);
     let text = slide.url.replace(/^https?:\/\//i, '').replace(/\/$/, '');
     while (text.length > 8 && measure(text, caption) > qrSize + 80) text = `${text.slice(0, -2)}…`.replace(/……$/, '…');
@@ -509,7 +586,49 @@ function layoutClosing(ops: DrawOp[], theme: SlideTheme, g: Geo, format: SlideFo
   return title.font.size;
 }
 
+/** Portrait comparison: the editions one below the other, each with its label and rule, one size for all. */
+function layoutCompareStacked(ops: DrawOp[], theme: SlideTheme, g0: Geo, slide: CompareSlide, measure: Measure): number {
+  const tokens = theme.layouts.compare;
+  const g: Geo = { ...g0, colX: g0.left, colW: g0.right - g0.left };
+  const cols = slide.columns.slice(0, 3);
+  const head = { size: Math.round(theme.reference.size * 1.1), line: Math.round(theme.reference.line * 1.1) };
+  const label: FontSpec = { family: 'small', weight: 600, size: Math.round(theme.kicker.size * 0.82), tracking: 0.06 };
+  const labelLine = Math.round(label.size * 1.5);
+  const headerH = slide.reference ? head.line + 44 : 0;
+  const columnTop = labelLine + 18 + 26;
+  const blockGap = 52;
+  const chromeH = headerH + cols.length * columnTop + Math.max(0, cols.length - 1) * blockGap;
+  const availH = g.bottom - g.top - chromeH;
+  const sizes = [...tokens.steps];
+  for (let s = (tokens.steps.at(-1) ?? 28) * 0.9; s >= MIN_FALLBACK; s *= 0.9) sizes.push(Math.round(s));
+  let fitted: FittedText[] = [];
+  for (const size of sizes) {
+    fitted = cols.map((c) => fitText(c.text || '…', g.colW, Infinity, [size], HEBREW.test(c.text) ? { family: 'hebrew', weight: 500 } : tokens.main, measure, Infinity, theme));
+    if (fitted.reduce((a, f) => a + f.height, 0) <= availH) break;
+  }
+  const blockH = chromeH + fitted.reduce((a, f) => a + f.height, 0);
+  let y = g.top + Math.max(0, (g.bottom - g.top - blockH) * 0.4);
+  if (slide.reference) {
+    const at = g0.align === 'center' ? { x: g.colX + g.colW / 2, align: 'center' as const } : { x: g.colX, align: 'left' as const };
+    const ref = fitLine(slide.reference, { family: 'display', weight: 600, size: head.size }, g.colW, measure);
+    ops.push({ t: 'text', x: at.x, y: baseline(y, head.line, head.size), text: ref.text, font: ref.font, color: 'rubric', align: at.align });
+    y += headerH;
+  }
+  cols.forEach((c, i) => {
+    const f = fitted[i];
+    if (!f) return;
+    const name = fitLine(c.edition.toUpperCase(), label, g.colW, measure);
+    ops.push({ t: 'text', x: g.colX, y: baseline(y, labelLine, label.size), text: name.text, font: name.font, color: 'secondary', align: 'left' });
+    ops.push({ t: 'rect', x: g.colX, y: y + labelLine + 16, w: g.colW, h: 2, color: 'rule' });
+    const rtl = HEBREW.test(c.text);
+    pushLines(ops, f, y + columnTop, c.text ? tokens.color : 'secondary', rtl ? { x: g.colX + g.colW, align: 'right' } : { x: g.colX, align: 'left' }, rtl);
+    y += columnTop + f.height + blockGap;
+  });
+  return fitted[0]?.font.size ?? 0;
+}
+
 function layoutCompare(ops: DrawOp[], theme: SlideTheme, g0: Geo, slide: CompareSlide, measure: Measure): number {
+  if (g0.portrait) return layoutCompareStacked(ops, theme, g0, slide, measure);
   const tokens = theme.layouts.compare;
   // Comparisons use the whole text area, whatever the measure.
   const g: Geo = { ...g0, colX: g0.left, colW: g0.right - g0.left };
@@ -559,7 +678,11 @@ function layoutOutline(ops: DrawOp[], theme: SlideTheme, g: Geo, slide: Extract<
   const tokens = theme.layouts.outline;
   const kicker: FontSpec = { family: 'text', weight: theme.kicker.weight, size: theme.kicker.size, tracking: theme.kicker.tracking };
   const kickerLine = Math.round(theme.kicker.size * 1.47);
-  const availH = g.bottom - g.top - kickerLine - 48;
+  const kx = theme.sourceMark === 'rule' ? g.colX + g.ruleWidth + g.ruleGap : g.colX;
+  const heading = slide.title.toUpperCase();
+  const heads = g.portrait ? labelLines(heading, kicker, g.colX + g.colW - kx, 2, g, measure) : [{ text: heading, font: kicker }];
+  const kickerH = heads.length * kickerLine;
+  const availH = g.bottom - g.top - kickerH - 48;
   const numbered = slide.numbered !== false;
   const lead = (size: number) => Math.round(size * (numbered ? 1.3 : 1.0));
   // Fit all items together: one size for the whole list.
@@ -574,15 +697,13 @@ function layoutOutline(ops: DrawOp[], theme: SlideTheme, g: Geo, slide: Extract<
   }
   const list = chosen ?? { size: 30, items: [], gap: 16 };
   const listH = list.items.reduce((a, f) => a + f.height, 0) + list.gap * Math.max(0, list.items.length - 1);
-  const blockH = kickerLine + 48 + listH;
+  const blockH = kickerH + 48 + listH;
   const top = g.top + Math.max(0, (g.bottom - g.top - blockH) * 0.44);
-  let kx = g.colX;
-  if (theme.sourceMark === 'rule') {
-    ops.push({ t: 'rect', x: g.colX, y: top + 8, w: g.ruleWidth, h: kickerLine - 16, color: 'rubric' });
-    kx = g.colX + g.ruleWidth + g.ruleGap;
-  }
-  ops.push({ t: 'text', x: kx, y: baseline(top, kickerLine, kicker.size), text: slide.title.toUpperCase(), font: kicker, color: 'rubric', align: 'left' });
-  let y = top + kickerLine + 48;
+  if (theme.sourceMark === 'rule') ops.push({ t: 'rect', x: g.colX, y: top + 8, w: g.ruleWidth, h: kickerH - 16, color: 'rubric' });
+  heads.forEach((head, i) => {
+    ops.push({ t: 'text', x: kx, y: baseline(top + i * kickerLine, kickerLine, kicker.size), text: head.text, font: head.font, color: 'rubric', align: 'left' });
+  });
+  let y = top + kickerH + 48;
   list.items.forEach((f, i) => {
     const dim = slide.active !== null && slide.active !== i;
     const by = baseline(y, f.lineHeight, f.font.size);
@@ -603,12 +724,13 @@ function layoutWord(ops: DrawOp[], theme: SlideTheme, g: Geo, slide: Extract<Sli
   const tokens = theme.layouts.word;
   const H = g.bottom - g.top;
   const centre = g.align === 'center';
-  const lemma = fitText(slide.lemma, g.colW, (g.H) * 0.34, tokens.steps, slide.hebrew ? { family: 'hebrew', weight: 500 } : tokens.main, measure, 1, theme);
+  const lemma = fitText(slide.lemma, g.colW, Math.min(g.W, g.H) * 0.34, tokens.steps, slide.hebrew ? { family: 'hebrew', weight: 500 } : tokens.main, measure, 1, theme);
   const subFont: FontSpec = { family: 'text', weight: 400, size: 40, italic: true };
   const strongFont: FontSpec = { family: 'text', weight: 600, size: 36 };
   const subLine = 56;
   const src = slide.reference ? { first: slide.reference, second: labels.wordStudy } : null;
-  const srcH = sourceHeight(theme, g, src);
+  const source = sourceBlock(theme, g, src, measure);
+  const srcH = source?.height ?? 0;
   const restH = H - lemma.height - subLine - 40 - (src ? srcH + g.citationGap : 0);
   const glossRole = theme.layouts.verseRef.main;
   const gloss = slide.gloss ? fitText(slide.gloss, g.colW, restH * 0.45, GLOSS_STEPS, glossRole, measure, Infinity, theme) : null;
@@ -619,11 +741,15 @@ function layoutWord(ops: DrawOp[], theme: SlideTheme, g: Geo, slide: Extract<Sli
   pushLines(ops, lemma, y, tokens.color, anchorX(g, g.align, slide.hebrew), slide.hebrew);
   y += lemma.height;
   const subY = baseline(y, subLine, subFont.size);
-  const translitW = slide.translit ? measure(slide.translit, subFont) + 28 : 0;
-  const lineW = translitW + measure(slide.strong, strongFont);
+  const strongW = measure(slide.strong, strongFont);
+  // Portrait: a long transliteration in the narrow column is set smaller instead of pushing the
+  // number out.
+  const translit = !slide.translit ? null : g.portrait ? fitLine(slide.translit, subFont, g.colW - strongW - 28, measure) : { text: slide.translit, font: subFont };
+  const translitW = translit ? measure(translit.text, translit.font) + 28 : 0;
+  const lineW = translitW + strongW;
   let x = centre ? g.colX + g.colW / 2 - lineW / 2 : g.colX;
-  if (slide.translit) {
-    ops.push({ t: 'text', x, y: subY, text: slide.translit, font: subFont, color: 'secondary', align: 'left' });
+  if (translit) {
+    ops.push({ t: 'text', x, y: subY, text: translit.text, font: translit.font, color: 'secondary', align: 'left' });
     x += translitW;
   }
   ops.push({ t: 'text', x, y: subY, text: slide.strong, font: strongFont, color: 'rubric', align: 'left' });
@@ -636,7 +762,7 @@ function layoutWord(ops: DrawOp[], theme: SlideTheme, g: Geo, slide: Extract<Sli
     pushLines(ops, body, y, 'secondary', anchorX(g, g.align));
     y += body.height;
   }
-  if (src) pushSource(ops, theme, g, src, y + g.citationGap, measure);
+  if (source) pushSource(ops, theme, g, source, y + g.citationGap);
   return lemma.font.size;
 }
 
@@ -645,12 +771,12 @@ function themeOf(theme: SlideTheme | undefined): SlideTheme {
   return theme ?? slideTheme('socinus');
 }
 
-export function layoutSlide(slide: Slide, format: SlideFormat, labels: LayoutLabels, measure: Measure, theme?: SlideTheme): SlideLayout {
+export function layoutSlide(slide: Slide, format: LayoutFormat, labels: LayoutLabels, measure: Measure, theme?: SlideTheme): SlideLayout {
   const th = themeOf(theme);
   const { width: W, height: H } = FORMAT_SIZE[format];
   const ops: DrawOp[] = [];
   const quietRef = slide.kind === 'verse' && slide.quiet ? [slide.reference + (slide.part ? ` · ${slide.part.index}/${slide.part.count}` : ''), slide.edition].filter(Boolean).join(' · ') : '';
-  frame(ops, th, format, labels, quietRef);
+  frame(ops, th, format, labels, quietRef, measure);
   const kind = layoutKindOf(slide);
   const g = geometry(th, format, kind ? th.layouts[kind].align : 'left');
   let mainSize = 0;
