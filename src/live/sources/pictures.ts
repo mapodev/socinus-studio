@@ -6,13 +6,14 @@
  * One painter per such source that a scene uses. A painter paints only when what it shows changed
  * (its source, the size of the item's box, the media library) or the engine is new (a new worker
  * starts empty); slideshows and tickers also on their own clock, and only while their scene is on
- * air. Sizes: text and gradients are painted at the item's box in the displayed output (output
+ * air (or going out in a transition, or in the preview of studio mode: package I). Sizes: text and gradients are painted at the item's box in the displayed output (output
  * pixels, so the text is sharp at the encoded size), pictures decoded at most at the largest active
  * output side; every bitmap stays within `MAX_PAINT_PIXELS`.
  */
 import { liveMediaUrl, type LiveMediaItem } from '../../ipc/api';
 import { activeFormats, layoutFor, type LiveShow, type Scene, type SceneItem, type Source, type TextFont } from '../scene/model';
-import type { LiveStore } from '../store';
+import type { LiveState, LiveStore } from '../store';
+import { cuedSceneId, runningSceneIds } from '../studio';
 import { colourPainter, isPaintedColour } from './colour';
 import { capSize, MAX_PAINT_PIXELS, MAX_PAINT_SIDE, MIN_DECODE_SIDE, paintBox, type PaintDeps, type PaintEnv, type Painter, type PaintError, type Sink } from './paint';
 import { imagePainter } from './image';
@@ -35,14 +36,23 @@ function itemsBySource(show: LiveShow, program: Scene | undefined): Map<string, 
   return out;
 }
 
-/** Paint surroundings of every painted source a scene uses (pure; the runner adds the media). */
-export function paintEnvs(show: LiveShow, media: ReadonlyMap<string, LiveMediaItem>): Map<string, PaintEnv> {
+/**
+ * Paint surroundings of every painted source a scene uses (pure; the runner adds the media).
+ * `outgoing`: the scene going out while a transition runs (it keeps running until it is gone).
+ */
+export function paintEnvs(show: LiveShow, media: ReadonlyMap<string, LiveMediaItem>, outgoing: LiveState['outgoing'] = null): Map<string, PaintEnv> {
   const active = activeFormats(show);
   const format = active[0] ?? show.formats[0];
   const out = new Map<string, PaintEnv>();
   if (!format) return out;
   const program = show.scenes.find((s) => s.id === show.programSceneId) ?? show.scenes[0];
   const onAir = new Set(program?.items.filter((i) => i.visible).map((i) => i.sourceId) ?? []);
+  // The scene going out and the preview of studio mode run too (slideshows, tickers).
+  const alsoRunning = [cuedSceneId(show), ...runningSceneIds(show, outgoing)];
+  for (const scene of show.scenes) {
+    if (scene === program || !alsoRunning.includes(scene.id)) continue;
+    for (const item of scene.items) if (item.visible) onAir.add(item.sourceId);
+  }
   const items = itemsBySource(show, program);
   const maxSide = Math.min(MAX_PAINT_SIDE, Math.max(MIN_DECODE_SIDE, ...(active.length ? active : [format]).map((f) => Math.max(f.output.w, f.output.h))));
   for (const source of show.sources) {
@@ -108,7 +118,7 @@ export function startPictureSources(store: LiveStore, onError: PaintError, deps:
     if (disposed) return;
     const s = store.getState();
     const media = new Map((s.media?.items ?? []).map((m) => [m.id, m]));
-    const envs = paintEnvs(s.show, media);
+    const envs = paintEnvs(s.show, media, s.outgoing);
     const newEngine = s.engine !== engine;
     engine = s.engine;
     const seen = new Set<string>();
@@ -147,7 +157,7 @@ export function startPictureSources(store: LiveStore, onError: PaintError, deps:
     queueMicrotask(sync);
   };
   const unsubscribe = store.subscribe((s, prev) => {
-    if (s.show !== prev.show || s.media !== prev.media || s.engine !== prev.engine) queue();
+    if (s.show !== prev.show || s.media !== prev.media || s.engine !== prev.engine || s.outgoing !== prev.outgoing) queue();
   });
   queue();
 

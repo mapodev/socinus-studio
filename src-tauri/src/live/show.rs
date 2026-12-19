@@ -514,7 +514,60 @@ pub fn check_show(raw: &Value) -> ShowCheck {
     if let Some(audio) = v.get("audio").and_then(|a| clean_audio(a, &source_ids, &mut repairs)) {
         show["audio"] = audio;
     }
+    // Only written when the show has studio settings, so older shows keep their shape.
+    if let Some(raw) = v.get("studio") {
+        let scene_ids: HashSet<&str> = scenes.iter().filter_map(|s| s["id"].as_str()).collect();
+        show["studio"] = clean_studio(raw, &scene_ids, &program, &mut repairs);
+    }
     ShowCheck::Ok { show, repairs }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Studio mode (port of `src/live/scene/model.ts::cleanStudio`, package I).
+
+/// `model.ts::TRANSITION_KINDS`, `SLIDE_DIRECTIONS` and the length of a transition.
+const TRANSITION_KINDS: &[&str] = &["cut", "fade", "slide"];
+const SLIDE_DIRECTIONS: &[&str] = &["left", "right", "up", "down"];
+pub const MIN_TRANSITION_MS: f64 = 50.0;
+pub const MAX_TRANSITION_MS: f64 = 5000.0;
+pub const DEFAULT_TRANSITION_MS: f64 = 300.0;
+
+/// `model.ts::cleanStudio`: studio mode, transition and panic scene with their defaults; an
+/// unknown preview scene becomes the program scene, an unknown panic scene none.
+fn clean_studio(v: &Value, scene_ids: &HashSet<&str>, program: &str, repairs: &mut Vec<String>) -> Value {
+    let empty = Map::new();
+    let o = v.as_object().unwrap_or_else(|| {
+        repairs.push("studio: not an object, defaults used".into());
+        &empty
+    });
+    let t = o.get("transition").and_then(Value::as_object).unwrap_or(&empty);
+    let preview = match str_of(o.get("previewSceneId")) {
+        Some(id) if scene_ids.contains(id) => id.to_string(),
+        _ => {
+            if o.contains_key("previewSceneId") {
+                repairs.push("studio.previewSceneId: unknown, program scene used".into());
+            }
+            program.to_string()
+        }
+    };
+    let panic = match o.get("panicSceneId") {
+        Some(Value::String(id)) if scene_ids.contains(id.as_str()) => Value::String(id.clone()),
+        None | Some(Value::Null) => Value::Null,
+        Some(_) => {
+            repairs.push("studio.panicSceneId: unknown, none".into());
+            Value::Null
+        }
+    };
+    json!({
+        "on": boolean(o.get("on"), false),
+        "previewSceneId": preview,
+        "transition": {
+            "kind": one_of(t.get("kind"), TRANSITION_KINDS, "cut"),
+            "ms": js_round(num(t.get("ms"), MIN_TRANSITION_MS, MAX_TRANSITION_MS, DEFAULT_TRANSITION_MS)) as u32,
+            "direction": one_of(t.get("direction"), SLIDE_DIRECTIONS, "left"),
+        },
+        "panicSceneId": panic,
+    })
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -930,6 +983,12 @@ mod tests {
         assert!(include_str!("../../../src/live/scene/transform.ts").contains("export const MIN_VISIBLE = 0.02;"));
         assert!(ts.contains("export const SCREEN_SURFACES: readonly ScreenSurface[] = ['any', 'monitor', 'window'];"));
         assert!(ts.contains("export const SCREEN_MAX_HEIGHTS: readonly number[] = [0, 720, 1080, 1440, 2160];"));
+        assert_eq!(constant("MIN_TRANSITION_MS"), MIN_TRANSITION_MS as u64);
+        assert_eq!(constant("MAX_TRANSITION_MS"), MAX_TRANSITION_MS as u64);
+        assert_eq!(constant("DEFAULT_TRANSITION_MS"), DEFAULT_TRANSITION_MS as u64);
+        assert!(ts.contains("export const TRANSITION_KINDS: readonly TransitionKind[] = ['cut', 'fade', 'slide'];"));
+        assert!(ts.contains("export const SLIDE_DIRECTIONS: readonly SlideDirection[] = ['left', 'right', 'up', 'down'];"));
+        assert!(ts.contains("export const DEFAULT_TRANSITION: Transition = { kind: 'cut', ms: DEFAULT_TRANSITION_MS, direction: 'left' };"));
     }
 
     /// The audio limits and filter table here are those of `src/live/audio/model.ts`.

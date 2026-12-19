@@ -238,17 +238,48 @@ export interface RunQuiz extends RunBase<'quiz'> {
   answer: number;
 }
 
+/** How the program changes to another scene (package I): a cut, a cross-fade or a slide. */
+export type TransitionKind = 'cut' | 'fade' | 'slide';
+export const TRANSITION_KINDS: readonly TransitionKind[] = ['cut', 'fade', 'slide'];
+/** Where both scenes move in a slide (`left`: the new one comes in from the right). */
+export type SlideDirection = 'left' | 'right' | 'up' | 'down';
+export const SLIDE_DIRECTIONS: readonly SlideDirection[] = ['left', 'right', 'up', 'down'];
+
+export interface Transition {
+  kind: TransitionKind;
+  /** Length of a fade or slide (a cut has none). */
+  ms: number;
+  direction: SlideDirection;
+}
+
+/**
+ * Studio mode like OBS (package I, `src/live/studio.ts`): with `on`, the canvas editor edits the
+ * preview scene while the program stays on air, and "Transition" takes the preview to program
+ * (then the scene that was on air is in the preview). Off (quick mode): clicking a scene puts it
+ * on program at once. Both use `transition`. The panic button cuts to `panicSceneId` at once.
+ */
+export interface StudioMode {
+  on: boolean;
+  /** The scene in the preview (kept while off, so turning studio mode on shows it again). */
+  previewSceneId: string;
+  transition: Transition;
+  /** The safe scene ("be right back") of the panic button; null = none chosen. */
+  panicSceneId: string | null;
+}
+
 export interface LiveShow {
   schema: number;
   formats: CanvasFormat[];
   sources: Source[];
   scenes: Scene[];
-  /** The scene on air (studio mode adds a preview scene later as an optional field). */
+  /** The scene on air. */
   programSceneId: string;
   /** Prepared verses and quiz cards for the service (package E); missing = empty. */
   runSheet?: RunItem[];
   /** Audio mixer (package H, `src/live/audio/model.ts`); absent = the default mix. */
   audio?: AudioMix;
+  /** Studio mode and transitions (package I); missing = quick mode with cuts (`studioOf`). */
+  studio?: StudioMode;
 }
 
 export const MAX_FORMATS = 4;
@@ -268,6 +299,10 @@ export const MAX_RUN_RANGES = 16;
 export const MAX_QUIZ_OPTIONS = 6;
 export const MAX_QUIZ_QUESTION = 300;
 export const MAX_QUIZ_OPTION = 120;
+/** Length of a fade or slide transition, in milliseconds. */
+export const MIN_TRANSITION_MS = 50;
+export const MAX_TRANSITION_MS = 5000;
+export const DEFAULT_TRANSITION_MS = 300;
 /** Frame sizes Rust accepts (`commands/live.rs::check_start`): even, 160..3840. */
 export const MIN_SIDE = 160;
 export const MAX_SIDE = 3840;
@@ -399,6 +434,24 @@ export function workerLayers(show: LiveShow, scene: Scene): Record<string, Worke
     });
   }
   return out;
+}
+
+/** A cut: what a show without studio settings does when the program changes (the 0.x behaviour). */
+export const DEFAULT_TRANSITION: Transition = { kind: 'cut', ms: DEFAULT_TRANSITION_MS, direction: 'left' };
+
+/**
+ * The show's studio settings with their defaults, and its scene references made valid: a preview
+ * scene that is gone shows the program scene, a panic scene that is gone counts as none.
+ */
+export function studioOf(show: LiveShow): StudioMode {
+  const s = show.studio;
+  const has = (id: string | null | undefined): id is string => typeof id === 'string' && show.scenes.some((x) => x.id === id);
+  return {
+    on: s?.on ?? false,
+    previewSceneId: has(s?.previewSceneId) ? s.previewSceneId : show.programSceneId,
+    transition: s?.transition ?? DEFAULT_TRANSITION,
+    panicSceneId: has(s?.panicSceneId) ? s.panicSceneId : null,
+  };
 }
 
 export function activeFormats(show: LiveShow): CanvasFormat[] {
@@ -672,6 +725,33 @@ function migrate(raw: Obj): Obj {
 }
 
 /**
+ * Studio settings (package I): defaults for what is missing or broken, the length clamped, scene
+ * references checked (an unknown preview scene becomes the program scene, an unknown panic scene
+ * none).
+ */
+function cleanStudio(v: unknown, sceneIds: ReadonlySet<string>, programSceneId: string, repairs: string[]): StudioMode {
+  const o = isObj(v) ? v : {};
+  if (!isObj(v)) repairs.push('studio: not an object, defaults used');
+  const t = isObj(o.transition) ? o.transition : {};
+  let previewSceneId = programSceneId;
+  if (typeof o.previewSceneId === 'string' && sceneIds.has(o.previewSceneId)) previewSceneId = o.previewSceneId;
+  else if (o.previewSceneId !== undefined) repairs.push('studio.previewSceneId: unknown, program scene used');
+  let panicSceneId: string | null = null;
+  if (typeof o.panicSceneId === 'string' && sceneIds.has(o.panicSceneId)) panicSceneId = o.panicSceneId;
+  else if (o.panicSceneId !== undefined && o.panicSceneId !== null) repairs.push('studio.panicSceneId: unknown, none');
+  return {
+    on: bool(o.on, false),
+    previewSceneId,
+    transition: {
+      kind: oneOf(t.kind, TRANSITION_KINDS, DEFAULT_TRANSITION.kind),
+      ms: Math.round(num(t.ms, MIN_TRANSITION_MS, MAX_TRANSITION_MS, DEFAULT_TRANSITION_MS)),
+      direction: oneOf(t.direction, SLIDE_DIRECTIONS, DEFAULT_TRANSITION.direction),
+    },
+    panicSceneId,
+  };
+}
+
+/**
  * Validates a show from disk or IPC and repairs what it can: unknown or broken entries are
  * dropped, numbers clamped, sizes made even, references checked, limits enforced. `repairs` lists
  * what changed (English, for the log; never shown as UI text).
@@ -728,5 +808,8 @@ export function checkShow(raw: unknown): ShowCheck {
   // The audio mixer's settings: only kept when the show has them (absent = the default mix).
   const audio = v.audio === undefined ? null : cleanAudioMix(v.audio, sourceIds, repairs);
   if (audio) show.audio = audio;
+  // Studio mode: only kept when the show has it (absent = quick mode with cuts).
+  const studio = v.studio === undefined ? null : cleanStudio(v.studio, new Set(scenes.map((s) => s.id)), programSceneId, repairs);
+  if (studio) show.studio = studio;
   return { ok: true, show, repairs };
 }

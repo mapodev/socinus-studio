@@ -4,17 +4,25 @@
  * lifecycle (tracks, fallback frames, removal), bitmap fades, the outputs (atlas regions, the
  * displayed one copied to the window's canvas, one encoder per output fed from a copy of its own
  * region, preview-only outputs, frame thinning, the lag fallback) and the GL quads matching
- * `layerQuad`.
+ * `layerQuad`. Package I: transitions (fade through a render target, slide with shifted
+ * viewports), the preview region of studio mode and a secondary output whose encoder fails again.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { videoSettings } from '../encode';
-import { layerQuad, QUAD_LENGTH } from './fit';
+import { layerQuad, QUAD_LENGTH, slideOffsets } from './fit';
 import { LAG_GRACE_MS, LAG_SECONDS } from './outputs';
 import type { FromWorker, ToWorker, WorkerLayer, WorkerOutput, WorkerSource } from './protocol';
 
-type Call = { op: 'target'; x: number; y: number; w: number; h: number } | { op: 'clear' } | { op: 'tex'; tex: unknown; alpha: number; q: number[] } | { op: 'colour'; rgba: number[]; alpha: number };
+type Call =
+  | { op: 'target'; x: number; y: number; w: number; h: number }
+  | { op: 'clear' }
+  | { op: 'tex'; tex: unknown; alpha: number; q: number[] }
+  | { op: 'colour'; rgba: number[]; alpha: number }
+  | { op: 'renderTo'; target: unknown }
+  | { op: 'drawTarget'; target: unknown; alpha: number }
+  | { op: 'shifted'; dx: number; dy: number };
 
-const gl = vi.hoisted(() => ({ calls: [] as Call[], uploads: [] as { tex: unknown; source: unknown }[], deleted: [] as unknown[], textures: 0 }));
+const gl = vi.hoisted(() => ({ calls: [] as Call[], uploads: [] as { tex: unknown; source: unknown }[], deleted: [] as unknown[], textures: 0, targets: [] as { w: number; h: number }[] }));
 
 vi.mock('./gl', () => ({
   Compositor: class {
@@ -42,6 +50,23 @@ vi.mock('./gl', () => ({
     }
     drawColour(_q: Float32Array, c1: number[], _c2: number[], _x: number, _y: number, alpha: number) {
       gl.calls.push({ op: 'colour', rgba: c1, alpha });
+    }
+    createTarget(w: number, h: number) {
+      const t = { w, h };
+      gl.targets.push(t);
+      return t;
+    }
+    deleteTarget(t: unknown) {
+      gl.deleted.push(t);
+    }
+    renderTo(target: unknown) {
+      gl.calls.push({ op: 'renderTo', target });
+    }
+    drawTarget(target: unknown, alpha: number) {
+      gl.calls.push({ op: 'drawTarget', target, alpha });
+    }
+    targetShifted(_r: unknown, dx: number, dy: number) {
+      gl.calls.push({ op: 'shifted', dx, dy });
     }
   },
 }));
@@ -194,6 +219,7 @@ const layer = (id: string, source: string, over: Partial<WorkerLayer> = {}): Wor
 const CAM: WorkerSource = { id: 'cam', feed: 'video', mirror: false };
 const BG: WorkerSource = { id: 'bg', feed: 'colour', colour: [0, 0, 1, 1], colour2: null, angle: 0 };
 const LT: WorkerSource = { id: 'lt', feed: 'bitmap' };
+const RED: WorkerSource = { id: 'red', feed: 'colour', colour: [1, 0, 0, 1], colour2: null, angle: 0 };
 
 /** Draw calls of the last frame, one list per output region (in the outputs order). */
 async function frame(outputs = 1): Promise<Call[][]> {
@@ -223,7 +249,9 @@ afterAll(() => {
 
 beforeEach(async () => {
   send({ type: 'stop' });
-  for (const id of ['cam', 'bg', 'lt', 'cam2']) send({ type: 'sourceRemove', id });
+  for (const id of ['cam', 'bg', 'lt', 'cam2', 'red']) send({ type: 'sourceRemove', id });
+  send({ type: 'preview', preview: null });
+  send({ type: 'programView', canvas: null });
   send({ type: 'canvas', outputs: [landscape], display: 'landscape' });
   send({ type: 'scene', sceneId: 's', layers: {} });
   await vi.advanceTimersByTimeAsync(40);
@@ -506,7 +534,7 @@ describe('compositor worker outputs', () => {
     // Still lagging: the output stops; 16:9 keeps encoding.
     fakeEncoders[1]!.encodeQueueSize = 10;
     await vi.advanceTimersByTimeAsync(LAG_GRACE_MS + (LAG_SECONDS + 2) * 1000);
-    expect(posted.filter((m) => m.type === 'degraded').at(-1)).toEqual({ type: 'degraded', format: 'portrait', action: 'stopped', width: 720, height: 1280 });
+    expect(posted.filter((m) => m.type === 'degraded').at(-1)).toEqual({ type: 'degraded', format: 'portrait', action: 'stopped', width: 720, height: 1280, reason: 'lag' });
     const stopped = encoders[1]!.frames.length;
     const primary = encoders[0]!.frames.length;
     posted.length = 0;
@@ -542,6 +570,179 @@ describe('compositor worker outputs', () => {
     fakeEncoders[1]!.encodeQueueSize = 0;
     await vi.advanceTimersByTimeAsync(5000);
     expect(posted.filter((m) => m.type === 'degraded')).toEqual([]);
+    await stop();
+  });
+});
+
+describe('compositor worker studio mode (package I)', () => {
+  /** Draw calls since the last reset, without clears. */
+  const drawn = () => gl.calls.filter((c) => c.op !== 'clear');
+  const scene = (id: string, source: string, transition?: { kind: 'fade' | 'slide'; ms: number; direction: 'left' | 'right' | 'up' | 'down' }) =>
+    send({ type: 'scene', sceneId: id, layers: { landscape: [layer(`${id}-l`, source)], portrait: [layer(`${id}-p`, source)] }, ...(transition ? { transition } : {}) });
+
+  it('fades: the outgoing scene into a render target laid over the incoming one at 1 - e, then the new scene alone', async () => {
+    send({ type: 'sources', sources: [BG, RED] });
+    scene('a', 'bg');
+    await frame();
+    scene('b', 'red', { kind: 'fade', ms: 300, direction: 'left' });
+    gl.calls.length = 0;
+    await vi.advanceTimersByTimeAsync(34);
+    const first = drawn();
+    expect(first.map((c) => c.op)).toEqual(['renderTo', 'target', 'colour', 'renderTo', 'target', 'colour', 'drawTarget']);
+    expect(first[2]).toMatchObject({ rgba: [0, 0, 1, 1] });
+    expect(first[5]).toMatchObject({ rgba: [1, 0, 0, 1] });
+    expect(first[1]).toMatchObject({ x: 0, y: 0, w: 1280, h: 720 });
+    expect(gl.targets.at(-1)).toEqual({ w: 1280, h: 720 });
+    const a1 = (first[6] as { alpha: number }).alpha;
+    expect(a1).toBeGreaterThan(0.5);
+    expect(a1).toBeLessThan(1);
+    // Later in the fade the old scene shows less; the target is made once.
+    const made = gl.targets.length;
+    gl.calls.length = 0;
+    await vi.advanceTimersByTimeAsync(170);
+    const a2 = (drawn().filter((c) => c.op === 'drawTarget').at(-1) as { alpha: number }).alpha;
+    expect(a2).toBeLessThan(a1);
+    expect(gl.targets.length).toBe(made);
+    // Over: the new scene alone.
+    await vi.advanceTimersByTimeAsync(200);
+    const [after] = await frame();
+    expect(after!.map((c) => c.op)).toEqual(['colour']);
+    expect(after![0]).toMatchObject({ rgba: [1, 0, 0, 1] });
+  });
+
+  it('slides both scenes by the offsets of `slideOffsets`, clipped to the region', async () => {
+    send({ type: 'sources', sources: [BG, RED] });
+    scene('a', 'bg');
+    await frame();
+    scene('b', 'red', { kind: 'slide', ms: 400, direction: 'left' });
+    gl.calls.length = 0;
+    await vi.advanceTimersByTimeAsync(34);
+    const calls = drawn();
+    expect(calls.map((c) => c.op)).toEqual(['target', 'shifted', 'colour', 'shifted', 'colour']);
+    const out = calls[1] as { dx: number; dy: number };
+    const into = calls[3] as { dx: number; dy: number };
+    expect(out.dx).toBeLessThanOrEqual(0);
+    expect(into.dx - out.dx).toBeCloseTo(1280, 3);
+    expect([out.dy, into.dy]).toEqual([0, 0]);
+    expect(calls[2]).toMatchObject({ rgba: [0, 0, 1, 1] });
+    expect(calls[4]).toMatchObject({ rgba: [1, 0, 0, 1] });
+    const offsets = new Float32Array(4);
+    slideOffsets(offsets, 'up', 0.25, 720, 1280);
+    expect(Array.from(offsets)).toEqual([0, -320, 0, 960]);
+    await vi.advanceTimersByTimeAsync(500);
+    const [after] = await frame();
+    expect(after!.map((c) => c.op)).toEqual(['colour']);
+  });
+
+  it('a scene without a transition, or the same scene with one, is a cut', async () => {
+    send({ type: 'sources', sources: [BG, RED] });
+    scene('a', 'bg');
+    await frame();
+    scene('b', 'red');
+    const [cut] = await frame();
+    expect(cut!.map((c) => c.op)).toEqual(['colour']);
+    scene('b', 'bg', { kind: 'fade', ms: 300, direction: 'left' });
+    const [same] = await frame();
+    expect(same!.map((c) => c.op)).toEqual(['colour']);
+  });
+
+  it('reports the frame times of transition frames apart', async () => {
+    send({ type: 'sources', sources: [BG, RED] });
+    scene('a', 'bg');
+    // A stats window without transitions first (earlier tests' frames are counted there).
+    await vi.advanceTimersByTimeAsync(1100);
+    posted.length = 0;
+    scene('b', 'red', { kind: 'fade', ms: 500, direction: 'left' });
+    await vi.advanceTimersByTimeAsync(1100);
+    // Flush the stats window the transition ended in.
+    await vi.advanceTimersByTimeAsync(1100);
+    const frames = posted.flatMap((m) => (m.type === 'stats' && m.stats.transition ? [m.stats.transition] : []));
+    expect(frames.length).toBeGreaterThan(0);
+    for (const t of frames) expect(typeof t.frameMs === 'number' && typeof t.frameMsMax === 'number').toBe(true);
+    // 500 ms at 30 fps: about 15 frames of transition.
+    const total = frames.reduce((n, t) => n + t.frames, 0);
+    expect(total).toBeGreaterThanOrEqual(13);
+    expect(total).toBeLessThanOrEqual(16);
+    posted.length = 0;
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(posted.filter((m) => m.type === 'stats').every((m) => m.type === 'stats' && !m.stats.transition)).toBe(true);
+  });
+
+  it('draws the preview in its own region after the outputs: the window canvas gets the preview, the program view the program; never encoded', async () => {
+    send({ type: 'canvas', outputs: [landscape, portrait], display: 'landscape' });
+    send({ type: 'sources', sources: [BG, RED] });
+    scene('a', 'bg');
+    const programCanvas = new FakeOffscreen();
+    send({ type: 'programView', canvas: programCanvas as unknown as OffscreenCanvas });
+    send({ type: 'preview', preview: { sceneId: 'p', layers: { landscape: [layer('p-l', 'red')] } } });
+    await start();
+    copies.length = 0;
+    const [land, port, prev] = await frame(3);
+    expect(gl.calls.filter((c) => c.op === 'target').slice(-3)).toEqual([
+      { op: 'target', x: 0, y: 0, w: 1280, h: 720 },
+      { op: 'target', x: 1280, y: 0, w: 720, h: 1280 },
+      { op: 'target', x: 2000, y: 0, w: 1280, h: 720 },
+    ]);
+    expect(land).toEqual([expect.objectContaining({ rgba: [0, 0, 1, 1] })]);
+    expect(port).toEqual([expect.objectContaining({ rgba: [0, 0, 1, 1] })]);
+    expect(prev).toEqual([expect.objectContaining({ rgba: [1, 0, 0, 1] })]);
+    const toWindow = copies.filter((c) => c.to === canvas).at(-1)!;
+    const toProgram = copies.filter((c) => c.to === programCanvas).at(-1)!;
+    expect(toWindow.rect.slice(0, 4)).toEqual([2000, 0, 1280, 720]);
+    expect(toProgram.rect.slice(0, 4)).toEqual([0, 0, 1280, 720]);
+    expect(encoders).toHaveLength(2);
+    // Studio mode off: the region goes, the window canvas shows the program again.
+    send({ type: 'preview', preview: null });
+    copies.length = 0;
+    await frame(2);
+    expect(copies.filter((c) => c.to === canvas).at(-1)!.rect.slice(0, 4)).toEqual([0, 0, 1280, 720]);
+    expect(copies.some((c) => c.to === programCanvas)).toBe(false);
+    await stop();
+  });
+
+  it('a secondary encoder failing again stops only that output; resuming starts it again from a key frame', async () => {
+    send({ type: 'canvas', outputs: [landscape, portrait], display: 'landscape' });
+    await start();
+    await vi.advanceTimersByTimeAsync(200);
+    send({ type: 'qaFailOutput', format: 'portrait' });
+    expect(posted.filter((m) => m.type === 'recovered')).toHaveLength(1);
+    expect(encoders).toHaveLength(3);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(encoders[2]!.keys[0]).toBe(true);
+    send({ type: 'qaFailOutput', format: 'portrait' });
+    expect(posted.filter((m) => m.type === 'degraded')).toEqual([{ type: 'degraded', format: 'portrait', action: 'stopped', width: 720, height: 1280, reason: 'failed' }]);
+    expect(posted.some((m) => m.type === 'failed')).toBe(false);
+    const stopped = encoders[2]!.frames.length;
+    const primary = encoders[0]!.frames.length;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(encoders[2]!.frames.length).toBe(stopped);
+    expect(encoders[0]!.frames.length).toBeGreaterThan(primary + 25);
+    // Resumed: a new encoder, a key frame first, and a fresh rebuild.
+    posted.length = 0;
+    send({ type: 'resumeOutput', format: 'portrait' });
+    expect(posted.filter((m) => m.type === 'resumed')).toEqual([{ type: 'resumed', format: 'portrait', ok: true, error: null }]);
+    expect(encoders).toHaveLength(4);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(encoders[3]!.frames.length).toBeGreaterThan(3);
+    expect(encoders[3]!.keys[0]).toBe(true);
+    send({ type: 'qaFailOutput', format: 'portrait' });
+    expect(posted.filter((m) => m.type === 'recovered')).toHaveLength(1);
+    // The primary still fails the whole broadcast on its second failure.
+    send({ type: 'qaFailOutput', format: 'landscape' });
+    send({ type: 'qaFailOutput', format: 'landscape' });
+    expect(posted.filter((m) => m.type === 'failed')).toHaveLength(1);
+    await stop();
+  });
+
+  it('resuming an output that runs, an unknown one or while not live says so', async () => {
+    send({ type: 'resumeOutput', format: 'portrait' });
+    expect(posted.at(-1)).toEqual({ type: 'resumed', format: 'portrait', ok: false, error: 'not live' });
+    send({ type: 'canvas', outputs: [landscape, portrait], display: 'landscape' });
+    await start();
+    send({ type: 'resumeOutput', format: 'portrait' });
+    expect(posted.at(-1)).toEqual({ type: 'resumed', format: 'portrait', ok: true, error: null });
+    send({ type: 'resumeOutput', format: 'square' });
+    expect(posted.at(-1)).toEqual({ type: 'resumed', format: 'square', ok: false, error: 'unknown output' });
     await stop();
   });
 });

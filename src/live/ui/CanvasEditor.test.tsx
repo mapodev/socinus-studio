@@ -12,6 +12,7 @@ import type { LiveSettings } from '../../ipc/api';
 import { editedScene } from '../scene/edit';
 import type { ItemLayout } from '../scene/model';
 import { createLiveStore, LiveStoreContext, type LiveStore } from '../store';
+import { setStudioMode } from '../studio';
 import { CanvasEditor, EditorToolbar } from './CanvasEditor';
 import { LayersPanel } from './LayersPanel';
 import { ScenesPanel } from './ScenesPanel';
@@ -306,5 +307,24 @@ describe('scenes panel', () => {
     expect(store.getState().show.programSceneId).toBe('scene-1');
     expect((screen.getByRole('button', { name: 'Remove scene' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText('Live')).toBeTruthy();
+  });
+
+  it('studio mode: a click cues the scene in the preview and the editor edits it; the program stays (package I)', () => {
+    const { store } = setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Add scene' }));
+    const s2 = store.getState().show.programSceneId;
+    fireEvent.click(within(screen.getByRole('list', { name: 'Scenes' })).getByRole('button', { name: 'Scene 1' }));
+    act(() => setStudioMode(store, true));
+    const list = screen.getByRole('list', { name: 'Scenes' });
+    fireEvent.click(within(list).getByRole('button', { name: /^Scene 2/ }));
+    expect(store.getState().show.programSceneId).toBe('scene-1');
+    expect(editedScene(store.getState().show).id).toBe(s2);
+    expect(screen.getByText('This scene has no layers yet.')).toBeTruthy();
+    expect(within(list).getByRole('button', { name: /^Scene 1/ }).textContent).toContain('Program');
+    expect(within(list).getByRole('button', { name: /^Scene 2/ }).textContent).toContain('Preview');
+    // Adding in studio mode cues the new scene; the program is untouched.
+    fireEvent.click(screen.getByRole('button', { name: 'Add scene' }));
+    expect(store.getState().show.programSceneId).toBe('scene-1');
+    expect(editedScene(store.getState().show).name).toBe('Scene 3');
   });
 });

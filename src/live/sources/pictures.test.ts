@@ -73,6 +73,15 @@ describe('paint surroundings', () => {
     expect(envs.get('t2')!.onAir).toBe(false);
   });
 
+  it('studio mode: sources of the preview scene and of the scene going out run as on air (package I)', () => {
+    const show = showWith([text('t1'), text('t2')], [{ id: 'i1', sourceId: 't1' }], [{ id: 'i2', sourceId: 't2' }]);
+    expect(paintEnvs(show, new Map()).get('t2')!.onAir).toBe(false);
+    expect(paintEnvs(show, new Map(), { sceneId: 'scene-2', until: 0 }).get('t2')!.onAir).toBe(true);
+    const studio = { ...show, studio: { on: true, previewSceneId: 'scene-2', transition: { kind: 'cut' as const, ms: 300, direction: 'left' as const }, panicSceneId: null } };
+    expect(paintEnvs(studio, new Map()).get('t2')!.onAir).toBe(true);
+    expect(paintEnvs({ ...studio, studio: { ...studio.studio, on: false } }, new Map()).get('t2')!.onAir).toBe(false);
+  });
+
   it('decodes pictures for the largest active output', () => {
     const show = showWith([text('t1')], [{ id: 'i1', sourceId: 't1' }]);
     const both = { ...show, formats: show.formats.map((f) => ({ ...f, active: true, output: f.id === 'portrait' ? { w: 1080, h: 1920 } : f.output })) };

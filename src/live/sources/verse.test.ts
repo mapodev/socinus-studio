@@ -166,7 +166,7 @@ describe('painter', () => {
     expect(sent).toHaveLength(4);
   });
 
-  it('repaints its picture on request (new engine, emptied source)', async () => {
+  it('repaints its picture on request (new engine)', async () => {
     const { deps, bitmaps } = fakeLayerDeps();
     const sent: number[] = [];
     const p = bibleLayerPainter((_b, ms) => void sent.push(ms), deps, () => undefined);
@@ -210,19 +210,6 @@ describe('runner', () => {
       ['f', null, APPEAR_MS],
       ['verse-1', null, APPEAR_MS],
     ]);
-    runner.dispose();
-  });
-
-  it("sends the lower third again after the engine emptied it (its first lower-third source changed)", async () => {
-    const { live, bible, got, runner } = setup();
-    bible.setState(withVerse());
-    await flush();
-    const n = got.length;
-    // A second lower third becomes the engine's first: both are sent again.
-    live.setState((s) => ({ show: { ...s.show, sources: [{ ...lt, id: 'lt0' }, ...s.show.sources] } }));
-    live.setState((s) => ({ show: addSourceItem(s.show, 'scene-1', s.show.sources[0]!, s.show.formats[0]!, 'item-lt0') }));
-    await flush();
-    expect(got.slice(n).map(([id]) => id).sort()).toEqual(['lt0', 'verse-1']);
     runner.dispose();
   });
 

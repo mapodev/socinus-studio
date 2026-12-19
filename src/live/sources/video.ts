@@ -7,9 +7,12 @@
  * (no test picture) and fade.
  *
  * - **Only on air**: a player opens its file when its scene first goes on air and plays only while
- *   an item of the source is drawn in the program scene; otherwise it is paused (no decoding).
- *   Leaving the air with "restart" on, it seeks back to its in point at once, so its first frame is
- *   ready when the scene comes back. A source no scene uses, or a new file, closes the element.
+ *   an item of the source is drawn in the program scene (or in the scene going out while a
+ *   transition runs); otherwise it is paused (no decoding). Leaving the air with "restart" on, it
+ *   seeks back to its in point at once, so its first frame is ready when the scene comes back. A
+ *   source no scene uses, or a new file, closes the element.
+ * - **Cued** (studio mode, package I): a video of the preview scene opens and stands paused on its
+ *   first frame (or where it stopped, without "restart"); it starts when the scene goes to program.
  * - **Part and end**: from `inS` to `outS` (null = the end of the file); looped (a whole file loops
  *   natively, a part by seeking back), or at its end the last frame stays (`hold`) or fades out
  *   (`hide`).
@@ -23,7 +26,8 @@
 import { liveMediaUrl, type LiveMediaItem } from '../../ipc/api';
 import { activeFormats, isDrawn, layoutFor, type LiveShow, type VideoSource } from '../scene/model';
 import type { Size } from '../scene/transform';
-import type { LiveStore } from '../store';
+import type { LiveState, LiveStore } from '../store';
+import { cuedSceneId, runningSceneIds } from '../studio';
 import { capSize, MAX_PAINT_SIDE, MIN_DECODE_SIDE, type PaintError, type Sink } from './paint';
 
 /** Fade of a video that hides at its end, and of its first frame when it comes back. */
@@ -55,6 +59,8 @@ export function isPlayable(item: LiveMediaItem, gif: boolean): boolean {
 export interface VideoEnv {
   /** Drawn in the program scene on some active output: plays (else paused). */
   onAir: boolean;
+  /** In the preview scene of studio mode (not on air): opened, paused at its first frame. */
+  cued?: boolean;
   /** Highest frame rate of the active outputs: frames are sent at most this often. */
   fps: number;
   /** Longest side of the bitmaps: the largest active output side. */
@@ -63,24 +69,35 @@ export interface VideoEnv {
   media: LiveMediaItem | null;
 }
 
-/** Surroundings of every video source a scene uses (pure). `gif`: GIFs can be played here. */
-export function videoEnvs(show: LiveShow, media: ReadonlyMap<string, LiveMediaItem>, gif: boolean): Map<string, VideoEnv> {
+/**
+ * Surroundings of every video source a scene uses (pure). `gif`: GIFs can be played here.
+ * `outgoing`: the scene going out while a transition runs (on air until it is gone).
+ */
+export function videoEnvs(show: LiveShow, media: ReadonlyMap<string, LiveMediaItem>, gif: boolean, outgoing: LiveState['outgoing'] = null): Map<string, VideoEnv> {
   const active = activeFormats(show);
   const formats = active.length ? active : show.formats.slice(0, 1);
   const out = new Map<string, VideoEnv>();
   if (formats.length === 0) return out;
   const fps = Math.max(...formats.map((f) => f.fps));
   const maxSide = Math.min(MAX_PAINT_SIDE, Math.max(MIN_DECODE_SIDE, ...formats.map((f) => Math.max(f.output.w, f.output.h))));
-  const program = show.scenes.find((s) => s.id === show.programSceneId) ?? show.scenes[0];
+  const drawnIn = (sceneId: string | null, into: Set<string>) => {
+    const scene = show.scenes.find((s) => s.id === sceneId);
+    for (const item of scene?.items ?? []) {
+      if (formats.some((f) => isDrawn(item, layoutFor(item, f, show.formats)))) into.add(item.sourceId);
+    }
+  };
   const onAir = new Set<string>();
-  for (const item of program?.items ?? []) {
-    if (formats.some((f) => isDrawn(item, layoutFor(item, f, show.formats)))) onAir.add(item.sourceId);
-  }
+  const running = show.scenes.some((s) => s.id === show.programSceneId) ? runningSceneIds(show, outgoing) : [show.scenes[0]?.id ?? null];
+  for (const id of running) drawnIn(id, onAir);
+  const cued = new Set<string>();
+  drawnIn(cuedSceneId(show), cued);
   const used = new Set(show.scenes.flatMap((s) => s.items.map((i) => i.sourceId)));
   for (const source of show.sources) {
     if (source.kind !== 'video' || !used.has(source.id)) continue;
     const item = source.mediaId ? media.get(source.mediaId) : undefined;
-    out.set(source.id, { onAir: onAir.has(source.id), fps, maxSide, media: item && isPlayable(item, gif) ? item : null });
+    const env: VideoEnv = { onAir: onAir.has(source.id), fps, maxSide, media: item && isPlayable(item, gif) ? item : null };
+    if (!env.onAir && cued.has(source.id)) env.cued = true;
+    out.set(source.id, env);
   }
   return out;
 }
@@ -265,7 +282,7 @@ export class VideoPlayer {
       this.resumeAt = null;
       this.empty(0);
     }
-    if (env.onAir && !this.driver) this.open();
+    if ((env.onAir || env.cued) && !this.driver) this.open();
     const d = this.driver;
     if (!d) return this.changed();
     d.setLoop(loopsNatively(source));
@@ -304,7 +321,7 @@ export class VideoPlayer {
       if (this.failed) {
         this.failed = false;
         this.startPending = true;
-        if (this.env.onAir) this.open();
+        if (this.env.onAir || this.env.cued) this.open();
       }
       if (cmd === 'restart' || this.ended) {
         this.ended = false;
@@ -327,7 +344,7 @@ export class VideoPlayer {
     if (!d || this.disposed) return;
     this.resumeAt = d.currentTime;
     this.close();
-    if (this.env.onAir) this.open();
+    if (this.env.onAir || this.env.cued) this.open();
     this.apply();
   }
 
@@ -615,7 +632,7 @@ export function startVideoSources(store: LiveStore, onError: PaintError, deps: V
     if (disposed) return;
     const s = store.getState();
     const media = new Map((s.media?.items ?? []).map((m) => [m.id, m]));
-    const envs = videoEnvs(s.show, media, deps.gif);
+    const envs = videoEnvs(s.show, media, deps.gif, s.outgoing);
     const newEngine = s.engine !== engine;
     engine = s.engine;
     for (const source of s.show.sources) {
@@ -642,7 +659,7 @@ export function startVideoSources(store: LiveStore, onError: PaintError, deps: V
     queueMicrotask(sync);
   };
   const unsubscribe = store.subscribe((s, prev) => {
-    if (s.show !== prev.show || s.media !== prev.media || s.engine !== prev.engine) queue();
+    if (s.show !== prev.show || s.media !== prev.media || s.engine !== prev.engine || s.outgoing !== prev.outgoing) queue();
   });
   const unsubscribeAudio = subscribeVideoAudio(() => {
     for (const p of players.values()) p.reopen();

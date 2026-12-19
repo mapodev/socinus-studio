@@ -35,7 +35,7 @@ const SAME_AS_EN: Record<'de' | 'pl', ReadonlySet<string>> = {
     'Parallel (Luther · RNT · KJV)', 'Layout: Parallel', 'Person', 'Standard', 'Station {n}', 'Story', 'Stream', 'Stream {date}', 'System', 'Teleprompter',
     'Testament', 'Text', 'Version', 'Website socinianism.com',
   ]),
-  pl: new Set(['Format', 'Forum', 'Menu', 'System', 'Testament', 'Claude Code (terminal)']),
+  pl: new Set(['Format', 'Forum', 'Menu', 'Program', 'System', 'Testament', 'Claude Code (terminal)']),
 };
 /** Proper names and product names, the same everywhere. */
 const NAMES = new Set(['Socinus', 'Socinus Studio', 'Chicago', 'Textus Receptus', 'Textus Receptus (TR)', 'Nestle-Aland (NA)', 'ἐγώ εἰμι', 'LaTeX \\footnote', 'biblatex \\cite', 'Claude Desktop', 'VS Code (.vscode/mcp.json)', 'YouTube', 'YouTube Shorts', 'TikTok']);

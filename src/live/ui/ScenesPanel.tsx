@@ -1,16 +1,19 @@
 /**
  * Scene list of the Live Studio (1.0.0 package B, OBS "Scenes" dock). A click puts the scene on
- * air (OBS without studio mode; the editor edits that scene); add, duplicate, rename (double-click,
- * F2 or the menu), reorder (grip or Alt+↑/↓), remove. Adding or duplicating off air switches to
- * the new scene; on air the program stays. The scene on air cannot be removed while live. Every
- * change except the switch is an undo step of the editor.
+ * air (quick mode; the editor edits that scene), or into the preview in studio mode (package I,
+ * `studio.ts`; the editor edits the preview, "Transition" takes it to program); add, duplicate,
+ * rename (double-click, F2 or the menu), reorder (grip or Alt+↑/↓), remove. Adding or duplicating
+ * off air (in studio mode: always) switches the edited scene to the new one; on air in quick mode
+ * the program stays. The scene on air cannot be removed while live. Every change except the
+ * switch is an undo step of the editor.
  */
 import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { ArrowDown, ArrowUp, Copy, GripVertical, Plus, Trash2 } from 'lucide-react';
 import { addTexts, useT } from '../../app/i18n';
-import { addScene, duplicateScene, moveScene, removeScene, renameScene, setProgramScene } from '../scene/edit';
-import { newId, type LiveShow, type Scene } from '../scene/model';
+import { addScene, duplicateScene, editedScene, moveScene, removeScene, renameScene } from '../scene/edit';
+import { newId, studioOf, type LiveShow, type Scene } from '../scene/model';
 import { useLive, useLiveStore, type LiveStore } from '../store';
+import { selectScene, takeScene } from '../studio';
 import { editScenes, EditorMenu, RenameField, useRowDrag, type MenuLine } from './CanvasEditor';
 import './CanvasEditor.css';
 
@@ -28,6 +31,8 @@ addTexts({
     'live.scenes.renameLabel': 'Name der Szene',
     'live.scenes.onAir': 'Live',
     'live.scenes.menu': 'Szene {name}',
+    'live.scenes.program': 'Programm',
+    'live.scenes.preview': 'Vorschau',
   },
   en: {
     'live.scenes.title': 'Scenes',
@@ -42,6 +47,8 @@ addTexts({
     'live.scenes.renameLabel': 'Scene name',
     'live.scenes.onAir': 'Live',
     'live.scenes.menu': 'Scene {name}',
+    'live.scenes.program': 'Program',
+    'live.scenes.preview': 'Preview',
   },
   pl: {
     'live.scenes.title': 'Sceny',
@@ -56,6 +63,8 @@ addTexts({
     'live.scenes.renameLabel': 'Nazwa sceny',
     'live.scenes.onAir': 'Na żywo',
     'live.scenes.menu': 'Scena {name}',
+    'live.scenes.program': 'Program',
+    'live.scenes.preview': 'Podgląd',
   },
 });
 
@@ -75,11 +84,14 @@ function newSceneName(show: LiveShow, t: T): string {
   }
 }
 
-/** Puts a scene on air (no undo step) and drops the selection of the scene left. */
+/**
+ * Makes a new scene the edited one (no undo step): the preview in studio mode, else the program
+ * with a cut (a new scene is not a take).
+ */
 function switchTo(store: LiveStore, sceneId: string): void {
-  const s = store.getState();
-  const show = setProgramScene(s.show, sceneId);
-  if (show !== s.show) store.setState({ show, editor: { ...s.editor, selected: null, renaming: null } });
+  const show = store.getState().show;
+  if (studioOf(show).on) selectScene(store, sceneId);
+  else takeScene(store, sceneId, { ...studioOf(show).transition, kind: 'cut' });
 }
 
 export function ScenesPanel() {
@@ -92,7 +104,10 @@ export function ScenesPanel() {
   const [menu, setMenu] = useState<{ x: number; y: number; sceneId: string } | null>(null);
   const offAir = phase === 'off';
   const live = phase === 'live';
-  const program = show.programSceneId;
+  const studioOn = studioOf(show).on;
+  // The edited scene: the one on air, or the preview in studio mode.
+  const program = editedScene(show).id;
+  const onAir = show.programSceneId;
   const at = show.scenes.findIndex((s) => s.id === program);
 
   const { grip, rowClass } = useRowDrag(listRef, (from, to) => {
@@ -100,18 +115,18 @@ export function ScenesPanel() {
     if (id) editScenes(store, (s) => moveScene(s, id, to));
   });
 
-  const canRemove = (id: string) => show.scenes.length > 1 && !(id === program && !offAir);
+  const canRemove = (id: string) => show.scenes.length > 1 && !(id === onAir && !offAir);
   const add = () => {
     const id = newId();
     editScenes(store, (s) => addScene(s, newSceneName(s, t), id));
-    if (offAir) switchTo(store, id);
+    if (offAir || studioOn) switchTo(store, id);
   };
   const duplicate = (sceneId: string) => {
     const scene = show.scenes.find((s) => s.id === sceneId);
     if (!scene) return;
     const id = newId();
     editScenes(store, (s) => duplicateScene(s, sceneId, id, t('live.scenes.copyName', { name: sceneLabel(scene, s, t) })));
-    if (offAir) switchTo(store, id);
+    if (offAir || studioOn) switchTo(store, id);
   };
   const remove = (sceneId: string) => {
     if (canRemove(sceneId)) editScenes(store, (s) => removeScene(s, sceneId));
@@ -197,7 +212,7 @@ export function ScenesPanel() {
                   type="button"
                   className="live-list-name"
                   aria-current={current ? 'true' : undefined}
-                  onClick={() => switchTo(store, scene.id)}
+                  onClick={() => selectScene(store, scene.id)}
                   onDoubleClick={() => setRenaming(scene.id)}
                   onKeyDown={(e) => onNameKey(e, scene, index)}
                   onContextMenu={(e) => {
@@ -206,7 +221,12 @@ export function ScenesPanel() {
                   }}
                 >
                   <span>{label}</span>
-                  {current && live ? <span className="live-list-onair">{t('live.scenes.onAir')}</span> : null}
+                  {scene.id === onAir && (live || studioOn) ? (
+                    <span className="live-list-onair" data-studio={studioOn ? 'program' : undefined}>
+                      {t(live ? 'live.scenes.onAir' : 'live.scenes.program')}
+                    </span>
+                  ) : null}
+                  {studioOn && current && scene.id !== onAir ? <span className="live-list-preview">{t('live.scenes.preview')}</span> : null}
                 </button>
               )}
             </li>

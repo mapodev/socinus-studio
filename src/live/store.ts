@@ -13,6 +13,7 @@ import type { LiveMediaLibrary, LiveSessionStatus, LiveSettings, PreachingEntry 
 import type { SessionRecorder } from '../panels/preachinglog/recorder';
 import { videoSettings } from './encode';
 import type { LiveEngine } from './engine';
+import type { Take } from './engine/composition';
 import type { EngineStats } from './engine/protocol';
 import { liveErrorText, mediaErrorText, type MediaDevice } from './errors';
 import { initialEditor, type EditorState } from './scene/edit';
@@ -56,6 +57,23 @@ export interface LiveState {
   showFile: LiveShowFile | null;
   /** The media library (ids and metadata; the files stay in Rust); null until listed. */
   media: LiveMediaLibrary | null;
+  /** The last program change of the studio (`studio.ts` `takeScene`); the engine plays its transition once. */
+  take: Take | null;
+  /**
+   * While a transition runs: the scene going out, whose videos and slideshows keep running until
+   * `until` (`performance.now()` milliseconds; package I).
+   */
+  outgoing: { sceneId: string; until: number } | null;
+  /** Outputs the worker stopped while live and the destinations turned off with them (`broadcast.ts` `outputHalted`). */
+  halted: HaltedOutput[];
+}
+
+/** An output stopped while live (lag fallback, or its encoder failed again; package I). */
+export interface HaltedOutput {
+  format: string;
+  reason: 'lag' | 'failed';
+  /** Destination ids that were on and were turned off because of it (turned on again by Resume or at the end). */
+  destinations: string[];
 }
 
 /** A saved show (`live-shows/<id>.json` in Rust). */
@@ -84,6 +102,9 @@ export function createLiveStore(settings: LiveSettings): LiveStore {
     editor: initialEditor(),
     showFile: null,
     media: null,
+    take: null,
+    outgoing: null,
+    halted: [],
   }));
 }
 

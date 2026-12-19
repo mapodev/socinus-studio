@@ -38,6 +38,21 @@ The warning "Unencrypted RTMP" is expected for `rtmp://`.
 7. Video sound: a video source with sound appears as a mixer channel while it plays; its own volume and mute in the video properties act before the fader.
 8. Windows: screen source with "Share system audio" ticked in the picker → a channel for the screen's sound.
 
+### Studio mode and transitions (1.0.0, package I, `STUDIO.md`)
+
+Automated: `npx vitest run src/live/studio.test.ts src/live/broadcast.test.ts src/live/engine src/live/ui/TransitionPanel.test.tsx` (take, swap, panic, outgoing scene, fade/slide draw calls, preview region and program view, transition frame times, a secondary encoder failing again, resume, halted destinations) and `cargo test --lib live::show` (`studio` in the shared cases).
+
+By hand, with the two local servers of "Dual output" above (both formats on air):
+1. Three scenes (e.g. a colour, a video, a screen capture) and the dock "Transitions": quick mode, a click on a scene puts it on program at once.
+2. Studio mode on: the left view (blue frame) is the preview, the right one (red frame) the program. A click on a scene cues it in the preview; edit it there (move, add a source): both received streams keep showing the program unchanged. "Transition" with Cut, Fade 1000 ms and Slide 1000 ms: the program changes with that transition in both received files (extract frames around the change: `ffmpeg -ss <t> -i /tmp/live-wide.flv -vf fps=10 /tmp/f-%03d.png`); the scenes swap.
+3. A video in the preview stands still on its first frame; after "Transition" it plays from its in point.
+4. A screen capture keeps its picture (no new picker, no restart) through several transitions.
+5. Panic: "Create a 'Be right back' scene", then Cmd+Shift+P (Ctrl+Shift+P): the program cuts to it at once; the preview stays.
+6. The frame time next to "Transition" (average of the frames that drew a transition) stays near the usual frame time; the stream drops no frames during transitions (format lines in "Output formats").
+7. Second output failing (debug build, QA hook: `store.getState().engine.qaFailOutput('portrait')` twice in the Live Studio): the first time it is rebuilt ("The encoder was restarted"), the second time only 9:16 stops, the 16:9 stream goes on, the 9:16 destination is turned off (its server sees the publisher go) and the line under the preview offers "Resume"; after "Resume" the 9:16 server receives again from a key frame.
+
+Last run 2026-12-19 (debug build, driven through the QA hook): all seven as described; what the received files showed and the frame times are in `STUDIO.md` "Real app".
+
 ## Owner's hand tests (a signed dev or release build on the Mac)
 
 Open the Live Studio from the one box ("Open Live Studio") or from the context menu of a verse ("Show on stream").

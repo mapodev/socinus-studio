@@ -1,7 +1,8 @@
 /**
  * Going live and ending a broadcast (W3, docs/livestream/PLAN.md §9), on the studio store. Shared
  * by the Go live button, the engine (encoders failed), the health poll (every destination gave
- * up) and the close request of the window.
+ * up) and the close request of the window. Also an output stopped while live (package I): its
+ * destinations are turned off and on again (`outputHalted`, `resumeOutput`).
  */
 import { errorText } from '../app/userData';
 import { liveApi, preachingApi, type LiveSessionStatus } from '../ipc/api';
@@ -12,7 +13,7 @@ import { AUDIO } from './encode';
 import { startOutputs } from './engine/composition';
 import { liveErrorText } from './errors';
 import { activeFormats, type LiveShow } from './scene/model';
-import type { LiveState, LiveStore, Speech } from './store';
+import type { HaltedOutput, LiveState, LiveStore, Speech } from './store';
 
 /**
  * Saves the session log of the broadcast that just ended in the preaching log (nothing for a short
@@ -55,7 +56,67 @@ export async function endBroadcast(store: LiveStore, sp: Speech, why: string | n
   if (why) store.setState({ message: why });
   else if (problem) store.setState({ message: liveErrorText(problem, sp.t) });
   if (engine?.closed) store.setState((s) => ({ engineKey: s.engineKey + 1 }));
+  await restoreHalted(store, sp);
   await finishSession(store, sp, true);
+}
+
+/**
+ * Turns destinations on or off in the saved settings (the destination panel's way, J): while
+ * live, Rust stops each one turned off (`stop_destination`) and starts each one turned on (it
+ * rejoins at the next key frame). Ids that are gone are skipped. False when saving failed.
+ */
+async function setEnabled(store: LiveStore, sp: Speech, ids: readonly string[], enabled: boolean): Promise<boolean> {
+  const config = store.getState().settings.config;
+  if (!config.destinations.some((d) => ids.includes(d.id) && d.enabled !== enabled)) return true;
+  try {
+    const saved = await liveApi.setSettings({ ...config, destinations: config.destinations.map((d) => (ids.includes(d.id) ? { ...d, enabled } : d)) });
+    store.setState({ settings: saved });
+    return true;
+  } catch (e) {
+    store.setState({ message: liveErrorText(e, sp.t) });
+    return false;
+  }
+}
+
+/**
+ * The worker stopped output `format` while live (the lag fallback, or its encoder failed again):
+ * its destinations would get sound only, so the ones that are on are turned off and remembered in
+ * `store.halted`. `resumeOutput` or the end of the broadcast turns them on again.
+ */
+export async function outputHalted(store: LiveStore, sp: Speech, format: string, reason: HaltedOutput['reason']): Promise<void> {
+  const state = store.getState();
+  if (state.phase !== 'live' || state.halted.some((h) => h.format === format)) return;
+  const destinations = state.settings.config.destinations.filter((d) => d.enabled && d.output === format).map((d) => d.id);
+  store.setState((s) => ({ halted: [...s.halted, { format, reason, destinations }] }));
+  await setEnabled(store, sp, destinations, false);
+}
+
+/**
+ * Encodes a stopped output again (from a key frame) and turns its destinations on again. False
+ * when it is not stopped, not live, or the encoder could not start (the message line says why).
+ */
+export async function resumeOutput(store: LiveStore, sp: Speech, format: string): Promise<boolean> {
+  const { engine, phase, halted } = store.getState();
+  const h = halted.find((x) => x.format === format);
+  if (!h || !engine || phase !== 'live') return false;
+  // Out of the list while resuming, so a second request (a destination turned on) does nothing.
+  store.setState((s) => ({ halted: s.halted.filter((x) => x !== h) }));
+  const r = await engine.resumeOutput(format);
+  if (!r.ok) {
+    if (store.getState().phase === 'live') store.setState((s) => ({ halted: [...s.halted, h], message: sp.t('live.encoderFailed', { message: liveErrorText(r.error ?? '', sp.t) }) }));
+    // The broadcast ended meanwhile: its end did not see these destinations.
+    else await setEnabled(store, sp, h.destinations, true);
+    return false;
+  }
+  await setEnabled(store, sp, h.destinations, true);
+  return true;
+}
+
+/** After the broadcast: the destinations a stopped output turned off are on again for the next one. */
+async function restoreHalted(store: LiveStore, sp: Speech): Promise<void> {
+  const ids = store.getState().halted.flatMap((h) => h.destinations);
+  store.setState({ halted: [] });
+  if (ids.length > 0) await setEnabled(store, sp, ids, true);
 }
 
 /** The engine cannot go on (encoders gave up, worker died, pushes refused): stop the stream (Rust side too) and say why. */

@@ -109,12 +109,7 @@ describe('live engine timeouts', () => {
     const { e, worker } = engine();
     worker.onerror!({ message: 'gone', preventDefault: () => undefined } as unknown as ErrorEvent);
     const bitmap = { close: vi.fn() };
-    const canvas = { getContext: () => ({}), transferToImageBitmap: () => bitmap };
-    vi.stubGlobal('OffscreenCanvas', function () {
-      return canvas;
-    });
-    await e.setLowerThird({ reference: 'Joh 1,1', text: 'x', edition: 'LUT' } as never);
-    vi.unstubAllGlobals();
+    e.sourceBitmap('verse-1', bitmap as unknown as ImageBitmap, 0);
     expect(bitmap.close).toHaveBeenCalled();
   });
 

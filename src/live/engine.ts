@@ -1,19 +1,18 @@
 /**
  * Window side of the Live Studio engine: owns the compositor worker, tells it what to draw (the
- * show resolved by `compositionOf`: outputs, sources, the program scene's layers), captures camera
- * and microphone (`getUserMedia`, allowed only in this window by `live::permission`), paints the
- * lower third with the app fonts and sends the worker's batches to Rust in order (`liveApi.push`).
+ * show resolved by `compositionOf`: outputs, sources, the program scene's layers, in studio mode
+ * the preview and the transition of a take), captures camera and microphone (`getUserMedia`,
+ * allowed only in this window by `live::permission`) and sends the worker's batches to Rust in
+ * order (`liveApi.push`). Bible layers are painted by `sources/verse.ts` (package E).
  *
- * The camera picker drives the show's first camera source, the verse box its first verse source;
- * both reach the worker through `sources/feed.ts` (camera as a transferred track, or frames from a
- * hidden `<video>` where the webview cannot transfer tracks, PLAN §10).
+ * The camera picker drives the show's first camera source; it reaches the worker through
+ * `sources/feed.ts` (a transferred track, or frames from a hidden `<video>` where the webview
+ * cannot transfer tracks, PLAN §10).
  */
 import { liveApi, type LiveOutputRequest } from '../ipc/api';
-import { slideFontsReady } from '../panels/slides/render';
 import { nowMs } from './clock';
 import { AUDIO, videoSettings } from './encode';
 import { BacklogGate } from './backlog';
-import { drawLowerThird, type LowerThird } from './overlay';
 import type { Composition } from './engine/composition';
 import type { EngineStats, FromWorker, ToWorker, WorkerSource } from './engine/protocol';
 import { SourceFeed } from './sources/feed';
@@ -34,9 +33,6 @@ export interface EngineEvents {
 export type Degraded = Omit<Extract<FromWorker, { type: 'degraded' }>, 'type'>;
 
 export { PUSH_BACKLOG_WARN } from './backlog';
-
-/** Fade of the lower third when it appears or goes (a new page while shown is a cut). */
-export const LOWER_THIRD_FADE_MS = 250;
 
 type StartReply = { ok: boolean; error: string | null };
 
@@ -66,14 +62,15 @@ export class LiveEngine {
   private composition: Composition | null = null;
   private outputsKey = '';
   private sceneKey = '';
+  /** Studio mode (package I): the preview sent last (`null` = off), the program scene sent last and the last take played. */
+  private previewKey = 'null';
+  private lastSceneId: string | null = null;
+  private takeSeq: number | null = null;
+  /** Answers to `resumeOutput` per format. */
+  private readonly resumes = new Map<string, (r: { ok: boolean; error: string | null }) => void>();
   private camera: MediaStream | null = null;
   /** Mirror of the camera picker's source (`setMirror`); null = the show's own setting. */
   private mirror: boolean | null = null;
-  private lowerThird: LowerThird | null = null;
-  /** Whether the worker's lower third shows a picture (decides between fade and cut). */
-  private lowerThirdShown = false;
-  /** Bumped by every lower-third change: a slower paint never overtakes a newer one. */
-  private lowerThirdSeq = 0;
   private readonly sizes = new Map<string, { width: number; height: number }>();
   private mic: { stream: MediaStream; ctx: AudioContext; node: AudioWorkletNode } | null = null;
   /** Sample rate of the audio mixer feeding the stream (`setAudioFeed`); null = none. */
@@ -154,7 +151,11 @@ export class LiveEngine {
           this.events.recovered(m.message);
           break;
         case 'degraded':
-          this.events.degraded?.({ format: m.format, action: m.action, width: m.width, height: m.height });
+          this.events.degraded?.({ format: m.format, action: m.action, width: m.width, height: m.height, ...(m.reason ? { reason: m.reason } : {}) });
+          break;
+        case 'resumed':
+          this.resumes.get(m.format)?.({ ok: m.ok, error: m.error });
+          this.resumes.delete(m.format);
           break;
         case 'failed':
           // The worker sent its last batch before this; nothing follows.
@@ -187,6 +188,7 @@ export class LiveEngine {
     this.pushing = false;
     this.feed.dispose();
     this.resolveReady(false);
+    this.settleResumes(message);
     this.startReply?.({ ok: false, error: message });
     this.startReply = null;
     this.stopped?.();
@@ -286,15 +288,63 @@ export class LiveEngine {
     const sceneKey = JSON.stringify([c.sceneId, c.layers]);
     if (sceneKey !== this.sceneKey) {
       this.sceneKey = sceneKey;
-      this.send({ type: 'scene', sceneId: c.sceneId, layers: c.layers });
+      // Another scene on air goes over with the take that put it there (once), else it is a cut.
+      const fresh = this.lastSceneId !== null && c.sceneId !== this.lastSceneId;
+      const t = fresh && c.transition && c.transition.seq !== this.takeSeq ? c.transition : null;
+      if (t) this.takeSeq = t.seq;
+      this.lastSceneId = c.sceneId;
+      this.send({ type: 'scene', sceneId: c.sceneId, layers: c.layers, ...(t ? { transition: { kind: t.kind, ms: t.ms, direction: t.direction } } : {}) });
+    }
+    const previewKey = JSON.stringify(c.preview);
+    if (previewKey !== this.previewKey) {
+      this.previewKey = previewKey;
+      this.send({ type: 'preview', preview: c.preview });
     }
     if (!before) return;
     if (before.camera !== c.camera && c.camera !== null) void this.feedCamera(this.cameraGen);
-    if (before.lowerThird !== c.lowerThird) {
-      if (before.lowerThird !== null && c.sources.some((s) => s.id === before.lowerThird)) this.feed.bitmap(before.lowerThird, null, 0);
-      this.lowerThirdShown = false;
-      this.sendLowerThird().catch((e: unknown) => this.events.error(`[live] compositor: ${detailOf(e)}`));
-    }
+  }
+
+  /**
+   * Studio mode (package I): the canvas that shows the program while the engine's own canvas shows
+   * the preview (`null` drops it). Its control moves to the worker for good, like the engine's
+   * canvas: a new view needs a new canvas element.
+   */
+  setProgramView(canvas: HTMLCanvasElement | null): void {
+    if (!canvas) return this.send({ type: 'programView', canvas: null });
+    const offscreen = canvas.transferControlToOffscreen();
+    this.send({ type: 'programView', canvas: offscreen }, [offscreen]);
+  }
+
+  /**
+   * Encodes output `format` again after the lag fallback or a failed encoder stopped it (from a key
+   * frame). Resolves with whether it runs again.
+   */
+  resumeOutput(format: string): Promise<{ ok: boolean; error: string | null }> {
+    if (this.closed) return Promise.resolve({ ok: false, error: this.dead ?? '[live] compositor: engine closed' });
+    return new Promise((resolve) => {
+      this.resumes.get(format)?.({ ok: false, error: '[live] settings: resumed again' });
+      const timer = setTimeout(() => {
+        if (this.resumes.get(format) !== settle) return;
+        this.resumes.delete(format);
+        resolve({ ok: false, error: '[live] engine timeout: resume' });
+      }, WORKER_REPLY_MS);
+      const settle = (r: { ok: boolean; error: string | null }) => {
+        clearTimeout(timer);
+        resolve(r);
+      };
+      this.resumes.set(format, settle);
+      this.send({ type: 'resumeOutput', format });
+    });
+  }
+
+  /** Debug builds only (QA hook): the encoder of output `format` fails as a broken one would. */
+  qaFailOutput(format: string): void {
+    if (import.meta.env.DEV) this.send({ type: 'qaFailOutput', format });
+  }
+
+  private settleResumes(error: string): void {
+    for (const settle of this.resumes.values()) settle({ ok: false, error });
+    this.resumes.clear();
   }
 
   // -----------------------------------------------------------------------------------------------
@@ -454,44 +504,8 @@ export class LiveEngine {
   }
 
   // -----------------------------------------------------------------------------------------------
-  // Lower third and encoding
+  // Encoding
   // -----------------------------------------------------------------------------------------------
-
-  /** Shows a lower third (`null` hides it). Painted here, where the app fonts are loaded. */
-  async setLowerThird(lt: LowerThird | null): Promise<void> {
-    this.lowerThird = lt;
-    await this.sendLowerThird();
-  }
-
-  /**
-   * Paints the current lower third at the displayed output's size and sends it to the verse box's
-   * source: fading in or out when it appears or goes, a cut when a shown one changes.
-   */
-  private async sendLowerThird(): Promise<void> {
-    const seq = ++this.lowerThirdSeq;
-    const lt = this.lowerThird;
-    let bitmap: ImageBitmap | null = null;
-    if (lt) {
-      await slideFontsReady();
-      if (seq !== this.lowerThirdSeq) return;
-      const video = this.composition?.outputs[0]?.video;
-      const width = video?.width ?? this.size.width;
-      const height = video?.height ?? this.size.height;
-      const canvas = new OffscreenCanvas(width, height);
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('no 2D canvas');
-      drawLowerThird(ctx, lt, width, height);
-      bitmap = canvas.transferToImageBitmap();
-    }
-    const id = this.composition?.lowerThird ?? null;
-    if (id === null) {
-      bitmap?.close();
-      return;
-    }
-    const shown = bitmap !== null;
-    this.feed.bitmap(id, bitmap, shown !== this.lowerThirdShown ? LOWER_THIRD_FADE_MS : 0);
-    this.lowerThirdShown = shown;
-  }
 
   /**
    * Starts encoding; batches go to Rust from now on (the session must be started with `outputs`).
@@ -578,6 +592,7 @@ export class LiveEngine {
     void this.mic?.ctx.close();
     this.mic = null;
     this.worker.terminate();
+    this.settleResumes('[live] compositor: engine closed');
     this.startReply?.({ ok: false, error: '[live] compositor: engine closed' });
     this.startReply = null;
     this.stopped?.();

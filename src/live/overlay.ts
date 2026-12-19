@@ -5,8 +5,7 @@
  * `SLIDE_COLORS`), so stream, presentation and share card look alike. The text is painted on a
  * canvas, never put into the DOM (PLAN §3 no. 4).
  *
- * Package E paints it into the box of a verse layer (`sources/verse.ts`); the engine's own
- * whole-frame path (`LiveEngine.setLowerThird`) still calls `drawLowerThird` with the frame size.
+ * Package E paints it into the box of a verse layer (`sources/verse.ts`).
  */
 import { wrapText, type FontSpec, type Measure } from '../panels/slides/layout';
 import { cssFont } from '../panels/slides/render';

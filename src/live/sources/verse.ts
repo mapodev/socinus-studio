@@ -178,7 +178,7 @@ export function browserLayerDeps(): LayerDeps {
 export interface LayerPainter {
   /** What the layer shows or its size may have changed: paints when the picture did. */
   update(picture: BiblePicture | null, style: VerseStyle, env: LayerEnv): void;
-  /** Sends the current picture again (a new engine, or the engine emptied the source). */
+  /** Sends the current picture again (a new engine). */
   repaint(): void;
   dispose(): void;
 }
@@ -268,16 +268,9 @@ export interface BibleLayersRunner {
   dispose: () => void;
 }
 
-/** The engine feeds the show's first lower-third verse source from its own path (`setLowerThird`). */
-const engineLowerThird = (show: LiveShow) => show.sources.find((s) => s.kind === 'verse' && s.layout === 'lowerThird')?.id ?? null;
-
 /**
  * Paints the Bible layers of a studio window into its engine. Store changes are handled in a
  * microtask, after the engine (`PreviewPanel`) declared new sources and applied the show.
- *
- * Until package M drops the engine's own lower-third path, `LiveEngine.setComposition` empties the
- * show's first lower-third verse source whenever that source changes (`composition.lowerThird`);
- * the runner then sends the pictures of the old and the new one again.
  */
 export function startBibleLayers(
   live: LiveStore,
@@ -288,7 +281,6 @@ export function startBibleLayers(
 ): BibleLayersRunner {
   const painters = new Map<string, LayerPainter>();
   let engine = live.getState().engine;
-  let lowerThird = engineLowerThird(live.getState().show);
   let queued = false;
   let disposed = false;
 
@@ -308,9 +300,6 @@ export function startBibleLayers(
     const envs = layerEnvs(s.show, s.editor.formatId, s.phase !== 'off');
     const newEngine = s.engine !== engine;
     engine = s.engine;
-    const lt = engineLowerThird(s.show);
-    const emptied = new Set(lt !== lowerThird ? [lt, lowerThird] : []);
-    lowerThird = lt;
     const quizOnAir = programHasQuiz(s.show);
     const l = labels();
     const seen = new Set<string>();
@@ -325,7 +314,7 @@ export function startBibleLayers(
         painters.set(source.id, painter);
       }
       painter.update(pictureOf(source, b, quizOnAir, l), styleOf(source), env);
-      if (!fresh && (newEngine || emptied.has(source.id))) painter.repaint();
+      if (!fresh && newEngine) painter.repaint();
     }
     for (const [id, painter] of painters) {
       if (seen.has(id)) continue;

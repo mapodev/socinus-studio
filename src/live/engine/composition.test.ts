@@ -20,7 +20,7 @@ describe('composition of a show', () => {
       ['camera-1', 'fill'],
       ['verse-1', 'stretch'],
     ]);
-    expect([c.camera, c.lowerThird]).toEqual(['camera-1', 'verse-1']);
+    expect(c.camera).toBe('camera-1');
   });
 
   it('every active format is an encoded output with its own track; the primary is the first', () => {
@@ -69,7 +69,7 @@ describe('composition of a show', () => {
     s.sources = [{ id: 'verse-1', kind: 'verse', name: '', layout: 'fullScreen' }];
     s.scenes[0]!.items = s.scenes[0]!.items.filter((i) => i.sourceId === 'verse-1');
     const c = compositionOf(s, 'landscape');
-    expect([c.camera, c.lowerThird]).toEqual([null, null]);
+    expect(c.camera).toBeNull();
   });
 
   it('H.264 level fits the frame size and rate', () => {
@@ -96,3 +96,34 @@ describe('worker sources of show sources', () => {
     expect(rgbaOf('red')).toEqual([0, 0, 0, 1]);
   });
 });
+
+describe('studio mode in the composition (package I)', () => {
+  const studioShow = (): LiveShow => {
+    const s = show();
+    const b = { id: 'b', name: 'B', items: s.scenes[0]!.items.slice(0, 1) };
+    return { ...s, scenes: [...s.scenes, b], studio: { on: true, previewSceneId: 'b', transition: { kind: 'fade', ms: 400, direction: 'left' }, panicSceneId: null } };
+  };
+
+  it("the preview scene's layers for the displayed format; none when studio mode is off", () => {
+    const c = compositionOf(studioShow(), 'landscape');
+    expect(c.preview?.sceneId).toBe('b');
+    expect(Object.keys(c.preview!.layers)).toEqual(['landscape']);
+    expect(c.preview!.layers.landscape!.map((l) => l.source)).toEqual(['camera-1']);
+    expect(c.layers.landscape!.map((l) => l.source)).toEqual(['camera-1', 'verse-1']);
+    // The editor shows 9:16 (drawn for the preview only): the preview follows it.
+    expect(Object.keys(compositionOf(studioShow(), 'portrait').preview!.layers)).toEqual(['portrait']);
+    const off = studioShow();
+    off.studio!.on = false;
+    expect(compositionOf(off, 'landscape').preview).toBeNull();
+  });
+
+  it("carries a take's transition only for the scene it took, and never for a cut", () => {
+    const s = { ...studioShow(), programSceneId: 'b' };
+    const fade = { kind: 'fade' as const, ms: 400, direction: 'left' as const };
+    expect(compositionOf(s, 'landscape', { sceneId: 'b', transition: fade, seq: 3 }).transition).toEqual({ ...fade, seq: 3 });
+    expect(compositionOf(s, 'landscape', { sceneId: 'scene-1', transition: fade, seq: 3 }).transition).toBeNull();
+    expect(compositionOf(s, 'landscape', { sceneId: 'b', transition: { ...fade, kind: 'cut' }, seq: 4 }).transition).toBeNull();
+    expect(compositionOf(s, 'landscape').transition).toBeNull();
+  });
+});
+

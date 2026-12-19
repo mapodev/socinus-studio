@@ -262,6 +262,19 @@ describe('video surroundings', () => {
     expect(envs.get('other')!.onAir).toBe(false);
   });
 
+  it('studio mode: cued in the preview scene, on air while its scene goes out (package I)', () => {
+    const show = showWith([video('on'), video('other')], [{ id: 'i1', sourceId: 'on' }], [{ id: 'i3', sourceId: 'other' }]);
+    expect(videoEnvs(show, new Map(), false).get('other')).toMatchObject({ onAir: false });
+    expect(videoEnvs(show, new Map(), false).get('other')!.cued).toBeUndefined();
+    expect(videoEnvs(show, new Map(), false, { sceneId: 'scene-2', until: 0 }).get('other')!.onAir).toBe(true);
+    const studio: LiveShow = { ...show, studio: { on: true, previewSceneId: 'scene-2', transition: { kind: 'cut', ms: 300, direction: 'left' }, panicSceneId: null } };
+    expect(videoEnvs(studio, new Map(), false).get('other')).toMatchObject({ onAir: false, cued: true });
+    // On program and in the preview: it plays.
+    const both: LiveShow = { ...studio, studio: { ...studio.studio!, previewSceneId: 'scene-1' } };
+    expect(videoEnvs(both, new Map(), false).get('on')).toMatchObject({ onAir: true });
+    expect(videoEnvs(both, new Map(), false).get('on')!.cued).toBeUndefined();
+  });
+
   it('is not on air when hidden in every active format', () => {
     const show = showWith([video('v')], [{ id: 'i', sourceId: 'v', layout: layout({ hidden: true }) }]);
     expect(videoEnvs(show, new Map(), false).get('v')!.onAir).toBe(false);
@@ -436,6 +449,24 @@ describe('video player', () => {
     expect(h.sent.at(-1)!.bitmap).toBeNull();
     h.player.update(video('v', { loop: false, end: 'hold' }), env());
     expect(h.sent.at(-1)!.bitmap).not.toBeNull();
+  });
+
+  it('cued in the preview: opens paused on its first frame and plays once on program', async () => {
+    const h = harness();
+    h.player.update(video('v', { inS: 2 }), env({ onAir: false, cued: true }));
+    expect(h.drivers).toHaveLength(1);
+    const d = h.last();
+    d.load();
+    expect(d.seeks).toEqual([2]);
+    d.land();
+    expect(h.sent.map((s) => s.tag)).toEqual(['clip-1@2']);
+    expect(d.paused).toBe(true);
+    await flush();
+    expect(h.player.status()).toMatchObject({ onAir: false, time: 2 });
+    h.player.update(video('v', { inS: 2 }), env());
+    expect(d.paused).toBe(false);
+    expect(d.seeks).toEqual([2]);
+    expect(h.drivers).toHaveLength(1);
   });
 
   it('pauses off air and is ready at its in point when the scene comes back (restart on)', () => {

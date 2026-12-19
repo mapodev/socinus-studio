@@ -1,6 +1,6 @@
 # Live Studio: saved shows and media library (1.0.0, package C)
 
-What the Live Studio keeps between sessions: its **show** (scenes, sources, canvas formats; the scene model of `src/live/scene/model.ts`) and the **media library** (pictures, videos and audio files the user imported). Plan: `PLAN.md` §12; security rules: §6.3.
+What the Live Studio keeps between sessions: its **show** (scenes, sources, canvas formats, studio mode and transition (package I, `STUDIO.md`); the scene model of `src/live/scene/model.ts`) and the **media library** (pictures, videos and audio files the user imported). Plan: `PLAN.md` §12; security rules: §6.3.
 
 | Part | Where |
 |---|---|
@@ -91,7 +91,7 @@ The track offered is the `<video>` element itself (muted until `attach` says it 
 ### Open points
 
 - **Cheaper frames** (M/I/O): `VideoFrame`s through `sourceFrame` would skip the 2D draw per frame (zero-copy into WebGL). That needs a way to empty a `video` feed without the test picture (e.g. `sourceFrame` with `frame: null`, or a `blank` flag on the `video` declaration) and a fade like bitmaps have; then `video.ts` can switch its sink.
-- **Preview scene** (I): players run only for the program scene; with a preview scene they should also show (paused, first frame) there.
+- **Preview scene** (I): done; a video of the preview scene stands paused on its first frame and starts on program (`STUDIO.md`).
 - **Video posters**: the library has no thumbnails for videos yet; a poster could be painted from the first frame when imported.
 - **WebM metadata** (media library): the import reads picture size and length only from MP4/MOV, so WebM files show neither in the library (the player learns them from the element).
 - **GIFs on the Mac**: would need frames decoded outside the webview (e.g. by the Rust core) or `ImageDecoder` in WebKit.

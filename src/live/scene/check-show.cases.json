@@ -4696,5 +4696,467 @@
         "formats: none, 16:9 added"
       ]
     }
+  },
+  {
+    "name": "studio settings are kept",
+    "input": {
+      "schema": 1,
+      "formats": [
+        {
+          "id": "landscape",
+          "name": "",
+          "base": {
+            "w": 1920,
+            "h": 1080
+          },
+          "output": {
+            "w": 1920,
+            "h": 1080
+          },
+          "fps": 30,
+          "videoKbps": 6000,
+          "active": true
+        }
+      ],
+      "sources": [],
+      "scenes": [
+        {
+          "id": "scene-1",
+          "name": "",
+          "items": []
+        },
+        {
+          "id": "brb",
+          "name": "Be right back",
+          "items": []
+        }
+      ],
+      "programSceneId": "scene-1",
+      "studio": {
+        "on": true,
+        "previewSceneId": "brb",
+        "transition": {
+          "kind": "slide",
+          "ms": 750,
+          "direction": "up"
+        },
+        "panicSceneId": "brb"
+      }
+    },
+    "expect": {
+      "show": {
+        "schema": 1,
+        "formats": [
+          {
+            "id": "landscape",
+            "name": "",
+            "base": {
+              "w": 1920,
+              "h": 1080
+            },
+            "output": {
+              "w": 1920,
+              "h": 1080
+            },
+            "fps": 30,
+            "videoKbps": 6000,
+            "active": true
+          }
+        ],
+        "sources": [],
+        "scenes": [
+          {
+            "id": "scene-1",
+            "name": "",
+            "items": []
+          },
+          {
+            "id": "brb",
+            "name": "Be right back",
+            "items": []
+          }
+        ],
+        "programSceneId": "scene-1",
+        "studio": {
+          "on": true,
+          "previewSceneId": "brb",
+          "transition": {
+            "kind": "slide",
+            "ms": 750,
+            "direction": "up"
+          },
+          "panicSceneId": "brb"
+        }
+      },
+      "repairs": []
+    }
+  },
+  {
+    "name": "studio settings repaired: unknown scenes, kind and direction, length clamped and rounded",
+    "input": {
+      "schema": 1,
+      "formats": [
+        {
+          "id": "landscape",
+          "name": "",
+          "base": {
+            "w": 1920,
+            "h": 1080
+          },
+          "output": {
+            "w": 1920,
+            "h": 1080
+          },
+          "fps": 30,
+          "videoKbps": 6000,
+          "active": true
+        }
+      ],
+      "sources": [],
+      "scenes": [
+        {
+          "id": "scene-1",
+          "name": "",
+          "items": []
+        },
+        {
+          "id": "brb",
+          "name": "Be right back",
+          "items": []
+        }
+      ],
+      "programSceneId": "scene-1",
+      "studio": {
+        "on": "yes",
+        "previewSceneId": "gone",
+        "transition": {
+          "kind": "wipe",
+          "ms": 99999.4,
+          "direction": "diagonal"
+        },
+        "panicSceneId": "gone"
+      }
+    },
+    "expect": {
+      "show": {
+        "schema": 1,
+        "formats": [
+          {
+            "id": "landscape",
+            "name": "",
+            "base": {
+              "w": 1920,
+              "h": 1080
+            },
+            "output": {
+              "w": 1920,
+              "h": 1080
+            },
+            "fps": 30,
+            "videoKbps": 6000,
+            "active": true
+          }
+        ],
+        "sources": [],
+        "scenes": [
+          {
+            "id": "scene-1",
+            "name": "",
+            "items": []
+          },
+          {
+            "id": "brb",
+            "name": "Be right back",
+            "items": []
+          }
+        ],
+        "programSceneId": "scene-1",
+        "studio": {
+          "on": false,
+          "previewSceneId": "scene-1",
+          "transition": {
+            "kind": "cut",
+            "ms": 5000,
+            "direction": "left"
+          },
+          "panicSceneId": null
+        }
+      },
+      "repairs": [
+        "studio.previewSceneId: unknown, program scene used",
+        "studio.panicSceneId: unknown, none"
+      ]
+    }
+  },
+  {
+    "name": "studio transition length below the minimum, panic scene not a string",
+    "input": {
+      "schema": 1,
+      "formats": [
+        {
+          "id": "landscape",
+          "name": "",
+          "base": {
+            "w": 1920,
+            "h": 1080
+          },
+          "output": {
+            "w": 1920,
+            "h": 1080
+          },
+          "fps": 30,
+          "videoKbps": 6000,
+          "active": true
+        }
+      ],
+      "sources": [],
+      "scenes": [
+        {
+          "id": "scene-1",
+          "name": "",
+          "items": []
+        },
+        {
+          "id": "brb",
+          "name": "Be right back",
+          "items": []
+        }
+      ],
+      "programSceneId": "scene-1",
+      "studio": {
+        "on": false,
+        "transition": {
+          "kind": "fade",
+          "ms": 10.6
+        },
+        "panicSceneId": 7
+      }
+    },
+    "expect": {
+      "show": {
+        "schema": 1,
+        "formats": [
+          {
+            "id": "landscape",
+            "name": "",
+            "base": {
+              "w": 1920,
+              "h": 1080
+            },
+            "output": {
+              "w": 1920,
+              "h": 1080
+            },
+            "fps": 30,
+            "videoKbps": 6000,
+            "active": true
+          }
+        ],
+        "sources": [],
+        "scenes": [
+          {
+            "id": "scene-1",
+            "name": "",
+            "items": []
+          },
+          {
+            "id": "brb",
+            "name": "Be right back",
+            "items": []
+          }
+        ],
+        "programSceneId": "scene-1",
+        "studio": {
+          "on": false,
+          "previewSceneId": "scene-1",
+          "transition": {
+            "kind": "fade",
+            "ms": 50,
+            "direction": "left"
+          },
+          "panicSceneId": null
+        }
+      },
+      "repairs": [
+        "studio.panicSceneId: unknown, none"
+      ]
+    }
+  },
+  {
+    "name": "studio settings not an object",
+    "input": {
+      "schema": 1,
+      "formats": [
+        {
+          "id": "landscape",
+          "name": "",
+          "base": {
+            "w": 1920,
+            "h": 1080
+          },
+          "output": {
+            "w": 1920,
+            "h": 1080
+          },
+          "fps": 30,
+          "videoKbps": 6000,
+          "active": true
+        }
+      ],
+      "sources": [],
+      "scenes": [
+        {
+          "id": "scene-1",
+          "name": "",
+          "items": []
+        },
+        {
+          "id": "brb",
+          "name": "Be right back",
+          "items": []
+        }
+      ],
+      "programSceneId": "scene-1",
+      "studio": 5
+    },
+    "expect": {
+      "show": {
+        "schema": 1,
+        "formats": [
+          {
+            "id": "landscape",
+            "name": "",
+            "base": {
+              "w": 1920,
+              "h": 1080
+            },
+            "output": {
+              "w": 1920,
+              "h": 1080
+            },
+            "fps": 30,
+            "videoKbps": 6000,
+            "active": true
+          }
+        ],
+        "sources": [],
+        "scenes": [
+          {
+            "id": "scene-1",
+            "name": "",
+            "items": []
+          },
+          {
+            "id": "brb",
+            "name": "Be right back",
+            "items": []
+          }
+        ],
+        "programSceneId": "scene-1",
+        "studio": {
+          "on": false,
+          "previewSceneId": "scene-1",
+          "transition": {
+            "kind": "cut",
+            "ms": 300,
+            "direction": "left"
+          },
+          "panicSceneId": null
+        }
+      },
+      "repairs": [
+        "studio: not an object, defaults used"
+      ]
+    }
+  },
+  {
+    "name": "studio settings with null references and no transition",
+    "input": {
+      "schema": 1,
+      "formats": [
+        {
+          "id": "landscape",
+          "name": "",
+          "base": {
+            "w": 1920,
+            "h": 1080
+          },
+          "output": {
+            "w": 1920,
+            "h": 1080
+          },
+          "fps": 30,
+          "videoKbps": 6000,
+          "active": true
+        }
+      ],
+      "sources": [],
+      "scenes": [
+        {
+          "id": "scene-1",
+          "name": "",
+          "items": []
+        },
+        {
+          "id": "brb",
+          "name": "Be right back",
+          "items": []
+        }
+      ],
+      "programSceneId": "scene-1",
+      "studio": {
+        "previewSceneId": null,
+        "panicSceneId": null
+      }
+    },
+    "expect": {
+      "show": {
+        "schema": 1,
+        "formats": [
+          {
+            "id": "landscape",
+            "name": "",
+            "base": {
+              "w": 1920,
+              "h": 1080
+            },
+            "output": {
+              "w": 1920,
+              "h": 1080
+            },
+            "fps": 30,
+            "videoKbps": 6000,
+            "active": true
+          }
+        ],
+        "sources": [],
+        "scenes": [
+          {
+            "id": "scene-1",
+            "name": "",
+            "items": []
+          },
+          {
+            "id": "brb",
+            "name": "Be right back",
+            "items": []
+          }
+        ],
+        "programSceneId": "scene-1",
+        "studio": {
+          "on": false,
+          "previewSceneId": "scene-1",
+          "transition": {
+            "kind": "cut",
+            "ms": 300,
+            "direction": "left"
+          },
+          "panicSceneId": null
+        }
+      },
+      "repairs": [
+        "studio.previewSceneId: unknown, program scene used"
+      ]
+    }
   }
 ]

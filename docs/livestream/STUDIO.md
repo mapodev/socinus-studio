@@ -1,0 +1,85 @@
+# Live Studio: studio mode, transitions and the panic scene (1.0.0, package I)
+
+OBS-like program control in the Live Studio: a **preview** scene that is edited freely while the **program** scene stays on air, and **transitions** between them. Plan: `PLAN.md` §12.2 (wave 3, package I); W6 in §9.
+
+| Part | Where |
+|---|---|
+| Model: `show.studio` (`StudioMode`, `Transition`), `studioOf`, `checkShow` | `src/live/scene/model.ts`, Rust mirror `src-tauri/src/live/show.rs` (`clean_studio`) |
+| Scene edits that keep preview and panic scene valid; `editedScene` | `src/live/scene/edit.ts` (`setStudio`, `setPreviewScene`, `removeScene`, undo) |
+| Program control on the store: quick mode, preview, take, panic, "be right back" | `src/live/studio.ts` |
+| What the worker draws (`preview`, `transition`) | `src/live/engine/composition.ts` (`compositionOf(show, format, take)`) |
+| Drawing: preview region, cross-fade, slide, program view | `src/live/engine/worker.ts`, `engine/gl.ts` (render targets, shifted viewports), `engine/fit.ts` (`slideOffsets`) |
+| UI: preview and program side by side, "Transition" | `src/live/ui/PreviewPanel.tsx` (`ProgramView`) |
+| UI: dock "Transitions" (mode, transition, panic), stopped outputs | `src/live/ui/TransitionPanel.tsx` (`TransitionPanel`, `HaltedOutputs`) |
+| An output stopped while live | `src/live/broadcast.ts` (`outputHalted`, `resumeOutput`) |
+
+## Modes
+
+- **Quick mode** (studio mode off, the default; old shows have no `studio` field and stay in it): a click on a scene puts it on program at once, with the show's transition (a cut unless the user chose a fade or a slide). The canvas editor edits the scene on air.
+- **Studio mode** (`studio.on`): the canvas editor, the layers list and adding sources work on the **preview** scene (`editedScene`); the program stays on air untouched. A click on a scene cues it in the preview; a new or duplicated scene is cued there too. **"Transition"** (between the two views) takes the preview to program with the transition; the scene that was on air then stands in the preview (OBS swaps them). Turning studio mode on puts the program into the preview; turning it off keeps `previewSceneId` for the next time.
+- **Panic** (`studio.panicSceneId`): the button "Panic: <scene>" or **Cmd+Shift+P** (Ctrl+Shift+P on Windows/Linux; anywhere in the window, also while typing) cuts to the safe scene at once, whatever the transition, in both modes; the preview stays. "Create a 'Be right back' scene" adds a scene with a dark gradient and a centred line of text, laid out in every format (one undo step), and makes it the panic scene. Package L may move the key into its hotkey map.
+- Program changes (switch, take, panic, mode, transition) are not undo steps; scene edits are. Undoing a step that took away the preview or panic scene cues the program instead, or clears the panic scene.
+
+## Saved with the show
+
+`show.studio = { on, previewSceneId, transition: { kind: 'cut' | 'fade' | 'slide', ms, direction: 'left' | 'right' | 'up' | 'down' }, panicSceneId }`, written only when the show has studio settings (older shows keep their shape). `checkShow` and `check_show` repair it the same way (`check-show.cases.json`): an unknown preview scene becomes the program scene, an unknown panic scene `null`, kind and direction fall back to `cut`/`left`, the length is rounded and clamped to 50–5,000 ms (default 300).
+
+## How a take reaches the picture
+
+1. `studio.ts` changes `show.programSceneId` and sets `store.take = { sceneId, transition, seq }` (a new `seq` per take). For a fade or slide it also sets `store.outgoing = { sceneId, until }` for the length of the transition.
+2. `compositionOf(show, format, take)` attaches the transition to the program scene's composition only when the take is for that scene and not a cut. `LiveEngine.setComposition` sends it with the `scene` message once per new scene and new `seq`; later edits of the same scene, or the same take again, go out without it (a cut). The preview (`{ sceneId, layers }` for the displayed format) goes out as its own `preview` message when it changed.
+3. The worker keeps the layers of the scene going out (`running.from`) and draws every output, encoded or shown, with the transition until it is over (`fadeAlpha`, smoothstep):
+   - **Fade**: the scene going out is drawn into a render target of the output's size (a texture framebuffer per format, made on first use, freed when the format goes), the scene coming in into the output's region, then the target over it at `1 − e` (both opaque, so the result is `in·e + out·(1 − e)`).
+   - **Slide**: both scenes are drawn with shifted viewports (`slideOffsets`) and the scissor box clipped to the region, so neither leaks into another output of the atlas. `left` moves both to the left (the new scene comes in from the right).
+   - A cut, a scene without a transition, or a transition before the first scene switches at once. A new take while one runs ends it at once and starts from the scene that was coming in.
+4. Sources of the scene going out stay "used" until the transition ends: video and slideshow players keep running (`runningSceneIds`), their textures stay.
+
+## Preview and program in the window
+
+With studio mode on, the worker appends a **preview region** to the atlas after the outputs (the displayed format's size), draws the preview scene there and copies it onto the window's canvas (the editor overlay sits on it); the program region of the displayed format is copied onto a second canvas (`programView`, transferred to the worker). The preview region is never encoded: encoders copy only their own regions, and the preview goes last so it never moves an encoded output. Off, the region and the program view go and the window canvas shows the program as before.
+
+**Sources in the preview** (requests of D, E, F, G):
+- Pictures (D) and Bible layers (E): painted like on air (slideshows and tickers run in the preview too; one picture per source, so a source in both scenes shows the same page).
+- Videos (F): a video of the preview scene is **cued**: its element opens and stands paused on its first frame (its in point; where it stopped when "restart" is off) and starts when the scene goes to program. A scene going out keeps playing until its transition is over.
+- Screen captures (G): the track keeps running whatever scene is on program or in the preview; switching, taking and transitions never restart it.
+
+## An output stopped while live (M's open points)
+
+- A **secondary** output's encoder that fails is rebuilt once on its own count (with a key frame); failing again (or its rebuild failing) stops **only that output** (`degraded` with `reason: 'failed'`); the primary output and the broadcast go on. The primary video and the audio encoder keep their shared single rebuild: a second failure there still ends the broadcast.
+- When the lag fallback or a failure stops an output, `PreviewPanel` calls `outputHalted`: the destinations routed to it that are on are **turned off the destination panel's way** (`liveApi.setSettings` with `enabled: false`; Rust's `sync_session` stops each one through J's `stop_destination`, so none keeps getting sound only) and remembered in `store.halted`. The line under the preview (`HaltedOutputs`) names the output, why it stopped and the destinations turned off, with **"Resume"**: the worker encodes the output again with a new encoder from a key frame (`resumeOutput`, fresh rebuild count and lag grace), then the destinations are turned on again and rejoin at that key frame. Turning one of them on in the destination panel resumes the output as well. At the end of the broadcast the remembered destinations are turned on again for the next one. This is an additive use of J's path in `broadcast.ts`; `destinations.ts` and the Rust commands are unchanged.
+- Debug builds only: `LiveEngine.qaFailOutput(format)` makes an output's encoder fail as a broken one would (`qaFailOutput` message, ignored in release builds), for the QA hook.
+
+## Frame time
+
+The worker counts the frames that drew a transition apart and reports them in `stats.transition` (`frames`, `frameMs`, `frameMsMax` per stats second); the view shows the average next to the "Transition" button. A fade draws the outgoing scene once more per output into its target plus one full-region quad; a slide draws both scenes. Measured results: see "Real app" below.
+
+## Real app (2026-12-19, debug build, Apple silicon)
+
+Show of three scenes (A: colour + text, B: a 12 s test video + text, C: a fake screen capture, a canvas track handed out by a stubbed `getDisplayMedia` + text), "1080p30", live to two local ffmpeg RTMP receivers (16:9 and 9:16), driven through the debug QA hook (`TESTING.md` "Studio mode"). The received files were cut into frames (`ffmpeg`, every third frame):
+
+- **Quick mode**: a click on B put it on program at once in both files (a cut). B's video was not cued, so for 6 frames (200 ms) only its text stood on black until the video's first frame came.
+- **Studio mode**: A cued in the preview and edited (green, new text) while B stayed on air: both files show B unchanged for the 20 s until the take. The window shows preview (blue frame) and program (red frame) side by side.
+- **Fade** (1,000 ms, B to A): about 30 frames of cross-fade in both files, B's video still running underneath. **Slide** (1,000 ms, left, A to B): A pushed out to the left, B in from the right, neither leaking into the other output; B's video stood paused at 0.0 s while cued and started at the take (its counter reads 0 in the first frames).
+- **Screen capture**: fades B→C→B, a cut to C, fades and slides C↔A: the same track (same id, `live`, one `getDisplayMedia` call), its frame counter running on through every transition.
+- **Panic** (Cmd+Shift+P): a hard cut to "Be right back" in both files, the preview (A) kept.
+- **9:16 encoder failing** (`qaFailOutput` twice): the first failure rebuilt it ("restarted after an error"); the second stopped only 9:16 (`degraded` `failed`), turned its destination off through J's path (status "off", receiver file closed at 136.0 s) and showed the line "Output 9:16 stopped (encoder failed again). Turned off: Local 9:16." with "Resume", while 16:9 went on unbroken (170.4 s, one file). "Resume" encoded 9:16 again and turned the destination on: a second 9:16 file of 21.7 s starting with a key frame. After the end both destinations were on again; the test keys were deleted.
+
+Frame time (worker, ms per frame at 30 fps, budget 33.3; preview, program view and both outputs drawn each frame):
+
+| Scenes | Steady | Fade 1,000 ms (avg / max) | Slide 1,000 ms (avg / max) |
+|---|---|---|---|
+| colour ↔ video | 10–13 | 13.5–14.4 / 20 (52 once, the first fade: render targets made) | 11.9–12.8 / 15 |
+| screen ↔ colour | 21–22 | 22.8–25.7 / 30 | 21.1–23.1 / 29 |
+
+Dropped frames: 2 per output over one fade with the screen scene, none in the others; 17 of about 4,600 over the whole run. The screen scene's higher steady time is its track's frame upload (package G), not the transition.
+
+## Open points for later packages
+
+- **SW** (per-format bitmaps): the preview region is drawn for the displayed format, transitions per output format; per-format pictures must be chosen by the format of the region being drawn (`drawLayers` gets the region, `drawTransition` the format).
+- **K** (recording): record the program, i.e. the primary output's region (never the preview region, which is not an output); record-only mode can reuse the halted-output flow if its encoder stops.
+- **L** (hotkeys): "Transition" (`transitionToProgram`), scene keys (`selectScene` cues in studio mode, `takeScene` puts on program), panic (`panic`; today a fixed Cmd/Ctrl+Shift+P in `TransitionPanel`, to move into L's conflict-checked map).
+- **N** (templates): "be right back" exists as `addPanicScene`; templates can set `studio.panicSceneId` and a default transition.
+- **O** (video filters): filters applied in `drawLayer` apply to transitions and the preview as well. The fade binds its own framebuffer (`renderTo`); filter passes with their own framebuffers must restore the bound target (`Compositor.target` uses the bound target's height for the viewport).
+- **P** (layout): the views (`.live-views`: preview, "Transition", program) and the "Transitions" dock belong in P's dock layout; the stats dock can show `stats.transition`.
+- **Quick mode and videos**: a video scene put on program without being cued shows its other layers for about 200 ms until the video's first frame (studio mode cues it, so a take shows it at once). Cueing the next scene of the run sheet in quick mode would close that gap.
+- **Stinger** transitions (a video over the cut) are not in 1.0.0's scope yet; the transition kinds are a closed list in `model.ts` and `show.rs`.

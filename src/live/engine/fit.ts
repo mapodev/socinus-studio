@@ -151,3 +151,24 @@ export function gradientDirection(angle: number): { x: number; y: number } {
   const a = angle * DEG;
   return { x: Math.sin(a), y: -Math.cos(a) };
 }
+
+/** Where both scenes move in a slide transition (`scene/model.ts` `SlideDirection`). */
+export type SlideWay = 'left' | 'right' | 'up' | 'down';
+
+/**
+ * Offsets in pixels (y down) of the scene going out (`out[0]`, `out[1]`) and of the one coming in
+ * (`out[2]`, `out[3]`) at progress `e` (0..1) of a slide in which both move towards `way` on a
+ * `w`×`h` output: the new scene pushes the old one out (`left`: it comes in from the right).
+ */
+export function slideOffsets(out: Float32Array, way: SlideWay, e: number, w: number, h: number): Float32Array {
+  const horizontal = way === 'left' || way === 'right';
+  const sign = way === 'left' || way === 'up' ? -1 : 1;
+  const span = horizontal ? w : h;
+  const from = sign * e * span;
+  const to = -sign * (1 - e) * span;
+  out[0] = horizontal ? from : 0;
+  out[1] = horizontal ? 0 : from;
+  out[2] = horizontal ? to : 0;
+  out[3] = horizontal ? 0 : to;
+  return out;
+}

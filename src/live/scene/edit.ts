@@ -15,7 +15,7 @@
  * steps that way). No DOM, no store, no IPC.
  */
 import type { Handle } from './hit';
-import { hasOwnLayout, isDrawn, layoutFor, MAX_NAME, MAX_SCENES, newId, withLayout, withoutLayout, type CanvasFormat, type ItemLayout, type LiveShow, type Scene, type SceneItem } from './model';
+import { hasOwnLayout, isDrawn, layoutFor, MAX_NAME, MAX_SCENES, newId, studioOf, withLayout, withoutLayout, type CanvasFormat, type ItemLayout, type LiveShow, type Scene, type SceneItem, type StudioMode } from './model';
 import { snapRect, snapTargets, snapValue, PLATFORM_ZONES, type Guide, type PlatformZone, type SnapTargets } from './snap';
 import { boundsOf, boxOf, centreOf, MIN_VISIBLE, NO_CROP, normaliseRotation, rotatePoint, withBox, type Point, type Rect, type Size } from './transform';
 
@@ -462,13 +462,24 @@ export function renameScene(show: LiveShow, sceneId: string, name: string): Live
   return updateScene(show, sceneId, (scene) => (scene.name === clean ? scene : { ...scene, name: clean }));
 }
 
-/** Removes a scene (never the last one); the scene on air moves to its neighbour if it was this one. */
+/**
+ * Removes a scene (never the last one); the scene on air and the one in the preview move to its
+ * neighbour if it was this one, and a panic scene that was this one is none any more.
+ */
 export function removeScene(show: LiveShow, sceneId: string): LiveShow {
   const at = show.scenes.findIndex((s) => s.id === sceneId);
   if (at < 0 || show.scenes.length <= 1) return show;
   const scenes = show.scenes.filter((s) => s.id !== sceneId);
-  const programSceneId = show.programSceneId === sceneId ? scenes[Math.min(at, scenes.length - 1)]!.id : show.programSceneId;
-  return { ...show, scenes, programSceneId };
+  const neighbour = scenes[Math.min(at, scenes.length - 1)]!.id;
+  const programSceneId = show.programSceneId === sceneId ? neighbour : show.programSceneId;
+  const next: LiveShow = { ...show, scenes, programSceneId };
+  if (show.studio) {
+    const { previewSceneId, panicSceneId } = show.studio;
+    if (previewSceneId === sceneId || panicSceneId === sceneId) {
+      next.studio = { ...show.studio, previewSceneId: previewSceneId === sceneId ? neighbour : previewSceneId, panicSceneId: panicSceneId === sceneId ? null : panicSceneId };
+    }
+  }
+  return next;
 }
 
 export function moveScene(show: LiveShow, sceneId: string, to: number): LiveShow {
@@ -479,6 +490,24 @@ export function moveScene(show: LiveShow, sceneId: string, to: number): LiveShow
 /** Puts a scene on air (not an undo step: switching scenes is program control, not editing). */
 export function setProgramScene(show: LiveShow, sceneId: string): LiveShow {
   return show.programSceneId === sceneId || !show.scenes.some((s) => s.id === sceneId) ? show : { ...show, programSceneId: sceneId };
+}
+
+/**
+ * `show` with other studio settings (package I; not an undo step: program control, like switching
+ * scenes). Fields missing in `patch` keep their value (`studioOf` defaults when none was saved).
+ */
+export function setStudio(show: LiveShow, patch: Partial<StudioMode>): LiveShow {
+  const cur = studioOf(show);
+  const next = { ...cur, ...patch };
+  if (show.studio && (Object.keys(next) as (keyof StudioMode)[]).every((k) => next[k] === show.studio![k])) return show;
+  if (next.previewSceneId !== cur.previewSceneId && !show.scenes.some((s) => s.id === next.previewSceneId)) return show;
+  if (next.panicSceneId !== null && next.panicSceneId !== cur.panicSceneId && !show.scenes.some((s) => s.id === next.panicSceneId)) return show;
+  return { ...show, studio: next };
+}
+
+/** Puts a scene into the preview of studio mode (the editor edits it from now on). */
+export function setPreviewScene(show: LiveShow, sceneId: string): LiveShow {
+  return studioOf(show).previewSceneId === sceneId ? show : setStudio(show, { previewSceneId: sceneId });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -551,7 +580,13 @@ function restore(show: LiveShow, entry: HistoryEntry): LiveShow {
   const scenes = cleaned.every((s, i) => s === entry.scenes[i]) ? entry.scenes : cleaned;
   const has = (id: string) => scenes.some((s) => s.id === id);
   const programSceneId = has(show.programSceneId) ? show.programSceneId : has(entry.programSceneId) ? entry.programSceneId : scenes[0]!.id;
-  return { ...show, scenes, programSceneId };
+  const next: LiveShow = { ...show, scenes, programSceneId };
+  // A preview or panic scene the step took away is replaced like in `removeScene`.
+  if (show.studio && (!has(show.studio.previewSceneId) || (show.studio.panicSceneId !== null && !has(show.studio.panicSceneId)))) {
+    const s = studioOf(next);
+    next.studio = { ...show.studio, previewSceneId: s.previewSceneId, panicSceneId: s.panicSceneId };
+  }
+  return next;
 }
 
 export function canUndo(show: LiveShow, h: EditHistory): boolean {
@@ -620,9 +655,11 @@ export function editedFormat(show: LiveShow, editor: Pick<EditorState, 'formatId
   return show.formats.find((f) => f.id === editor.formatId) ?? show.formats[0]!;
 }
 
-/** The scene the editor works on: the one on air (studio mode adds a preview scene later). */
+/** The scene the editor works on: the preview scene in studio mode, else the one on air. */
 export function editedScene(show: LiveShow): Scene {
-  return show.scenes.find((s) => s.id === show.programSceneId) ?? show.scenes[0]!;
+  const studio = studioOf(show);
+  const id = studio.on ? studio.previewSceneId : show.programSceneId;
+  return show.scenes.find((s) => s.id === id) ?? show.scenes[0]!;
 }
 
 export interface Editable {

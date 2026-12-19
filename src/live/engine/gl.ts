@@ -2,6 +2,10 @@
  * WebGL2 compositor of the Live Studio worker: textured or coloured quads (`fit.ts` `layerQuad`:
  * placed, cropped, mirrored, rotated) with opacity and smoothed edges, drawn into one region of the
  * canvas per output. Premultiplied alpha throughout. Nothing here allocates per frame.
+ *
+ * Transitions (package I): a scene can be drawn into an offscreen render target (`createTarget`,
+ * `renderTo`) and that picture drawn over a region with an opacity (`drawTarget`, the cross-fade),
+ * and a region can be drawn shifted (`targetShifted`, the slide) without leaving the region.
  */
 import { QUAD_SIZE, QUAD_UV, QUAD_X, QUAD_Y, type Region } from './fit';
 import type { Rgba } from './protocol';
@@ -50,6 +54,17 @@ void main() {
 
 export type TexSource = TexImageSource | VideoFrame;
 
+/** An offscreen picture to draw a scene into (a texture with its framebuffer). */
+export interface RenderTarget {
+  tex: WebGLTexture;
+  fb: WebGLFramebuffer;
+  w: number;
+  h: number;
+}
+
+/** Quad of a whole render target over the current region: rows flipped (GL keeps row 0 at the bottom). */
+const TARGET_QUAD = new Float32Array([2, 0, -1, 0, -2, 1, 0, 1, 1, 0, 0, 0]);
+
 function compile(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
   const shader = gl.createShader(type);
   if (!shader) throw new Error('WebGL2: no shader');
@@ -72,6 +87,8 @@ export class Compositor {
   private readonly dir: WebGLUniformLocation | null;
   /** WebGL refused a VideoFrame once: frames are uploaded as bitmaps from then on. */
   private viaBitmap = false;
+  /** The render target drawn into (null: the canvas), for the row flip of `target`. */
+  private bound: RenderTarget | null = null;
 
   constructor(canvas: OffscreenCanvas) {
     const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, premultipliedAlpha: true, preserveDrawingBuffer: true, desynchronized: true });
@@ -151,12 +168,79 @@ export class Compositor {
     }
   }
 
-  /** Draws into `region` of the canvas (pixels, y down) from now on. */
+  /** Draws into `region` of the canvas or of the bound render target (pixels, y down) from now on. */
   target(region: Region): void {
     const gl = this.gl;
-    const y = gl.drawingBufferHeight - region.y - region.h;
+    const y = this.height() - region.y - region.h;
     gl.viewport(region.x, y, region.w, region.h);
     gl.scissor(region.x, y, region.w, region.h);
+  }
+
+  /**
+   * Draws a picture of `region`'s size moved by `dx`, `dy` pixels (y down) from now on: only what
+   * stays inside `region` is drawn (a slide transition).
+   */
+  targetShifted(region: Region, dx: number, dy: number): void {
+    const gl = this.gl;
+    const x = Math.round(region.x + dx);
+    const top = Math.round(region.y + dy);
+    const h = this.height();
+    gl.viewport(x, h - top - region.h, region.w, region.h);
+    const x0 = Math.max(region.x, x);
+    const x1 = Math.min(region.x + region.w, x + region.w);
+    const y0 = Math.max(region.y, top);
+    const y1 = Math.min(region.y + region.h, top + region.h);
+    gl.scissor(x0, h - y1, Math.max(0, x1 - x0), Math.max(0, y1 - y0));
+  }
+
+  private height(): number {
+    return this.bound ? this.bound.h : this.gl.drawingBufferHeight;
+  }
+
+  /** A render target of `w`×`h` pixels (opaque black until drawn into). */
+  createTarget(w: number, h: number): RenderTarget {
+    const gl = this.gl;
+    const tex = this.createTexture();
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    const fb = gl.createFramebuffer();
+    if (!fb) {
+      gl.deleteTexture(tex);
+      throw new Error('WebGL2: no framebuffer');
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.bound?.fb ?? null);
+    if (status !== gl.FRAMEBUFFER_COMPLETE) {
+      gl.deleteFramebuffer(fb);
+      gl.deleteTexture(tex);
+      throw new Error(`WebGL2: framebuffer incomplete (${status})`);
+    }
+    return { tex, fb, w, h };
+  }
+
+  deleteTarget(t: RenderTarget): void {
+    if (this.bound === t) this.renderTo(null);
+    this.gl.deleteFramebuffer(t.fb);
+    this.gl.deleteTexture(t.tex);
+  }
+
+  /** Draws into render target `t` from now on (`null`: the canvas); call `target` next. */
+  renderTo(t: RenderTarget | null): void {
+    this.bound = t;
+    this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, t?.fb ?? null);
+  }
+
+  /** Draws render target `t` over the whole current region with opacity `alpha`. */
+  drawTarget(t: RenderTarget, alpha: number): void {
+    if (alpha <= 0) return;
+    const gl = this.gl;
+    TARGET_QUAD[QUAD_SIZE] = t.w;
+    TARGET_QUAD[QUAD_SIZE + 1] = t.h;
+    gl.bindTexture(gl.TEXTURE_2D, t.tex);
+    this.quad(TARGET_QUAD, alpha);
+    gl.uniform1i(this.mode, 0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 
   /** Fills the current region. */

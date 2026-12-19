@@ -9,6 +9,7 @@
  * third) is gone; the window feeds its camera and lower third as sources (`sources/feed.ts`).
  */
 import type { VideoSettings } from '../encode';
+import type { SlideDirection } from '../scene/model';
 import type { Crop, FitMode, Size } from '../scene/transform';
 
 export type ToWorker = ToWorkerEngine | ToWorkerV2;
@@ -57,6 +58,8 @@ export interface EngineStats {
   frameMs?: number;
   /** Slowest frame tick in the last second, in milliseconds. */
   frameMsMax?: number;
+  /** Frame ticks of the last second that drew a transition (package I), with their times; absent without one. */
+  transition?: { frames: number; frameMs: number; frameMsMax: number };
 }
 
 export interface OutputStats {
@@ -89,7 +92,17 @@ export type FromWorkerEngine =
    * The encoders could not keep up, so the secondary output was reduced (to `width`×`height`) or
    * stopped; the stream goes on (docs/livestream/PLAN.md §12.2 "M acceptance").
    */
-  | { type: 'degraded'; format: string; action: 'reduced' | 'stopped'; width: number; height: number }
+  | {
+      type: 'degraded';
+      format: string;
+      action: 'reduced' | 'stopped';
+      width: number;
+      height: number;
+      /** Why (package I): the lag fallback (missing = `lag`), or the output's encoder failed again after its rebuild. */
+      reason?: 'lag' | 'failed';
+    }
+  /** Answer to `resumeOutput`: the stopped output is encoded again (from a key frame), or why not. */
+  | { type: 'resumed'; format: string; ok: boolean; error: string | null }
   | { type: 'error'; message: string };
 
 // ---------------------------------------------------------------------------------------------
@@ -145,6 +158,19 @@ export interface WorkerLayer {
   opacity: number;
 }
 
+/** A program change that is not a cut (package I): how long it takes and, for a slide, where both scenes move. */
+export interface WorkerTransition {
+  kind: 'fade' | 'slide';
+  ms: number;
+  direction: SlideDirection;
+}
+
+/** The preview scene of studio mode (package I): layers per format id; the worker draws the displayed one. */
+export interface WorkerPreview {
+  sceneId: string;
+  layers: Record<string, WorkerLayer[]>;
+}
+
 export type ToWorkerV2 =
   /**
    * The outputs to compose (encoded ones: 1..n, at most `MAX_ACTIVE_FORMATS`; plus preview-only
@@ -155,8 +181,25 @@ export type ToWorkerV2 =
    * `start.video` is ignored.
    */
   | { type: 'canvas'; outputs: WorkerOutput[]; display: string }
-  /** The scene on air: layers per format id, bottom first. Replaces the previous scene. */
-  | { type: 'scene'; sceneId: string; layers: Record<string, WorkerLayer[]> }
+  /**
+   * The scene on air: layers per format id, bottom first. Replaces the previous scene. With
+   * `transition` and another `sceneId` than before, the previous scene goes over into this one on
+   * every output (a transition still running ends first); without one it is a cut. The same
+   * `sceneId` again (an edit) never starts one.
+   */
+  | { type: 'scene'; sceneId: string; layers: Record<string, WorkerLayer[]>; transition?: WorkerTransition }
+  /**
+   * Studio mode (package I): the preview scene, drawn for the operator only (never encoded); the
+   * window's canvas (`init`) shows it, and the program goes to the `programView` canvas. `null`
+   * ends studio mode: the window's canvas shows the program again.
+   */
+  | { type: 'preview'; preview: WorkerPreview | null }
+  /** A second canvas of the window (transferred) that shows the program of the displayed format in studio mode; null drops it. */
+  | { type: 'programView'; canvas: OffscreenCanvas | null }
+  /** Encodes an output again that the lag fallback or a failed encoder stopped (key frame first); answered by `resumed`. */
+  | { type: 'resumeOutput'; format: string }
+  /** Debug builds only (QA): the encoder of output `format` reports an error, as a failing encoder would. */
+  | { type: 'qaFailOutput'; format: string }
   /** Declares or updates sources by id (others stay; `sourceRemove` forgets one). */
   | { type: 'sources'; sources: WorkerSource[] }
   /** A video track for a `video` source (transferred clone); the worker answers `sourceTrack`. */

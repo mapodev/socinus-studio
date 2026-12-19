@@ -15,15 +15,22 @@
  * canvas. The clock runs at the highest frame rate of the encoded outputs and each output takes
  * only the frames of its own rate. When an output keeps dropping frames, the secondary output is
  * first reduced to 720p, then stopped (`degraded`), so the primary output goes on cleanly.
+ *
+ * Studio mode (package I): the preview scene is drawn for the operator only, into one more region
+ * of the atlas (never encoded); the window's canvas shows it and a second canvas of the window the
+ * program. A program change with a transition draws both scenes on every drawn output until it is
+ * over: a cross-fade draws the scene going out into a render target and lays it over the scene
+ * coming in, a slide draws both shifted within the output. A secondary output whose encoder fails
+ * again after its rebuild stops on its own (the others go on), and a stopped output can be resumed.
  */
 import { BatchBuilder, FLAG_CONFIG, FLAG_KEY, TRACK_AUDIO, TRACK_VIDEO_LANDSCAPE } from '../batch';
 import { AudioClock, dueFrame, frameDelay, frameTimestampUs, nowMs } from '../clock';
 import { MAX_ENCODE_QUEUE, audioEncoderConfig, descriptionBytes, sameBytes, videoEncoderConfig, wantsKeyFrame, AUDIO, type VideoSettings } from '../encode';
 import { palettes } from '../../theme/colors';
-import { fadeAlpha, gradientDirection, layerQuad, layoutRegions, QUAD_LENGTH, type Region } from './fit';
+import { fadeAlpha, gradientDirection, layerQuad, layoutRegions, QUAD_LENGTH, slideOffsets, type Region } from './fit';
 import { LAG_GRACE_MS, LAG_SECONDS, lagStep, lagging, outputFrameSlot, reducedVideo } from './outputs';
-import { Compositor } from './gl';
-import type { EngineStats, FromWorker, OutputStats, ToWorker, WorkerLayer, WorkerOutput, WorkerSource } from './protocol';
+import { Compositor, type RenderTarget } from './gl';
+import type { EngineStats, FromWorker, OutputStats, ToWorker, WorkerLayer, WorkerOutput, WorkerPreview, WorkerSource, WorkerTransition } from './protocol';
 
 interface Scope {
   postMessage(message: FromWorker, transfer?: Transferable[]): void;
@@ -58,6 +65,25 @@ let encodedKey = '';
 /** The whole atlas while no `canvas` message has set outputs. */
 const wholeCanvas: Region = { x: 0, y: 0, w: 0, h: 0 };
 let layers: Record<string, WorkerLayer[]> = {};
+/** Id of the scene on air (`scene`): a new one may start a transition. */
+let sceneId = '';
+
+/** A program change under way: the scene going out and how it goes over into `layers`. */
+interface Running extends WorkerTransition {
+  from: Record<string, WorkerLayer[]>;
+  start: number;
+}
+let running: Running | null = null;
+/** Render targets of the cross-fade per output format (the scene going out is drawn into them). */
+const fadeTargets = new Map<string, RenderTarget>();
+/** Studio mode: the preview scene (drawn for the displayed format, never encoded); null = off. */
+let preview: WorkerPreview | null = null;
+/** Where the preview lies in the atlas (after the outputs); null without studio mode. */
+let previewRegion: Region | null = null;
+/** The window's second canvas: the program of the displayed format in studio mode. */
+let programCanvas: OffscreenCanvas | null = null;
+let programView: OffscreenCanvasRenderingContext2D | null = null;
+const NO_LAYERS: WorkerLayer[] = [];
 
 const isEncoded = (o: WorkerOutput) => o.encode !== false;
 
@@ -127,15 +153,41 @@ function forget(s: Src): void {
   dropPicture(s.prev);
 }
 
-/** Which sources the current scene draws on the current outputs. */
+/** Which sources the current scene (and the one going out, and the preview) draws on the current outputs. */
 function markUsed(): void {
   for (const s of sourceList) s.used = false;
-  for (const o of outputs) {
-    for (const l of layers[o.format] ?? []) {
+  const mark = (list: readonly WorkerLayer[] | undefined) => {
+    for (const l of list ?? []) {
       const s = sources.get(l.source);
       if (s) s.used = true;
     }
+  };
+  for (const o of outputs) {
+    mark(layers[o.format]);
+    mark(running?.from[o.format]);
   }
+  mark(preview?.layers[display]);
+}
+
+/**
+ * The scene on air. Another scene with a transition starts it (the scene drawn so far goes out;
+ * one still running ends first); without one, or before the first scene, it is a cut.
+ */
+function setScene(id: string, next: Record<string, WorkerLayer[]>, transition: WorkerTransition | undefined): void {
+  if (id !== sceneId) {
+    running = transition && transition.ms > 0 && sceneId !== '' ? { ...transition, from: layers, start: nowMs() } : null;
+    sceneId = id;
+  }
+  layers = next;
+  markUsed();
+}
+
+/** Studio mode on (the preview scene) or off (`null`). */
+function setPreview(next: WorkerPreview | null): void {
+  const toggled = (next === null) !== (preview === null);
+  preview = next;
+  if (toggled) relayout();
+  markUsed();
 }
 
 function setSources(list: WorkerSource[]): void {
@@ -198,13 +250,26 @@ function drawnSize(o: WorkerOutput): { w: number; h: number } {
   return { w: v.width, h: v.height };
 }
 
-/** Places the outputs in the atlas again (new outputs, or an encoder reduced while live). */
+/**
+ * Places the outputs in the atlas again (new outputs, an encoder reduced while live, studio mode on
+ * or off); the preview goes last, so it never moves an encoded output.
+ */
 function relayout(): void {
-  const layout = layoutRegions(outputs.map(drawnSize));
-  regions = layout.regions;
+  const sizes = outputs.map(drawnSize);
+  const shown = preview ? outputs.find((o) => o.format === display) : undefined;
+  if (shown) sizes.push({ w: shown.video.width, h: shown.video.height });
+  const layout = layoutRegions(sizes);
+  regions = layout.regions.slice(0, outputs.length);
+  previewRegion = shown ? layout.regions[outputs.length]! : null;
   if (atlas && outputs.length > 0 && (atlas.width !== layout.w || atlas.height !== layout.h)) {
     atlas.width = layout.w;
     atlas.height = layout.h;
+  }
+  // Render targets of formats that are gone (sizes are checked when one is used).
+  for (const [format, t] of fadeTargets) {
+    if (outputs.some((o) => o.format === format)) continue;
+    comp?.deleteTarget(t);
+    fadeTargets.delete(format);
   }
   encoding?.place(outputs, regions);
 }
@@ -396,11 +461,77 @@ function drawn(o: WorkerOutput): boolean {
   return o.format === display || (encoding?.encodes(o.format) ?? false);
 }
 
+function drawLayers(list: readonly WorkerLayer[], r: Region, now: number): void {
+  for (let j = 0; j < list.length; j++) drawLayer(list[j]!, r, now);
+}
+
+/** The cross-fade's render target of output `format`, at `w`×`h` (made when first needed); null when GL has none. */
+function fadeTarget(format: string, w: number, h: number): RenderTarget | null {
+  let t = fadeTargets.get(format);
+  if (t && (t.w !== w || t.h !== h)) {
+    comp!.deleteTarget(t);
+    fadeTargets.delete(format);
+    t = undefined;
+  }
+  if (!t) {
+    try {
+      t = comp!.createTarget(w, h);
+    } catch (e) {
+      post({ type: 'error', message: `[live] compositor: ${messageOf(e)}` });
+      return null;
+    }
+    fadeTargets.set(format, t);
+  }
+  return t;
+}
+
+const shift = new Float32Array(4);
+/** The whole of a render target (reused: no allocation per frame). */
+const targetRegion: Region = { x: 0, y: 0, w: 0, h: 0 };
+
+/** Output `format` in region `r`, `e` (0..1) into the running transition. */
+function drawTransition(t: Running, format: string, r: Region, e: number, now: number): void {
+  const from = t.from[format] ?? NO_LAYERS;
+  const to = layers[format] ?? NO_LAYERS;
+  const c = comp!;
+  if (t.kind === 'fade') {
+    // The scene going out into its render target, the one coming in into the region, then the
+    // first laid over the second at 1 - e (both opaque: to·e + from·(1 - e)). Without a render
+    // target the new scene shows at once (a cut).
+    const target = fadeTarget(format, r.w, r.h);
+    if (target) {
+      c.renderTo(target);
+      targetRegion.w = r.w;
+      targetRegion.h = r.h;
+      c.target(targetRegion);
+      c.clear(0, 0, 0);
+      drawLayers(from, r, now);
+      c.renderTo(null);
+    }
+    c.target(r);
+    c.clear(0, 0, 0);
+    drawLayers(to, r, now);
+    if (target) c.drawTarget(target, 1 - e);
+    return;
+  }
+  c.target(r);
+  c.clear(0, 0, 0);
+  slideOffsets(shift, t.direction, e, r.w, r.h);
+  c.targetShifted(r, shift[0]!, shift[1]!);
+  drawLayers(from, r, now);
+  c.targetShifted(r, shift[2]!, shift[3]!);
+  drawLayers(to, r, now);
+}
+
+/** Whether the last `render` drew a transition (frame times of transitions are counted apart). */
+let drewTransition = false;
+
 /**
- * Composes the drawn outputs into their regions; before the first `canvas` message, the whole
- * atlas stays black.
+ * Composes the drawn outputs into their regions, and the preview in studio mode; before the first
+ * `canvas` message, the whole atlas stays black.
  */
 function render(now: number): void {
+  drewTransition = false;
   if (!comp) return;
   if (outputs.length === 0) {
     wholeCanvas.w = atlas?.width ?? 0;
@@ -409,29 +540,52 @@ function render(now: number): void {
     comp.clear(0, 0, 0);
     return;
   }
+  const t = running;
+  const e = t ? fadeAlpha(0, 1, t.start, t.ms, now) : 1;
+  if (t && e >= 1) {
+    running = null;
+    markUsed();
+  }
   for (let i = 0; i < outputs.length; i++) {
     const o = outputs[i]!;
     if (!drawn(o)) continue;
     const r = regions[i]!;
+    if (t && e < 1) {
+      drewTransition = true;
+      drawTransition(t, o.format, r, e, now);
+      continue;
+    }
     comp.target(r);
     comp.clear(0, 0, 0);
     const list = layers[o.format];
-    if (!list) continue;
-    for (let j = 0; j < list.length; j++) drawLayer(list[j]!, r, now);
+    if (list) drawLayers(list, r, now);
+  }
+  if (preview && previewRegion) {
+    comp.target(previewRegion);
+    comp.clear(0, 0, 0);
+    drawLayers(preview.layers[display] ?? NO_LAYERS, previewRegion, now);
   }
 }
 
-/** Copies the displayed output (before the first `canvas` message: the whole atlas) onto the window's canvas. */
+function copyRegion(to: OffscreenCanvas, ctx: OffscreenCanvasRenderingContext2D, r: Region): void {
+  if (to.width !== r.w || to.height !== r.h) {
+    to.width = r.w;
+    to.height = r.h;
+  }
+  ctx.drawImage(atlas!, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
+}
+
+/**
+ * Copies the displayed output (before the first `canvas` message: the whole atlas) onto the
+ * window's canvas; in studio mode that canvas gets the preview and the program view the program.
+ */
 function present(): void {
   if (!view || !canvas || !atlas) return;
-  let r: Region | null = outputs.length === 0 ? wholeCanvas : null;
-  for (let i = 0; i < outputs.length; i++) if (outputs[i]!.format === display) r = regions[i]!;
-  if (!r) return;
-  if (canvas.width !== r.w || canvas.height !== r.h) {
-    canvas.width = r.w;
-    canvas.height = r.h;
-  }
-  view.drawImage(atlas, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
+  let program: Region | null = outputs.length === 0 ? wholeCanvas : null;
+  for (let i = 0; i < outputs.length; i++) if (outputs[i]!.format === display) program = regions[i]!;
+  const main = previewRegion ?? program;
+  if (main) copyRegion(canvas, view, main);
+  if (previewRegion && program && programCanvas && programView) copyRegion(programCanvas, programView, program);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -449,6 +603,10 @@ let statsStart = nowMs();
 let peak = 0;
 let frameMsSum = 0;
 let frameMsMax = 0;
+/** Ticks of the last second that drew a transition, and their times. */
+let transitionFrames = 0;
+let transitionMsSum = 0;
+let transitionMsMax = 0;
 
 /** Without microphone input for this long while the microphone is on, silence fills the gap. */
 const MIC_GAP_MS = 300;
@@ -496,8 +654,12 @@ class VideoOut {
   /** Encoded and dropped frames at the last lag check. */
   checkedEncoded = 0;
   checkedDropped = 0;
+  /** Rebuilds of a secondary output's encoder in this broadcast (the primary shares the stream's count). */
+  recoveries = 0;
   /** The last frame of the output's own rate that was taken (`outputFrameSlot`). */
   private slot = -1;
+  /** Resumed after a stop: the frames it was stopped for are not dropped ones. */
+  private resync = false;
   private crop: OffscreenCanvas | null = null;
   private cropView: OffscreenCanvasRenderingContext2D | null = null;
   /** Reused for every frame: no allocation per frame beyond the VideoFrame itself. */
@@ -515,6 +677,10 @@ class VideoOut {
    */
   takes(index: number): boolean {
     const slot = outputFrameSlot(index, fps, this.settings.fps);
+    if (this.resync) {
+      this.resync = false;
+      this.slot = slot - 1;
+    }
     if (slot <= this.slot) return false;
     this.dropped += slot - this.slot - 1;
     this.slot = slot;
@@ -533,6 +699,13 @@ class VideoOut {
     this.cropView.drawImage(source, r.x, r.y, r.w, r.h, 0, 0, width, height);
     this.init.timestamp = frameTimestampUs(index, fps);
     return new VideoFrame(this.crop, this.init);
+  }
+
+  /** Encoded again after a stop: the next frame taken continues the count without a gap. */
+  resumed(): void {
+    this.resync = true;
+    this.checkedEncoded = this.encoded;
+    this.checkedDropped = this.dropped;
   }
 }
 
@@ -625,17 +798,29 @@ class Encoding {
   }
 
   /**
-   * An encoder errored or closed while live. It is rebuilt once per broadcast (video with a key
-   * frame and its configuration sent again); a second failure, or a failing rebuild, ends it.
+   * An encoder errored or closed while live. The primary video and the audio encoder are rebuilt
+   * once per broadcast together (video with a key frame and its configuration sent again); a second
+   * failure, or a failing rebuild, ends the broadcast. A secondary output's encoder is rebuilt once
+   * on its own count; when it fails again (or its rebuild fails) only that output stops, the others
+   * go on (`halt`).
    */
   private failed(encoder: VideoEncoder | AudioEncoder, message: string): void {
     const video = this.videos.find((v) => v.encoder === encoder);
     if (this.over || (!video && encoder !== this.audio) || (video && !video.active)) return;
-    if (this.recoveries >= MAX_RECOVERIES) {
-      this.giveUp(message);
-      return;
+    const secondary = video !== undefined && video !== this.videos[0];
+    if (secondary) {
+      if (video.recoveries >= MAX_RECOVERIES) {
+        this.halt(video, 'failed');
+        return;
+      }
+      video.recoveries += 1;
+    } else {
+      if (this.recoveries >= MAX_RECOVERIES) {
+        this.giveUp(message);
+        return;
+      }
+      this.recoveries += 1;
     }
-    this.recoveries += 1;
     try {
       if (video) {
         closeQuietly(video.encoder);
@@ -649,8 +834,52 @@ class Encoding {
       }
       post({ type: 'recovered', message });
     } catch (e) {
-      this.giveUp(`${message}; ${messageOf(e)}`);
+      if (secondary) this.halt(video, 'failed');
+      else this.giveUp(`${message}; ${messageOf(e)}`);
     }
+  }
+
+  /** Stops encoding output `v` (lag fallback, or its encoder failed again); the other outputs go on. */
+  private halt(v: VideoOut, reason: 'lag' | 'failed'): void {
+    v.active = false;
+    closeQuietly(v.encoder);
+    post({ type: 'degraded', format: v.output.format, action: 'stopped', width: v.settings.width, height: v.settings.height, reason });
+  }
+
+  /**
+   * Encodes a stopped output again with a new encoder (its reduced size, if the fallback reduced
+   * it), from a key frame; it gets a fresh rebuild and a fresh grace before the lag fallback looks
+   * at it again. Null when it runs, else why not.
+   */
+  resume(format: string, now: number): string | null {
+    const v = this.video(format);
+    if (!v) return 'unknown output';
+    if (this.over) return 'not live';
+    if (v.active) return null;
+    try {
+      v.config = null;
+      v.lastKey = null;
+      v.keyRequested = true;
+      v.recoveries = 0;
+      v.encoder = this.createVideo(v);
+      v.active = true;
+      v.resumed();
+    } catch (e) {
+      v.active = false;
+      return messageOf(e);
+    }
+    this.lagSeconds = 0;
+    this.lastStep = now;
+    return null;
+  }
+
+  /** QA (debug builds): the encoder of output `format` closes and reports an error, as a failing one does. */
+  simulateFailure(format: string): void {
+    const v = this.video(format);
+    if (!v?.active) return;
+    const encoder = v.encoder;
+    closeQuietly(encoder);
+    this.failed(encoder, '[live] video encoder: QA failure');
   }
 
   private giveUp(message: string): void {
@@ -728,9 +957,7 @@ class Encoding {
         // The encoder refused the smaller size: stop the output instead.
       }
     }
-    v.active = false;
-    closeQuietly(v.encoder);
-    post({ type: 'degraded', format: v.output.format, action: 'stopped', width: v.settings.width, height: v.settings.height });
+    this.halt(v, 'lag');
   }
 
   private encodeSamples(channels: Float32Array[], arrivalMs: number): void {
@@ -861,6 +1088,11 @@ async function tick(): Promise<void> {
   const took = end - started;
   frameMsSum += took;
   if (took > frameMsMax) frameMsMax = took;
+  if (drewTransition) {
+    transitionFrames += 1;
+    transitionMsSum += took;
+    if (took > transitionMsMax) transitionMsMax = took;
+  }
   renderedInSecond += 1;
   if (end - statsStart >= 1000) sendStats(end);
   if (epoch === clockEpoch) next = due.index + 1;
@@ -885,12 +1117,18 @@ function sendStats(now: number): void {
     frameMs: renderedInSecond > 0 ? Math.round((frameMsSum / renderedInSecond) * 100) / 100 : 0,
     frameMsMax: Math.round(frameMsMax * 100) / 100,
   };
+  if (transitionFrames > 0) {
+    stats.transition = { frames: transitionFrames, frameMs: Math.round((transitionMsSum / transitionFrames) * 100) / 100, frameMsMax: Math.round(transitionMsMax * 100) / 100 };
+  }
   post({ type: 'stats', stats });
   renderedInSecond = 0;
   statsStart = now;
   peak = 0;
   frameMsSum = 0;
   frameMsMax = 0;
+  transitionFrames = 0;
+  transitionMsSum = 0;
+  transitionMsMax = 0;
 }
 
 function levelOf(channels: Float32Array[]): void {
@@ -977,8 +1215,22 @@ scope.onmessage = (e) => {
       setOutputs(m.outputs, m.display);
       break;
     case 'scene':
-      layers = m.layers;
-      markUsed();
+      setScene(m.sceneId, m.layers, m.transition);
+      break;
+    case 'preview':
+      setPreview(m.preview);
+      break;
+    case 'programView':
+      programCanvas = m.canvas;
+      programView = m.canvas?.getContext('2d', { alpha: false }) ?? null;
+      break;
+    case 'resumeOutput': {
+      const error = encoding ? encoding.resume(m.format, nowMs()) : 'not live';
+      post({ type: 'resumed', format: m.format, ok: error === null, error });
+      break;
+    }
+    case 'qaFailOutput':
+      if (import.meta.env.DEV) encoding?.simulateFailure(m.format);
       break;
     case 'sources':
       setSources(m.sources);

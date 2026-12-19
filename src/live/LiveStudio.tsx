@@ -23,6 +23,7 @@ import { ScreenProbePanel } from './ui/ScreenProbePanel';
 import { SessionPanel } from './ui/SessionPanel';
 import { SourcesPanel } from './ui/SourcesPanel';
 import { HealthLine, MessageLine, OnAirBadge } from './ui/StatusPanel';
+import { HaltedOutputs, TransitionPanel } from './ui/TransitionPanel';
 import { VersePanel } from './ui/VersePanel';
 import { VideoSources } from './ui/VideoSourcePanel';
 
@@ -77,8 +78,10 @@ function Studio({ initial }: { initial: LiveSettings }) {
           <PreviewPanel />
           <HealthLine />
           <MessageLine />
+          <HaltedOutputs />
           <div className="live-dock">
             <ScenesPanel />
+            <TransitionPanel />
             <LayersPanel />
             <SourcesPanel />
             <VideoSources />

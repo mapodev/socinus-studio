@@ -1,8 +1,8 @@
 /**
  * The engine drives the compositor through protocol v2: outputs, sources and the scene go out
- * once and then only when changed; the camera picker, mirror and verse box keep working on top of
- * the show's camera and verse sources (lower third fades in and out, a new page is a cut); a
- * stream whose size differs from the canvas never starts.
+ * once and then only when changed; the camera picker and mirror keep working on top of the show's
+ * camera source; a stream whose size differs from the canvas never starts. Package I: a take's
+ * transition goes out once, the preview only when it changed, a stopped output resumes.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -94,20 +94,6 @@ describe('live engine on protocol v2', () => {
     expect(worker.posted).toEqual([{ type: 'sources', sources: [{ id: 'camera-1', feed: 'video', mirror: false }] }]);
   });
 
-  it('the lower third fades in, cuts to a new page and fades out', async () => {
-    const { e, worker, sent } = engine();
-    sent();
-    const lt = (text: string) => ({ reference: 'Joh 1,1', text, edition: 'LUT' });
-    await e.setLowerThird(lt('a'));
-    await e.setLowerThird(lt('b'));
-    await e.setLowerThird(null);
-    expect(worker.posted.map((m) => [m.type, m.id, m.bitmap === null ? null : 'bitmap', m.fadeMs])).toEqual([
-      ['sourceBitmap', 'verse-1', 'bitmap', 250],
-      ['sourceBitmap', 'verse-1', 'bitmap', 0],
-      ['sourceBitmap', 'verse-1', null, 250],
-    ]);
-  });
-
   it('feeds the camera to the camera source and follows it to another source', async () => {
     const { e, worker, reply, sent } = engine();
     sent();
@@ -161,5 +147,62 @@ describe('live engine on protocol v2', () => {
         { format: 'portrait', track: -1, encode: false, video: { width: 720, height: 1280 } },
       ],
     });
+  });
+
+  it("sends a take's transition once with its scene; the same take again, or an edit, is no transition", async () => {
+    const { addScene, setProgramScene, setStudio } = await import('./scene/edit');
+    const { e, worker, sent } = engine();
+    sent();
+    const fade = { kind: 'fade' as const, ms: 300, direction: 'left' as const };
+    const two = setStudio(addScene(show(), 'B', 'b'), { transition: fade });
+    const onB = setProgramScene(two, 'b');
+    const take = { sceneId: 'b', transition: fade, seq: 1 };
+    e.setComposition(compositionOf(onB, 'landscape', take));
+    expect(worker.posted.filter((m) => m.type === 'scene').at(-1)).toMatchObject({ sceneId: 'b', transition: { kind: 'fade', ms: 300, direction: 'left' } });
+    // The same take with an edit of the scene: layers only.
+    const edited = { ...onB, scenes: onB.scenes.map((sc) => (sc.id === 'b' ? { ...sc, name: 'B2' } : sc)) };
+    sent();
+    e.setComposition(compositionOf(setProgramScene(edited, 'scene-1'), 'landscape', take));
+    e.setComposition(compositionOf(edited, 'landscape', take));
+    const scenes = worker.posted.filter((m) => m.type === 'scene');
+    expect(scenes.map((m) => [m.sceneId, 'transition' in m])).toEqual([
+      ['scene-1', false],
+      ['b', false],
+    ]);
+    // A new take of the same scene plays again.
+    worker.posted.length = 0;
+    e.setComposition(compositionOf(setProgramScene(edited, 'scene-1'), 'landscape', { sceneId: 'scene-1', transition: fade, seq: 2 }));
+    expect(worker.posted.filter((m) => m.type === 'scene').at(-1)).toMatchObject({ sceneId: 'scene-1', transition: { kind: 'fade' } });
+  });
+
+  it('sends the preview of studio mode when it changed; the program view gets a canvas of its own', async () => {
+    const { setStudio, addScene } = await import('./scene/edit');
+    const { e, worker, sent } = engine();
+    sent();
+    const studio = setStudio(addScene(show(), 'B', 'b'), { on: true, previewSceneId: 'b' });
+    e.setComposition(compositionOf(studio, 'landscape'));
+    expect(worker.posted.filter((m) => m.type === 'preview')).toEqual([{ type: 'preview', preview: { sceneId: 'b', layers: { landscape: [] } } }]);
+    worker.posted.length = 0;
+    e.setComposition(compositionOf(studio, 'landscape'));
+    expect(sent()).toEqual([]);
+    e.setComposition(compositionOf(show(), 'landscape'));
+    expect(worker.posted.find((m) => m.type === 'preview')).toEqual({ type: 'preview', preview: null });
+    const offscreen = { offscreen: true };
+    e.setProgramView({ transferControlToOffscreen: () => offscreen } as unknown as HTMLCanvasElement);
+    expect(worker.posted.at(-1)).toEqual({ type: 'programView', canvas: offscreen });
+    e.setProgramView(null);
+    expect(worker.posted.at(-1)).toEqual({ type: 'programView', canvas: null });
+  });
+
+  it("resumes a stopped output with the worker's answer; a dead worker answers no", async () => {
+    const { e, worker, reply } = engine();
+    const resumed = e.resumeOutput('portrait');
+    expect(worker.posted.at(-1)).toEqual({ type: 'resumeOutput', format: 'portrait' });
+    reply({ type: 'resumed', format: 'portrait', ok: true, error: null });
+    await expect(resumed).resolves.toEqual({ ok: true, error: null });
+    const pending = e.resumeOutput('portrait');
+    e.dispose();
+    await expect(pending).resolves.toMatchObject({ ok: false });
+    await expect(e.resumeOutput('portrait')).resolves.toMatchObject({ ok: false });
   });
 });
