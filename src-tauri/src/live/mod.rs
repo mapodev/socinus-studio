@@ -16,6 +16,7 @@ pub mod media;
 pub mod rtmp;
 pub mod session;
 pub mod show;
+pub mod bridge;
 
 #[cfg(test)]
 mod ffmpeg_tests;

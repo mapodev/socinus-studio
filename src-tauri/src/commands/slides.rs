@@ -74,6 +74,16 @@ pub(crate) fn require_main(webview: &Webview) -> Result<()> {
     }
 }
 
+/// The two deck reads (`slides_list`, `slides_load`) are open to the Live Studio too (livestream
+/// PLAN §13.3 "Decks", ADR 0013): they return the user's own deck files, which `sanitize_deck`
+/// keeps free of quote text on save and again on load.
+fn require_main_or_live(webview: &Webview) -> Result<()> {
+    if webview.label() == crate::live::WINDOW_LABEL {
+        return Ok(());
+    }
+    require_main(webview)
+}
+
 // ---------------------------------------------------------------------------------------------
 // Foliensätze speichern und laden
 // ---------------------------------------------------------------------------------------------
@@ -235,14 +245,14 @@ pub fn save_deck_in(dir: &Path, id: &str, mut deck: Value) -> Result<()> {
 
 #[tauri::command]
 pub async fn slides_list(app: AppHandle, webview: Webview) -> Result<Vec<DeckMeta>> {
-    require_main(&webview)?;
+    require_main_or_live(&webview)?;
     let dir = decks_dir(&app)?;
     crate::commands::blocking(move || Ok(list_decks_in(&dir))).await
 }
 
 #[tauri::command]
 pub async fn slides_load(app: AppHandle, webview: Webview, id: String) -> Result<Value> {
-    require_main(&webview)?;
+    require_main_or_live(&webview)?;
     let path = deck_path(&decks_dir(&app)?, &id)?;
     crate::commands::blocking(move || {
         let mut deck = read_deck(&path)?;

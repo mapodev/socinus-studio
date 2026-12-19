@@ -990,3 +990,36 @@ These override the recommendations of §13.7 and the package rows above where th
   - Entry point: "Show on stream" and "Add to run sheet" in the personal-book reader's selection menu. This is part of S6 (quote card); S6 effort +1 d.
 - **O11: following the sermon as recommended.** A prompter or slide move only makes the matching entry *next*. "Auto take" is an opt-in per linked sermon.
 
+### 13.9 S1 notes (bridge, landed 2026-12-19)
+
+What S1 built, where it differs from §13.3, and what S3 needs to know. Code: `src-tauri/src/live/bridge.rs` (state, bounds, coalescing), `src-tauri/src/commands/live_bridge.rs` (commands, window checks), `src/ipc/liveBridge.ts` (typed calls, events, limits; re-exported by `api.ts`).
+
+**Deviations (the smallest sound ones):**
+- **`qa_guard_units` reads the guard.** The counters are private to `src-tauri/src/guard/`, which is not in S1's file list. Two small edits there: `guard::qa_units()` (compiled into debug builds only) and `Bucket::recorded` available in debug builds. Release builds have no reader; the command refuses there. It answers workspace windows only: `{ export, dossier, dossierExport }` (units held by the export, dossier-read and dossier-export counters).
+- **`live_take_pending(after)`** takes the last sequence number the Live Studio applied (0 at start) and returns only later messages. Taking does not remove them; the acknowledgement in `live_publish` does. Besides 16 messages and 60 s, the waiting messages are bounded to 4 MB in all (the oldest dropped first).
+- **Rust also drops protected text** from messages: an object of kind `quote`, or one flagged `protected: true`, loses its `text` field (the rule of `sanitize_deck`), and more than 40 objects of kind `quote` refuse the message. This is defence in depth, not the boundary: workspace windows could emit to the Live Studio directly. S3's checks stay as planned.
+- **Messages are opaque except for `type`**: an object with a `type` of 1–32 ASCII letters, digits or hyphens. Rust does not know the type list.
+- **Rates:** at most 30 sends per second, and 10 pictures per minute and 60 per hour (a looping caller cannot fill the library); more are refused with a reason.
+- **The state is typed in Rust** (labels only, §13.3): `{ phase, ack, onAir, next, entries: [{ id, kind, label, group: { docId, cueId, title, plannedS } | null }] }`. `onAir` and `next` are entry ids. Unknown fields are dropped, so nothing else (no notes, no text) can reach a workspace window. Labels and group titles are cut to 120 characters, ids to 64, kind and phase to 32. A state still over 64 KB after cutting is refused. A package that needs more fields adds them to `State` in `live/bridge.rs` (append) and to `LiveBridgeState`.
+- **Close:** `live.rs` builds the Live Studio window and is not S1's file, so the bridge watches the window from its first `live_take_pending` or `live_publish`. Starting to watch drops a state an earlier window left. When the window is destroyed, the kept state is dropped and every workspace window gets `live:state` with `null` (emitted off the main thread). `live_state()` and every `live:state` also check that the window exists; a publish from a window that is closing is ignored. Unacknowledged messages stay (60 s) for the next window.
+- **`live_send` with `open`** calls `live_open` (without a cue) only when no Live Studio exists, before numbering, so a refused message opens nothing. It answers `{ seq, windowOpen }`.
+- **`live_media_put`** takes a raw body; the optional request header `x-media-name` (URI-encoded) names the picture in the library list. It answers the library item (`added`, or `existing` for the same content). A refused picture is an error `[live] media: <reason>` with the reasons of the import (`unsupported`, `tooLarge`, `libraryFull`, `tooMany`, `unreadable`). Only PNG and JPEG, at most 16 MB and 8192 pixels per side (read from the header before anything is decoded; `media::import_bytes`, then the import path of picked files). The Live Studio learns of new items through `live_media_list`; there is no event.
+
+**Receiver contract for S3** (also in `liveBridge.ts`):
+1. Listen to `LIVE_ITEM` first and hold the events.
+2. Call `takePending(applied)` (`applied` is 0 at start).
+3. Apply everything in `seq` order and skip `seq <= applied`.
+4. A `seq` above `applied + 1` means a gap (sent while the window was loading): take the pending messages again.
+5. Acknowledge with `ack: applied` in the next `publish`.
+
+`live:item` events leave Rust in sequence order (numbering and emitting share one lock).
+
+**Events and listening:** the Live Studio listens to `live:item` with `listenHere`. Workspace windows listen to `live:state` with `listenHere`: Rust emits it to each workspace window by label, not to all windows. Publishing on every run-sheet change is fine: Rust coalesces to 10 events per second and always delivers the last state.
+
+**State budget:** 200 entries with short labels and no group fit in about 15 KB. Group titles repeat per entry, so keep them short.
+
+**For S9 and every reader of the state:** labels come from the Live Studio and are only cut, not cleaned of control or bidirectional characters. Show them as plain text (React text nodes), never as HTML.
+
+**Security review (2026-12-19, independent reviewer):** no new path to work text, footnotes or glossaries. Deck ids cannot leave the decks folder, and `sanitize_deck` runs on every load. Fixed after the review: `live_take_pending` runs off the main thread and the waiting messages are capped at 4 MB; the close handler emits off the main thread; the close watcher survives a publish in flight while the window closes; puts are capped per hour; pictures over 8192 pixels per side are refused before a thumbnail is made. Left as it is: Rust drops only `text` on quote objects. It keeps no allow-list of their fields, because the Live Studio's cleaners check the shape.
+
+**For E:** S1 changes none of E's files. The two deck reads are on the `live` allow-list. `live:cue`, `live:quiz` and `live:run-cue` stay as they are.

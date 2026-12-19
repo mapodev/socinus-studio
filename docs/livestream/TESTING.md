@@ -64,3 +64,16 @@ Open the Live Studio from the one box ("Open Live Studio") or from the context m
 - Dual output on an Intel Mac (package M was measured on Apple silicon only).
 - Scenes, recording, multistreaming UI (W4–W11); screen capture: choosing a real surface in the system picker (owner's consent; the rest ran in the real app with a stand-in track, `SCREEN.md`).
 - Windows (WebView2) and Linux (greyed out, O3).
+
+## Studio content on air: bridge (package S1, PLAN §13.5)
+
+Automated: `cargo test --lib -- live::bridge commands::live_bridge live::media` (bounds, sequence numbers and acknowledgements, coalescing, window checks and allow-list, picture puts) and `npx vitest run src/ipc/liveBridge.test.ts`.
+
+In the real app (debug build with the QA hook, `src-tauri/src/qahook.rs`; until S3 lands, the Live Studio's part is played by `@live` scripts). The Live Studio cannot emit events, so its scripts report through `live_publish` (summaries in entry labels) and a `main` script reads them back with `live_state` and reports them as `qa-result`:
+1. Live Studio closed: `live_send(…, open: true)` twice from `main` (the second while the window loads) opens it; in `@live`, `live_take_pending({ after: 0 })` returns both messages once, in order; `after: <last seq>` returns none; after a `live_publish` with that `ack`, none at all. A quote entry carrying `text` arrives without it.
+2. Live Studio open: a message from `main` arrives as `live:item` within 200 ms (measured in `@live`).
+3. A state published in `@live` arrives in `main` as `live:state` and through `live_state()`, with unknown fields (`notes`) dropped. 100 publishes in one second arrive as at most 10 events per second, the last one included.
+4. Refusals: a 2 MB message and one nested 9 levels deep (with a reason); `live_publish` and `live_take_pending` from `main`; `live_send`, `live_state`, `live_media_put` and `qa_guard_units` from `@live`. `slides_list` and `slides_load` answer `@live`; `slides_save` does not.
+5. `live_media_put` from `main`: a PNG is stored with its name and a thumbnail (`live_media_list` in `@live`, thumbnail over `livemedia:`); the same PNG again gives the same id; a JPEG is taken; SVG, HEIC, a text file, a picture wider than 8192 pixels and 17 MB are refused.
+6. `qa_guard_units` from `main` reads the counters; a `live_quote` in `@live` raises the export units.
+7. `live_close` in `@live`: `main` gets `live:state` null, and `live_state()` returns null.

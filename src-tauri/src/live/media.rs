@@ -679,6 +679,65 @@ pub fn protocol<R: tauri::Runtime>(ctx: tauri::UriSchemeContext<'_, R>, request:
     });
 }
 
+// ---------------------------------------------------------------------------------------------
+// Pictures handed over as bytes (`live_media_put`, livestream PLAN §13.3 "Pictures").
+
+/// Largest picture [`import_bytes`] takes.
+pub const MAX_PUT_BYTES: usize = 16 * 1024 * 1024;
+/// Longest side of a picture [`import_bytes`] takes (a small file may decode to a huge bitmap).
+pub const MAX_PUT_SIDE: u32 = 8192;
+
+/// One picture handed over as bytes by a workspace window (map snapshots, livestream PLAN §13.3):
+/// PNG or JPEG of at most [`MAX_PUT_BYTES`] and [`MAX_PUT_SIDE`] pixels per side (read from the
+/// header), then the same path as a picked file (format from the content, library limits,
+/// thumbnail, stored once). `name` is shown in the library list (cut
+/// like a file name; never a path on disk).
+pub(crate) fn import_bytes(dir: &Path, name: &str, bytes: &[u8], now_ms: i64) -> Result<ImportResult, LiveError> {
+    let fmt = sniff(&bytes[..bytes.len().min(64)]).filter(|f| matches!(f.ext, "png" | "jpg"));
+    let mut name: String = name.chars().filter(|c| !c.is_control()).take(MAX_NAME_CHARS).collect::<String>().trim().to_string();
+    if name.is_empty() {
+        name = format!("snapshot.{}", fmt.map_or("png", |f| f.ext));
+    }
+    let mut result = ImportResult::default();
+    if bytes.len() > MAX_PUT_BYTES {
+        result.failed.push(fail(&name, FailReason::TooLarge, Some(MAX_PUT_BYTES as u64)));
+        return Ok(result);
+    }
+    if fmt.is_none() {
+        result.failed.push(fail(&name, FailReason::Unsupported, None));
+        return Ok(result);
+    }
+    let _lock = LIBRARY.lock();
+    fs::create_dir_all(dir)?;
+    remove_stale_temps(dir);
+    // A temporary file the stale-file sweep removes after a crash; then the import of a picked file.
+    let tmp = dir.join(format!(".import-{:016x}.tmp", rand::random::<u64>()));
+    let written = fs::OpenOptions::new().write(true).create_new(true).open(&tmp).and_then(|mut f| f.write_all(bytes));
+    if let Err(e) = written {
+        let _ = fs::remove_file(&tmp);
+        return Err(e.into());
+    }
+    if !image_size(&tmp).is_some_and(|(w, h)| w <= MAX_PUT_SIDE && h <= MAX_PUT_SIDE) {
+        let _ = fs::remove_file(&tmp);
+        result.failed.push(fail(&name, FailReason::Unsupported, None));
+        return Ok(result);
+    }
+    let mut index = read_index(dir);
+    import_one(dir, &mut index, &tmp, now_ms, &mut result);
+    let _ = fs::remove_file(&tmp);
+    for f in &mut result.failed {
+        f.name = name.clone();
+    }
+    if let Some(item) = result.added.first_mut() {
+        item.name = name.clone();
+        if let Some(stored) = index.items.iter_mut().find(|i| i.id == item.id) {
+            stored.name = name;
+        }
+        write_index(dir, &index)?;
+    }
+    Ok(result)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -916,6 +975,50 @@ mod tests {
         assert_eq!(whole.body().len() as u64, MAX_CHUNK);
         let open = serve(Some(&dir), true, &Method::GET, &format!("/{id}"), Some("bytes=100-"), None);
         assert_eq!(open.headers()[header::CONTENT_RANGE], format!("bytes 100-{}/{}", 100 + MAX_CHUNK - 1, MAX_WHOLE + 10));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// `live_media_put` (livestream PLAN §13.5 S1 no. 6): PNG and JPEG only, at most 16 MB, with a
+    /// thumbnail, the same picture stored once, the name never a path.
+    #[test]
+    fn pictures_put_as_bytes_are_checked_and_stored_once() {
+        let dir = temp_dir("put");
+        let p = png(200, 100, 9);
+        let r = import_bytes(&dir, "Atlas – Raków\n", &p, 5).unwrap();
+        assert_eq!(r.added.len(), 1, "{r:?}");
+        let item = &r.added[0];
+        assert_eq!((item.name.as_str(), item.format.as_str(), item.thumb.as_deref()), ("Atlas – Raków", "png", Some("jpg")));
+        assert_eq!((item.width, item.height), (Some(200), Some(100)));
+        assert_eq!(fs::read(dir.join(format!("{}.png", item.id))).unwrap(), p);
+        assert!(dir.join(THUMB_DIR).join(format!("{}.jpg", item.id)).is_file());
+        assert_eq!(list(&dir).items[0].name, "Atlas – Raków");
+        // The same picture again: stored once.
+        let again = import_bytes(&dir, "", &p, 6).unwrap();
+        assert!(again.added.is_empty() && again.failed.is_empty());
+        assert_eq!(again.existing[0].id, item.id);
+        assert_eq!(list(&dir).items.len(), 1);
+        // JPEG passes and gets a default name.
+        let mut jpg = Vec::new();
+        image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(16, 8, image::Rgb([200, 10, 10]))).write_to(&mut io::Cursor::new(&mut jpg), image::ImageFormat::Jpeg).unwrap();
+        let j = import_bytes(&dir, "  ", &jpg, 7).unwrap();
+        assert_eq!((j.added[0].format.as_str(), j.added[0].name.as_str()), ("jpg", "snapshot.jpg"));
+        // SVG, HEIC, a renamed text file, other picture formats and 17 MB are refused.
+        let reason = |bytes: &[u8]| import_bytes(&dir, "x.png", bytes, 8).unwrap().failed.first().map(|f| (f.reason, f.name.clone()));
+        let unsupported = Some((FailReason::Unsupported, "x.png".to_string()));
+        assert_eq!(reason(b"<svg xmlns=\"http://www.w3.org/2000/svg\"><script/></svg>"), unsupported);
+        assert_eq!(reason(b"\0\0\0\x18ftypheic\0\0\0\0\0\0\0\0"), unsupported);
+        assert_eq!(reason(b"just text, renamed to .png"), unsupported);
+        assert_eq!(reason(b"GIF89a\x01\0\x01\0"), unsupported);
+        assert_eq!(reason(b""), unsupported);
+        // A header that does not decode, and a picture wider than 8192 pixels.
+        assert_eq!(reason(b"\x89PNG\r\n\x1a\n broken"), unsupported);
+        assert_eq!(reason(&png(MAX_PUT_SIDE + 1, 2, 1)), unsupported);
+        let mut big = p.clone();
+        big.resize(17 * 1024 * 1024, 0);
+        assert_eq!(reason(&big), Some((FailReason::TooLarge, "x.png".to_string())));
+        assert_eq!(list(&dir).items.len(), 2);
+        let names: Vec<String> = fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        assert!(names.iter().all(|n| !n.ends_with(".tmp")), "{names:?}");
         let _ = fs::remove_dir_all(&dir);
     }
 }

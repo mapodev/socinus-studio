@@ -331,6 +331,18 @@ pub fn export_units_recorded() -> u32 {
     state().lock().counters.export.recorded()
 }
 
+/// Debug builds only (QA command `qa_guard_units`, livestream PLAN §13.5 acceptance): the units the
+/// export, dossier-read and dossier-export counters hold now, as `(export, dossier, dossier_export)`,
+/// with the stamps the MCP process wrote taken over first. Release builds have no such reader.
+#[cfg(debug_assertions)]
+pub fn qa_units() -> (u32, u32, u32) {
+    let mut st = state().lock();
+    let _file = lock_file(&st);
+    sync(&mut st);
+    let c = &mut st.counters;
+    (c.export.recorded(), c.read_bucket(ReadKind::Dossier).recorded(), c.dossier_export.recorded())
+}
+
 /// Opening the same dossier again within this span costs nothing (page, trainer, rebuttal and
 /// the note view may all show it).
 pub const DOSSIER_RECHARGE: Duration = Duration::from_secs(3600);

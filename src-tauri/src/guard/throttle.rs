@@ -140,8 +140,8 @@ impl Bucket {
         }
     }
 
-    /// All recorded units (tests: how much a call was charged).
-    #[cfg(test)]
+    /// All recorded units (tests: how much a call was charged; debug builds: `qa_guard_units`).
+    #[cfg(any(test, debug_assertions))]
     pub fn recorded(&self) -> u32 {
         self.stamps.iter().map(|&(_, u)| u).sum()
     }

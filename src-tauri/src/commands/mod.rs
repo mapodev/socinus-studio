@@ -76,6 +76,7 @@ pub mod live_show;
 pub mod quitsave;
 pub mod userlane;
 pub mod rntedition;
+pub mod live_bridge;
 
 /// Runs a command body on the blocking pool. Tauri runs plain (sync) commands on the main thread,
 /// where a slow query, folder scan or file write freezes every window; heavy commands are `async`
@@ -162,6 +163,13 @@ pub const WINDOW_COMMANDS: &[(&str, &[&str])] = &[
             "live_media_list",
             "live_media_import",
             "live_media_delete",
+            // Studio content on air (PLAN §13.3, package S1): unacknowledged messages, its state
+            // relayed to the workspace (labels only), and the user's own saved decks
+            // (`sanitize_deck` keeps quote text out of them).
+            "live_take_pending",
+            "live_publish",
+            "slides_list",
+            "slides_load",
         ],
     ),
 ];
@@ -534,6 +542,10 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         // Screenshot mode (debug builds with SOZZINI_SHOTS only; they refuse otherwise)
         crate::shots::shots_script, crate::shots::shots_log, crate::shots::shots_quit, crate::shots::shots_present,
         crate::shots::shots_quick, crate::shots::shots_capture,
+        // Studio content on air (livestream PLAN §13.3, package S1): workspace → Live messages,
+        // Live → workspace state, pictures into the media library; guard counters (debug only).
+        live_bridge::live_send, live_bridge::live_take_pending, live_bridge::live_publish, live_bridge::live_state,
+        live_bridge::live_media_put, live_bridge::qa_guard_units,
     ]
 }
 
