@@ -1,0 +1,17 @@
+/* Program preview (PreviewPanel.tsx): the compositor's frame rate and frame time in a corner. */
+.live-preview {
+  position: relative;
+}
+
+.live-preview-stats {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--c-background);
+  color: var(--c-text-secondary);
+  font: 11px var(--font-mono);
+  opacity: 0.85;
+  pointer-events: none;
+}

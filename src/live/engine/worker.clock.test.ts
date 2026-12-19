@@ -1,7 +1,8 @@
 /**
- * Frame clock across Go live: a tick that is still rendering (camera upload) when encoding starts
- * computed its frame on the old clock. It must neither encode that frame nor move `next`, or the
- * next tick is scheduled about the preview's length away and the stream's video stalls.
+ * Frame clock across Go live: a tick that is still rendering (a camera frame taking the slow bitmap
+ * upload) when encoding starts computed its frame on the old clock. It must neither encode that
+ * frame nor move `next`, or the next tick is scheduled about the preview's length away and the
+ * stream's video stalls.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { videoSettings } from '../encode';
@@ -11,11 +12,20 @@ const uploads = vi.hoisted(() => ({ hold: null as null | { promise: Promise<void
 
 vi.mock('./gl', () => ({
   Compositor: class {
+    createTexture() {
+      return {};
+    }
+    deleteTexture() {}
+    target() {}
     clear() {}
-    draw() {}
-    forget() {}
-    upload(name: string): Promise<void> {
-      return name === 'camera' && uploads.hold ? uploads.hold.promise : Promise.resolve();
+    drawTexture() {}
+    drawColour() {}
+    /** A held upload takes the asynchronous bitmap path. */
+    upload(): boolean {
+      return !uploads.hold;
+    }
+    uploadViaBitmap(): Promise<void> {
+      return uploads.hold ? uploads.hold.promise : Promise.resolve();
     }
   },
 }));
@@ -76,13 +86,18 @@ afterAll(() => {
 describe('compositor frame clock', () => {
   it('a render spanning Go live does not stall the new clock', async () => {
     send({ type: 'init', canvas: { width: 0, height: 0 } as unknown as OffscreenCanvas, width: 1280, height: 720, fps: 30, testLabel: 'Test' });
+    const video = videoSettings('720p30');
+    send({ type: 'canvas', outputs: [{ format: 'landscape', base: { w: 1280, h: 720 }, video, track: 0 }], display: 'landscape' });
+    send({ type: 'sources', sources: [{ id: 'camera-1', feed: 'video', mirror: true }] });
+    const layer = { id: 'item-camera', source: 'camera-1', x: 0, y: 0, w: 1, h: 1, rotation: 0, crop: { l: 0, t: 0, r: 0, b: 0 }, fit: 'fill' as const, opacity: 1 };
+    send({ type: 'scene', sceneId: 'scene-1', layers: { landscape: [layer] } });
     // Ten seconds of preview: the clock is at frame ~300.
     await vi.advanceTimersByTimeAsync(10_000);
     // A camera frame whose upload hangs until Go live has restarted the clock.
     let release!: () => void;
     const promise = new Promise<void>((r) => (release = () => r()));
     uploads.hold = { promise, release };
-    send({ type: 'frame', frame: new FakeVideoFrame(null) as unknown as VideoFrame });
+    send({ type: 'sourceFrame', id: 'camera-1', frame: new FakeVideoFrame(null) as unknown as VideoFrame });
     await vi.advanceTimersByTimeAsync(40);
     send({ type: 'start', video: videoSettings('720p30'), sampleRate: 48_000 });
     await vi.advanceTimersByTimeAsync(0);

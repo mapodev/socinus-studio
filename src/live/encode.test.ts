@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { audioEncoderConfig, descriptionBytes, KEYFRAME_SECONDS, sameBytes, videoEncoderConfig, videoSettings, wantsKeyFrame } from './encode';
-import { coverUv, containRect, fadeAlpha } from './engine/fit';
+import { fadeAlpha } from './engine/fit';
 
 describe('encoder settings', () => {
   it('H.264 for RTMP: avcC description, no B-frames, constant bitrate', () => {
@@ -50,22 +50,7 @@ describe('encoder settings', () => {
   });
 });
 
-describe('placement', () => {
-  it('cover crops a 4:3 camera to 16:9 centred, and mirrors', () => {
-    const uv = coverUv(640, 480, 1280, 720);
-    expect(uv.u0).toBe(0);
-    expect(uv.v0).toBeCloseTo(0.125);
-    expect(uv.v1).toBeCloseTo(0.875);
-    const m = coverUv(1920, 1080, 720, 1280, true);
-    expect(m.u0).toBeGreaterThan(m.u1);
-    expect(m.u0 - m.u1).toBeCloseTo((720 / 1280) / (1920 / 1080));
-    expect(coverUv(1280, 720, 1280, 720)).toEqual({ u0: 0, v0: 0, u1: 1, v1: 1 });
-  });
-
-  it('contain letterboxes', () => {
-    expect(containRect(1280, 720, 720, 1280)).toEqual({ x: 0, y: (1280 - 405) / 2, w: 720, h: 405 });
-  });
-
+describe('fades', () => {
   it('fades ease between the two values', () => {
     expect(fadeAlpha(0, 1, 100, 250, 50)).toBe(0);
     expect(fadeAlpha(0, 1, 100, 250, 225)).toBeCloseTo(0.5);

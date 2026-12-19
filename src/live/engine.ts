@@ -1,10 +1,12 @@
 /**
- * Window side of the Live Studio engine: owns the compositor worker, captures camera and
- * microphone (`getUserMedia`, allowed only in this window by `live::permission`), paints the lower
- * third with the app fonts and sends the worker's batches to Rust in order (`liveApi.push`).
+ * Window side of the Live Studio engine: owns the compositor worker, tells it what to draw (the
+ * show resolved by `compositionOf`: outputs, sources, the program scene's layers), captures camera
+ * and microphone (`getUserMedia`, allowed only in this window by `live::permission`), paints the
+ * lower third with the app fonts and sends the worker's batches to Rust in order (`liveApi.push`).
  *
- * Camera frames reach the worker as a transferred track (`MediaStreamTrackProcessor` there); where
- * the webview cannot transfer tracks, a hidden `<video>` feeds `VideoFrame`s instead (PLAN §10).
+ * The camera picker drives the show's first camera source, the verse box its first verse source;
+ * both reach the worker through `sources/feed.ts` (camera as a transferred track, or frames from a
+ * hidden `<video>` where the webview cannot transfer tracks, PLAN §10).
  */
 import { liveApi } from '../ipc/api';
 import { slideFontsReady } from '../panels/slides/render';
@@ -12,7 +14,9 @@ import { nowMs } from './clock';
 import { AUDIO, type VideoSettings } from './encode';
 import { BacklogGate } from './backlog';
 import { drawLowerThird, type LowerThird } from './overlay';
-import type { EngineStats, FromWorker, ToWorker } from './engine/protocol';
+import type { Composition } from './engine/composition';
+import type { EngineStats, FromWorker, ToWorker, WorkerSource } from './engine/protocol';
+import { SourceFeed } from './sources/feed';
 import LiveWorker from './engine/worker.ts?worker';
 import captureWorkletUrl from './capture-worklet.ts?worker&url';
 
@@ -26,6 +30,9 @@ export interface EngineEvents {
 }
 
 export { PUSH_BACKLOG_WARN } from './backlog';
+
+/** Fade of the lower third when it appears or goes (a new page while shown is a cut). */
+export const LOWER_THIRD_FADE_MS = 250;
 
 type StartReply = { ok: boolean; error: string | null };
 
@@ -51,11 +58,20 @@ const detailOf = (e: unknown) => (e instanceof Error ? e.message : typeof e === 
 export class LiveEngine {
   private readonly worker: Worker;
   private readonly ready: Promise<boolean>;
+  private readonly feed: SourceFeed;
+  private composition: Composition | null = null;
+  private outputsKey = '';
+  private sceneKey = '';
   private camera: MediaStream | null = null;
-  private fallbackVideo: HTMLVideoElement | null = null;
-  private fallbackTimer: number | null = null;
+  /** Mirror of the camera picker's source (`setMirror`); null = the show's own setting. */
+  private mirror: boolean | null = null;
+  private lowerThird: LowerThird | null = null;
+  /** Whether the worker's lower third shows a picture (decides between fade and cut). */
+  private lowerThirdShown = false;
+  /** Bumped by every lower-third change: a slower paint never overtakes a newer one. */
+  private lowerThirdSeq = 0;
+  private readonly sizes = new Map<string, { width: number; height: number }>();
   private mic: { stream: MediaStream; ctx: AudioContext; node: AudioWorkletNode } | null = null;
-  private trackReply: ((ok: boolean) => void) | null = null;
   private stopped: (() => void) | null = null;
   private startReply: ((r: StartReply) => void) | null = null;
   private pushChain: Promise<void> = Promise.resolve();
@@ -76,16 +92,25 @@ export class LiveEngine {
 
   /**
    * Takes over `canvas` for good (`transferControlToOffscreen` works once per canvas): create one
-   * engine per canvas element, and a new canvas for a new engine.
+   * engine per canvas element, and a new canvas for a new engine. `size` is the frame size and rate
+   * of the displayed output (camera resolution, lower third); `composition` what to draw from the
+   * start (`setComposition` changes it later).
    */
   constructor(
     canvas: HTMLCanvasElement,
     readonly size: { width: number; height: number; fps: number },
     testLabel: string,
     private readonly events: EngineEvents,
+    composition?: Composition,
   ) {
     this.worker = new LiveWorker();
     this.ready = new Promise((r) => (this.resolveReady = r));
+    this.feed = new SourceFeed(
+      (m, transfer) => this.send(m, transfer),
+      () => !this.dead && !this.disposed,
+      () => this.size.fps,
+      (e) => this.events.error(`[live] compositor: ${detailOf(e)}`),
+    );
     // Every promise below is answered by a worker message; a worker that dies answers none of
     // them, so its death answers them all (and ends the stream like an encoder failure).
     this.worker.onerror = (e: ErrorEvent) => {
@@ -99,9 +124,11 @@ export class LiveEngine {
         case 'ready':
           this.resolveReady(m.webgl2);
           break;
-        case 'track':
-          this.trackReply?.(m.ok);
-          this.trackReply = null;
+        case 'sourceTrack':
+          this.feed.reply(m.id, m.ok);
+          break;
+        case 'sourceSize':
+          this.sizes.set(m.id, { width: m.width, height: m.height });
           break;
         case 'batch':
           this.push(new Uint8Array(m.bytes));
@@ -132,6 +159,7 @@ export class LiveEngine {
     };
     const offscreen = canvas.transferControlToOffscreen();
     this.send({ type: 'init', canvas: offscreen, width: size.width, height: size.height, fps: size.fps, testLabel }, [offscreen]);
+    if (composition) this.setComposition(composition);
   }
 
   private send(m: ToWorker, transfer: Transferable[] = []): void {
@@ -148,10 +176,8 @@ export class LiveEngine {
     if (this.dead || this.disposed) return;
     this.dead = message;
     this.pushing = false;
-    this.stopFallback();
+    this.feed.dispose();
     this.resolveReady(false);
-    this.trackReply?.(false);
-    this.trackReply = null;
     this.startReply?.({ ok: false, error: message });
     this.startReply = null;
     this.stopped?.();
@@ -172,6 +198,11 @@ export class LiveEngine {
   /** Dropping batches right now until the next key frame. */
   get droppingBacklog(): boolean {
     return this.gate.dropping;
+  }
+
+  /** Picture size of a video source as the worker last reported it (null before its first frame). */
+  sourceSize(id: string): { width: number; height: number } | null {
+    return this.sizes.get(id) ?? null;
   }
 
   private push(batch: Uint8Array): void {
@@ -210,49 +241,69 @@ export class LiveEngine {
   }
 
   // -----------------------------------------------------------------------------------------------
-  // Camera
+  // Composition
   // -----------------------------------------------------------------------------------------------
 
-  private stopFallback(): void {
-    if (this.fallbackTimer !== null) clearInterval(this.fallbackTimer);
-    this.fallbackTimer = null;
-    if (this.fallbackVideo) this.fallbackVideo.srcObject = null;
-    this.fallbackVideo = null;
-  }
-
-  /** Window-side frame pump for webviews that cannot transfer tracks. */
-  private startFallback(stream: MediaStream): void {
-    const video = document.createElement('video');
-    video.muted = true;
-    video.playsInline = true;
-    video.srcObject = stream;
-    void video.play();
-    this.fallbackVideo = video;
-    this.fallbackTimer = window.setInterval(() => {
-      if (video.readyState < 2 || video.videoWidth === 0) return;
-      let frame: VideoFrame | null = null;
-      try {
-        frame = new VideoFrame(video, { timestamp: Math.round(nowMs() * 1000) });
-        this.send({ type: 'frame', frame }, [frame]);
-      } catch (e) {
-        // Not transferred: release it here (a no-op for a frame that did move).
-        frame?.close();
-        this.events.error(`[live] compositor: ${detailOf(e)}`);
-      }
-    }, 1000 / this.size.fps);
+  private declaredSources(c: Composition): WorkerSource[] {
+    if (this.mirror === null || c.camera === null) return c.sources;
+    const mirror = this.mirror;
+    return c.sources.map((s) => (s.id === c.camera && s.feed === 'video' ? { ...s, mirror } : s));
   }
 
   /**
-   * Switches the camera (`null` = off, the worker shows the test picture). A later switch or
-   * `dispose` wins over an earlier one still waiting for `getUserMedia`: its stream is stopped.
+   * What the worker draws: outputs (only off air: the worker refuses a change while encoding),
+   * sources and the scene. Only what changed is sent. When the camera picker's or the verse box's
+   * source changes, the camera and the lower third move there.
+   */
+  setComposition(c: Composition): void {
+    const before = this.composition;
+    this.composition = c;
+    const outputsKey = JSON.stringify([c.outputs, c.display]);
+    if (outputsKey !== this.outputsKey) {
+      this.outputsKey = outputsKey;
+      this.send({ type: 'canvas', outputs: c.outputs, display: c.display });
+    }
+    // The camera leaves its old source before that is declared again.
+    if (before && before.camera !== c.camera && before.camera !== null && c.sources.some((s) => s.id === before.camera)) this.feed.reset(before.camera);
+    this.feed.declare(this.declaredSources(c));
+    const sceneKey = JSON.stringify([c.sceneId, c.layers]);
+    if (sceneKey !== this.sceneKey) {
+      this.sceneKey = sceneKey;
+      this.send({ type: 'scene', sceneId: c.sceneId, layers: c.layers });
+    }
+    if (!before) return;
+    if (before.camera !== c.camera && c.camera !== null) void this.feedCamera(this.cameraGen);
+    if (before.lowerThird !== c.lowerThird) {
+      if (before.lowerThird !== null && c.sources.some((s) => s.id === before.lowerThird)) this.feed.bitmap(before.lowerThird, null, 0);
+      this.lowerThirdShown = false;
+      this.sendLowerThird().catch((e: unknown) => this.events.error(`[live] compositor: ${detailOf(e)}`));
+    }
+  }
+
+  // -----------------------------------------------------------------------------------------------
+  // Camera
+  // -----------------------------------------------------------------------------------------------
+
+  /** Feeds the camera stream to the camera picker's source: as a track, else frame by frame. */
+  private async feedCamera(gen: number): Promise<void> {
+    const id = this.composition?.camera ?? null;
+    const track = this.camera?.getVideoTracks()[0];
+    if (id === null || !track) return;
+    const ok = await this.feed.track(id, track);
+    if (!ok && gen === this.cameraGen && !this.closed && this.composition?.camera === id && this.camera?.getVideoTracks()[0] === track) this.feed.pump(id, track);
+  }
+
+  /**
+   * Switches the camera (`null` = off, the camera source shows the test picture). A later switch
+   * or `dispose` wins over an earlier one still waiting for `getUserMedia`: its stream is stopped.
    */
   async setCamera(deviceId: string | null): Promise<void> {
     const gen = ++this.cameraGen;
-    this.stopFallback();
     this.camera?.getTracks().forEach((t) => t.stop());
     this.camera = null;
     if (this.disposed) return;
-    this.send({ type: 'cameraOff' });
+    const id = this.composition?.camera ?? null;
+    if (id !== null) this.feed.reset(id);
     if (deviceId === null) return;
     const stream = await navigator.mediaDevices.getUserMedia({
       video: {
@@ -268,28 +319,13 @@ export class LiveEngine {
       return;
     }
     this.camera = stream;
-    const track = stream.getVideoTracks()[0];
-    if (!track) throw new DOMException('no video track', 'NotFoundError');
-    const clone = track.clone();
-    const ok = await new Promise<boolean>((resolve) => {
-      if (this.dead) {
-        clone.stop();
-        return resolve(false);
-      }
-      this.trackReply = resolve;
-      try {
-        this.send({ type: 'track', track: clone }, [clone as unknown as Transferable]);
-      } catch {
-        clone.stop();
-        this.trackReply = null;
-        resolve(false);
-      }
-    });
-    if (!ok && gen === this.cameraGen && !this.disposed) this.startFallback(stream);
+    if (!stream.getVideoTracks()[0]) throw new DOMException('no video track', 'NotFoundError');
+    await this.feedCamera(gen);
   }
 
   setMirror(mirror: boolean): void {
-    this.send({ type: 'mirror', mirror });
+    this.mirror = mirror;
+    if (this.composition) this.feed.declare(this.declaredSources(this.composition));
   }
 
   // -----------------------------------------------------------------------------------------------
@@ -364,31 +400,56 @@ export class LiveEngine {
   }
 
   // -----------------------------------------------------------------------------------------------
-  // Overlay and encoding
+  // Lower third and encoding
   // -----------------------------------------------------------------------------------------------
 
   /** Shows a lower third (`null` hides it). Painted here, where the app fonts are loaded. */
   async setLowerThird(lt: LowerThird | null): Promise<void> {
-    if (!lt) {
-      this.send({ type: 'overlay', bitmap: null });
-      return;
-    }
-    await slideFontsReady();
-    const { width, height } = this.size;
-    const canvas = new OffscreenCanvas(width, height);
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('no 2D canvas');
-    drawLowerThird(ctx, lt, width, height);
-    const bitmap = canvas.transferToImageBitmap();
-    this.send({ type: 'overlay', bitmap }, [bitmap]);
+    this.lowerThird = lt;
+    await this.sendLowerThird();
   }
 
   /**
-   * Starts encoding; batches go to Rust from now on (the session must be started). Rejects when
-   * the worker cannot configure the encoders; nothing is pushed then.
+   * Paints the current lower third at the displayed output's size and sends it to the verse box's
+   * source: fading in or out when it appears or goes, a cut when a shown one changes.
+   */
+  private async sendLowerThird(): Promise<void> {
+    const seq = ++this.lowerThirdSeq;
+    const lt = this.lowerThird;
+    let bitmap: ImageBitmap | null = null;
+    if (lt) {
+      await slideFontsReady();
+      if (seq !== this.lowerThirdSeq) return;
+      const video = this.composition?.outputs[0]?.video;
+      const width = video?.width ?? this.size.width;
+      const height = video?.height ?? this.size.height;
+      const canvas = new OffscreenCanvas(width, height);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('no 2D canvas');
+      drawLowerThird(ctx, lt, width, height);
+      bitmap = canvas.transferToImageBitmap();
+    }
+    const id = this.composition?.lowerThird ?? null;
+    if (id === null) {
+      bitmap?.close();
+      return;
+    }
+    const shown = bitmap !== null;
+    this.feed.bitmap(id, bitmap, shown !== this.lowerThirdShown ? LOWER_THIRD_FADE_MS : 0);
+    this.lowerThirdShown = shown;
+  }
+
+  /**
+   * Starts encoding; batches go to Rust from now on (the session must be started with `video`).
+   * Rejects when the worker cannot configure the encoders, or when `video` is not what the
+   * displayed output encodes; nothing is pushed then.
    */
   async startEncoding(video: VideoSettings): Promise<void> {
     if (this.dead) throw new Error(this.dead);
+    const out = this.composition?.outputs[0]?.video;
+    if (out && (out.width !== video.width || out.height !== video.height || out.fps !== video.fps)) {
+      throw new Error(`[live] settings: the stream is ${video.width}×${video.height}, the canvas ${out.width}×${out.height}`);
+    }
     this.pushing = true;
     this.pushErrors = 0;
     this.pushFailuresInRow = 0;
@@ -447,7 +508,7 @@ export class LiveEngine {
     this.cameraGen += 1;
     this.micGen += 1;
     this.pushing = false;
-    this.stopFallback();
+    this.feed.dispose();
     this.camera?.getTracks().forEach((t) => t.stop());
     this.camera = null;
     this.mic?.stream.getTracks().forEach((t) => t.stop());
@@ -456,8 +517,6 @@ export class LiveEngine {
     this.worker.terminate();
     this.startReply?.({ ok: false, error: '[live] compositor: engine closed' });
     this.startReply = null;
-    this.trackReply?.(false);
-    this.trackReply = null;
     this.stopped?.();
     this.stopped = null;
   }

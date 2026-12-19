@@ -1,0 +1,402 @@
+/**
+ * Compositor worker v2 against a recording stand-in for WebGL (`gl.ts`): layers drawn bottom first
+ * per output region, each new video frame uploaded once however often it is drawn, the source
+ * lifecycle (tracks, fallback frames, removal), bitmap fades, the outputs (canvas size, regions,
+ * one encoder per output) and the GL quads matching `layerQuad`.
+ */
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { videoSettings } from '../encode';
+import { layerQuad, QUAD_LENGTH } from './fit';
+import type { FromWorker, ToWorker, WorkerLayer, WorkerOutput, WorkerSource } from './protocol';
+
+type Call = { op: 'target'; x: number; y: number; w: number; h: number } | { op: 'clear' } | { op: 'tex'; tex: unknown; alpha: number; q: number[] } | { op: 'colour'; rgba: number[]; alpha: number };
+
+const gl = vi.hoisted(() => ({ calls: [] as Call[], uploads: [] as { tex: unknown; source: unknown }[], deleted: [] as unknown[], textures: 0 }));
+
+vi.mock('./gl', () => ({
+  Compositor: class {
+    createTexture() {
+      return { texture: ++gl.textures };
+    }
+    deleteTexture(tex: unknown) {
+      gl.deleted.push(tex);
+    }
+    target(r: { x: number; y: number; w: number; h: number }) {
+      gl.calls.push({ op: 'target', x: r.x, y: r.y, w: r.w, h: r.h });
+    }
+    clear() {
+      gl.calls.push({ op: 'clear' });
+    }
+    upload(tex: unknown, source: unknown): boolean {
+      gl.uploads.push({ tex, source });
+      return true;
+    }
+    uploadViaBitmap(): Promise<void> {
+      return Promise.resolve();
+    }
+    drawTexture(tex: unknown, q: Float32Array, alpha: number) {
+      gl.calls.push({ op: 'tex', tex, alpha, q: Array.from(q) });
+    }
+    drawColour(_q: Float32Array, c1: number[], _c2: number[], _x: number, _y: number, alpha: number) {
+      gl.calls.push({ op: 'colour', rgba: c1, alpha });
+    }
+  },
+}));
+
+class FakeFrame {
+  closed = false;
+  constructor(
+    readonly displayWidth: number,
+    readonly displayHeight: number,
+  ) {}
+  close(): void {
+    this.closed = true;
+  }
+}
+class FakeBitmap {
+  closed = false;
+  constructor(
+    readonly width: number,
+    readonly height: number,
+  ) {}
+  close(): void {
+    this.closed = true;
+  }
+}
+const track = () => ({ stopped: false, stop() { this.stopped = true; } });
+
+/** A track reader the test feeds. */
+const readers: { push: (f: FakeFrame) => void; cancelled: boolean }[] = [];
+class FakeProcessor {
+  readonly readable: { getReader: () => unknown };
+  constructor() {
+    const queue: ((r: { value: FakeFrame | undefined; done: boolean }) => void)[] = [];
+    const reader = {
+      cancelled: false,
+      push: (f: FakeFrame) => queue.shift()?.({ value: f, done: false }),
+      read: () => new Promise((resolve) => queue.push(resolve)),
+      cancel: () => {
+        reader.cancelled = true;
+        queue.shift()?.({ value: undefined, done: true });
+        return Promise.resolve();
+      },
+    };
+    readers.push(reader);
+    this.readable = { getReader: () => reader };
+  }
+}
+
+const encoders: { config: VideoEncoderConfig | null; frames: { init: VideoFrameInit }[]; keys: boolean[] }[] = [];
+class FakeVideoEncoder {
+  static isConfigSupported = () => Promise.resolve({ supported: true });
+  state = 'unconfigured';
+  encodeQueueSize = 0;
+  readonly rec = { config: null as VideoEncoderConfig | null, frames: [] as { init: VideoFrameInit }[], keys: [] as boolean[] };
+  constructor() {
+    encoders.push(this.rec);
+  }
+  configure(c: VideoEncoderConfig): void {
+    this.rec.config = c;
+    this.state = 'configured';
+  }
+  encode(frame: { init: VideoFrameInit }, opts: { keyFrame: boolean }): void {
+    this.rec.frames.push(frame);
+    this.rec.keys.push(opts.keyFrame);
+  }
+  flush(): Promise<void> {
+    return Promise.resolve();
+  }
+  close(): void {
+    this.state = 'closed';
+  }
+}
+class FakeAudioEncoder {
+  static isConfigSupported = () => Promise.resolve({ supported: true });
+  state = 'unconfigured';
+  configure(): void {
+    this.state = 'configured';
+  }
+  encode(): void {}
+  flush(): Promise<void> {
+    return Promise.resolve();
+  }
+  close(): void {
+    this.state = 'closed';
+  }
+}
+class FakeVideoFrame {
+  readonly init: VideoFrameInit;
+  constructor(_source: unknown, init: VideoFrameInit) {
+    this.init = { ...init, visibleRect: init.visibleRect ? { ...init.visibleRect } : undefined };
+  }
+  close(): void {}
+}
+class FakeAudioData {
+  close(): void {}
+}
+/** 2D context of the test picture: every call is a no-op. */
+class FakeOffscreen {
+  constructor(
+    public width: number,
+    public height: number,
+  ) {}
+  getContext() {
+    return new Proxy({}, { get: (_t, key) => (key === 'createLinearGradient' ? () => ({ addColorStop: () => undefined }) : () => undefined), set: () => true });
+  }
+}
+
+const posted: FromWorker[] = [];
+const scope: { postMessage: (m: FromWorker) => void; onmessage: ((e: { data: ToWorker }) => void) | null } = {
+  postMessage: (m) => posted.push(m),
+  onmessage: null,
+};
+const send = (m: ToWorker) => scope.onmessage!({ data: m });
+const canvas = { width: 0, height: 0 };
+
+const L = videoSettings('720p30');
+const P = videoSettings('720p30', 'portrait');
+const landscape: WorkerOutput = { format: 'landscape', base: { w: 1280, h: 720 }, video: L, track: 0 };
+const portrait: WorkerOutput = { format: 'portrait', base: { w: 720, h: 1280 }, video: P, track: 2 };
+
+const layer = (id: string, source: string, over: Partial<WorkerLayer> = {}): WorkerLayer => ({ id, source, x: 0, y: 0, w: 1, h: 1, rotation: 0, crop: { l: 0, t: 0, r: 0, b: 0 }, fit: 'fill', opacity: 1, ...over });
+const CAM: WorkerSource = { id: 'cam', feed: 'video', mirror: false };
+const BG: WorkerSource = { id: 'bg', feed: 'colour', colour: [0, 0, 1, 1], colour2: null, angle: 0 };
+const LT: WorkerSource = { id: 'lt', feed: 'bitmap' };
+
+/** Draw calls of the last frame, one list per output region (in the outputs order). */
+async function frame(outputs = 1): Promise<Call[][]> {
+  gl.calls.length = 0;
+  await vi.advanceTimersByTimeAsync(34);
+  const starts = gl.calls.flatMap((c, i) => (c.op === 'target' ? [i] : []));
+  const last = starts.slice(-outputs);
+  return last.map((start, k) => gl.calls.slice(start + 1, last[k + 1] ?? gl.calls.length).filter((c) => c.op !== 'clear'));
+}
+
+beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] });
+  vi.stubGlobal('self', scope);
+  vi.stubGlobal('OffscreenCanvas', FakeOffscreen);
+  vi.stubGlobal('VideoEncoder', FakeVideoEncoder);
+  vi.stubGlobal('AudioEncoder', FakeAudioEncoder);
+  vi.stubGlobal('VideoFrame', FakeVideoFrame);
+  vi.stubGlobal('AudioData', FakeAudioData);
+  await import('./worker');
+  send({ type: 'init', canvas: canvas as unknown as OffscreenCanvas, width: 1280, height: 720, fps: 30, testLabel: 'Test' });
+});
+
+afterAll(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+beforeEach(async () => {
+  send({ type: 'stop' });
+  for (const id of ['cam', 'bg', 'lt', 'cam2']) send({ type: 'sourceRemove', id });
+  send({ type: 'canvas', outputs: [landscape], display: 'landscape' });
+  send({ type: 'scene', sceneId: 's', layers: {} });
+  await vi.advanceTimersByTimeAsync(40);
+  vi.stubGlobal('MediaStreamTrackProcessor', undefined);
+  posted.length = 0;
+  gl.uploads.length = 0;
+  gl.deleted.length = 0;
+  encoders.length = 0;
+});
+
+describe('compositor worker scenes', () => {
+  it('draws the layers bottom first and follows a new order', async () => {
+    send({ type: 'sources', sources: [BG, CAM, LT] });
+    send({ type: 'sourceFrame', id: 'cam', frame: new FakeFrame(1280, 720) as unknown as VideoFrame });
+    send({ type: 'sourceBitmap', id: 'lt', bitmap: new FakeBitmap(1280, 720) as unknown as ImageBitmap, fadeMs: 0 });
+    send({ type: 'scene', sceneId: 's', layers: { landscape: [layer('a', 'bg'), layer('b', 'cam'), layer('c', 'lt', { fit: 'stretch' })] } });
+    const [calls] = await frame();
+    const camTex = gl.uploads.find((u) => u.source instanceof FakeFrame)!.tex;
+    const ltTex = gl.uploads.find((u) => u.source instanceof FakeBitmap)!.tex;
+    expect(calls!.map((c) => (c.op === 'tex' ? c.tex : c.op))).toEqual(['colour', camTex, ltTex]);
+    send({ type: 'scene', sceneId: 's', layers: { landscape: [layer('c', 'lt'), layer('b', 'cam', { opacity: 0.5 })] } });
+    const [after] = await frame();
+    expect(after!.map((c) => (c.op === 'tex' ? [c.tex, c.alpha] : c.op))).toEqual([
+      [ltTex, 1],
+      [camTex, 0.5],
+    ]);
+  });
+
+  it('uploads a new frame once for every layer and output, closes it and reports its size once', async () => {
+    send({ type: 'canvas', outputs: [landscape, portrait], display: 'landscape' });
+    expect([canvas.width, canvas.height]).toEqual([1280 + 720, 1280]);
+    send({ type: 'sources', sources: [CAM] });
+    send({ type: 'scene', sceneId: 's', layers: { landscape: [layer('a', 'cam'), layer('b', 'cam', { w: 0.3, h: 0.3 })], portrait: [layer('a', 'cam')] } });
+    const f1 = new FakeFrame(1280, 720);
+    send({ type: 'sourceFrame', id: 'cam', frame: f1 as unknown as VideoFrame });
+    const [land, port] = await frame(2);
+    expect(gl.uploads.filter((u) => u.source === f1)).toHaveLength(1);
+    expect(f1.closed).toBe(true);
+    expect(land!.filter((c) => c.op === 'tex')).toHaveLength(2);
+    expect(port!.filter((c) => c.op === 'tex')).toHaveLength(1);
+    expect(gl.calls.filter((c) => c.op === 'target').slice(-2)).toEqual([
+      { op: 'target', x: 0, y: 0, w: 1280, h: 720 },
+      { op: 'target', x: 1280, y: 0, w: 720, h: 1280 },
+    ]);
+    // No new frame: drawn again from the texture, nothing uploaded.
+    await frame(2);
+    expect(gl.uploads.filter((u) => u.source instanceof FakeFrame)).toHaveLength(1);
+    send({ type: 'sourceFrame', id: 'cam', frame: new FakeFrame(1280, 720) as unknown as VideoFrame });
+    await frame(2);
+    send({ type: 'sourceFrame', id: 'cam', frame: new FakeFrame(640, 480) as unknown as VideoFrame });
+    await frame(2);
+    expect(posted.filter((m) => m.type === 'sourceSize')).toEqual([
+      { type: 'sourceSize', id: 'cam', width: 1280, height: 720 },
+      { type: 'sourceSize', id: 'cam', width: 640, height: 480 },
+    ]);
+  });
+
+  it('keeps the frames of a source no layer draws until one does', async () => {
+    send({ type: 'sources', sources: [CAM] });
+    const f = new FakeFrame(1280, 720);
+    send({ type: 'sourceFrame', id: 'cam', frame: f as unknown as VideoFrame });
+    await frame();
+    expect(gl.uploads).toHaveLength(0);
+    expect(f.closed).toBe(false);
+    send({ type: 'scene', sceneId: 's', layers: { landscape: [layer('a', 'cam')], portrait: [layer('x', 'cam')] } });
+    await frame();
+    expect(gl.uploads.map((u) => u.source)).toEqual([f]);
+  });
+
+  it('places pictures with the layer geometry, the picture size and the mirror of the source', async () => {
+    send({ type: 'sources', sources: [{ id: 'cam', feed: 'video', mirror: true }] });
+    const l = layer('a', 'cam', { x: 0.1, y: 0.2, w: 0.5, h: 0.4, rotation: 30, crop: { l: 0.1, t: 0, r: 0, b: 0.2 }, fit: 'fit' });
+    send({ type: 'scene', sceneId: 's', layers: { landscape: [l] } });
+    send({ type: 'sourceFrame', id: 'cam', frame: new FakeFrame(640, 480) as unknown as VideoFrame });
+    const [calls] = await frame();
+    const expected = new Float32Array(QUAD_LENGTH);
+    layerQuad(expected, l, 1280, 720, 640, 480, true);
+    expect(calls).toEqual([expect.objectContaining({ op: 'tex', q: Array.from(expected) })]);
+  });
+
+  it('shows the test picture for a video source without frames yet', async () => {
+    send({ type: 'sources', sources: [CAM] });
+    send({ type: 'scene', sceneId: 's', layers: { landscape: [layer('a', 'cam')] } });
+    const [calls] = await frame();
+    const test = gl.uploads.find((u) => u.source instanceof FakeOffscreen);
+    expect(test).toBeDefined();
+    expect(calls).toEqual([expect.objectContaining({ op: 'tex', tex: test!.tex })]);
+  });
+
+  it('reads a transferred track, refuses tracks for unknown sources and stops everything on removal', async () => {
+    const stray = track();
+    send({ type: 'sourceTrack', id: 'nope', track: stray as unknown as MediaStreamTrack });
+    expect(stray.stopped).toBe(true);
+    expect(posted.at(-1)).toMatchObject({ type: 'sourceTrack', id: 'nope', ok: false });
+
+    send({ type: 'sources', sources: [CAM] });
+    const noProcessor = track();
+    send({ type: 'sourceTrack', id: 'cam', track: noProcessor as unknown as MediaStreamTrack });
+    expect(noProcessor.stopped).toBe(true);
+    expect(posted.at(-1)).toEqual({ type: 'sourceTrack', id: 'cam', ok: false, error: 'MediaStreamTrackProcessor missing' });
+
+    vi.stubGlobal('MediaStreamTrackProcessor', FakeProcessor);
+    send({ type: 'scene', sceneId: 's', layers: { landscape: [layer('a', 'cam')] } });
+    const t = track();
+    send({ type: 'sourceTrack', id: 'cam', track: t as unknown as MediaStreamTrack });
+    expect(posted.at(-1)).toEqual({ type: 'sourceTrack', id: 'cam', ok: true, error: null });
+    const reader = readers.at(-1)!;
+    const f = new FakeFrame(1920, 1080);
+    reader.push(f);
+    await frame();
+    expect(gl.uploads.at(-1)?.source).toBe(f);
+    // Fallback frames are ignored while a track feeds the source.
+    const late = new FakeFrame(1920, 1080);
+    send({ type: 'sourceFrame', id: 'cam', frame: late as unknown as VideoFrame });
+    expect(late.closed).toBe(true);
+    const camTex = gl.uploads.at(-1)!.tex;
+    send({ type: 'sourceRemove', id: 'cam' });
+    expect(t.stopped).toBe(true);
+    expect(reader.cancelled).toBe(true);
+    expect(gl.deleted).toContain(camTex);
+    const after = new FakeFrame(1920, 1080);
+    send({ type: 'sourceFrame', id: 'cam', frame: after as unknown as VideoFrame });
+    expect(after.closed).toBe(true);
+    expect(await frame()).toEqual([[]]);
+  });
+
+  it('cross-fades bitmaps: in, cut to a new page, out', async () => {
+    send({ type: 'sources', sources: [LT] });
+    send({ type: 'scene', sceneId: 's', layers: { landscape: [layer('c', 'lt', { fit: 'stretch' })] } });
+    const b1 = new FakeBitmap(1280, 720);
+    send({ type: 'sourceBitmap', id: 'lt', bitmap: b1 as unknown as ImageBitmap, fadeMs: 250 });
+    expect(b1.closed).toBe(true);
+    const first = gl.uploads.at(-1)!.tex;
+    const [fadingIn] = await frame();
+    expect(fadingIn).toHaveLength(1);
+    const alphaIn = (fadingIn![0] as { alpha: number }).alpha;
+    expect(alphaIn).toBeGreaterThan(0);
+    expect(alphaIn).toBeLessThan(1);
+    await vi.advanceTimersByTimeAsync(300);
+    const [full] = await frame();
+    expect(full).toEqual([expect.objectContaining({ tex: first, alpha: 1 })]);
+
+    send({ type: 'sourceBitmap', id: 'lt', bitmap: new FakeBitmap(1280, 720) as unknown as ImageBitmap, fadeMs: 0 });
+    const second = gl.uploads.at(-1)!.tex;
+    expect(second).not.toBe(first);
+    const [cut] = await frame();
+    expect(cut).toEqual([expect.objectContaining({ tex: second, alpha: 1 })]);
+
+    send({ type: 'sourceBitmap', id: 'lt', bitmap: null, fadeMs: 250 });
+    const [fadingOut] = await frame();
+    expect(fadingOut).toEqual([expect.objectContaining({ tex: second })]);
+    expect((fadingOut![0] as { alpha: number }).alpha).toBeLessThan(1);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(await frame()).toEqual([[]]);
+  });
+
+  it('draws colour sources with their colour', async () => {
+    send({ type: 'sources', sources: [BG] });
+    send({ type: 'scene', sceneId: 's', layers: { landscape: [layer('a', 'bg', { opacity: 0.25 })] } });
+    expect(await frame()).toEqual([[{ op: 'colour', rgba: [0, 0, 1, 1], alpha: 0.25 }]]);
+  });
+});
+
+describe('compositor worker outputs', () => {
+  it('encodes every output with its own encoder, track and part of the canvas; refuses new outputs while live', async () => {
+    send({ type: 'canvas', outputs: [landscape, portrait], display: 'portrait' });
+    expect([canvas.width, canvas.height]).toEqual([720 + 1280, 1280]);
+    send({ type: 'start', video: L, sampleRate: 48_000 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(posted.find((m) => m.type === 'started')).toEqual({ type: 'started', ok: true, error: null });
+    expect(encoders.map((e) => [e.config?.width, e.config?.height])).toEqual([
+      [1280, 720],
+      [720, 1280],
+    ]);
+    await frame(2);
+    // The displayed output (portrait) sits at the left edge.
+    expect(encoders[0]!.frames[0]!.init.visibleRect).toEqual({ x: 720, y: 0, width: 1280, height: 720 });
+    expect(encoders[1]!.frames[0]!.init.visibleRect).toEqual({ x: 0, y: 0, width: 720, height: 1280 });
+    expect(encoders[0]!.keys[0]).toBe(true);
+
+    send({ type: 'canvas', outputs: [landscape], display: 'landscape' });
+    expect(posted.at(-1)).toEqual({ type: 'error', message: '[live] settings: the outputs cannot change while live' });
+    expect(canvas.width).toBe(2000);
+
+    send({ type: 'keyframe' });
+    const before = encoders.map((e) => e.keys.length);
+    await frame(2);
+    expect(encoders.map((e, i) => e.keys[before[i]!])).toEqual([true, true]);
+
+    posted.length = 0;
+    await vi.advanceTimersByTimeAsync(1000);
+    const stats = posted.filter((m) => m.type === 'stats').at(-1);
+    expect(stats?.type === 'stats' && Object.keys(stats.stats.outputs ?? {})).toEqual(['landscape', 'portrait']);
+    expect(stats?.type === 'stats' && typeof stats.stats.frameMs).toBe('number');
+    send({ type: 'stop' });
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+  it('encodes one output on the whole canvas without a visible rect', async () => {
+    send({ type: 'start', video: L, sampleRate: 48_000 });
+    await vi.advanceTimersByTimeAsync(0);
+    await frame();
+    expect(encoders).toHaveLength(1);
+    expect(encoders[0]!.frames[0]!.init.visibleRect).toBeUndefined();
+    send({ type: 'stop' });
+    await vi.advanceTimersByTimeAsync(0);
+  });
+});

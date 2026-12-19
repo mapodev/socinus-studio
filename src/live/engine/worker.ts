@@ -1,16 +1,19 @@
 /**
- * Compositor worker of the Live Studio (docs/livestream/PLAN.md §6.2, W2). Owns the frame clock,
- * composes the program picture with WebGL2 on the canvas transferred from the window (camera or
- * test picture, lower third with fade), and while live encodes it with WebCodecs (H.264 + AAC).
- * Encoded chunks leave as one batch per frame tick (`batch.ts`); the window sends them to Rust.
+ * Compositor worker of the Live Studio (docs/livestream/PLAN.md §6.2 and "1.0.0 plan"). Owns the
+ * frame clock and a table of sources (video tracks or frames, bitmaps painted by the window,
+ * colours). Every frame it uploads each new video frame once, then draws the scene's layers of
+ * every output (`scene` message, bottom first) with WebGL2 into that output's region of the canvas
+ * transferred from the window; while live it encodes each output with its own H.264 encoder and
+ * batch track, plus one AAC encoder. Encoded chunks leave as one batch per frame tick (`batch.ts`);
+ * the window sends them to Rust.
  */
 import { BatchBuilder, FLAG_CONFIG, FLAG_KEY, TRACK_AUDIO, TRACK_VIDEO_LANDSCAPE } from '../batch';
 import { AudioClock, dueFrame, frameDelay, frameTimestampUs, nowMs } from '../clock';
 import { MAX_ENCODE_QUEUE, audioEncoderConfig, descriptionBytes, sameBytes, videoEncoderConfig, wantsKeyFrame, AUDIO, type VideoSettings } from '../encode';
 import { palettes } from '../../theme/colors';
-import { coverUv, fadeAlpha } from './fit';
+import { fadeAlpha, gradientDirection, layerQuad, layoutRegions, QUAD_LENGTH, type Region } from './fit';
 import { Compositor } from './gl';
-import type { EngineStats, FromWorker, ToWorker } from './protocol';
+import type { EngineStats, FromWorker, OutputStats, ToWorker, WorkerLayer, WorkerOutput, WorkerSource } from './protocol';
 
 interface Scope {
   postMessage(message: FromWorker, transfer?: Transferable[]): void;
@@ -19,27 +22,359 @@ interface Scope {
 const scope = self as unknown as Scope;
 const post = (m: FromWorker, transfer: Transferable[] = []) => scope.postMessage(m, transfer);
 
-const FADE_MS = 250;
 const TEST_W = 640;
 const TEST_H = 360;
 
 let canvas: OffscreenCanvas | null = null;
 let comp: Compositor | null = null;
-let width = 1280;
-let height = 720;
 let fps = 30;
 let testLabel = '';
 
-let camera: VideoFrame | null = null;
-let cameraDirty = false;
-let cameraReader: ReadableStreamDefaultReader<VideoFrame> | null = null;
-let cameraTrack: MediaStreamTrack | null = null;
-let trackInWorker = false;
-let mirror = true;
+// ---------------------------------------------------------------------------------------------
+// Outputs, scene and sources
 
-let overlayFrom = 0;
-let overlayTo = 0;
-let overlayStart = 0;
+/** The outputs of the last `canvas` message, and where each lies in the canvas (same order). */
+let outputs: WorkerOutput[] = [];
+let regions: Region[] = [];
+let outputsKey = '';
+/** The whole canvas while no `canvas` message has set outputs. */
+const wholeCanvas: Region = { x: 0, y: 0, w: 0, h: 0 };
+let layers: Record<string, WorkerLayer[]> = {};
+
+/** One picture of a source in the GL context. */
+interface Picture {
+  tex: WebGLTexture | null;
+  w: number;
+  h: number;
+  shown: boolean;
+}
+
+interface Src {
+  decl: WorkerSource;
+  /** Drawn by a layer of the current scene on some output; only those are uploaded. */
+  used: boolean;
+  /** Video: the newest frame, not uploaded yet (owned here, closed when replaced or uploaded). */
+  frame: VideoFrame | null;
+  reader: ReadableStreamDefaultReader<VideoFrame> | null;
+  track: MediaStreamTrack | null;
+  /** Video: fed by `sourceFrame` (the window's fallback) rather than by a track. */
+  viaFrames: boolean;
+  /** Video: the last uploaded frame. Bitmap: the current picture. */
+  cur: Picture;
+  /** Bitmap: the previous picture while it fades out. */
+  prev: Picture;
+  /** Opacity the previous picture had when the fade began. */
+  prevAlpha: number;
+  fadeStart: number;
+  fadeMs: number;
+  /** Colour: gradient direction. */
+  dirX: number;
+  dirY: number;
+}
+
+const sources = new Map<string, Src>();
+/** `sources` as a list, for loops in the frame tick that allocate no iterator. */
+let sourceList: Src[] = [];
+
+const picture = (): Picture => ({ tex: null, w: 0, h: 0, shown: false });
+
+function newSource(decl: WorkerSource): Src {
+  return { decl, used: false, frame: null, reader: null, track: null, viaFrames: false, cur: picture(), prev: picture(), prevAlpha: 0, fadeStart: 0, fadeMs: 0, dirX: 0, dirY: -1 };
+}
+
+/** Stops a video source's reader and track and drops its pending frame (the picture stays). */
+function stopReading(s: Src): void {
+  void s.reader?.cancel().catch(() => undefined);
+  s.reader = null;
+  s.track?.stop();
+  s.track = null;
+  s.frame?.close();
+  s.frame = null;
+  s.viaFrames = false;
+}
+
+function dropPicture(p: Picture): void {
+  if (p.tex) comp?.deleteTexture(p.tex);
+  p.tex = null;
+  p.w = 0;
+  p.h = 0;
+  p.shown = false;
+}
+
+function forget(s: Src): void {
+  stopReading(s);
+  dropPicture(s.cur);
+  dropPicture(s.prev);
+}
+
+/** Which sources the current scene draws on the current outputs. */
+function markUsed(): void {
+  for (const s of sourceList) s.used = false;
+  for (const o of outputs) {
+    for (const l of layers[o.format] ?? []) {
+      const s = sources.get(l.source);
+      if (s) s.used = true;
+    }
+  }
+}
+
+function setSources(list: WorkerSource[]): void {
+  for (const decl of list) {
+    let s = sources.get(decl.id);
+    if (s && s.decl.feed !== decl.feed) {
+      forget(s);
+      s = undefined;
+    }
+    if (!s) {
+      s = newSource(decl);
+      sources.set(decl.id, s);
+    }
+    s.decl = decl;
+    if (decl.feed === 'colour') {
+      const d = gradientDirection(decl.angle);
+      s.dirX = d.x;
+      s.dirY = d.y;
+    }
+  }
+  sourceList = [...sources.values()];
+  markUsed();
+}
+
+function removeSource(id: string): void {
+  const s = sources.get(id);
+  if (!s) return;
+  forget(s);
+  sources.delete(id);
+  sourceList = [...sources.values()];
+}
+
+function setOutputs(list: WorkerOutput[], display: string): void {
+  const key = JSON.stringify([list, display]);
+  if (key === outputsKey) return;
+  if (encoding) {
+    post({ type: 'error', message: '[live] settings: the outputs cannot change while live' });
+    return;
+  }
+  outputsKey = key;
+  outputs = list.slice();
+  const layout = layoutRegions(outputs, display);
+  regions = layout.regions;
+  if (canvas && outputs.length > 0) {
+    canvas.width = layout.w;
+    canvas.height = layout.h;
+  }
+  const clockFps = outputs.reduce((max, o) => Math.max(max, o.video.fps), 0);
+  if (clockFps > 0 && clockFps !== fps) {
+    fps = clockFps;
+    restartClock();
+  }
+  markUsed();
+}
+
+/** A video source's new picture; reports a changed size. */
+function pictureUploaded(s: Src, frame: VideoFrame): void {
+  const w = frame.displayWidth;
+  const h = frame.displayHeight;
+  if (w !== s.cur.w || h !== s.cur.h) post({ type: 'sourceSize', id: s.decl.id, width: w, height: h });
+  s.cur.w = w;
+  s.cur.h = h;
+  s.cur.shown = true;
+}
+
+async function uploadViaBitmap(s: Src, tex: WebGLTexture, frame: VideoFrame): Promise<void> {
+  try {
+    await comp!.uploadViaBitmap(tex, frame);
+    // Removed or replaced while uploading: its texture is gone.
+    if (sources.get(s.decl.id) === s && s.cur.tex === tex) pictureUploaded(s, frame);
+  } finally {
+    frame.close();
+  }
+}
+
+/**
+ * Uploads the newest frame of every drawn video source, once for all outputs. A promise only when
+ * a frame has to take the (asynchronous) bitmap path.
+ */
+function uploadFrames(): Promise<void> | null {
+  if (!comp) return null;
+  for (let i = 0; i < sourceList.length; i++) {
+    const s = sourceList[i]!;
+    const frame = s.frame;
+    if (!frame || !s.used) continue;
+    s.frame = null;
+    const tex = (s.cur.tex ??= comp.createTexture());
+    let direct: boolean;
+    try {
+      direct = comp.upload(tex, frame);
+    } catch (e) {
+      frame.close();
+      throw e;
+    }
+    if (!direct) return uploadViaBitmap(s, tex, frame).then(() => uploadFrames() ?? undefined);
+    pictureUploaded(s, frame);
+    frame.close();
+  }
+  return null;
+}
+
+/** A bitmap source's new picture (null = empty): the old one fades out over `fadeMs`, the new one in. */
+function setBitmap(id: string, bitmap: ImageBitmap | null, fadeMs: number): void {
+  const s = sources.get(id);
+  if (!s || s.decl.feed !== 'bitmap' || !comp) {
+    bitmap?.close();
+    return;
+  }
+  const now = nowMs();
+  const visible = s.cur.shown ? fadeAlpha(0, 1, s.fadeStart, s.fadeMs, now) : 0;
+  const spare = s.prev;
+  s.prev = s.cur;
+  s.prevAlpha = visible;
+  s.cur = spare;
+  s.cur.shown = false;
+  if (bitmap) {
+    try {
+      s.cur.tex ??= comp.createTexture();
+      comp.upload(s.cur.tex, bitmap);
+      s.cur.w = bitmap.width;
+      s.cur.h = bitmap.height;
+      s.cur.shown = true;
+    } finally {
+      bitmap.close();
+    }
+  }
+  s.fadeStart = now;
+  s.fadeMs = Math.max(0, fadeMs);
+}
+
+async function readTrack(s: Src, track: MediaStreamTrack): Promise<void> {
+  const id = s.decl.id;
+  stopReading(s);
+  if (typeof MediaStreamTrackProcessor !== 'function') {
+    track.stop();
+    post({ type: 'sourceTrack', id, ok: false, error: 'MediaStreamTrackProcessor missing' });
+    return;
+  }
+  let reader: ReadableStreamDefaultReader<VideoFrame>;
+  try {
+    reader = new MediaStreamTrackProcessor<VideoFrame>({ track }).readable.getReader();
+  } catch (e) {
+    track.stop();
+    post({ type: 'sourceTrack', id, ok: false, error: messageOf(e) });
+    return;
+  }
+  s.track = track;
+  s.reader = reader;
+  post({ type: 'sourceTrack', id, ok: true, error: null });
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done || s.reader !== reader || sources.get(id) !== s) {
+        value?.close();
+        break;
+      }
+      s.frame?.close();
+      s.frame = value;
+    }
+  } catch {
+    // The track ended or was replaced.
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Drawing
+
+const quad = new Float32Array(QUAD_LENGTH);
+const testCanvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(TEST_W, TEST_H) : null;
+let testTex: WebGLTexture | null = null;
+const testPicture: Picture = { tex: null, w: TEST_W, h: TEST_H, shown: true };
+
+function pad(n: number): string {
+  return n < 10 ? `0${n}` : String(n);
+}
+
+/** The "no signal yet" picture of video sources without frames: moving bar, clock, frame number. */
+function drawTestPicture(index: number): void {
+  const ctx = testCanvas?.getContext('2d');
+  if (!ctx || !comp) return;
+  const c = palettes.dark;
+  const g = ctx.createLinearGradient(0, 0, TEST_W, TEST_H);
+  g.addColorStop(0, c.groupedBackground);
+  g.addColorStop(1, c.background);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, TEST_W, TEST_H);
+  const period = fps * 4;
+  const x = ((index % period) / period) * TEST_W;
+  ctx.fillStyle = c.accent;
+  ctx.fillRect(x - 12, 0, 24, TEST_H);
+  ctx.fillStyle = c.text;
+  ctx.textAlign = 'center';
+  ctx.font = '600 30px system-ui, sans-serif';
+  ctx.fillText(testLabel, TEST_W / 2, TEST_H / 2 - 10);
+  const d = new Date();
+  ctx.font = '500 24px ui-monospace, monospace';
+  ctx.fillStyle = c.reference;
+  ctx.fillText(`${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}  #${index}`, TEST_W / 2, TEST_H / 2 + 34);
+  testTex ??= comp.createTexture();
+  testPicture.tex = testTex;
+  comp.upload(testTex, testCanvas!);
+}
+
+function needsTestPicture(): boolean {
+  for (let i = 0; i < sourceList.length; i++) {
+    const s = sourceList[i]!;
+    if (s.used && s.decl.feed === 'video' && !s.cur.shown) return true;
+  }
+  return false;
+}
+
+function drawPicture(p: Picture, l: WorkerLayer, r: Region, mirror: boolean, alpha: number): void {
+  if (!comp || !p.tex || !p.shown || alpha <= 0) return;
+  if (layerQuad(quad, l, r.w, r.h, p.w, p.h, mirror)) comp.drawTexture(p.tex, quad, alpha);
+}
+
+function drawLayer(l: WorkerLayer, r: Region, now: number): void {
+  const s = sources.get(l.source);
+  if (!s || !comp) return;
+  const d = s.decl;
+  switch (d.feed) {
+    case 'colour':
+      if (layerQuad(quad, l, r.w, r.h, 0, 0, false)) comp.drawColour(quad, d.colour, d.colour2 ?? d.colour, s.dirX, s.dirY, l.opacity);
+      return;
+    case 'video':
+      if (s.cur.shown) drawPicture(s.cur, l, r, d.mirror, l.opacity);
+      else drawPicture(testPicture, l, r, false, l.opacity);
+      return;
+    case 'bitmap': {
+      const e = fadeAlpha(0, 1, s.fadeStart, s.fadeMs, now);
+      if (e < 1) drawPicture(s.prev, l, r, false, l.opacity * s.prevAlpha * (1 - e));
+      drawPicture(s.cur, l, r, false, l.opacity * e);
+      return;
+    }
+  }
+}
+
+/** Composes every output into its region; before the first `canvas` message, the whole canvas stays black. */
+function render(now: number): void {
+  if (!comp) return;
+  if (outputs.length === 0) {
+    wholeCanvas.w = canvas?.width ?? 0;
+    wholeCanvas.h = canvas?.height ?? 0;
+    comp.target(wholeCanvas);
+    comp.clear(0, 0, 0);
+    return;
+  }
+  for (let i = 0; i < outputs.length; i++) {
+    const r = regions[i]!;
+    comp.target(r);
+    comp.clear(0, 0, 0);
+    const list = layers[outputs[i]!.format];
+    if (!list) continue;
+    for (let j = 0; j < list.length; j++) drawLayer(list[j]!, r, now);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Encoding
 
 let origin = nowMs();
 let next = 0;
@@ -51,9 +386,8 @@ let microphone = false;
 let renderedInSecond = 0;
 let statsStart = nowMs();
 let peak = 0;
-let lastFps = 0;
-
-const testCanvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(TEST_W, TEST_H) : null;
+let frameMsSum = 0;
+let frameMsMax = 0;
 
 /** Without microphone input for this long while the microphone is on, silence fills the gap. */
 const MIC_GAP_MS = 300;
@@ -67,6 +401,12 @@ const coded = (e: unknown) => {
   return m.startsWith('[live]') ? m : `[live] ${m}`;
 };
 
+function restartClock(): void {
+  origin = nowMs();
+  next = 0;
+  clockEpoch += 1;
+}
+
 function closeQuietly(encoder: VideoEncoder | AudioEncoder): void {
   try {
     if (encoder.state !== 'closed') encoder.close();
@@ -75,18 +415,42 @@ function closeQuietly(encoder: VideoEncoder | AudioEncoder): void {
   }
 }
 
-/** Encoders and their state while live. */
-class Encoding {
-  readonly batch = new BatchBuilder();
-  video: VideoEncoder;
-  audio: AudioEncoder;
-  readonly audioClock: AudioClock;
+/** The video encoder of one output and its figures. */
+class VideoOut {
+  encoder!: VideoEncoder;
+  config: Uint8Array | null = null;
   lastKey: number | null = null;
   keyRequested = false;
   encoded = 0;
   dropped = 0;
   keyFrames = 0;
-  private videoConfig: Uint8Array | null = null;
+  /** Clock frames per encoded frame (an output with a lower frame rate than the clock skips some). */
+  readonly step: number;
+  /** Reused for every frame: no allocation per frame beyond the VideoFrame itself. */
+  private readonly init: VideoFrameInit;
+
+  constructor(
+    readonly output: WorkerOutput,
+    /** The output's part of the canvas; null = the whole canvas. */
+    region: Region | null,
+  ) {
+    this.step = Math.max(1, Math.round(fps / output.video.fps));
+    this.init = { timestamp: 0, duration: Math.round(1_000_000 / output.video.fps) };
+    if (region) this.init.visibleRect = { x: region.x, y: region.y, width: region.w, height: region.h };
+  }
+
+  frame(source: OffscreenCanvas, index: number): VideoFrame {
+    this.init.timestamp = frameTimestampUs(index, fps);
+    return new VideoFrame(source, this.init);
+  }
+}
+
+/** Encoders and their state while live. */
+class Encoding {
+  readonly batch = new BatchBuilder();
+  readonly videos: VideoOut[];
+  audio: AudioEncoder;
+  readonly audioClock: AudioClock;
   private audioConfig: Uint8Array | null = null;
   private lastAudioMs: number;
   private rateWarned = false;
@@ -94,7 +458,8 @@ class Encoding {
   private over = false;
 
   constructor(
-    readonly settings: VideoSettings,
+    list: readonly WorkerOutput[],
+    listRegions: readonly Region[] | null,
     readonly sampleRate: number,
     originMs: number,
     /** The encoders cannot go on: the stream must stop. */
@@ -102,26 +467,28 @@ class Encoding {
   ) {
     this.audioClock = new AudioClock(sampleRate, originMs);
     this.lastAudioMs = originMs;
-    this.video = this.createVideo();
+    this.videos = list.map((o, i) => new VideoOut(o, listRegions?.[i] ?? null));
+    for (const v of this.videos) v.encoder = this.createVideo(v);
     this.audio = this.createAudio();
   }
 
-  private createVideo(): VideoEncoder {
+  private createVideo(out: VideoOut): VideoEncoder {
+    const track = out.output.track;
     const encoder: VideoEncoder = new VideoEncoder({
       output: (chunk, meta) => {
-        if (encoder !== this.video) return;
+        if (encoder !== out.encoder) return;
         const desc = descriptionBytes(meta?.decoderConfig?.description);
-        if (desc && !sameBytes(this.videoConfig, desc)) {
-          this.videoConfig = desc;
-          this.batch.add({ track: TRACK_VIDEO_LANDSCAPE, flags: FLAG_CONFIG, tsUs: chunk.timestamp, data: desc });
+        if (desc && !sameBytes(out.config, desc)) {
+          out.config = desc;
+          this.batch.add({ track, flags: FLAG_CONFIG, tsUs: chunk.timestamp, data: desc });
         }
         const data = new Uint8Array(chunk.byteLength);
         chunk.copyTo(data);
-        this.batch.add({ track: TRACK_VIDEO_LANDSCAPE, flags: chunk.type === 'key' ? FLAG_KEY : 0, tsUs: chunk.timestamp, data });
+        this.batch.add({ track, flags: chunk.type === 'key' ? FLAG_KEY : 0, tsUs: chunk.timestamp, data });
       },
       error: (e) => this.failed(encoder, `[live] video encoder: ${e.message}`),
     });
-    encoder.configure(videoEncoderConfig(this.settings));
+    encoder.configure(videoEncoderConfig(out.output.video));
     return encoder;
   }
 
@@ -145,22 +512,23 @@ class Encoding {
   }
 
   /**
-   * An encoder errored or closed while live. It is rebuilt once (video with a key frame and its
-   * configuration sent again); a second failure, or a failing rebuild, ends the broadcast.
+   * An encoder errored or closed while live. It is rebuilt once per broadcast (video with a key
+   * frame and its configuration sent again); a second failure, or a failing rebuild, ends it.
    */
   private failed(encoder: VideoEncoder | AudioEncoder, message: string): void {
-    if (this.over || (encoder !== this.video && encoder !== this.audio)) return;
+    const video = this.videos.find((v) => v.encoder === encoder);
+    if (this.over || (!video && encoder !== this.audio)) return;
     if (this.recoveries >= MAX_RECOVERIES) {
       this.giveUp(message);
       return;
     }
     this.recoveries += 1;
     try {
-      if (encoder === this.video) {
-        closeQuietly(this.video);
-        this.videoConfig = null;
-        this.video = this.createVideo();
-        this.keyRequested = true;
+      if (video) {
+        closeQuietly(video.encoder);
+        video.config = null;
+        video.encoder = this.createVideo(video);
+        video.keyRequested = true;
       } else {
         closeQuietly(this.audio);
         this.audioConfig = null;
@@ -178,29 +546,43 @@ class Encoding {
     this.onFailure(message);
   }
 
-  encodeFrame(source: OffscreenCanvas, index: number): void {
-    if (this.video.state === 'closed') {
-      this.failed(this.video, '[live] video encoder: closed');
+  requestKeyFrames(): void {
+    for (const v of this.videos) v.keyRequested = true;
+  }
+
+  /** Frames the clock skipped are dropped on every output. */
+  skipped(frames: number): void {
+    for (const v of this.videos) v.dropped += Math.floor(frames / v.step);
+  }
+
+  encodeFrames(source: OffscreenCanvas, index: number): void {
+    for (let i = 0; i < this.videos.length && !this.over; i++) this.encodeFrame(this.videos[i]!, source, index);
+  }
+
+  private encodeFrame(v: VideoOut, source: OffscreenCanvas, index: number): void {
+    if (index % v.step !== 0) return;
+    if (v.encoder.state === 'closed') {
+      this.failed(v.encoder, '[live] video encoder: closed');
       return;
     }
-    if (this.video.state !== 'configured') return;
-    if (this.video.encodeQueueSize > MAX_ENCODE_QUEUE) {
-      this.dropped += 1;
+    if (v.encoder.state !== 'configured') return;
+    if (v.encoder.encodeQueueSize > MAX_ENCODE_QUEUE) {
+      v.dropped += 1;
       return;
     }
-    const key = wantsKeyFrame(index, this.settings.fps, this.lastKey, this.keyRequested);
-    const frame = new VideoFrame(source, { timestamp: frameTimestampUs(index, this.settings.fps), duration: Math.round(1_000_000 / this.settings.fps) });
+    const key = wantsKeyFrame(index, fps, v.lastKey, v.keyRequested);
+    const frame = v.frame(source, index);
     try {
-      this.video.encode(frame, { keyFrame: key });
+      v.encoder.encode(frame, { keyFrame: key });
     } finally {
       frame.close();
     }
     if (key) {
-      this.lastKey = index;
-      this.keyRequested = false;
-      this.keyFrames += 1;
+      v.lastKey = index;
+      v.keyRequested = false;
+      v.keyFrames += 1;
     }
-    this.encoded += 1;
+    v.encoded += 1;
   }
 
   private encodeSamples(channels: Float32Array[], arrivalMs: number): void {
@@ -261,78 +643,57 @@ class Encoding {
   /** Closes the encoders without flushing (they failed); what was encoded still leaves. */
   abort(): void {
     this.takeBatch();
-    closeQuietly(this.video);
+    for (const v of this.videos) closeQuietly(v.encoder);
     closeQuietly(this.audio);
   }
 
   async finish(): Promise<void> {
     this.over = true;
     try {
-      if (this.video.state === 'configured') await this.video.flush();
+      for (const v of this.videos) if (v.encoder.state === 'configured') await v.encoder.flush();
       if (this.audio.state === 'configured') await this.audio.flush();
     } finally {
       this.takeBatch();
-      closeQuietly(this.video);
+      for (const v of this.videos) closeQuietly(v.encoder);
       closeQuietly(this.audio);
     }
   }
+
+  stats(): { totals: OutputStats; outputs: Record<string, OutputStats> } {
+    const totals: OutputStats = { encoded: 0, dropped: 0, keyFrames: 0, encodeQueue: 0 };
+    const out: Record<string, OutputStats> = {};
+    for (const v of this.videos) {
+      const s: OutputStats = { encoded: v.encoded, dropped: v.dropped, keyFrames: v.keyFrames, encodeQueue: v.encoder.encodeQueueSize };
+      out[v.output.format] = s;
+      totals.encoded += s.encoded;
+      totals.dropped += s.dropped;
+      totals.keyFrames += s.keyFrames;
+      totals.encodeQueue = Math.max(totals.encodeQueue, s.encodeQueue);
+    }
+    return { totals, outputs: out };
+  }
 }
 
-function drawTestPicture(index: number): void {
-  const ctx = testCanvas?.getContext('2d');
-  if (!ctx || !comp) return;
-  const c = palettes.dark;
-  const g = ctx.createLinearGradient(0, 0, TEST_W, TEST_H);
-  g.addColorStop(0, c.groupedBackground);
-  g.addColorStop(1, c.background);
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, TEST_W, TEST_H);
-  const period = fps * 4;
-  const x = ((index % period) / period) * TEST_W;
-  ctx.fillStyle = c.accent;
-  ctx.fillRect(x - 12, 0, 24, TEST_H);
-  ctx.fillStyle = c.text;
-  ctx.textAlign = 'center';
-  ctx.font = '600 30px system-ui, sans-serif';
-  ctx.fillText(testLabel, TEST_W / 2, TEST_H / 2 - 10);
-  const d = new Date();
-  const pad = (n: number) => String(n).padStart(2, '0');
-  ctx.font = '500 24px ui-monospace, monospace';
-  ctx.fillStyle = c.reference;
-  ctx.fillText(`${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}  #${index}`, TEST_W / 2, TEST_H / 2 + 34);
-  void comp.upload('test', testCanvas!);
-}
+// ---------------------------------------------------------------------------------------------
+// Frame clock
 
-async function render(index: number, now: number): Promise<void> {
-  if (!comp) return;
-  comp.clear(0, 0, 0);
-  let cam = camera;
-  if (cam && cameraDirty) {
-    cameraDirty = false;
-    await comp.upload('camera', cam);
-    // Switched off (closed) or replaced while uploading: draw what is current now.
-    cam = camera;
-  }
-  if (cam) {
-    comp.draw('camera', 1, coverUv(cam.displayWidth, cam.displayHeight, width, height, mirror));
-  } else {
-    drawTestPicture(index);
-    comp.draw('test');
-  }
-  comp.draw('overlay', fadeAlpha(overlayFrom, overlayTo, overlayStart, FADE_MS, now));
-}
+const loop = () => void tick();
 
 async function tick(): Promise<void> {
   const epoch = clockEpoch;
-  const due = dueFrame(nowMs(), origin, fps, next);
-  const now = nowMs();
+  const started = nowMs();
+  const due = dueFrame(started, origin, fps, next);
   try {
-    await render(due.index, now);
-    // The clock restarted (Go live) during the render: this frame belongs to the old clock and
+    const uploading = uploadFrames();
+    if (uploading) await uploading;
+    if (needsTestPicture()) drawTestPicture(due.index);
+    const now = nowMs();
+    render(now);
+    // The clock restarted (Go live) during the uploads: this frame belongs to the old clock and
     // is neither encoded nor allowed to move `next` (that would stall the new clock).
     if (epoch === clockEpoch && encoding && canvas) {
-      encoding.dropped += due.skipped;
-      encoding.encodeFrame(canvas, due.index);
+      encoding.skipped(due.skipped);
+      encoding.encodeFrames(canvas, due.index);
       if (microphone) encoding?.fillMicrophoneGap(now);
       else encoding?.encodeSilence(now);
       encoding?.takeBatch();
@@ -340,74 +701,39 @@ async function tick(): Promise<void> {
   } catch (e) {
     post({ type: 'error', message: `[live] compositor: ${messageOf(e)}` });
   }
+  const end = nowMs();
+  const took = end - started;
+  frameMsSum += took;
+  if (took > frameMsMax) frameMsMax = took;
   renderedInSecond += 1;
-  if (now - statsStart >= 1000) sendStats(now);
+  if (end - statsStart >= 1000) sendStats(end);
   if (epoch === clockEpoch) next = due.index + 1;
-  setTimeout(() => void tick(), frameDelay(nowMs(), origin, fps, next));
+  setTimeout(loop, frameDelay(nowMs(), origin, fps, next));
 }
 
 function sendStats(now: number): void {
-  lastFps = Math.round((renderedInSecond * 1000) / (now - statsStart));
+  const enc = encoding?.stats();
+  let trackInWorker = true;
+  for (const s of sourceList) if (s.decl.feed === 'video' && s.viaFrames && s.cur.shown) trackInWorker = false;
   const stats: EngineStats = {
-    fps: lastFps,
+    fps: Math.round((renderedInSecond * 1000) / (now - statsStart)),
     encoding: encoding !== null,
-    encoded: encoding?.encoded ?? 0,
-    dropped: encoding?.dropped ?? 0,
-    keyFrames: encoding?.keyFrames ?? 0,
-    encodeQueue: encoding?.video.encodeQueueSize ?? 0,
+    encoded: enc?.totals.encoded ?? 0,
+    dropped: enc?.totals.dropped ?? 0,
+    keyFrames: enc?.totals.keyFrames ?? 0,
+    encodeQueue: enc?.totals.encodeQueue ?? 0,
     levelDb: peak > 0 ? 20 * Math.log10(peak) : -Infinity,
     trackInWorker,
+    outputs: enc?.outputs ?? {},
+    frameMs: renderedInSecond > 0 ? Math.round((frameMsSum / renderedInSecond) * 100) / 100 : 0,
+    frameMsMax: Math.round(frameMsMax * 100) / 100,
   };
   post({ type: 'stats', stats });
   renderedInSecond = 0;
   statsStart = now;
   peak = 0;
-}
-
-function closeCamera(): void {
-  void cameraReader?.cancel().catch(() => undefined);
-  cameraReader = null;
-  cameraTrack?.stop();
-  cameraTrack = null;
-  camera?.close();
-  camera = null;
-  trackInWorker = false;
-  comp?.forget('camera');
-}
-
-async function readTrack(track: MediaStreamTrack): Promise<void> {
-  closeCamera();
-  if (typeof MediaStreamTrackProcessor !== 'function') {
-    track.stop();
-    post({ type: 'track', ok: false, error: 'MediaStreamTrackProcessor missing' });
-    return;
-  }
-  let reader: ReadableStreamDefaultReader<VideoFrame>;
-  try {
-    reader = new MediaStreamTrackProcessor<VideoFrame>({ track }).readable.getReader();
-  } catch (e) {
-    track.stop();
-    post({ type: 'track', ok: false, error: e instanceof Error ? e.message : String(e) });
-    return;
-  }
-  cameraTrack = track;
-  cameraReader = reader;
-  trackInWorker = true;
-  post({ type: 'track', ok: true, error: null });
-  try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done || cameraReader !== reader) {
-        value?.close();
-        break;
-      }
-      camera?.close();
-      camera = value;
-      cameraDirty = true;
-    }
-  } catch {
-    // The track ended or was replaced.
-  }
+  frameMsSum = 0;
+  frameMsMax = 0;
 }
 
 function levelOf(channels: Float32Array[]): void {
@@ -429,16 +755,18 @@ async function startEncoding(video: VideoSettings, sampleRate: number): Promise<
     return;
   }
   const token = ++startToken;
+  const key = outputsKey;
+  // Without outputs set (`canvas`), one output from `start.video` on the 16:9 track.
+  const list: WorkerOutput[] = outputs.length > 0 ? outputs : [{ format: 'landscape', base: { w: video.width, h: video.height }, video, track: TRACK_VIDEO_LANDSCAPE }];
   try {
     const audioConfig = { ...audioEncoderConfig(), sampleRate };
-    const [v, a] = await Promise.all([VideoEncoder.isConfigSupported(videoEncoderConfig(video)), AudioEncoder.isConfigSupported(audioConfig)]);
-    if (!v.supported) throw new Error(`[live] video unsupported: ${video.codec} ${video.width}×${video.height}`);
-    if (!a.supported) throw new Error(`[live] audio unsupported: ${audioConfig.codec} ${sampleRate} Hz`);
-    if (token !== startToken || encoding) throw new Error('[live] settings: start cancelled');
-    origin = nowMs();
-    next = 0;
-    clockEpoch += 1;
-    encoding = new Encoding(video, sampleRate, origin, encodingFailed);
+    const [a, ...v] = await Promise.all([AudioEncoder.isConfigSupported(audioConfig), ...list.map((o) => VideoEncoder.isConfigSupported(videoEncoderConfig(o.video)))]);
+    const refused = list.find((_, i) => !v[i]?.supported);
+    if (refused) throw new Error(`[live] video unsupported: ${refused.video.codec} ${refused.video.width}×${refused.video.height}`);
+    if (!a?.supported) throw new Error(`[live] audio unsupported: ${audioConfig.codec} ${sampleRate} Hz`);
+    if (token !== startToken || encoding || key !== outputsKey) throw new Error('[live] settings: start cancelled');
+    restartClock();
+    encoding = new Encoding(list, list.length > 1 ? regions : null, sampleRate, origin, encodingFailed);
     post({ type: 'started', ok: true, error: null });
   } catch (err) {
     encoding = null;
@@ -465,12 +793,10 @@ scope.onmessage = (e) => {
   switch (m.type) {
     case 'init': {
       canvas = m.canvas;
-      width = m.width;
-      height = m.height;
       fps = m.fps;
       testLabel = m.testLabel;
-      canvas.width = width;
-      canvas.height = height;
+      canvas.width = m.width;
+      canvas.height = m.height;
       let webgl2 = true;
       try {
         comp = new Compositor(canvas);
@@ -479,43 +805,47 @@ scope.onmessage = (e) => {
         post({ type: 'error', message: `[live] compositor: ${messageOf(err)}` });
       }
       post({ type: 'ready', webgl2 });
-      origin = nowMs();
-      next = 0;
-      clockEpoch += 1;
+      restartClock();
       void tick();
       break;
     }
-    case 'track':
-      void readTrack(m.track);
+    case 'canvas':
+      setOutputs(m.outputs, m.display);
       break;
-    case 'frame':
-      if (cameraReader) {
+    case 'scene':
+      layers = m.layers;
+      markUsed();
+      break;
+    case 'sources':
+      setSources(m.sources);
+      break;
+    case 'sourceTrack': {
+      const s = sources.get(m.id);
+      if (!s || s.decl.feed !== 'video') {
+        m.track.stop();
+        post({ type: 'sourceTrack', id: m.id, ok: false, error: 'unknown video source' });
+        break;
+      }
+      void readTrack(s, m.track);
+      break;
+    }
+    case 'sourceFrame': {
+      const s = sources.get(m.id);
+      if (!s || s.decl.feed !== 'video' || s.reader) {
         m.frame.close();
         break;
       }
-      camera?.close();
-      camera = m.frame;
-      cameraDirty = true;
-      break;
-    case 'cameraOff':
-      closeCamera();
-      break;
-    case 'mirror':
-      mirror = m.mirror;
-      break;
-    case 'overlay': {
-      const now = nowMs();
-      const current = fadeAlpha(overlayFrom, overlayTo, overlayStart, FADE_MS, now);
-      if (m.bitmap && comp) {
-        void comp.upload('overlay', m.bitmap).finally(() => m.bitmap?.close());
-      } else {
-        m.bitmap?.close();
-      }
-      overlayFrom = current;
-      overlayTo = m.bitmap ? 1 : 0;
-      overlayStart = now;
+      s.frame?.close();
+      s.frame = m.frame;
+      s.viaFrames = true;
       break;
     }
+    case 'sourceBitmap':
+      setBitmap(m.id, m.bitmap, m.fadeMs);
+      break;
+    case 'sourceRemove':
+      removeSource(m.id);
+      break;
     case 'audio':
       levelOf(m.channels);
       if (encoding && microphone) encoding.encodeAudio(m.channels, m.sampleRate, m.arrivalMs);
@@ -530,7 +860,7 @@ scope.onmessage = (e) => {
       void stopEncoding();
       break;
     case 'keyframe':
-      if (encoding) encoding.keyRequested = true;
+      encoding?.requestKeyFrames();
       break;
   }
 };

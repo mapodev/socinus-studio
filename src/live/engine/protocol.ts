@@ -2,36 +2,36 @@
  * Messages between the Live Studio window and its compositor worker (`worker.ts`). Large values
  * (canvas, tracks, frames, bitmaps, sample and batch buffers) are transferred, not copied.
  *
- * v1 (0.4.x, implemented): one fixed scene, camera full frame (`track`/`frame`/`cameraOff`/
- * `mirror`) and a full-frame lower third (`overlay`), one output.
- * v2 (1.0.0, `ToWorkerV2`/`FromWorkerV2`, docs/livestream/PLAN.md "1.0.0 plan"): scenes of any
- * sources on one or more canvas formats, each with its own encoder track. Defined here, implemented
- * by package A; the v1 messages keep working until the window has switched over.
+ * Engine messages (`ToWorkerEngine`/`FromWorkerEngine`): the window's canvas and frame clock,
+ * microphone samples, encoding start/stop. Scene messages (`ToWorkerV2`/`FromWorkerV2`, 1.0.0,
+ * docs/livestream/PLAN.md "1.0.0 plan"): scenes of any sources on one or more canvas formats, each
+ * with its own encoder track. The fixed 0.4.x scene (protocol v1: camera full frame and a lower
+ * third) is gone; the window feeds its camera and lower third as sources (`sources/feed.ts`).
  */
 import type { VideoSettings } from '../encode';
 import type { Crop, FitMode, Size } from '../scene/transform';
 
-export type ToWorker = ToWorkerV1 | ToWorkerV2;
+export type ToWorker = ToWorkerEngine | ToWorkerV2;
 
-export type ToWorkerV1 =
-  /** The preview/program canvas (transferred from the window) and the frame clock. */
+export type ToWorkerEngine =
+  /**
+   * The preview/program canvas (transferred from the window), its first size and the frame clock;
+   * `canvas` (v2) then sets the outputs, the size and the clock. `testLabel` is painted on the
+   * picture shown for a video source without a signal yet.
+   */
   | { type: 'init'; canvas: OffscreenCanvas; width: number; height: number; fps: number; testLabel: string }
-  /** A camera track (transferred clone); the worker answers `track`. */
-  | { type: 'track'; track: MediaStreamTrack }
-  /** Fallback when tracks cannot be transferred: one camera frame (transferred). */
-  | { type: 'frame'; frame: VideoFrame }
-  | { type: 'cameraOff' }
-  | { type: 'mirror'; mirror: boolean }
-  /** Lower third as a full-frame bitmap (`null` hides it with a fade). */
-  | { type: 'overlay'; bitmap: ImageBitmap | null }
   /** Microphone samples, one Float32Array per channel (transferred). */
   | { type: 'audio'; channels: Float32Array[]; sampleRate: number; arrivalMs: number }
   /** Microphone on or off (off: the worker encodes silence so the stream keeps its audio track). */
   | { type: 'microphone'; on: boolean }
-  /** Start encoding; the clock restarts at 0. The worker answers `started`. */
+  /**
+   * Start encoding; the clock restarts at 0. The worker answers `started`. `video` is used only
+   * while no `canvas` message has set outputs (one output, track 0).
+   */
   | { type: 'start'; video: VideoSettings; sampleRate: number }
   /** Stop encoding; the worker flushes, sends the last batch and answers `stopped`. */
   | { type: 'stop' }
+  /** Key frame on every output (a destination reconnected). */
   | { type: 'keyframe' };
 
 export interface EngineStats {
@@ -46,10 +46,17 @@ export interface EngineStats {
   encodeQueue: number;
   /** Microphone peak of the last second in dBFS (-Infinity when silent or off). */
   levelDb: number;
-  /** The camera reaches the worker through the transferred track (false: window fallback). */
+  /**
+   * Every video source with a picture reaches the worker through its transferred track (false:
+   * one is fed frame by frame by the window's fallback).
+   */
   trackInWorker: boolean;
-  /** v2: encoder figures per canvas format id (absent from the v1 worker, which has one output). */
+  /** Encoder figures per canvas format id (the totals above add them up). */
   outputs?: Record<string, OutputStats>;
+  /** Average milliseconds per frame tick in the last second: uploads, composing, encoder hand-over. */
+  frameMs?: number;
+  /** Slowest frame tick in the last second, in milliseconds. */
+  frameMsMax?: number;
 }
 
 export interface OutputStats {
@@ -59,11 +66,10 @@ export interface OutputStats {
   encodeQueue: number;
 }
 
-export type FromWorker = FromWorkerV1 | FromWorkerV2;
+export type FromWorker = FromWorkerEngine | FromWorkerV2;
 
-export type FromWorkerV1 =
+export type FromWorkerEngine =
   | { type: 'ready'; webgl2: boolean }
-  | { type: 'track'; ok: boolean; error: string | null }
   /** One batch (format of `batch.ts`, transferred buffer). */
   | { type: 'batch'; bytes: ArrayBuffer }
   | { type: 'stats'; stats: EngineStats }
@@ -77,7 +83,7 @@ export type FromWorkerV1 =
   | { type: 'error'; message: string };
 
 // ---------------------------------------------------------------------------------------------
-// v2: scene compositor (1.0.0). The window resolves the show (`scene/model.ts`) into what the
+// Scene compositor (1.0.0). The window resolves the show (`scene/model.ts`) into what the
 // worker draws; the worker knows no scene model, ids or limits beyond these messages.
 
 /** One composed output: a canvas format with its encoder (dual output = two of these). */

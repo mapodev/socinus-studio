@@ -1,0 +1,75 @@
+import { describe, expect, it } from 'vitest';
+import { videoSettings } from '../encode';
+import { canvasFormat, defaultShow, type LiveShow } from '../scene/model';
+import { rgbaOf, workerSourceOf } from '../sources/feed';
+import { codecFor, compositionOf, displayVideo } from './composition';
+
+const show = (): LiveShow => defaultShow(videoSettings('720p30'), videoSettings('720p30', 'portrait'));
+
+describe('composition of a show', () => {
+  it('the fresh studio: camera full frame and the verse lower third, in 16:9', () => {
+    const c = compositionOf(show(), '720p30');
+    expect(c.outputs).toEqual([{ format: 'landscape', base: { w: 1280, h: 720 }, video: videoSettings('720p30'), track: 0 }]);
+    expect(c.display).toBe('landscape');
+    expect(c.sources).toEqual([
+      { id: 'camera-1', feed: 'video', mirror: true },
+      { id: 'verse-1', feed: 'bitmap' },
+    ]);
+    expect(c.sceneId).toBe('scene-1');
+    expect(c.layers.landscape?.map((l) => [l.source, l.fit])).toEqual([
+      ['camera-1', 'fill'],
+      ['verse-1', 'stretch'],
+    ]);
+    expect([c.camera, c.lowerThird]).toEqual(['camera-1', 'verse-1']);
+  });
+
+  it('the quality preset sets the 16:9 and 9:16 outputs (the base stays)', () => {
+    const c = compositionOf(show(), '1080p30');
+    expect(c.outputs[0]).toMatchObject({ base: { w: 1280, h: 720 }, video: { width: 1920, height: 1080, codec: 'avc1.640028' } });
+    const portrait = show();
+    portrait.formats = portrait.formats.map((f) => ({ ...f, active: f.id === 'portrait' }));
+    const p = compositionOf(portrait, '1080p30');
+    expect(p.outputs).toEqual([expect.objectContaining({ format: 'portrait', track: 2, video: videoSettings('1080p30', 'portrait') })]);
+    expect(p.layers.portrait).toHaveLength(2);
+    expect(displayVideo(portrait, '720p30')).toMatchObject({ width: 720, height: 1280 });
+  });
+
+  it('other formats encode their own output size, rate and bitrate', () => {
+    const s = show();
+    s.formats = [canvasFormat('square', { w: 1080, h: 1080 }, { fps: 30, kbps: 6000 }, true), ...s.formats.map((f) => ({ ...f, active: false }))];
+    const c = compositionOf(s, '720p30');
+    expect(c.outputs).toEqual([{ format: 'square', base: { w: 1080, h: 1080 }, video: { width: 1080, height: 1080, fps: 30, kbps: 6000, codec: 'avc1.640028' }, track: 3 }]);
+  });
+
+  it('without a camera or lower-third verse source, nothing is fed there', () => {
+    const s = show();
+    s.sources = [{ id: 'verse-1', kind: 'verse', name: '', layout: 'fullScreen' }];
+    s.scenes[0]!.items = s.scenes[0]!.items.filter((i) => i.sourceId === 'verse-1');
+    const c = compositionOf(s, '720p30');
+    expect([c.camera, c.lowerThird]).toEqual([null, null]);
+  });
+
+  it('H.264 level fits the frame size and rate', () => {
+    expect(codecFor(1280, 720, 30)).toBe('avc1.4d401f');
+    expect(codecFor(720, 1280, 30)).toBe('avc1.4d401f');
+    expect(codecFor(1920, 1080, 30)).toBe('avc1.640028');
+    expect(codecFor(1080, 1080, 30)).toBe('avc1.640028');
+    expect(codecFor(1920, 1080, 60)).toBe('avc1.64002a');
+    expect(codecFor(2560, 1440, 30)).toBe('avc1.640033');
+  });
+});
+
+describe('worker sources of show sources', () => {
+  it('video, colour and painted sources', () => {
+    expect(workerSourceOf({ id: 's', kind: 'screen', name: '', cursor: true })).toEqual({ id: 's', feed: 'video', mirror: false });
+    expect(workerSourceOf({ id: 'i', kind: 'image', name: '', mediaId: null })).toEqual({ id: 'i', feed: 'bitmap' });
+    expect(workerSourceOf({ id: 'c', kind: 'colour', name: '', colour: '#ff000080', colour2: '#00ff00', angle: 90 })).toEqual({
+      id: 'c',
+      feed: 'colour',
+      colour: [1, 0, 0, 128 / 255],
+      colour2: [0, 1, 0, 1],
+      angle: 90,
+    });
+    expect(rgbaOf('red')).toEqual([0, 0, 0, 1]);
+  });
+});
