@@ -305,9 +305,11 @@ function uploadFrames(): Promise<void> | null {
     const frame = s.frame;
     if (!frame || !s.used) continue;
     s.frame = null;
-    const tex = (s.cur.tex ??= comp.createTexture());
+    let tex: WebGLTexture;
     let direct: boolean;
     try {
+      // Inside the try: a lost GPU context fails here too, and the frame must still be closed.
+      tex = s.cur.tex ??= comp.createTexture();
       direct = comp.upload(tex, frame);
     } catch (e) {
       frame.close();
@@ -579,6 +581,27 @@ function copyRegion(to: OffscreenCanvas, ctx: OffscreenCanvasRenderingContext2D,
  * Copies the displayed output (before the first `canvas` message: the whole atlas) onto the
  * window's canvas; in studio mode that canvas gets the preview and the program view the program.
  */
+/**
+ * Presents the window allows (`presentToken`, one per animation frame of the window, at most
+ * `MAX_PRESENT_TOKENS` kept); `null` until the first token arrives: then every frame is presented.
+ * A canvas of this worker reaches the screen through the app's UI process, one surface per
+ * present. Without this gate the worker kept presenting when that process fell behind (a loaded
+ * machine) or the window was hidden: the surfaces piled up (QA 2026-12-19: the window's graphics
+ * memory swung between 0.5 and 7 GB until its process was killed; hidden, 5 GB in 20 s) and the UI
+ * process's main thread, which also carries every command (`live_push`), stalled for seconds. The
+ * engine sends the first token at once, so a hidden window (no animation frames) presents once.
+ */
+let presentTokens: number | null = null;
+const MAX_PRESENT_TOKENS = 2;
+
+/** `present`, if the window is ready for another picture. */
+function presentIfTaken(): void {
+  if (presentTokens === null) return present();
+  if (presentTokens <= 0) return;
+  presentTokens -= 1;
+  present();
+}
+
 function present(): void {
   if (!view || !canvas || !atlas) return;
   let program: Region | null = outputs.length === 0 ? wholeCanvas : null;
@@ -1072,7 +1095,7 @@ async function tick(): Promise<void> {
     if (needsTestPicture()) drawTestPicture(due.index);
     const now = nowMs();
     render(now);
-    present();
+    presentIfTaken();
     // The clock restarted (Go live) during the uploads: this frame belongs to the old clock and
     // is neither encoded nor allowed to move `next` (that would stall the new clock).
     if (epoch === clockEpoch && encoding && atlas) {
@@ -1188,6 +1211,13 @@ async function stopEncoding(): Promise<void> {
   post({ type: 'stopped' });
 }
 
+/** The GPU context is gone: draw nothing more and tell the window once (it ends the broadcast and makes a new engine). */
+function contextLost(): void {
+  if (!comp) return;
+  comp = null;
+  post({ type: 'lost', message: '[live] compositor: the graphics context was lost (GPU restarted)' });
+}
+
 scope.onmessage = (e) => {
   const m = e.data;
   switch (m.type) {
@@ -1199,6 +1229,13 @@ scope.onmessage = (e) => {
       canvas.height = m.height;
       view = canvas.getContext('2d', { alpha: false });
       atlas = new OffscreenCanvas(m.width, m.height);
+      // A lost GPU context (GPU process restarted, GPU switched) leaves every GL call without effect:
+      // the picture would freeze or go black on air without a word. Say so; the window replaces
+      // the engine (a new worker with a new context gets every source again).
+      atlas.addEventListener('webglcontextlost', (ev) => {
+        ev.preventDefault();
+        contextLost();
+      });
       let webgl2 = true;
       try {
         comp = new Compositor(atlas);
@@ -1232,6 +1269,12 @@ scope.onmessage = (e) => {
     case 'qaFailOutput':
       if (import.meta.env.DEV) encoding?.simulateFailure(m.format);
       break;
+    case 'qaLoseContext':
+      if (import.meta.env.DEV) comp?.qaLoseContext();
+      break;
+    case 'presentToken':
+      presentTokens = Math.min(MAX_PRESENT_TOKENS, (presentTokens ?? 0) + 1);
+      break;
     case 'sources':
       setSources(m.sources);
       break;
@@ -1246,6 +1289,8 @@ scope.onmessage = (e) => {
       break;
     }
     case 'sourceFrame': {
+      // The receipt first: the window sends the next frame of this source only after it.
+      post({ type: 'sourceTaken', id: m.id });
       const s = sources.get(m.id);
       if (!s || s.decl.feed !== 'video' || s.reader) {
         m.frame.close();
@@ -1257,7 +1302,11 @@ scope.onmessage = (e) => {
       break;
     }
     case 'sourceBitmap':
-      setBitmap(m.id, m.bitmap, m.fadeMs);
+      try {
+        setBitmap(m.id, m.bitmap, m.fadeMs);
+      } finally {
+        post({ type: 'sourceTaken', id: m.id });
+      }
       break;
     case 'sourceRemove':
       removeSource(m.id);

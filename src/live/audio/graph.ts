@@ -82,6 +82,13 @@ export type MeterListener = (m: MeterMessage & { reduction?: number }) => void;
 
 const MASTER_KEY = '#master';
 
+/**
+ * After this long without an answer from `getUserMedia` a device channel says it waits for the
+ * system's permission (macOS asks once per app; an unanswered prompt keeps the request open
+ * without an end), instead of "Starting …" for ever. A late answer still connects it.
+ */
+export const DEVICE_WAIT_MS = 8000;
+
 /** Numbers for tracks and elements, so an input key names the offered object itself. */
 const objectIds = new WeakMap<object, number>();
 let nextObjectId = 1;
@@ -136,8 +143,23 @@ export class AudioMixer {
       throw e;
     }
     const mixer = new AudioMixer(ctx, deps);
-    if (ctx.state !== 'running') await ctx.resume().catch(() => undefined);
+    // Not awaited: a context that waits for a user gesture would keep the panel in "Audio is
+    // starting …"; the panel shows it as paused with a button that resumes it (`resume`).
+    if (ctx.state !== 'running') void ctx.resume().catch(() => undefined);
     return mixer;
+  }
+
+  /** Resumes a suspended context (from a click: WebKit may wait for a user gesture). */
+  resume(): void {
+    if (!this.disposed && this.ctx.state !== 'running' && this.ctx.state !== 'closed') void this.ctx.resume().catch(() => undefined).then(() => this.emit());
+  }
+
+  /** Opens the input of channel `id` again (a device that failed, ended or waits for permission). */
+  retry(id: string): void {
+    const live = this.live.get(id);
+    if (!live || this.disposed) return;
+    live.key = '';
+    this.reapply();
   }
 
   private constructor(
@@ -393,6 +415,9 @@ export class AudioMixer {
   private async connectDevice(live: Live, c: DeviceChannel): Promise<void> {
     const gen = live.gen;
     this.setStatus(live, { input: 'starting', error: null, label: '' });
+    const waiting = setTimeout(() => {
+      if (gen === live.gen && !this.disposed && live.status.input === 'starting') this.setStatus(live, { input: 'waiting' });
+    }, DEVICE_WAIT_MS);
     let stream: MediaStream;
     try {
       stream = await this.deps.getUserMedia({
@@ -402,6 +427,8 @@ export class AudioMixer {
     } catch (e) {
       if (gen === live.gen && !this.disposed) this.setStatus(live, { input: 'error', error: e });
       return;
+    } finally {
+      clearTimeout(waiting);
     }
     if (gen !== live.gen || this.disposed) {
       stream.getTracks().forEach((t) => t.stop());

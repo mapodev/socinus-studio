@@ -124,6 +124,11 @@ export class Compositor {
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
   }
 
+  /** Debug builds only (QA hook): loses the context as a GPU process restart would. */
+  qaLoseContext(): void {
+    this.gl.getExtension('WEBGL_lose_context')?.loseContext();
+  }
+
   createTexture(): WebGLTexture {
     const gl = this.gl;
     const tex = gl.createTexture();

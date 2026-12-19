@@ -11,6 +11,7 @@ interface FakeWorker {
   onerror: ((e: ErrorEvent) => void) | null;
   onmessageerror: ((e: MessageEvent) => void) | null;
   posted: unknown[];
+  terminated: boolean;
   postMessage: (m: unknown) => void;
   terminate: () => void;
 }
@@ -24,10 +25,13 @@ vi.mock('./engine/worker.ts?worker', () => ({
     constructor() {
       workers.push(this as unknown as FakeWorker);
     }
+    terminated = false;
     postMessage(m: unknown) {
       this.posted.push(m);
     }
-    terminate() {}
+    terminate() {
+      this.terminated = true;
+    }
   },
 }));
 vi.mock('./capture-worklet.ts?worker&url', () => ({ default: 'worklet.js' }));
@@ -69,5 +73,44 @@ describe('live engine when its worker dies', () => {
     worker.onerror!(errorEvent(''));
     await expect(start).rejects.toThrow();
     expect(events.failed).toHaveBeenCalledTimes(1);
+  });
+
+  it('a lost GPU context ends the engine like a dead worker, and the worker is terminated', async () => {
+    const { e, events, worker } = engine();
+    const start = e.startEncoding({} as never);
+    worker.onmessage!({ data: { type: 'lost', message: '[live] compositor: the graphics context was lost (GPU restarted)' } } as MessageEvent);
+    await expect(start).rejects.toThrow('graphics context was lost');
+    expect(events.failed).toHaveBeenCalledWith('[live] compositor: the graphics context was lost (GPU restarted)');
+    expect(e.closed).toBe(true);
+    expect(worker.terminated).toBe(true);
+  });
+
+  it('a disposed engine refuses a start at once instead of timing out', async () => {
+    vi.useFakeTimers();
+    try {
+      const { e, worker } = engine();
+      e.dispose();
+      const sent = worker.posted.length;
+      const start = e.startEncoding({} as never);
+      await expect(start).rejects.toThrow('engine closed');
+      expect(worker.posted.length).toBe(sent);
+      await expect(e.stopEncoding()).resolves.toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a second stop while one runs waits for the same one (one stop message)', async () => {
+    const { e, worker } = engine();
+    const stops = () => worker.posted.filter((m) => (m as { type: string }).type === 'stop').length;
+    const first = e.stopEncoding();
+    const second = e.stopEncoding();
+    expect(stops()).toBe(1);
+    worker.onmessage!({ data: { type: 'stopped' } } as MessageEvent);
+    await expect(first).resolves.toBeUndefined();
+    await expect(second).resolves.toBeUndefined();
+    // Afterwards a new stop is a new one.
+    void e.stopEncoding();
+    expect(stops()).toBe(2);
   });
 });

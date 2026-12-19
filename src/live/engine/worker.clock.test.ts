@@ -66,6 +66,8 @@ class FakeOffscreen {
     public width = 0,
     public height = 0,
   ) {}
+  /** The atlas listens for a lost GPU context (`webglcontextlost`). */
+  addEventListener(): void {}
   getContext() {
     return new Proxy({}, { get: (_t, key) => (key === 'createLinearGradient' ? () => ({ addColorStop: () => undefined }) : () => undefined), set: () => true });
   }

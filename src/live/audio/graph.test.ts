@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import { videoSettings } from '../encode';
 import { defaultShow, type LiveShow, type Source } from '../scene/model';
 import type { StripParams } from './dsp';
-import { AudioMixer, type AudioSink, type MixerDeps } from './graph';
+import { AudioMixer, DEVICE_WAIT_MS, type AudioSink, type MixerDeps } from './graph';
 import { AudioOffers, mediaElementAudio } from './inputs';
 import { DEFAULT_MIX, newDeviceChannel, newFilter, newMediaChannel, newToneChannel, type AudioChannel, type AudioMix } from './model';
 import { CHANNEL_PROCESSOR, MASTER_PROCESSOR } from './protocol';
@@ -109,6 +109,40 @@ describe('AudioMixer', () => {
     const stream = (await deps.gum.mock.results[1]!.value) as FakeStream;
     stream.tracks[0]!.dispatchEvent(new Event('ended'));
     expect(mixer.statusOf('mic-1').input).toBe('ended');
+  });
+
+  it('says it waits for permission when the system never answers, and opens the device again on retry', async () => {
+    vi.useFakeTimers();
+    try {
+      // An unanswered macOS microphone prompt: getUserMedia neither resolves nor rejects.
+      deps.gum.mockImplementationOnce(() => new Promise(() => undefined));
+      const { mixer } = await started();
+      expect(mixer.statusOf('mic-1').input).toBe('starting');
+      vi.advanceTimersByTime(DEVICE_WAIT_MS);
+      expect(mixer.statusOf('mic-1').input).toBe('waiting');
+      mixer.retry('mic-1');
+      await flush();
+      expect(deps.gum).toHaveBeenCalledTimes(2);
+      expect(mixer.statusOf('mic-1')).toMatchObject({ input: 'running', label: 'USB mic' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('starts without waiting for a context that waits for a user gesture; resume() resumes it', async () => {
+    let resumed = 0;
+    ctx.state = 'suspended';
+    ctx.resume = () => {
+      resumed += 1;
+      // WebKit keeps the promise open until a gesture.
+      return resumed === 1 ? new Promise(() => undefined) : Promise.resolve(void (ctx.state = 'running'));
+    };
+    const mixer = await AudioMixer.start(deps);
+    expect(mixer.state).toBe('suspended');
+    mixer.resume();
+    await flush();
+    expect(resumed).toBe(2);
+    expect(mixer.state).toBe('running');
   });
 
   it('posts strip parameters only when they change', async () => {

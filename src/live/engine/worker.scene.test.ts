@@ -178,6 +178,8 @@ class FakeOffscreen {
     public width = 0,
     public height = 0,
   ) {}
+  /** The atlas listens for a lost GPU context (`webglcontextlost`). */
+  addEventListener(): void {}
   getContext() {
     const to = this;
     return new Proxy(

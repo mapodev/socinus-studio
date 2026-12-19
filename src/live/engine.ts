@@ -121,6 +121,19 @@ export class LiveEngine {
       this.workerDied(`[live] compositor: ${e.message || 'worker stopped'}`);
     };
     this.worker.onmessageerror = () => this.workerDied('[live] compositor: worker message could not be read');
+    // One present per animation frame of this window (`presentToken`, worker.ts): a window that
+    // falls behind or is hidden gets fewer pictures instead of a pile of them. The first token goes
+    // at once, so the worker is gated from its first tick: a window whose animation frames never
+    // come (hidden, or its UI process busy taking in canvas pictures) must not get every frame.
+    const frame = () => {
+      if (this.disposed || this.dead) return;
+      this.send({ type: 'presentToken' });
+      this.raf = requestAnimationFrame(frame);
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      this.send({ type: 'presentToken' });
+      this.raf = requestAnimationFrame(frame);
+    }
     this.worker.onmessage = (e: MessageEvent<FromWorker>) => {
       const m = e.data;
       switch (m.type) {
@@ -129,6 +142,9 @@ export class LiveEngine {
           break;
         case 'sourceTrack':
           this.feed.reply(m.id, m.ok);
+          break;
+        case 'sourceTaken':
+          this.feed.taken(m.id);
           break;
         case 'sourceSize':
           this.sizes.set(m.id, { width: m.width, height: m.height });
@@ -165,6 +181,10 @@ export class LiveEngine {
         case 'error':
           this.events.error(m.message);
           break;
+        case 'lost':
+          // Nothing draws in that worker any more: it ends like a dead one, and the window makes a new engine.
+          this.workerDied(m.message);
+          break;
       }
     };
     const offscreen = canvas.transferControlToOffscreen();
@@ -186,6 +206,8 @@ export class LiveEngine {
     if (this.dead || this.disposed) return;
     this.dead = message;
     this.pushing = false;
+    // A worker that threw or lost its GPU context may still run its clock: end it for good.
+    this.worker.terminate();
     this.feed.dispose();
     this.resolveReady(false);
     this.settleResumes(message);
@@ -342,6 +364,11 @@ export class LiveEngine {
     if (import.meta.env.DEV) this.send({ type: 'qaFailOutput', format });
   }
 
+  /** Debug builds only (QA hook): the compositor loses its GPU context as after a GPU process restart. */
+  qaLoseContext(): void {
+    if (import.meta.env.DEV) this.send({ type: 'qaLoseContext' });
+  }
+
   private settleResumes(error: string): void {
     for (const settle of this.resumes.values()) settle({ ok: false, error });
     this.resumes.clear();
@@ -386,9 +413,31 @@ export class LiveEngine {
       return;
     }
     this.camera = stream;
-    if (!stream.getVideoTracks()[0]) throw new DOMException('no video track', 'NotFoundError');
+    const track = stream.getVideoTracks()[0];
+    if (!track) throw new DOMException('no video track', 'NotFoundError');
+    // Unplugged (or taken by the system): the source shows its test picture instead of the last
+    // frame for ever, and the UI says so (QA 2026-12-19). `stop()` of our own never fires this.
+    track.addEventListener?.(
+      'ended',
+      () => {
+        if (gen !== this.cameraGen || this.disposed || this.camera !== stream) return;
+        this.camera = null;
+        this.cameraLost = true;
+        const id = this.composition?.camera ?? null;
+        if (id !== null) this.feed.reset(id);
+        this.events.error('[live] camera: the camera was disconnected');
+      },
+      { once: true },
+    );
+    this.cameraLost = false;
     await this.feedCamera(gen);
   }
+
+  /** Pending `requestAnimationFrame` of the present tokens. */
+  private raf: number | null = null;
+
+  /** The camera's track ended by itself (unplugged); a new `setCamera` clears it. */
+  cameraLost = false;
 
   setMirror(mirror: boolean): void {
     this.mirror = mirror;
@@ -514,6 +563,8 @@ export class LiveEngine {
    */
   async startEncoding(outputs: readonly LiveOutputRequest[]): Promise<void> {
     if (this.dead) throw new Error(this.dead);
+    // A disposed engine would drop the start message and only time out after WORKER_REPLY_MS.
+    if (this.disposed) throw new Error('[live] compositor: engine closed');
     const encoded = (this.composition?.outputs ?? []).filter((o) => o.encode !== false);
     const same =
       encoded.length === outputs.length &&
@@ -557,8 +608,19 @@ export class LiveEngine {
    * within `WORKER_REPLY_MS` (an encoder flush that never settles) is ended for good: the engine
    * is disposed and the call rejects; the window then needs a new engine (`closed`).
    */
-  async stopEncoding(): Promise<void> {
-    const done = this.dead ? Promise.resolve() : new Promise<void>((resolve) => (this.stopped = resolve));
+  stopEncoding(): Promise<void> {
+    // A second stop while one runs (a double click, the status poll) waits for the same one: a
+    // second `stop` message would be answered at once and cut off the last batches.
+    this.stopping ??= this.stopEncodingOnce().finally(() => {
+      this.stopping = null;
+    });
+    return this.stopping;
+  }
+
+  private stopping: Promise<void> | null = null;
+
+  private async stopEncodingOnce(): Promise<void> {
+    const done = this.dead || this.disposed ? Promise.resolve() : new Promise<void>((resolve) => (this.stopped = resolve));
     this.send({ type: 'stop' });
     const finished = await settlesWithin(
       done.then(() => this.pushChain),
@@ -582,6 +644,8 @@ export class LiveEngine {
 
   dispose(): void {
     this.disposed = true;
+    if (this.raf !== null) cancelAnimationFrame(this.raf);
+    this.raf = null;
     this.cameraGen += 1;
     this.micGen += 1;
     this.pushing = false;

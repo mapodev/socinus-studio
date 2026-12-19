@@ -47,12 +47,18 @@
   border-bottom: 1px solid var(--c-separator);
 }
 
-.live-mixer-row.is-master {
-  position: sticky;
-  bottom: -4px;
-  border-bottom: 0;
+/* The master strip sits below the scrolling channel list, never over a channel. */
+.live-mixer-master {
+  flex: none;
+  margin: 0;
+  padding: 0 6px 2px;
+  list-style: none;
   border-top: 1px solid var(--c-separator);
   background: var(--c-surface);
+}
+
+.live-mixer-row.is-master {
+  border-bottom: 0;
 }
 
 .live-mixer-top {
@@ -391,4 +397,11 @@
 .live-mixer-sheet button.live-mixer-danger {
   margin-left: auto;
   color: var(--c-danger);
+}
+
+/* "Try again" / "Start audio" under a channel or the paused note. */
+.live-dock .live-mixer-retry {
+  margin-left: 6px;
+  padding: 0 6px;
+  font-size: 11px;
 }

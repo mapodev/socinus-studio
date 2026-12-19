@@ -42,6 +42,8 @@ export function DevicesPanel() {
   const [camera, setCamera] = useState<DeviceChoice>(prefs.camera);
   const [mirror, setMirror] = useState(prefs.mirror);
   const [fallback, setFallback] = useState(false);
+  // Bumped when a camera that was unplugged may be back: opens it again.
+  const [cameraTry, setCameraTry] = useState(0);
 
   const refreshDevices = useCallback(async () => {
     const devices = await navigator.mediaDevices.enumerateDevices();
@@ -49,11 +51,14 @@ export function DevicesPanel() {
   }, []);
 
   useEffect(() => {
-    const refresh = () => void refreshDevices().catch((e: unknown) => fail(e));
+    const refresh = () => {
+      void refreshDevices().catch((e: unknown) => fail(e));
+      if (store.getState().engine?.cameraLost) setCameraTry((n) => n + 1);
+    };
     refresh();
     navigator.mediaDevices.addEventListener('devicechange', refresh);
     return () => navigator.mediaDevices.removeEventListener('devicechange', refresh);
-  }, [refreshDevices, fail]);
+  }, [refreshDevices, fail, store]);
 
   useEffect(() => {
     const engine = store.getState().engine;
@@ -62,7 +67,7 @@ export function DevicesPanel() {
       .setCamera(camera)
       .then(refreshDevices)
       .catch((e: unknown) => deviceFail(e, 'camera'));
-  }, [camera, engineGen, refreshDevices, store, deviceFail]);
+  }, [camera, cameraTry, engineGen, refreshDevices, store, deviceFail]);
 
   useEffect(() => {
     if (engineGen > 0) store.getState().engine?.setMirror(mirror);

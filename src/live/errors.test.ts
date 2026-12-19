@@ -10,6 +10,10 @@ describe('live error texts', () => {
     expect(liveErrorKey('[live] server closed the connection')).toEqual({ key: 'live.err.closed', detail: '' });
     expect(liveErrorKey('[live] TLS: invalid peer certificate')?.key).toBe('live.err.tls');
     expect(liveErrorKey('[live] keychain: locked')?.key).toBe('live.err.keychain');
+    // A refused or cancelled keychain dialog (another build wrote the key) is not "no key" (QA 2026-12-19).
+    expect(liveErrorKey('[live] keychain: access refused: YouTube')).toEqual({ key: 'live.err.keychainRefused', detail: 'YouTube' });
+    // QA 2026-12-19: a damaged last show said only "an error occurred while live streaming".
+    expect(liveErrorKey('[live] show: damaged file: expected `:` at line 1 column 3003')).toEqual({ key: 'live.err.showDamaged', detail: 'expected `:` at line 1 column 3003' });
     expect(liveErrorKey('[live] command only in the Live Studio window')?.key).toBe('live.err.window');
     expect(liveErrorKey('[live] settings: server URL: query not allowed')).toEqual({ key: 'live.err.serverUrl', detail: 'query not allowed' });
     expect(liveErrorKey('[live] settings: already live')?.key).toBe('live.err.alreadyLive');

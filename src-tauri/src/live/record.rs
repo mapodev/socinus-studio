@@ -575,6 +575,10 @@ struct FileRecorder {
     /// Media time of the parts already closed.
     closed_us: i64,
     tx: Option<SyncSender<Msg>>,
+    /// An `Open` the full queue did not take. It goes before anything else; the fragments of its
+    /// part are dropped until it went (they would land in the previous file, whose init segment
+    /// may describe another frame size).
+    pending_open: Option<Msg>,
     shared: Arc<Mutex<WriterState>>,
     thread: Option<JoinHandle<()>>,
 }
@@ -585,7 +589,7 @@ impl FileRecorder {
         let (tx, rx) = sync_channel(WRITE_QUEUE);
         let writer = Writer { folder, stem, format: spec.format.as_str().to_string(), shared: shared.clone(), free, file: None, last_check: None, last_sync: Instant::now() };
         let thread = std::thread::Builder::new().name(format!("live-rec-{}", spec.format.as_str())).spawn(move || writer.run(rx)).map_err(LiveError::Io)?;
-        Ok(FileRecorder { spec, audio_spec, avcc: None, audio: None, part: None, parts: 0, shift_us: 0, resuming: false, closed_us: 0, tx: Some(tx), shared, thread: Some(thread) })
+        Ok(FileRecorder { spec, audio_spec, avcc: None, audio: None, part: None, parts: 0, shift_us: 0, resuming: false, closed_us: 0, tx: Some(tx), pending_open: None, shared, thread: Some(thread) })
     }
 
     fn stopped(&self) -> bool {
@@ -596,16 +600,45 @@ impl FileRecorder {
         (f64::from(VIDEO_TIMESCALE) / self.spec.fps.max(1.0)).round() as u32
     }
 
-    fn send(&self, msg: Msg) {
+    /// Hands `msg` to the writer without waiting. A full queue (slow disk) drops fragments; a
+    /// part's `Open` is kept and sent later together with the first fragment that starts with a
+    /// key frame (a file must not begin without one), a `Close` may go (the next `Open` or the end
+    /// closes the file just the same).
+    fn send(&mut self, msg: Msg) {
         let Some(tx) = &self.tx else { return };
-        match tx.try_send(msg) {
-            Ok(()) => {}
-            Err(TrySendError::Full(_)) => {
-                self.shared.lock().dropped += 1;
-                log::warn!("live: recording {}: the disk is too slow, a fragment was dropped", self.spec.format.as_str());
+        if let Some(open) = self.pending_open.take() {
+            match msg {
+                // A newer part replaces the one that never reached the disk.
+                Msg::Open { .. } => {}
+                // Nothing of the part reached the disk: nothing to open or close.
+                Msg::Close => return,
+                // The part's file would begin without a key frame: wait for one.
+                Msg::Fragment { sync_time: None, .. } => {
+                    self.pending_open = Some(open);
+                    self.dropped_fragment();
+                    return;
+                }
+                Msg::Fragment { .. } => match tx.try_send(open) {
+                    Ok(()) => {}
+                    Err(TrySendError::Full(open)) => {
+                        self.pending_open = Some(open);
+                        self.dropped_fragment();
+                        return;
+                    }
+                    Err(TrySendError::Disconnected(_)) => return,
+                },
             }
-            Err(TrySendError::Disconnected(_)) => {}
         }
+        match tx.try_send(msg) {
+            Ok(()) | Err(TrySendError::Full(Msg::Close)) | Err(TrySendError::Disconnected(_)) => {}
+            Err(TrySendError::Full(open @ Msg::Open { .. })) => self.pending_open = Some(open),
+            Err(TrySendError::Full(Msg::Fragment { .. })) => self.dropped_fragment(),
+        }
+    }
+
+    fn dropped_fragment(&self) {
+        self.shared.lock().dropped += 1;
+        log::warn!("live: recording {}: the disk is too slow, a fragment was dropped", self.spec.format.as_str());
     }
 
     fn video_config(&mut self, avcc: &[u8]) {
@@ -1058,6 +1091,48 @@ mod tests {
         dir
     }
 
+    #[test]
+    fn a_full_queue_never_loses_the_open_of_a_part() {
+        // A slow disk: two fragments wait, the next part's Open finds the queue full. Before the
+        // fix it was dropped like a fragment, and the new part's fragments went into the old file.
+        let (tx, rx) = sync_channel(2);
+        let shared = Arc::new(Mutex::new(WriterState::default()));
+        let spec = FileSpec { format: OutputFormat::Portrait, track: 2, width: 720, height: 1280, fps: 30.0, video_kbps: 4500 };
+        let mut r = FileRecorder { spec, audio_spec: AudioSpec { sample_rate: 48_000, channels: 2, kbps: 160 }, avcc: None, audio: None, part: None, parts: 1, shift_us: 0, resuming: false, closed_us: 0, tx: Some(tx), pending_open: None, shared: shared.clone(), thread: None };
+        let frag = |n: u8| Msg::Fragment { bytes: vec![n], sync_time: None, end_ms: 0 };
+        let key = |n: u8| Msg::Fragment { bytes: vec![n], sync_time: Some(0), end_ms: 0 };
+        r.send(frag(1));
+        r.send(frag(2));
+        r.send(Msg::Close);
+        r.send(Msg::Open { part: 2, init: fmp4::Init { bytes: vec![0xAA], duration_at: 0 } });
+        r.send(key(3));
+        assert_eq!(shared.lock().dropped, 1, "the fragment of the part without its Open");
+        let seen = |rx: &Receiver<Msg>| -> Vec<String> {
+            std::iter::from_fn(|| rx.try_recv().ok())
+                .map(|m| match m {
+                    Msg::Open { part, .. } => format!("open {part}"),
+                    Msg::Fragment { bytes, .. } => format!("fragment {}", bytes[0]),
+                    Msg::Close => "close".into(),
+                })
+                .collect()
+        };
+        assert_eq!(seen(&rx), vec!["fragment 1", "fragment 2"]);
+        // The disk caught up, but the file must begin with a key frame: a fragment without one
+        // is dropped, the Open goes with the next key frame.
+        r.send(frag(4));
+        assert!(seen(&rx).is_empty());
+        r.send(key(5));
+        assert_eq!(seen(&rx), vec!["open 2", "fragment 5"]);
+        assert_eq!(shared.lock().dropped, 2);
+        // A part whose Open never went is not closed either (no empty file).
+        r.send(frag(6));
+        r.send(frag(7));
+        r.send(Msg::Open { part: 3, init: fmp4::Init { bytes: vec![0xBB], duration_at: 0 } });
+        r.send(Msg::Close);
+        assert_eq!(seen(&rx), vec!["fragment 6", "fragment 7"]);
+        assert!(r.pending_open.is_none());
+    }
+
     fn spec(folder: &Path, files: usize) -> RecordSpec {
         let landscape = FileSpec { format: OutputFormat::Landscape, track: TRACK_VIDEO_LANDSCAPE, width: 1280, height: 720, fps: 30.0, video_kbps: 4500 };
         let portrait = FileSpec { format: OutputFormat::Portrait, track: 2, width: 720, height: 1280, fps: 30.0, video_kbps: 4500 };
@@ -1331,6 +1406,13 @@ mod tests {
         configs(&mut r, &[TRACK_VIDEO_LANDSCAPE]);
         feed_seconds(&mut r, &[TRACK_VIDEO_LANDSCAPE], 0, 3);
         r.set_paused(true);
+        // The writer runs on its own thread: the disk fills up only once it opened the file (on a
+        // loaded machine it had not yet, and no file was left to close).
+        let opened = Instant::now() + Duration::from_secs(10);
+        while r.status().bytes == 0 {
+            assert!(Instant::now() < opened, "the writer never opened the file");
+            std::thread::sleep(Duration::from_millis(10));
+        }
         // Nothing reaches the writer while paused; it looks at the disk on its own.
         free.store(STOP_FREE - 1, std::sync::atomic::Ordering::SeqCst);
         let until = Instant::now() + DISK_CHECK_EVERY * 3;

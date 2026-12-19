@@ -88,6 +88,8 @@ export type FromWorkerEngine =
   | { type: 'recovered'; message: string }
   /** The encoders failed for good while live: encoding stopped, the stream must stop. */
   | { type: 'failed'; message: string }
+  /** The GPU context of the compositor was lost (GPU process restarted, GPU switched): nothing draws any more; the window replaces the engine. */
+  | { type: 'lost'; message: string }
   /**
    * The encoders could not keep up, so the secondary output was reduced (to `width`×`height`) or
    * stopped; the stream goes on (docs/livestream/PLAN.md §12.2 "M acceptance").
@@ -200,6 +202,13 @@ export type ToWorkerV2 =
   | { type: 'resumeOutput'; format: string }
   /** Debug builds only (QA): the encoder of output `format` reports an error, as a failing encoder would. */
   | { type: 'qaFailOutput'; format: string }
+  /** Debug builds only (QA hook): the compositor loses its GPU context (`WEBGL_lose_context`). */
+  | { type: 'qaLoseContext' }
+  /**
+   * The window drew a frame (`requestAnimationFrame`): the worker may present one more picture on
+   * the window's canvases. Ties the presents to what the window's UI process takes in.
+   */
+  | { type: 'presentToken' }
   /** Declares or updates sources by id (others stay; `sourceRemove` forgets one). */
   | { type: 'sources'; sources: WorkerSource[] }
   /** A video track for a `video` source (transferred clone); the worker answers `sourceTrack`. */
@@ -218,4 +227,6 @@ export type FromWorkerV2 =
   /** Answer to `sourceTrack`: the worker reads the track (`ok`) or why not (fall back to frames). */
   | { type: 'sourceTrack'; id: string; ok: boolean; error: string | null }
   /** Picture size of a `video` source, sent with its first frame and whenever it changes. */
-  | { type: 'sourceSize'; id: string; width: number; height: number };
+  | { type: 'sourceSize'; id: string; width: number; height: number }
+  /** Receipt for one `sourceFrame` or `sourceBitmap` (used or dropped): the window's flow control. */
+  | { type: 'sourceTaken'; id: string };

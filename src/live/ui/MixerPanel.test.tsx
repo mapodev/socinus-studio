@@ -78,7 +78,12 @@ describe('MixerPanel', () => {
     const store = await mount();
     expect(contexts).toHaveLength(1);
     const fader = strips().getByRole('slider', { name: 'Volume of Studio mic' });
-    expect(strips().getByRole('slider', { name: 'Volume of Master' })).toBeTruthy();
+    // The master is pinned below the scrolling channel list, never one of its rows (QA 2026-12-19:
+    // a sticky master row covered the second channel in a short dock).
+    expect(strips().queryByRole('slider', { name: 'Volume of Master' })).toBeNull();
+    const master = screen.getByRole('list', { name: 'Master' });
+    expect(within(master).getByRole('slider', { name: 'Volume of Master' })).toBeTruthy();
+    expect(screen.getByRole('list', { name: 'Audio mixer' }).compareDocumentPosition(master) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(store.getState().show.audio).toBeUndefined();
     fireEvent.change(fader, { target: { value: '650' } });
     fireEvent.pointerUp(fader);
@@ -87,6 +92,22 @@ describe('MixerPanel', () => {
     fireEvent.click(strips().getByRole('button', { name: 'Mute Studio mic' }));
     expect(mixOf(store.getState().show).channels[0]!.muted).toBe(true);
     expect(strips().getByRole('button', { name: 'Unmute Studio mic' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('a refused microphone shows why and a "Try again" that opens the device again (QA 2026-12-19)', async () => {
+    let calls = 0;
+    (navigator.mediaDevices as { getUserMedia: () => Promise<unknown> }).getUserMedia = async () => {
+      calls += 1;
+      if (calls === 1) throw new DOMException('denied', 'NotAllowedError');
+      return new FakeStream([new FakeTrack('Studio mic')]);
+    };
+    await mount();
+    const retry = strips().getByRole('button', { name: 'Try again' });
+    fireEvent.click(retry);
+    await settle();
+    expect(calls).toBe(2);
+    expect(strips().queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(strips().getByRole('slider', { name: 'Volume of Studio mic' })).toBeTruthy();
   });
 
   it('solo puts a channel alone on the monitor (not saved) and warns about echo for a microphone', async () => {

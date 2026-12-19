@@ -257,9 +257,11 @@ pub fn run() {
 /// Runs on `RunEvent::Exit` and, on Windows, right before the updater's installer ends the process
 /// without one (`updates::update_check` hooks it in).
 pub(crate) fn finish_session(app: &tauri::AppHandle) {
-    // A broadcast still on air unpublishes cleanly before the process ends (bounded).
+    // A broadcast still on air unpublishes cleanly before the process ends (bounded). A stop
+    // already under way (its own thread) may still be closing recordings: those get their
+    // `CLOSE_WAIT` too, or the files would end without their index (QA 2026-12-19).
     if let Some(live) = app.try_state::<live::LiveState>() {
-        live.shutdown(live::session::STOP_WAIT + std::time::Duration::from_millis(500));
+        live.shutdown(live::session::STOP_WAIT + live::record::CLOSE_WAIT + std::time::Duration::from_millis(500));
     }
     // saves queued on the user-db lane are written before the process ends (bounded)
     if !commands::userlane::drain(commands::quitsave::LANE_WAIT) {

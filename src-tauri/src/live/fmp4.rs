@@ -471,7 +471,8 @@ pub fn sps_size(sps: &[u8]) -> Option<(u32, u32)> {
                     let (mut last, mut next) = (8i32, 8i32);
                     for _ in 0..size {
                         if next != 0 {
-                            next = (last + b.se()? + 256) % 256;
+                            // delta_scale is -128..=127; a broken SPS must not overflow.
+                            next = (last + b.se()?.clamp(-128, 127) + 256) % 256;
                         }
                         if next != 0 {
                             last = next;
@@ -498,8 +499,8 @@ pub fn sps_size(sps: &[u8]) -> Option<(u32, u32)> {
     }
     b.ue()?; // max_num_ref_frames
     b.bit()?; // gaps_in_frame_num_value_allowed
-    let width_mbs = b.ue()? + 1;
-    let height_units = b.ue()? + 1;
+    let width_mbs = b.ue()?.checked_add(1)?;
+    let height_units = b.ue()?.checked_add(1)?;
     let frame_mbs_only = b.bit()?;
     if frame_mbs_only == 0 {
         b.bit()?; // mb_adaptive_frame_field
@@ -520,14 +521,71 @@ pub fn sps_size(sps: &[u8]) -> Option<(u32, u32)> {
     };
     let crop_x = sub_w;
     let crop_y = sub_h * (2 - frame_mbs_only);
-    let width = (width_mbs * 16).checked_sub(crop_x * (left + right))?;
-    let height = ((2 - frame_mbs_only) * height_units * 16).checked_sub(crop_y * (top + bottom))?;
+    // Checked: the values come from the encoder, but a broken SPS must give `None`, not a panic.
+    let width = width_mbs.checked_mul(16)?.checked_sub(left.checked_add(right)?.checked_mul(crop_x)?)?;
+    let height = height_units.checked_mul(16 * (2 - frame_mbs_only))?.checked_sub(top.checked_add(bottom)?.checked_mul(crop_y)?)?;
     (width > 0 && height > 0 && width <= 16_384 && height <= 16_384).then_some((width, height))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Writes bits MSB first (test SPS).
+    #[derive(Default)]
+    struct BitWriter {
+        bytes: Vec<u8>,
+        n: usize,
+    }
+    impl BitWriter {
+        fn bit(&mut self, b: u32) {
+            if self.n.is_multiple_of(8) {
+                self.bytes.push(0);
+            }
+            if b != 0 {
+                *self.bytes.last_mut().unwrap() |= 0x80 >> (self.n % 8);
+            }
+            self.n += 1;
+        }
+        fn bits(&mut self, v: u64, n: u32) {
+            (0..n).rev().for_each(|i| self.bit(((v >> i) & 1) as u32));
+        }
+        fn ue(&mut self, v: u64) {
+            let len = 64 - (v + 1).leading_zeros();
+            self.bits(0, len - 1);
+            self.bits(v + 1, len);
+        }
+    }
+
+    #[test]
+    fn a_broken_sps_gives_none_instead_of_overflowing() {
+        // Baseline profile, then the largest values Exp-Golomb can hold for the frame size and
+        // the cropping (QA 2026-12-19: debug builds panicked on `+ 1` and `* 16`).
+        let sps = |width_minus1: u64, crop: u64| {
+            let mut w = BitWriter::default();
+            w.bits(0x67, 8);
+            w.bits(66, 8);
+            w.bits(0, 16);
+            w.ue(0); // sps id
+            w.ue(0); // log2_max_frame_num_minus4
+            w.ue(2); // pic_order_cnt_type
+            w.ue(1); // max_num_ref_frames
+            w.bit(0); // gaps
+            w.ue(width_minus1);
+            w.ue(44); // height in map units - 1
+            w.bit(1); // frame_mbs_only
+            w.bit(1); // direct_8x8
+            w.bit(1); // cropping
+            for _ in 0..4 {
+                w.ue(crop);
+            }
+            w.bit(1);
+            w.bytes
+        };
+        assert_eq!(sps_size(&sps(79, 0)), Some((1280, 720)));
+        assert_eq!(sps_size(&sps(u64::from(u32::MAX) - 1, 0)), None);
+        assert_eq!(sps_size(&sps(79, u64::from(u32::MAX) - 1)), None);
+    }
     use crate::live::flv::tests::AVCC;
 
     /// Top-level boxes: (type, size).

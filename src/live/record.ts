@@ -78,7 +78,11 @@ export async function startRecording(store: LiveStore, sp: Speech): Promise<void
       utcOffsetMin: -new Date().getTimezoneOffset(),
     });
   } catch (e) {
-    store.setState({ recording: null, message: recordErrorText(e, sp.t, sp.uiLang), ...(offAir ? { phase: 'off' as const } : {}) });
+    const message = recordErrorText(e, sp.t, sp.uiLang);
+    store.setState({ recording: null, message, ...(offAir ? { phase: 'off' as const } : {}) });
+    // The stream ended while the recording started (phase `recording`): nothing records, so the
+    // encoders stop too instead of pushing into a session that is gone.
+    if (!offAir && store.getState().phase === 'recording') await endRecordingOnly(store, sp, message);
     return;
   }
   if (offAir) {

@@ -168,7 +168,8 @@ fn read(dir: &Path) -> (LiveConfig, Vec<UrlKey>) {
 /// keychain wins (it was entered on purpose); the URL copy is dropped.
 fn move_file_keys(found: &[UrlKey], secrets: &dyn SecretStore, identifier: &str) -> Result<(), LiveError> {
     for k in found {
-        if keys::has_key(secrets, identifier, &k.destination) {
+        // A keychain that cannot tell stops the move: the URL copy stays in the file.
+        if keys::has_key(secrets, identifier, &k.destination)? {
             log::warn!("live: {FILE_NAME} had a key in the server URL of {}; the keychain already has one, which stays", k.destination);
         } else {
             keys::store_key(secrets, identifier, &k.destination, &k.key)?;
@@ -298,7 +299,7 @@ mod tests {
         let (saved, moved) = store(&dir, cfg, &previous, &secrets, "app").unwrap();
         assert_eq!(moved, vec!["youtube".to_string()]);
         assert_eq!(saved.destinations[0].server, "rtmp://a.rtmp.youtube.com/live2");
-        assert_eq!(keys::load_key(&secrets, "app", "youtube").as_deref(), Some("abcd-efgh-ijkl"));
+        assert_eq!(keys::load_key(&secrets, "app", "youtube").unwrap().as_deref(), Some("abcd-efgh-ijkl"));
         let text = fs::read_to_string(dir.join(FILE_NAME)).unwrap();
         assert!(!text.contains("abcd-efgh-ijkl"), "{text}");
         assert_eq!(load(&dir, &secrets, "app"), saved);
@@ -314,7 +315,7 @@ mod tests {
         let secrets = keys::MemoryStore::default();
         let cfg = load(&dir, &secrets, "app");
         assert_eq!(cfg.destinations[0].server, "rtmps://a.rtmps.youtube.com/live2");
-        assert_eq!(keys::load_key(&secrets, "app", "yt").as_deref(), Some("old-key-123"));
+        assert_eq!(keys::load_key(&secrets, "app", "yt").unwrap().as_deref(), Some("old-key-123"));
         assert!(!fs::read_to_string(dir.join(FILE_NAME)).unwrap().contains("old-key-123"));
         let _ = fs::remove_dir_all(&dir);
     }
@@ -328,7 +329,7 @@ mod tests {
         let secrets = keys::MemoryStore::default();
         keys::store_key(&secrets, "app", "yt", "entered-key").unwrap();
         assert_eq!(load(&dir, &secrets, "app").destinations[0].server, "rtmp://h/app");
-        assert_eq!(keys::load_key(&secrets, "app", "yt").as_deref(), Some("entered-key"));
+        assert_eq!(keys::load_key(&secrets, "app", "yt").unwrap().as_deref(), Some("entered-key"));
         assert!(!fs::read_to_string(dir.join(FILE_NAME)).unwrap().contains("url-key"));
         let _ = fs::remove_dir_all(&dir);
     }
@@ -336,8 +337,8 @@ mod tests {
     /// A keychain that refuses to store (locked).
     struct Refusing;
     impl SecretStore for Refusing {
-        fn get(&self, _: &str) -> Option<String> {
-            None
+        fn get(&self, _: &str) -> Result<Option<String>, LiveError> {
+            Ok(None)
         }
         fn set(&self, _: &str, _: &str) -> Result<(), LiveError> {
             Err(LiveError::Keychain("locked".into()))
@@ -369,8 +370,8 @@ mod tests {
         keys::store_key(&secrets, "app", "b", "key-b").unwrap();
         let next = LiveConfig { destinations: vec![dest("a", "")], video: VideoPreset::P720p30 };
         store(&dir, next, &previous, &secrets, "app").unwrap();
-        assert!(keys::has_key(&secrets, "app", "a"));
-        assert!(!keys::has_key(&secrets, "app", "b"));
+        assert!(keys::has_key(&secrets, "app", "a").unwrap());
+        assert!(!keys::has_key(&secrets, "app", "b").unwrap());
         let _ = fs::remove_dir_all(&dir);
     }
 }

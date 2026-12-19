@@ -15,7 +15,8 @@ import { dateLabel } from '../panels/preachinglog/chapters';
 import { SessionRecorder } from '../panels/preachinglog/recorder';
 import { broadcastOver, goLiveFormats, goLiveIds } from './destinations';
 import { AUDIO } from './encode';
-import { startOutputs } from './engine/composition';
+import { primaryVideo, startOutputs } from './engine/composition';
+import type { LiveEngine } from './engine';
 import { liveErrorText } from './errors';
 import { activeFormats, type LiveShow } from './scene/model';
 import type { HaltedOutput, LiveState, LiveStore, Speech } from './store';
@@ -186,29 +187,71 @@ export function engineFailed(store: LiveStore, sp: Speech, m: string): void {
     void endRecordingOnly(store, sp, sp.t('live.record.ended', { message: liveErrorText(m, sp.t) }));
     return;
   }
+  if (phase === 'off') {
+    // Nothing was on air: say what failed and make a new engine, so the preview and the editor
+    // work again (a dead engine drops every scene change). At most one new engine per
+    // REBUILD_GAP_MS, so an engine that cannot start at all does not loop; a failure within the
+    // gap gets its new engine when the gap is over (if the engine is still dead then).
+    const now = Date.now();
+    const last = offAirRebuilds.get(store) ?? -Infinity;
+    const again = now - last >= REBUILD_GAP_MS;
+    if (again) offAirRebuilds.set(store, now);
+    else if (!laterRebuilds.has(store)) {
+      laterRebuilds.add(store);
+      setTimeout(
+        () => {
+          laterRebuilds.delete(store);
+          const s = store.getState();
+          if (s.phase !== 'off' || (s.engine && !s.engine.closed)) return;
+          offAirRebuilds.set(store, Date.now());
+          store.setState((st) => ({ engineKey: st.engineKey + 1 }));
+        },
+        last + REBUILD_GAP_MS - now,
+      );
+    }
+    store.setState((s) => ({ message: sp.t('live.error', { message: liveErrorText(m, sp.t) }), ...(again ? { engineKey: s.engineKey + 1 } : {}) }));
+    return;
+  }
   const why = sp.t('live.broadcastEnded', { message: liveErrorText(m, sp.t) });
   if (phase !== 'live' && phase !== 'starting') return store.setState({ message: why });
   void endBroadcast(store, sp, why, true);
 }
+
+/** Least time between two engines made after failures off air (`engineFailed`). */
+export const REBUILD_GAP_MS = 10_000;
+const offAirRebuilds = new WeakMap<LiveStore, number>();
+/** Stores with a new engine planned for the end of the gap. */
+const laterRebuilds = new WeakSet<LiveStore>();
+
+/** Recordings being ended (`endRecordingOnly`): a second request waits for nothing and does nothing. */
+const endingRecordings = new WeakSet<LiveStore>();
 
 /**
  * Ends a recording off air (record-only): the encoders stop first (their last packets still go
  * into the file), then Rust closes the files and the session. A closed engine is replaced.
  */
 export async function endRecordingOnly(store: LiveStore, sp: Speech, why: string | null): Promise<void> {
-  const { engine } = store.getState();
-  let problem: unknown = null;
+  // A double click on "Stop recording" or the status poll's stop at the same moment: one end only,
+  // or the second would close the files before the first one's last batches arrived.
+  if (endingRecordings.has(store)) return;
+  endingRecordings.add(store);
   try {
-    await engine?.stopEncoding();
-  } catch (e) {
-    problem = e;
+    const { engine } = store.getState();
+    let problem: unknown = null;
+    try {
+      await engine?.stopEncoding();
+    } catch (e) {
+      problem = e;
+    }
+    await closeRecording(store, sp);
+    store.setState({ phase: 'off' });
+    await restoreHalted(store, sp);
+    if (why) store.setState({ message: why });
+    else if (problem) store.setState({ message: liveErrorText(problem, sp.t) });
+    if (engine?.closed) store.setState((s) => ({ engineKey: s.engineKey + 1 }));
+  } finally {
+    endingRecordings.delete(store);
   }
-  await closeRecording(store, sp);
-  store.setState({ phase: 'off' });
-  await restoreHalted(store, sp);
-  if (why) store.setState({ message: why });
-  else if (problem) store.setState({ message: liveErrorText(problem, sp.t) });
-  if (engine?.closed) store.setState((s) => ({ engineKey: s.engineKey + 1 }));
 }
 
 /**
@@ -216,6 +259,9 @@ export async function endRecordingOnly(store: LiveStore, sp: Speech, why: string
  * connection for 10 min — or was turned off), the broadcast ends and the error stays visible.
  */
 export function applyStatus(store: LiveStore, sp: Speech, s: LiveSessionStatus | null): void {
+  // A poll that answers after the stream ended would bring back its destinations' states.
+  const phase = store.getState().phase;
+  if (phase === 'off' || phase === 'recording') return;
   store.setState({ status: s });
   const dests = s?.destinations ?? [];
   if (store.getState().phase !== 'live' || !broadcastOver(dests)) return;
@@ -262,6 +308,38 @@ export async function goLive(store: LiveStore, sp: Speech): Promise<void> {
   if (show !== state.show) store.setState({ show });
   const outputs = startOutputs(show);
   store.setState({ phase: 'starting', message: null });
+  // Another first format (e.g. only a 9:16 destination is ready) changes the frame size: the
+  // preview replaces the engine, and the old one would drop the start and time out.
+  const current = await engineAfter(store, engine, frameKey(state.show) !== frameKey(show));
+  if (!current) {
+    store.setState({ message: sp.t('live.encoderFailed', { message: liveErrorText('[live] engine timeout: start', sp.t) }), phase: 'off' });
+    return;
+  }
+  return startBroadcast(store, sp, current, outputs, destinations);
+}
+
+/** Primary frame size and rate of a show: the engine is made for these (`PreviewPanel`). */
+function frameKey(show: LiveShow): string {
+  const v = primaryVideo(show);
+  return `${v.width}x${v.height}@${v.fps}`;
+}
+
+/** Longest wait for the preview's new engine after the frame size changed. */
+export const ENGINE_SWAP_MS = 3000;
+
+/** The engine to start: `engine`, or with `replaced` the preview's next one (null when none came). */
+async function engineAfter(store: LiveStore, engine: LiveEngine, replaced: boolean): Promise<LiveEngine | null> {
+  if (!replaced) return engine;
+  const until = Date.now() + ENGINE_SWAP_MS;
+  for (;;) {
+    const e = store.getState().engine;
+    if (e && e !== engine && !e.closed) return e;
+    if (Date.now() >= until) return null;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+
+async function startBroadcast(store: LiveStore, sp: Speech, engine: LiveEngine, outputs: ReturnType<typeof startOutputs>, destinations: string[]): Promise<void> {
   try {
     await liveApi.start({ outputs, audioKbps: AUDIO.kbps, sampleRate: engine.sampleRate, channels: AUDIO.channels, destinations });
   } catch (e) {
@@ -291,11 +369,12 @@ async function joinRecording(store: LiveStore, sp: Speech, ready: string[]): Pro
   const off = state.settings.config.destinations.filter((d) => ready.includes(d.id) && stopped.has(d.output));
   const destinations = ready.filter((id) => !off.some((d) => d.id === id));
   if (destinations.length === 0) return store.setState({ message: sp.t('live.record.haltedOnly') });
+  // Starting before the first await: a second click finds the phase taken.
+  store.setState({ phase: 'starting', message: null });
   if (off.length > 0) {
-    if (!(await setEnabled(store, sp, off.map((d) => d.id), false))) return;
+    if (!(await setEnabled(store, sp, off.map((d) => d.id), false))) return store.setState({ phase: store.getState().recording ? 'recording' : 'off' });
     store.setState((s) => ({ halted: s.halted.map((h) => ({ ...h, destinations: off.filter((d) => d.output === h.format).map((d) => d.id) })) }));
   }
-  store.setState({ phase: 'starting', message: null });
   try {
     await liveApi.start({ outputs: startOutputs(state.show), audioKbps: AUDIO.kbps, sampleRate: state.engine.sampleRate, channels: AUDIO.channels, destinations });
   } catch (e) {

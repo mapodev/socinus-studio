@@ -121,6 +121,10 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 block2 = "0.6"
 # Sync passphrase in the login keychain (`sync::machine`); a 0600 file only as fallback.
 keyring = { version = "3", features = ["apple-native"] }
+# Stream keys: an existence check that reads only the entry's attributes (`live::keys`; never
+# asks the user, unlike reading the secret of an entry another build wrote). Already in the tree
+# through `keyring`.
+security-framework = "3"
 
 [target.'cfg(windows)'.dependencies]
 # Sync passphrase in the Windows Credential Manager (`sync::machine`).

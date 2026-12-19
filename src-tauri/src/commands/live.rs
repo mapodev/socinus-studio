@@ -128,7 +128,7 @@ pub struct LiveSettings {
 
 fn settings_of(app: &AppHandle, config: LiveConfig, moved_keys: Vec<String>) -> LiveSettings {
     let id = identifier(app);
-    let keys = config.destinations.iter().filter(|d| keys::has_key(&Keychain, &id, &d.id)).map(|d| d.id.clone()).collect();
+    let keys = stored_keys(&config, &Keychain, &id);
     let presets = Preset::ALL.into_iter().map(|p| PresetInfo { preset: p, server: p.default_server() }).collect();
     LiveSettings { config, keys, presets, platform: platform(), moved_keys }
 }
@@ -215,6 +215,38 @@ pub fn session_changes(previous: &LiveConfig, next: &LiveConfig, running: &[(Str
     out
 }
 
+/// The destinations with a stored key. Only existence is checked (no dialog on macOS, also for
+/// keys another build wrote); a keychain that cannot tell counts as "no key" (logged).
+fn stored_keys(config: &LiveConfig, secrets: &dyn keys::SecretStore, id: &str) -> Vec<String> {
+    let has = |d: &config::Destination| match keys::has_key(secrets, id, &d.id) {
+        Ok(has) => has,
+        Err(e) => {
+            log::warn!("live: the keychain did not say whether {} has a key: {e}", d.id);
+            false
+        }
+    };
+    config.destinations.iter().filter(|d| has(d)).map(|d| d.id.clone()).collect()
+}
+
+/// The key of destination `d` for connecting: none stored and a keychain that did not give it
+/// (refused or cancelled dialog, locked) are different errors for the UI.
+fn key_for(secrets: &dyn keys::SecretStore, id: &str, d: &config::Destination) -> Result<String> {
+    match keys::load_key(secrets, id, &d.id) {
+        Ok(Some(key)) => Ok(key),
+        Ok(None) => Err(other(format!("[live] {}: no stream key", d.name))),
+        Err(e) => {
+            log::warn!("live: the keychain did not give the stream key of {}: {e}", d.id);
+            // macOS: a read that fails for an existing entry is a refused or cancelled access
+            // dialog. Elsewhere (Secret Service, Credential Manager) the store itself failed.
+            if cfg!(target_os = "macos") {
+                Err(other(format!("[live] keychain: access refused: {}", d.name)))
+            } else {
+                Err(other(format!("[live] keychain: {}: {e}", d.name)))
+            }
+        }
+    }
+}
+
 /// (Re)starts one destination in the running session. Its key is read before the session is
 /// locked; without a server or key, or when its format is not on air, it stays out (logged; the
 /// Live Studio shows why from the settings).
@@ -223,9 +255,9 @@ fn start_in_session(state: &LiveState, d: &config::Destination, identifier: &str
         log::warn!("live: destination {} not started: no server URL", d.id);
         return;
     }
-    let Some(key) = keys::load_key(&Keychain, identifier, &d.id) else {
-        log::warn!("live: destination {} not started: no stream key", d.id);
-        return;
+    let key = match key_for(&Keychain, identifier, d) {
+        Ok(key) => key,
+        Err(e) => return log::warn!("live: destination {} not started: {e}", d.id),
     };
     let target = match Target::new(&d.server, &key) {
         Ok(t) => t,
@@ -368,13 +400,17 @@ pub async fn live_start(app: AppHandle, webview: Webview, request: StartRequest)
 
 /// The enabled destinations of `ids` with their keys (read from the keychain here, in Rust).
 fn destination_specs(dir: &std::path::Path, id: &str, ids: &[String]) -> Result<Vec<DestinationSpec>> {
-    let cfg = config::load(dir, &Keychain, id);
+    destination_specs_in(dir, &Keychain, id, ids)
+}
+
+fn destination_specs_in(dir: &std::path::Path, secrets: &dyn keys::SecretStore, id: &str, ids: &[String]) -> Result<Vec<DestinationSpec>> {
+    let cfg = config::load(dir, secrets, id);
     let mut specs = Vec::new();
     for d in cfg.destinations.iter().filter(|d| d.enabled && ids.contains(&d.id)) {
         if d.server.is_empty() {
             return Err(other(format!("[live] {}: no server URL", d.name)));
         }
-        let key = keys::load_key(&Keychain, id, &d.id).ok_or_else(|| other(format!("[live] {}: no stream key", d.name)))?;
+        let key = key_for(secrets, id, d)?;
         specs.push(DestinationSpec { id: d.id.clone(), output: d.output.clone(), target: Target::new(&d.server, &key)? });
     }
     if specs.is_empty() {
@@ -435,9 +471,11 @@ pub async fn live_close(webview: Webview, state: State<'_, LiveState>) -> Result
     webview.window().close().map_err(|e| other(e.to_string()))
 }
 
-/// Health of the running session (`None` when not live).
+/// Health of the running session (`None` when not live). Async, so off the main thread: it
+/// takes the session lock, which a recording that closes its files may hold for a moment, and the
+/// window polls it every second (QA 2026-12-19).
 #[tauri::command]
-pub fn live_status(webview: Webview, state: State<'_, LiveState>) -> Result<Option<SessionStatus>> {
+pub async fn live_status(webview: Webview, state: State<'_, LiveState>) -> Result<Option<SessionStatus>> {
     require_live(&webview)?;
     Ok(state.with_session(|s| s.status()))
 }
@@ -550,5 +588,45 @@ mod tests {
         assert_eq!(session_changes(&on, &on, &states), vec![Start("tw".into())]);
         let none = cfg(vec![]);
         assert_eq!(session_changes(&before, &none, &states), vec![Stop("yt".into())]);
+    }
+
+    /// A keychain that knows the entry but whose read was refused or cancelled (macOS asks when
+    /// another build wrote it), next to one without the entry.
+    struct Keychainish {
+        refuse: bool,
+    }
+    impl keys::SecretStore for Keychainish {
+        fn get(&self, _: &str) -> std::result::Result<Option<String>, crate::live::LiveError> {
+            if self.refuse { Err(crate::live::LiveError::Keychain("User canceled the operation.".into())) } else { Ok(None) }
+        }
+        fn set(&self, _: &str, _: &str) -> std::result::Result<(), crate::live::LiveError> {
+            Ok(())
+        }
+        fn delete(&self, _: &str) -> std::result::Result<(), crate::live::LiveError> {
+            Ok(())
+        }
+        fn exists(&self, _: &str) -> std::result::Result<bool, crate::live::LiveError> {
+            Ok(self.refuse)
+        }
+    }
+
+    #[test]
+    fn a_refused_keychain_read_says_so_instead_of_no_stream_key() {
+        let dir = std::env::temp_dir().join(format!("socinus-live-keyref-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let c = cfg(vec![dest("yt", "rtmps://a/live2", true)]);
+        std::fs::write(dir.join(config::FILE_NAME), serde_json::to_vec(&c).unwrap()).unwrap();
+        let ids = vec!["yt".to_string()];
+        let Err(refused) = destination_specs_in(&dir, &Keychainish { refuse: true }, "app", &ids) else { panic!("a refused read must fail") };
+        let refused = refused.to_string();
+        let expected = if cfg!(target_os = "macos") { "[live] keychain: access refused: yt" } else { "[live] keychain: yt: " };
+        assert!(refused.contains(expected), "{refused}");
+        let Err(missing) = destination_specs_in(&dir, &Keychainish { refuse: false }, "app", &ids) else { panic!("a missing key must fail") };
+        let missing = missing.to_string();
+        assert!(missing.contains("[live] yt: no stream key"), "{missing}");
+        // The settings show the refused key as stored: entering it again is not what is needed.
+        assert_eq!(stored_keys(&c, &Keychainish { refuse: true }, "app"), vec!["yt".to_string()]);
+        assert!(stored_keys(&c, &Keychainish { refuse: false }, "app").is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

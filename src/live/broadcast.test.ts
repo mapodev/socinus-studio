@@ -7,7 +7,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LiveConfig, LiveDestination, LiveSettings } from '../ipc/api';
 
-const state = vi.hoisted(() => ({ saved: [] as LiveConfig[], failSave: false, started: [] as string[][] }));
+const state = vi.hoisted(() => ({ saved: [] as LiveConfig[], failSave: false, started: [] as string[][], failRecordStart: false }));
 
 vi.mock('../ipc/api', async (original) => ({
   ...(await original<typeof import('../ipc/api')>()),
@@ -20,10 +20,18 @@ vi.mock('../ipc/api', async (original) => ({
     stop: async () => undefined,
     start: async (req: { destinations: string[] }) => void state.started.push(req.destinations),
   },
+  liveRecordApi: {
+    start: async () => {
+      if (state.failRecordStart) throw new Error('[live] record: low disk space: 1000');
+      return { state: 'waiting' };
+    },
+    stop: vi.fn(async () => ({ files: [], sessionEnded: true })),
+  },
   preachingApi: { save: async () => ({ id: 's1' }) },
 }));
 
-const { endBroadcast, goLive, outputHalted, resumeOutput } = await import('./broadcast');
+const { REBUILD_GAP_MS, applyStatus, endBroadcast, engineFailed, goLive, outputHalted, resumeOutput } = await import('./broadcast');
+const { startRecording } = await import('./record');
 const { createLiveStore } = await import('./store');
 
 const dest = (id: string, output: string, enabled = true): LiveDestination => ({ id, name: id, preset: 'custom', server: 'rtmp://127.0.0.1/live', output, enabled });
@@ -53,6 +61,7 @@ beforeEach(() => {
   state.saved = [];
   state.failSave = false;
   state.started = [];
+  state.failRecordStart = false;
 });
 
 describe('an output stopped while live', () => {
@@ -166,3 +175,77 @@ describe('an output stopped while recording off air (package K)', () => {
     expect(store.getState().message).toBe('live.record.haltedOnly');
   });
 });
+
+describe('races found in the QA night (2026-12-19)', () => {
+  const fakeEngine = () => ({ closed: false, sampleRate: 48_000, startEncoding: vi.fn(async () => undefined), stopEncoding: vi.fn(async () => undefined) });
+
+  it('going live with another first format starts the encoders of the preview’s new engine', async () => {
+    // Only the 9:16 destination has a key: 9:16 becomes the first format, the frame size changes.
+    const store = createLiveStore({ ...settings(), keys: ['tiktok'] });
+    const old = fakeEngine();
+    const next = fakeEngine();
+    store.setState({ engine: old as never });
+    // What the preview does (`PreviewPanel`): a new frame size disposes the engine and makes a new one.
+    store.subscribe((s, prev) => {
+      if (s.show !== prev.show && (s.engine as unknown) === old) {
+        old.closed = true;
+        setTimeout(() => store.setState({ engine: next as never }), 30);
+      }
+    });
+    await goLive(store, sp);
+    expect(old.startEncoding).not.toHaveBeenCalled();
+    expect(next.startEncoding).toHaveBeenCalledTimes(1);
+    expect(state.started).toEqual([['tiktok']]);
+    expect(store.getState().phase).toBe('live');
+  });
+
+  it('an engine failing off air is replaced (once within the gap) and the message names no broadcast', () => {
+    const store = createLiveStore(settings());
+    engineFailed(store, sp, '[live] compositor: the graphics context was lost (GPU restarted)');
+    expect(store.getState().engineKey).toBe(1);
+    expect(store.getState().message).toContain('live.error');
+    expect(store.getState().message).not.toContain('live.broadcastEnded');
+    engineFailed(store, sp, '[live] compositor: worker stopped');
+    expect(store.getState().engineKey).toBe(1);
+  });
+
+  it('a second failure off air within the gap gets its new engine when the gap is over', () => {
+    vi.useFakeTimers();
+    try {
+      const store = createLiveStore(settings());
+      engineFailed(store, sp, '[live] compositor: the graphics context was lost (GPU restarted)');
+      // The new engine dies too (the GPU switched twice): nothing within the gap ...
+      store.setState({ engine: { closed: true } as never });
+      vi.advanceTimersByTime(2_000);
+      engineFailed(store, sp, '[live] compositor: the graphics context was lost (GPU restarted)');
+      engineFailed(store, sp, '[live] compositor: worker stopped');
+      expect(store.getState().engineKey).toBe(1);
+      // ... one more engine when it is over, not a dead preview for good.
+      vi.advanceTimersByTime(REBUILD_GAP_MS);
+      expect(store.getState().engineKey).toBe(2);
+      vi.advanceTimersByTime(REBUILD_GAP_MS * 3);
+      expect(store.getState().engineKey).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a health poll answering after the end does not bring back the destinations', () => {
+    const store = createLiveStore(settings());
+    applyStatus(store, sp, { uptimeS: 3, videoFrames: 90, audioFrames: 140, inputKbps: 4000, destinations: [{ id: 'yt', state: 'live', error: null, kbps: 4000, bytesSent: 1, queueMs: 0, dropped: 0, reconnects: 0, uptimeS: 3 }] });
+    expect(store.getState().status).toBeNull();
+  });
+
+  it('a recording whose start fails after the stream ended stops the encoders', async () => {
+    const { store, engine } = live();
+    store.setState({ engine: { ...engine, sampleRate: 48_000 } as never });
+    state.failRecordStart = true;
+    const starting = startRecording(store, sp);
+    // The stream ends while the recording starts (`endStreamOnly` leaves phase `recording`).
+    store.setState({ phase: 'recording' });
+    await starting;
+    expect(store.getState().recording).toBeNull();
+    expect(store.getState().phase).toBe('off');
+  });
+});
+

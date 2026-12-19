@@ -994,6 +994,8 @@ pub(crate) mod tests {
     pub(crate) enum Mode {
         Accept,
         RejectPublish,
+        /// Takes the stream, then closes the connection at once.
+        AcceptThenDrop,
     }
 
     fn send(out: &mut TcpStream, w: &ChunkWriter, csid: u32, type_id: u8, stream_id: u32, body: &[u8]) {
@@ -1062,7 +1064,7 @@ pub(crate) mod tests {
                             }
                             "publish" => {
                                 let (level, code) = match mode {
-                                    Mode::Accept => ("status", "NetStream.Publish.Start"),
+                                    Mode::Accept | Mode::AcceptThenDrop => ("status", "NetStream.Publish.Start"),
                                     Mode::RejectPublish => ("error", "NetStream.Publish.BadName"),
                                 };
                                 let key = v[3].as_str().unwrap_or_default().to_string();
@@ -1079,6 +1081,9 @@ pub(crate) mod tests {
                                 send(&mut s, &w, 5, MSG_COMMAND_AMF0, 1, &body);
                                 // Ping request with timestamp 4242.
                                 send(&mut s, &w, 2, MSG_USER_CONTROL, 0, &[0, 6, 0, 0, 0x10, 0x92]);
+                                if matches!(mode, Mode::AcceptThenDrop) {
+                                    return seen;
+                                }
                             }
                             "deleteStream" => return seen,
                             _ => {}

@@ -60,6 +60,9 @@ addTexts({
     'live.mixer.monitored': 'Wird mitgehört',
     'live.mixer.monitorOnly': 'Nur mitgehört, nicht im Stream',
     'live.mixer.state.starting': 'Startet …',
+    'live.mixer.state.waitingDevice': 'Wartet auf den Zugriff: macOS fragt nach dem Mikrofon. Im Dialog erlauben oder unter Systemeinstellungen › Datenschutz & Sicherheit › Mikrofon.',
+    'live.mixer.retry': 'Erneut versuchen',
+    'live.mixer.resume': 'Audio starten',
     'live.mixer.state.waitingSource': 'Kein Ton: die Quelle spielt gerade nicht',
     'live.mixer.state.waitingMedia': 'Keine Datei gewählt',
     'live.mixer.state.muted': 'Das System liefert gerade keinen Ton',
@@ -99,6 +102,9 @@ addTexts({
     'live.mixer.monitored': 'Monitored',
     'live.mixer.monitorOnly': 'Monitor only, not in the stream',
     'live.mixer.state.starting': 'Starting …',
+    'live.mixer.state.waitingDevice': 'Waiting for access: macOS asks for the microphone. Allow it in the dialog or in System Settings › Privacy & Security › Microphone.',
+    'live.mixer.retry': 'Try again',
+    'live.mixer.resume': 'Start audio',
     'live.mixer.state.waitingSource': 'No sound: the source is not playing',
     'live.mixer.state.waitingMedia': 'No file chosen',
     'live.mixer.state.muted': 'The system sends no sound right now',
@@ -138,6 +144,9 @@ addTexts({
     'live.mixer.monitored': 'Odsłuchiwany',
     'live.mixer.monitorOnly': 'Tylko odsłuch, nie w transmisji',
     'live.mixer.state.starting': 'Uruchamianie …',
+    'live.mixer.state.waitingDevice': 'Czeka na dostęp: macOS pyta o mikrofon. Zezwól w oknie dialogowym lub w Ustawieniach systemowych › Prywatność i ochrona › Mikrofon.',
+    'live.mixer.retry': 'Spróbuj ponownie',
+    'live.mixer.resume': 'Uruchom dźwięk',
     'live.mixer.state.waitingSource': 'Brak dźwięku: źródło teraz nie gra',
     'live.mixer.state.waitingMedia': 'Nie wybrano pliku',
     'live.mixer.state.muted': 'System nie dostarcza teraz dźwięku',
@@ -398,16 +407,27 @@ function MixerBody({ onSettings }: { onSettings: (id: string) => void }) {
   const names = { sources: show.sources, media: media?.items ?? null };
   return (
     <div className="live-mixer-body">
-      {mixer.state !== 'running' ? <p className="live-mixer-note">{t('live.mixer.suspended')}</p> : null}
+      {mixer.state !== 'running' ? (
+        <p className="live-mixer-note">
+          {t('live.mixer.suspended')}
+          {/* A click is the user gesture WebKit may wait for. */}
+          <button type="button" className="live-mixer-retry" onClick={() => mixer.resume()}>
+            {t('live.mixer.resume')}
+          </button>
+        </p>
+      ) : null}
       {echo.length > 0 ? (
         <p className="live-mixer-note is-warning" role="alert">
           <TriangleAlert size={13} aria-hidden="true" /> {t('live.mixer.echo')}
         </p>
       ) : null}
+      {/* The channels scroll; the master stays pinned below them (a short dock never lets it cover a channel). */}
       <ul className="live-mixer-list" aria-labelledby="live-mixer-title">
         {shown.map(({ channel }) => (
           <ChannelRow key={channel.id} channel={channel} name={channelName(channel, t, { ...names, label: mixer.statusOf(channel.id).label })} onSettings={() => onSettings(channel.id)} />
         ))}
+      </ul>
+      <ul className="live-mixer-master" aria-label={t('live.mixer.master')}>
         <MasterRow master={mixOf(show).master} onSettings={() => onSettings('#master')} />
       </ul>
     </div>
@@ -440,7 +460,17 @@ function ChannelRow({ channel, name, onSettings }: { channel: AudioChannel; name
         <span className="live-mixer-db">{dbLabel(fader.shown, t)}</span>
       </div>
       <Meter subscribe={(l) => mixer.onMeter(channel.id, l)} />
-      {state ? <p className={`live-mixer-state${status.input === 'error' || status.input === 'ended' ? ' is-error' : ''}`}>{state}</p> : null}
+      {state ? (
+        <p className={`live-mixer-state${status.input === 'error' || status.input === 'ended' ? ' is-error' : ''}`}>
+          {state}
+          {/* A device that failed, went away or waits for permission can be opened again without reopening the studio. */}
+          {channel.kind === 'device' && (status.input === 'error' || status.input === 'ended' || status.input === 'waiting') ? (
+            <button type="button" className="live-mixer-retry" onClick={() => mixer.retry(channel.id)}>
+              {t('live.mixer.retry')}
+            </button>
+          ) : null}
+        </p>
+      ) : null}
       <div className="live-mixer-controls">
         <input
           type="range"
@@ -523,7 +553,7 @@ function stateText(c: AudioChannel, s: ReturnType<AudioMixer['statusOf']>, t: T)
     case 'starting':
       return t('live.mixer.state.starting');
     case 'waiting':
-      return t(c.kind === 'media' ? 'live.mixer.state.waitingMedia' : 'live.mixer.state.waitingSource');
+      return t(c.kind === 'media' ? 'live.mixer.state.waitingMedia' : c.kind === 'device' ? 'live.mixer.state.waitingDevice' : 'live.mixer.state.waitingSource');
     case 'muted':
       return t('live.mixer.state.muted');
     case 'ended':

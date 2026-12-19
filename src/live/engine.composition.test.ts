@@ -125,6 +125,62 @@ describe('live engine on protocol v2', () => {
     e.dispose();
   });
 
+  it('an unplugged camera gives its source back to the test picture and says so (QA 2026-12-19)', async () => {
+    const { e, worker, reply, sent, events } = engine();
+    sent();
+    const track = Object.assign(new EventTarget(), { clone: () => ({ stop: () => undefined }), stop: vi.fn() });
+    Object.defineProperty(globalThis.navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: async () => ({ getVideoTracks: () => [track], getTracks: () => [track] }) },
+    });
+    const camera = e.setCamera('');
+    await vi.waitFor(() => expect(worker.posted.map((m) => m.type)).toContain('sourceTrack'));
+    reply({ type: 'sourceTrack', id: 'camera-1', ok: true, error: null });
+    await camera;
+    sent();
+    expect(e.cameraLost).toBe(false);
+    track.dispatchEvent(new Event('ended'));
+    expect(worker.posted.map((m) => [m.type, m.id])).toEqual([
+      ['sourceRemove', 'camera-1'],
+      ['sources', undefined],
+    ]);
+    expect(events.error).toHaveBeenCalledWith('[live] camera: the camera was disconnected');
+    expect(e.cameraLost).toBe(true);
+    e.dispose();
+  });
+
+  it("routes the worker's receipts to the feed, so a held-back picture goes when one is taken (QA 2026-12-19)", () => {
+    const { e, worker, reply } = engine();
+    const pics = () => worker.posted.filter((m) => m.type === 'sourceBitmap').length;
+    const bmp = () => ({ width: 2, height: 2, close: vi.fn() }) as unknown as ImageBitmap;
+    for (let i = 0; i < 4; i++) e.sourceBitmap('vid', bmp(), 0);
+    expect(pics()).toBe(2);
+    reply({ type: 'sourceTaken', id: 'vid' });
+    expect(pics()).toBe(3);
+  });
+
+  it('hands the worker a present token at once and one per animation frame of the window, none after dispose (QA 2026-12-19)', () => {
+    const frames: FrameRequestCallback[] = [];
+    const cancel = vi.fn();
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb));
+    vi.stubGlobal('cancelAnimationFrame', cancel);
+    try {
+      const { e, worker } = engine();
+      const tokens = () => worker.posted.filter((m) => m.type === 'presentToken').length;
+      // One at once: the worker is gated before the window's first animation frame.
+      expect(tokens()).toBe(1);
+      frames.shift()!(0);
+      frames.shift()!(16);
+      expect(tokens()).toBe(3);
+      e.dispose();
+      expect(cancel).toHaveBeenCalledTimes(1);
+      frames.shift()?.(33);
+      expect(tokens()).toBe(3);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('refuses a stream whose outputs differ from what the canvas encodes', async () => {
     const { e, sent } = engine();
     sent();

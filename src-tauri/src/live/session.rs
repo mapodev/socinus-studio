@@ -63,6 +63,11 @@ const RETRY_TOTAL: Duration = Duration::from_secs(10 * 60);
 /// A server that refuses the stream this many times in a row (wrong or expired stream key) is not
 /// asked again: the destination stops and keeps the error for the UI.
 const MAX_REJECTIONS: u32 = 3;
+/// A connection counts as working once it stayed live this long: only then do the backoff and the
+/// give-up clock start again. A server that takes the stream and drops it at once (a full ingest,
+/// a key some platforms check only after publishing) otherwise got a new connection and a forced
+/// key frame for every output every second, for ever (QA 2026-12-19).
+const STABLE_LIVE: Duration = Duration::from_secs(10);
 /// Overflowing destination queues ask the encoder for a key frame at most this often.
 const KEY_REQUEST_EVERY: Duration = Duration::from_secs(1);
 
@@ -899,11 +904,10 @@ fn run_destination(dest: &Dest, headers: &Mutex<HeaderSet>, hooks: &Hooks) {
         let own = set.video.iter().find(|h| h.format == dest.spec.output);
         let initial: Vec<Arc<Packet>> = [own.map(|h| h.meta.clone()), own.and_then(|h| h.avc.clone()), set.aac.clone()].into_iter().flatten().collect();
         let mut conn = Connection::new();
-        let mut went_live = false;
+        let mut live_since = None;
         let result = initial.iter().try_for_each(|p| conn.send(dest, &mut publisher, p)).and_then(|()| {
             dest.set_state(DestState::Live);
-            backoff = Duration::from_secs(1);
-            went_live = true;
+            live_since = Some(Instant::now());
             pump(dest, &mut publisher, &mut conn)
         });
         match result {
@@ -912,9 +916,10 @@ fn run_destination(dest: &Dest, headers: &Mutex<HeaderSet>, hooks: &Hooks) {
                 break;
             }
             Err(e) => {
-                if went_live {
+                if live_since.is_some_and(|t: Instant| t.elapsed() >= STABLE_LIVE) {
                     failing_since = Instant::now();
                     rejections = 0;
+                    backoff = Duration::from_secs(1);
                 }
                 if !after_failure(dest, &e, &mut rejections, failing_since, &mut backoff) {
                     break;
@@ -1155,6 +1160,36 @@ mod tests {
         session.stop();
         // A worker left in its backoff would hold `stop` for the whole stop wait.
         assert!(t.elapsed() < stop_wait(), "stop interrupts the backoff");
+    }
+
+    #[test]
+    fn a_server_that_drops_right_after_publishing_gets_a_growing_backoff() {
+        // Every connection is taken and dropped at once. Before the fix each one counted as live:
+        // the backoff went back to 1 s and a key frame was forced every second, for ever.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let accepted = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let a = accepted.clone();
+        std::thread::spawn(move || {
+            for s in listener.incoming() {
+                let Ok(s) = s else { return };
+                a.fetch_add(1, Ordering::SeqCst);
+                std::thread::spawn(move || crate::live::rtmp::tests::serve(s, Mode::AcceptThenDrop));
+            }
+        });
+        let keys = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let k = keys.clone();
+        let hooks = Hooks::network(Box::new(move || {
+            k.fetch_add(1, Ordering::SeqCst);
+        }));
+        let target = Target::new(&format!("rtmp://127.0.0.1:{port}/live"), "drop-key").unwrap();
+        let session = Session::start(&[landscape()], vec![DestinationSpec { id: "d".into(), output: OutputFormat::Landscape, target }], hooks).unwrap();
+        // Backoffs of 1 s and 2 s: at most three connections within 4.5 s (one a second before).
+        std::thread::sleep(Duration::from_millis(4500));
+        let n = accepted.load(Ordering::SeqCst);
+        session.stop();
+        assert!((1..=3).contains(&n), "{n} connections in 4.5 s");
+        assert!(keys.load(Ordering::SeqCst) <= 3, "one key frame per connection at most");
     }
 
     #[test]
