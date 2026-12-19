@@ -350,7 +350,8 @@ fn canon(v: &Value) -> Option<i64> {
     (x.fract() == 0.0 && x >= MIN_CANON as f64 && x <= MAX_CANON as f64).then_some(x as i64)
 }
 
-/// A run-sheet entry (`cleanRunItem`), or `None` when it cannot be repaired.
+/// A run-sheet entry: a valid id, a known kind and its payload with defaults (`RUN_KINDS` in
+/// `model.ts`, one arm per kind); `None` when it cannot be repaired or the kind is unknown.
 fn clean_run_item(v: &Value) -> Option<Value> {
     let o = v.as_object()?;
     let id = str_of(o.get("id")).filter(|id| valid_id(id))?;

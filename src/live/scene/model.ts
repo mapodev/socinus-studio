@@ -196,20 +196,24 @@ export interface CanvasFormat {
 }
 
 /**
- * An entry of the run sheet (package E): a passage as canon id ranges `[from, to]` (one book per
- * range, `to` may end in verse 999 = end of chapter) with its edition code, or a quiz card the user
- * typed. Only references are saved: the verse text is loaded when the entry goes on air.
+ * An entry of the run sheet (package E): an envelope (`id`, `kind`) and the payload of its kind.
+ * Only references and what the user typed are saved, never protected text: a verse entry holds
+ * canon id ranges `[from, to]` (one book per range, `to` may end in verse 999 = end of chapter)
+ * and its edition code, and its text is loaded when it goes on air. New kinds (studio content on
+ * air, PLAN §13) add an interface here and a cleaner to `RUN_KINDS` (and `show.rs`); see
+ * `docs/livestream/SHOWS.md`.
  */
 export type RunItem = RunVerse | RunQuiz;
-export interface RunVerse {
+export type RunKind = RunItem['kind'];
+interface RunBase<K extends string> {
   id: string;
-  kind: 'verse';
+  kind: K;
+}
+export interface RunVerse extends RunBase<'verse'> {
   ranges: [number, number][];
   edition: string;
 }
-export interface RunQuiz {
-  id: string;
-  kind: 'quiz';
+export interface RunQuiz extends RunBase<'quiz'> {
   question: string;
   options: string[];
   /** Index of the right option. */
@@ -592,10 +596,12 @@ const MIN_CANON = 1_000_000;
 const MAX_CANON = 66_999_999;
 const canon = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= MIN_CANON && v <= MAX_CANON ? v : null);
 
-/** A run-sheet entry, or null when it cannot be repaired (no valid range, too few options). */
-function cleanRunItem(v: unknown): RunItem | null {
-  if (!isObj(v) || !validId(v.id)) return null;
-  if (v.kind === 'verse') {
+/**
+ * Payload cleaners per run-sheet kind: every field gets its default when missing or broken; null
+ * when the entry cannot be repaired (no valid range, too few options). Unknown kinds are dropped.
+ */
+const RUN_KINDS: { [K in RunKind]: (v: Obj, id: string) => Extract<RunItem, { kind: K }> | null } = {
+  verse: (v, id) => {
     if (typeof v.edition !== 'string' || !EDITION_CODE.test(v.edition)) return null;
     const ranges: [number, number][] = [];
     for (const r of Array.isArray(v.ranges) ? v.ranges : []) {
@@ -607,14 +613,19 @@ function cleanRunItem(v: unknown): RunItem | null {
       if (from === null || to === null || to < from || Math.floor(from / 1_000_000) !== Math.floor(to / 1_000_000)) continue;
       ranges.push([from, to]);
     }
-    return ranges.length > 0 ? { id: v.id, kind: 'verse', ranges, edition: v.edition } : null;
-  }
-  if (v.kind === 'quiz') {
+    return ranges.length > 0 ? { id, kind: 'verse', ranges, edition: v.edition } : null;
+  },
+  quiz: (v, id) => {
     const options = (Array.isArray(v.options) ? v.options : []).filter((o): o is string => typeof o === 'string').slice(0, MAX_QUIZ_OPTIONS).map((o) => text(o, MAX_QUIZ_OPTION));
     if (options.length < 2) return null;
-    return { id: v.id, kind: 'quiz', question: text(v.question, MAX_QUIZ_QUESTION), options, answer: Math.round(num(v.answer, 0, options.length - 1, 0)) };
-  }
-  return null;
+    return { id, kind: 'quiz', question: text(v.question, MAX_QUIZ_QUESTION), options, answer: Math.round(num(v.answer, 0, options.length - 1, 0)) };
+  },
+};
+
+/** A run-sheet entry: a valid id, a known kind and its cleaned payload, or null. */
+function cleanRunItem(v: unknown): RunItem | null {
+  if (!isObj(v) || !validId(v.id) || typeof v.kind !== 'string' || !Object.hasOwn(RUN_KINDS, v.kind)) return null;
+  return RUN_KINDS[v.kind as RunKind](v, v.id);
 }
 
 /** Brings an older schema to the current one (schema 1 is the first). */

@@ -401,9 +401,14 @@ export class BibleLayers {
   async goRun(id: string): Promise<boolean> {
     const item = this.runSheet().find((r) => r.id === id);
     if (!item) return false;
-    if (item.kind === 'quiz') return this.showQuiz(item, id);
-    if (this.state.getState().editions.length === 0) await this.loadEditions();
-    return this.showRanges(rangesOfPairs(item.ranges), item.edition, { runItem: id });
+    // One branch per run-sheet kind (a new kind in `model.ts` fails to compile here until handled).
+    switch (item.kind) {
+      case 'quiz':
+        return this.showQuiz(item, id);
+      case 'verse':
+        if (this.state.getState().editions.length === 0) await this.loadEditions();
+        return this.showRanges(rangesOfPairs(item.ranges), item.edition, { runItem: id });
+    }
   }
 
   /** The next (+1) or previous (−1) entry of the run sheet; from nothing, the first or the last. */
