@@ -1,6 +1,6 @@
 # Live streaming from Socinus Studio — plan for 0.4.2
 
-**Status:** 2026-12-19: the Live Studio becomes OBS-like for **1.0.0** in waves of parallel packages, see §12 (supersedes the 0.4.2 release column of §2 and the order of §9). 2026-12-14: plan, feasibility spike and owner decisions (§11). W0–W3 implemented on branch `feat/livestream` (first end-to-end stream: camera + verse lower third → RTMP(S)); the hand tests of `docs/livestream/TESTING.md` (real YouTube stream with the owner's key, TCC prompts, `getDisplayMedia` in the app, minimised window) are still open.
+**Status:** 2026-12-19: the Live Studio becomes OBS-like for **1.0.0** in waves of parallel packages, see §12 (supersedes the 0.4.2 release column of §2 and the order of §9); §13 plans Studio content on air (packages S1–S9, SW; ADR 0013). 2026-12-14: plan, feasibility spike and owner decisions (§11). W0–W3 implemented on branch `feat/livestream` (first end-to-end stream: camera + verse lower third → RTMP(S)); the hand tests of `docs/livestream/TESTING.md` (real YouTube stream with the owner's key, TCC prompts, `getDisplayMedia` in the app, minimised window) are still open.
 **Decided:** 2026-12-11 (`docs/PLAN.md` §11). **Owner brief (2026-12-14):** stream to TikTok, YouTube and every other live platform; overlay many things; stream the camera, the desktop/screen, a slide or a composed canvas; OBS Studio is the inspiration.
 
 > **In one paragraph.** Studio gets a *Live Studio* window that works like a small OBS built for Bible teaching: scenes made of layers (camera, screen, slides, verses, images, text, backgrounds), a preview/program pair, transitions, an audio mixer, local recording and streaming to several platforms at once, in 16:9 and 9:16. The recommended pipeline has **no ffmpeg**: the picture is composed on an `OffscreenCanvas` (WebGL2) in a worker of the Live Studio webview, encoded there with **WebCodecs** (H.264 + AAC, hardware encoder), and the encoded chunks go to Rust as raw IPC bodies; Rust muxes FLV and pushes **RTMP/RTMPS** to every destination and writes the recording. The spike (§5) shows that the macOS WebKit used by Tauri supports the core of this today (secure context, camera/microphone API, H.264 and AAC encoding, worker frame access, two 1080p encoders at once); screen capture through the webview is the one unreliable piece on macOS and has a native fallback (§6.1 c).
@@ -155,12 +155,12 @@ Preview (left) and program (right) in studio mode, one big canvas otherwise; bel
 The stream is a public output. It follows the same rules as every other export (`CLAUDE.md`, ADR 0001 export rule v2, `src-tauri/src/guard/`):
 
 1. **Bible text** of every edition is free (ADR 0010); no guard charge, but the overlay always shows reference and edition.
-2. **Protected works** (texts, footnotes, glossaries from `library.szdb`/`studio.szdb`) reach the Live Studio only through a new guard export kind `ExportKind::Stream` (`guard::check_export`). One "put on air" (or "add to the run sheet") is one export action; per action the v2 limits apply (≤ 40 sections, ≤ 30,000 characters, ≤ 25 % of a work) and the hourly/daily rate limit counts it. The grant's `citation` is drawn on the card and cannot be switched off (`citation_required`).
-3. The Live Studio stores work quotes **only as references** (work, block, character range), like slide decks (`deck.ts` `WorkQuoteRef`) and re-requests the text through the guard when the show is loaded.
+2. **Protected works** (texts, footnotes, glossaries from `library.szdb`/`studio.szdb`) reach the Live Studio only through a new guard export kind `ExportKind::Stream` (`guard::check_export`). One "put on air" is one export action (adding a reference to the run sheet costs nothing; the first take of a quote in a window session is the action, §13.4); per action the v2 limits apply (≤ 40 sections, ≤ 30,000 characters, ≤ 25 % of a work) and the hourly/daily rate limit counts it. The grant's `citation` is drawn on the card and cannot be switched off (`citation_required`).
+3. The Live Studio stores work quotes **only as references** (work, block, character range), like slide decks (`deck.ts` `WorkQuoteRef`) and requests the text through the guard when it goes on air (first take in a window session, §13.4), never ahead.
 4. Text is painted on canvas, never put into the DOM of the Live Studio (as in the presentation window), so DOM scraping of the window yields nothing.
 5. **Recording** uses the frames already granted for the stream; no second charge, no extra text path.
 6. **Capturing Studio's own windows** with the screen source (for example a work panel) cannot be prevented technically, just as OS screenshots cannot (`docs/PLAN.md` §7 no. 3). The screen source does not offer Studio windows in its own list where the API allows filtering, and the docs say that work texts on air belong in work quote cards. Owner decision O6 (§11) covers whether to go further.
-7. The Live Studio window gets its own command allow-list (`commands::command_allowed`, like `quick` and `present`): `live_*` commands, bounded Bible reads, the guarded quote command; nothing else.
+7. The Live Studio window gets its own command allow-list (`commands::command_allowed`, like `quick` and `present`): `live_*` commands, bounded Bible reads, the guarded quote command; nothing else. §13 adds the deck reads `slides_list`/`slides_load` (deck files hold no quote text, `sanitize_deck`) and the bridge commands `live_take_pending`/`live_publish` (§13.3, §13.4).
 
 ---
 
@@ -532,3 +532,435 @@ Owner decisions of 2026-12-19: the Live Studio of 1.0.0 is a small OBS — a ful
 - `src/live/scene/*`: additive changes only (new fields with defaults in `checkShow`, new source kinds); a breaking change bumps `SHOW_SCHEMA` with a migration in `checkShow` (C reviews it, the Rust validation follows).
 - UI texts with `addTexts` in the package's own module and CSS in its own file next to its panel, not appended to `texts.ts`/`live.css`.
 - Destination routes are canvas format ids (`LiveDestination.output`); until M, Rust streams only `landscape` and `portrait`.
+
+---
+
+## 13. Studio content on air (plan 2026-12-19)
+
+**Owner brief (2026-12-19).** What is made in Studio (sermons, notes, books, slides, word studies, quotes, persons, maps, plans) goes into the Live Studio broadcast "in a smart and beautiful way".
+
+**Scope of this plan.**
+- Decision record: [ADR 0013](../adr/0013-studio-content-on-air.md).
+- Packages: **S1–S9** and **SW** (§13.5).
+- They build on package E: its run sheet (`show.runSheet`, `RunItem`), its Bible layers (`sources/bible.ts`, `verse.ts`) and its cards (`verseCard.ts`, `overlay.ts`).
+- They add to the conflict rules of §12.3 (§13.6).
+
+### 13.1 What Studio makes and how it can reach the stream
+
+| Content | Where it lives | Class | Path to the Live Studio |
+|---|---|---|---|
+| Bible verses | `get_chapter` (already in the `live` allow-list) | free, except imported modules and protected editions, which E refuses (`isFreeEdition`) | E's run entry `verse` (`ranges` + `edition`); the Live Studio reads the text |
+| Sermon: outline, points, passage chips, run sheet, the running service | `src/panels/sermon/model.ts` (`SermonDoc`, `parseChips`), `runsheet.ts` (`Cue`: song, prayer, reading, point, illustration, announcement; `refs`), `src/panels/prompter/run.ts` (`useRun`) | own text | points and titles as text; passages as ranges |
+| Note and study documents | `note_document` (TipTap JSON: `passageLink`, `verseEmbed`, work `Anchor` with `workSlug`/`lang` and character offsets, `dossierEmbed`), `src/panels/study/model.ts` | own text + anchors | headings and paragraphs as text; verses and work quotes as references |
+| Books made in Studio (book builder) | `src/panels/bookbuilder/model.ts` (blocks hold references only) | own text + references | headings and own text as text; passages and quotes as references |
+| Personal books (imported files: PDF, EPUB, DOCX …) | `mybooks` | third-party files | **not offered** (O10) |
+| Slide decks | `commands/slides.rs` `slides_list`/`slides_load` (`sanitize_deck` strips quote text on load and save); the presenting window sends `PresentFrame`s; `render.ts` `drawSlide` (2D or offscreen context) | own data; quote slides protected | saved decks by id; the presented slide as a frame without protected text; quote slides through the guard |
+| Work quotes | `guarded_quote` (`commands/slides.rs`), `live_quote` (`ExportKind::Stream`, ≤ 1,200 characters); paragraph menu `workBlock` (`workId`, `blockId`) | **protected** | reference `{workId, blockId, start, end}` only |
+| Footnotes, glossaries | library tables | **protected** | not offered (no stream command reads them) |
+| Word study | `get_strong`, `word_study`, `src/share/quote.ts` `wordQuote` | free; licence line (STEPBible CC BY 4.0, open lexica per source) | resolved fields |
+| Comparison of editions | compare panel; word differences `src/core/diff/` (CW1a) | free | ranges + edition codes |
+| Persons, persons timeline | `src/panels/persons/history.json`, portraits `public/history/*.jpg` | own summaries, public-domain portraits | resolved fields; portrait by id (same-origin asset) |
+| Atlas map | `atlas_map`, drawn as SVG in the panel | open data (Natural Earth; places OpenBible.info CC BY 4.0) | PNG snapshot into the media library |
+| Interpretation timeline | `verse_timeline` | guarded Socinian excerpts | labels only (author, year, work) |
+| Dispute dossiers | index `src-tauri/data/dossiers.json`; full texts in `dossiers.szdb` behind `check_dossier` (ADR 0002) | index free; full text protected | index fields only (O9) |
+| Reading plans, memory verses | `todayReadings` (`src/panels/plans/plans.ts`), `memory_due` | own data + references | plan, day, ranges |
+| Bible quiz | `live:quiz` (workspace), E's `quiz` entries | own text | exists (E) |
+| Prayer list | `prayer_today` | own data, often about other people | **not offered** (privacy) |
+| Cited answers, echoes | Excerpt-throttled commands | guarded excerpts | not offered |
+
+**What is missing after E:**
+- The Live Studio receives only `live:cue`, `live:quiz` and run-cue labels (`live:run-cue`). It cannot send anything back: its capability allows listening only.
+- It cannot load decks.
+- The `slide` source kind has been in the scene model since wave 0, but nothing paints it.
+- The run sheet knows `verse` and `quiz` only. E names "studio content on air" as the next kinds (SHOWS.md "Adding a run-sheet kind").
+
+### 13.2 Ideas, ranked by value for a preacher or teacher who streams
+
+1. **Sermon on air.** A "Live Studio" button in the sermon's run sheet. Every cue becomes a group of run entries:
+   - a point gets its title as a lower third, then its passages in speaking order: chips, and references typed in the text, found with `parseTypedReferences`;
+   - a reading becomes its verses;
+   - an illustration becomes a text card;
+   - songs, prayers and announcements become title lower thirds.
+
+   The preacher goes point by point with one key.
+2. **One verb everywhere.** "Show on stream" (now) and "Add to run sheet" (queue, or "play next"), offered in context menus, panel buttons, the palette and by dragging. Studio picks the layer and the layout itself (slots, §13.3).
+3. **Linked run.** The run in the workspace (prompter, presented slides) and the Live run sheet stay in step both ways:
+   - advancing the prompter makes the matching group next in Live;
+   - taking an entry in Live moves the prompter.
+4. **Outline card with auto-paging.** The sermon outline with the current point highlighted and the next one hinted. It pages as the run moves and ends with a recap card (points and passages read).
+5. **Private presenter view.** It is never on air.
+   - A Presenter dock in the Live Studio: on air, next, the cue's own notes, and the run clock with overrun.
+   - The teleprompter window follows the Live run.
+   - Presentation clickers drive the run sheet.
+6. **Slides as a source.** The deck being presented, followed slide by slide (also unsaved decks), or any saved deck with its own cursor. The same `drawSlide` paints projector, PDF and stream. 9:16 gets a portrait layout.
+7. **Work quote card.** From a paragraph's menu in the work panel. It goes through the guard, carries its attribution and is counted on its first take. Long quotes page like verses.
+8. **Word-study card.** Lemma (Greek or Hebrew), transliteration, Strong number, gloss, a short meaning and the licence line.
+9. **Compare card.** One verse in 2–3 editions, side by side (stacked in 9:16), with differences marked once CW1a has landed.
+10. **One look per show.**
+    - A show colourway (the four share-card styles E uses) for new layers, and "apply to all layers".
+    - Each item gets its own layout per format.
+    - TikTok and Shorts safe zones are respected.
+11. **Chapters from points.** Every take is a session-log mark with its title. After Stop, A4 turns these marks into YouTube chapters ("Introduction", "1. …", "2. …").
+12. **Notes and books to the run sheet.** Headings become points, embedded verses and passage links become verse entries, work-quote anchors become quote entries, and dossier embeds become dossier cards.
+13. **Reference cards.** A person (portrait, dates, role), a timeline segment, a map snapshot, a dossier (index fields) and the reading plan "today".
+14. **"On air" dock in the workspace.** A mirror of the Live run sheet with Next, Take and Clear, and a drop target. Items can also be dragged onto the Live Studio window where the platform allows it (§13.3).
+
+**Left out on purpose:**
+- prayer requests (privacy);
+- personal books, i.e. imported third-party files (O10);
+- dossier full texts and the Socinian excerpts of the interpretation timeline (protected, and no stream path exists for them);
+- cited answers and echoes;
+- footnotes and glossaries.
+
+### 13.3 Design
+
+**Roles.**
+- The workspace window is the library and the speaker's desk: documents, prompter, presented slides.
+- The Live Studio is the vision mixer. E's run sheet decides what is on air.
+- Content enters that run sheet as **run entries** of new kinds: small, bounded, free data or references. Never protected text.
+
+```
+ Workspace window (main, win-*)               Rust (S1)                        Live Studio (label "live")
+ ┌────────────────────────────┐  live_send   ┌─────────────────────┐ live:item  ┌──────────────────────────────────┐
+ │ sermon, notes, books,      │ ───────────▶ │ bounds: size, rate  │ ─────────▶ │ check → run sheet (E: RunItem)    │
+ │ reader, word study,        │              │ sequence numbers,   │            │ take → slot source → painter      │
+ │ compare, persons, atlas,   │              │ unacknowledged kept │ ◀───────── │   get_chapter, slides_load (free) │
+ │ plans, slides, prompter    │ ◀─────────── │ last state          │ take_pend- │   live_quote (guard, Stream)      │
+ │ (useRun), "On air" dock    │  live:state  │ media put (PNG/JPEG)│ ing,       │ presenter dock (private)          │
+ └────────────────────────────┘              └─────────────────────┘ publish    └──────────────────────────────────┘
+```
+
+**Channels (S1).**
+- **Workspace → Live: `live_send(message, open)`**, workspace windows only.
+  - Rust bounds the message: JSON of at most 1 MB, nested at most 8 levels deep.
+  - Rust gives it a sequence number and emits it as `live:item`. It also keeps every unacknowledged message: at most 16, for at most 60 s, the oldest dropped first.
+  - With `open` set, Rust opens the Live Studio when it is closed.
+  - At start the Live Studio takes the unacknowledged messages with `live_take_pending`. It acknowledges the last sequence number it applied in its next `live_publish`, and ignores numbers it has already applied.
+  - So a message emitted while the window is still loading is not lost, and none is applied twice. The readiness of the window is never guessed.
+  - Message types:
+    - `items`: verb `show`, `queue` or `next`; run entries.
+    - `control`: `next`, `prev`, `take` or `clear`.
+    - `slide`: the presented slide as a frame (below).
+  - `live:cue`, `live:quiz` and `live:run-cue` stay. `LiveRunCue` gains optional `docId` and `cueId` (S4).
+- **Live → Workspace: `live_publish(state)`**, Live Studio only. The Live Studio cannot emit events (capability `live`), so Rust relays.
+  - The state is at most 64 KB, with labels cut to 120 characters.
+  - Bursts are coalesced to at most 10 events per second; the last state of a burst is always delivered.
+  - Rust emits it as `live:state` to every workspace window and keeps it.
+  - `live_state()` hands it to panels that open later. It returns `null` when no `live` window exists (checked when called).
+  - The state holds labels only: phase, acknowledged sequence number, the entry on air, the next entry, and the entries (id, kind, label, group).
+- **Pictures: `live_media_put(bytes)`**, workspace only. It takes a raw PNG or JPEG body of at most 16 MB, checks it like an import, stores it in the media library and returns its id. Used for map snapshots.
+- **Decks.**
+  - The Live Studio loads saved decks itself: `slides_list` and `slides_load` join its allow-list. `sanitize_deck` keeps quote text out of deck files.
+  - Follow mode uses the presented slide instead. On every change the presenting workspace window sends a `slide` frame: deck id, index, count, design, and the `Slide`, with the text of quote slides and of protected compare columns emptied.
+  - This also covers unsaved decks and the slides panel's live mode, which exist in no file.
+- **State in Rust:** module statics in `live/bridge.rs`. No new field on `LiveState`, no line in `lib.rs`.
+- **QA:** a debug-only `qa_guard_units` command reads the export and dossier counters for the acceptance checks.
+- **Dragging.**
+  - macOS and Linux: HTML5 drag and drop with the MIME type `application/x-socinus-live-item`.
+  - Windows: pointer events, as `tabDrag.ts` does. There the file-drop handler replaces WebView2's drop target, so no HTML5 drop reaches the page.
+  - The workspace "On air" dock takes both kinds of drag.
+  - A drop onto the Live Studio window is offered on macOS and Linux only, after S9 has checked it (`dragroute.rs` covers workspace windows today).
+
+**Run entries (S3).** New `RunItem` kinds follow SHOWS.md "Adding a run-sheet kind":
+- an interface in `model.ts`;
+- a cleaner in `RUN_KINDS` and the same arm in `show.rs`;
+- parity cases;
+- a branch in `BibleLayers.goRun` that hands the kind to `src/live/content/`;
+- a branch in `runLabel`.
+
+E's envelope `{ id, kind }` gains two optional fields, cleaned for every kind:
+- `group`: `{ docId, cueId, title, plannedS }`, the document and cue an entry was built from;
+- `notes`: own text for the speaker, at most 4,000 characters.
+
+```ts
+// E: { kind: 'verse'; ranges: [number, number][]; edition: string } | { kind: 'quiz'; question; options; answer }
+| { kind: 'point'; number: string; title: string; sub: string }                    // own text
+| { kind: 'outline'; title: string; points: string[]; active: number | null }      // own text
+| { kind: 'text'; title: string; text: string }                                    // own text, ≤ MAX_TEXT
+| { kind: 'quote'; workId: number; blockId: number; start: number | null; end: number | null; author: string; work: string }
+| { kind: 'word'; lemma: string; hebrew: boolean; translit: string; strong: string; gloss: string; meaning: string; licence: string }
+| { kind: 'compare'; ranges: [number, number][]; editions: string[] }              // 2–3 free editions
+| { kind: 'person'; name: string; dates: string; role: string; portrait: string | null }
+| { kind: 'timeline'; title: string; events: { year: number; label: string }[]; focus: number }
+| { kind: 'picture'; mediaId: string; caption: string; credit: string }
+| { kind: 'dossier'; dossierId: string; title: string; question: string; reference: string }
+| { kind: 'plan'; plan: string; day: number; readings: [number, number][] }
+| { kind: 'slide'; deckId: string; index: number }
+```
+
+- **Saved with the show**, like E's entries. They hold references, the user's own text and free fields, never protected text.
+  - `author` and `work` of a quote are labels for the list. The card's attribution comes from the guard's answer (`QuoteText.author`, `workTitle`).
+  - Sending a document again replaces its entries (same `group.docId`) in place instead of adding them twice.
+  - `SHOW_SCHEMA` rises if a release that reads `runSheet` has shipped before S3 lands (SHOWS.md rule).
+- **Verse entries** come only in free editions (E's `isFreeEdition`). A sermon in a module edition falls back to the Live Studio's current edition, and says so.
+- **`notes` are private.** The run sheet, the Presenter dock and the prompter show them. No painter or worker message receives them: painters take the payload only.
+
+**Take (S3).** A take puts the entry into a **slot** of the scene on air. Once I has added studio mode, the slot is in the preview scene, unless the setting "straight to program" is on.
+- Slots by kind:
+  - `verse` and `quiz` go to E's layers;
+  - `slide` goes to a slide source;
+  - every other kind goes to a `card` source, a new kind: `placement: 'lowerThird' | 'side' | 'full'`, `style: VerseStyle`, and no saved content.
+- A scene without the needed slot gets one, with a default layout per format:
+  - 16:9: a lower third inside title-safe (E's `lowerThirdBox`); side = the right 40 %; full = the whole canvas.
+  - 9:16: inside the platform-safe region (`src/live/content/safe.ts`), i.e. without the `PLATFORM_ZONES` of the platforms the destinations of that format use (J), TikTok's when none.
+- Layout edits to a slot stay in the show.
+- Free entries next in line are painted ahead, so a take shows within one frame. Protected entries are never fetched ahead.
+- `clear` hides the content slots with the source's fade. Lower thirds can hide themselves after a set time (per show, off by default).
+- Every take is one mark in the session log: its label, a range for verses, "author, work" for quotes.
+
+**Cards and look.**
+- Card painters build on E's card code:
+  - full cards and side cards: `verseCard.ts` (share geometry of the nearest format scaled to the box, type steps, margin strip with the wordmark, `share/canvasText`);
+  - lower thirds: `overlay.ts` (`drawLowerThird`, `lowerThirdBox`).
+
+  If E keeps a helper private, S3 exports it (an additive edit). `src/share/*` does not change.
+- Look: `show.look?: { style: VerseStyle }`.
+  - It is the default style of new verse, quiz and card sources.
+  - "Apply to all layers" sets the style of every such source (E's sources always carry their own `style`).
+  - A slide source shows the deck's own design, or the Socinus theme in the look's colourway (the slide colourways have the same four names).
+
+**Per-format pictures (SW).**
+- Painted sources send one bitmap per source today (D and E). A format whose box has another aspect shows that bitmap fitted. E lists this as open: "Per-format bitmaps need a worker-protocol change".
+- SW adds an optional `format` to `sourceBitmap`. The worker keeps one bitmap per source and format, and falls back to the bitmap without a format.
+- `pictures.ts` and E's runner then paint card, slide, verse and text sources once per active format.
+
+**Linked run (S4).**
+- Groups come from the sermon's run sheet (`buildRunSheet`), one per cue of every kind:
+  - **point:** the point entry, then verse entries from the chips of its items and from references typed in their text, in speaking order, each passage once per group;
+  - **reading:** its verse entries;
+  - **illustration:** a text entry;
+  - **song, prayer, announcement:** a `point` entry with the cue kind as number and the title.
+
+  Cue notes go to `notes`. Notes and books map as in §13.2 item 12.
+- **Workspace → Live:** a cue change of `useRun` (prompter key, presented slide) sends `live:run-cue` with `docId` and `cueId`. With "Follow the sermon" on, the Live run sheet makes the first entry of that group *next*. It takes only when "Auto take" is on (O11).
+- **Live → Workspace:** taking an entry with a group publishes it, and `useRun.goToCue(i, 'live')` moves the prompter. The presented deck moves too, as with a key.
+- A move caused by the other side is not sent back (it is tagged with its source), so the two sides never oscillate.
+
+**Presenter (S8).**
+- **Presenter dock** in the Live Studio:
+  - on air and next;
+  - the current entry's notes;
+  - the run clock: elapsed against `group.plannedS`, with the overrun in carmine;
+  - big Next, Back and Clear buttons.
+- **Teleprompter window:** gains a line with on air, next, and a red dot while live.
+- **Clickers:** they send PageDown, PageUp, B and '.' (`keyAction`, `slides/sync.ts`). While the Live Studio has focus, L's hotkey map binds these bare keys to next, previous and blank. Global hotkeys always need a modifier, so typing in another app never blanks the stream.
+- **Not on air:** nothing of the presenter is a source. The screen source cannot hide Studio windows from the system picker (O6), so the docs say not to capture the Live Studio window.
+
+### 13.4 Content protection on air (in addition to §3)
+
+1. **No protected text in transit.** Protected text never travels in a message, a slide frame, a drag payload, a run entry, a show file, a session-log mark, the presenter view or `live:state`.
+   - Quote entries hold `{workId, blockId, start, end}` and two labels.
+   - The checks drop any other field. Tests cover a `text` field on a quote entry and a filled quote slide in a frame.
+   - Note anchors are character offsets with `workSlug`/`lang`. They map to `workId` as `workQuoteSlides` does (`slides/gather.ts`); the offsets stay as they are.
+   - A paragraph's menu gives the whole block (`start`/`end` null). `live_quote` clamps it to 1,200 characters.
+2. **Only `live_quote` brings protected text in**, as `ExportKind::Stream`.
+   - The **first take** of a quote in a window session is one export action under rule v2: at most 1,200 characters, counted in the hourly and daily units.
+   - The grant stays in the window's memory, keyed by its reference. Taking it again in the same session, paging through a long quote (parts of at most `MAX_SLIDE_CHARS` at sentence boundaries) and recording it (§3 no. 5) cost nothing more. Closing the window drops it.
+   - Adding a quote to the run sheet costs nothing (§3 no. 2 as amended).
+   - A refused take shows the guard's reason and puts nothing on air.
+3. **No bulk.**
+   - A message carries at most 40 quote references (`MAX_FRAMES`).
+   - Decks resolve their quote slides one at a time, as each is taken.
+   - Nothing protected is fetched ahead.
+4. **Attribution is drawn, not optional.**
+   - Quote cards print author and work from the guard's answer, plus an ellipsis when it reports `truncated`. The painter places this line first; when space is short it shrinks the quote, never the line.
+   - Verse entries show reference and edition.
+   - Word cards show the lexicon licence.
+   - Map pictures show the data credit.
+5. **Canvas only.** Text on air is painted on canvas. The Live Studio's DOM (run sheet, presenter) shows quote labels, never quote text.
+6. **Not on air in 1.0.0:** dossier full texts, footnotes, glossaries, interpretation-timeline excerpts, cited answers, echoes and personal books. Dossier cards use the free index fields.
+7. **Bridge commands check the window:** `live_send`, `live_state` and `live_media_put` accept workspace windows only; `live_take_pending` and `live_publish` accept the Live Studio only. They bound sizes, counts and rates.
+8. **The two deck reads add no path to work text:** the files they read are the user's own decks, which `sanitize_deck` keeps free of quote text. S1 gets a security review.
+
+### 13.5 Packages
+
+Effort in agent-days (d), as in `docs/PLAN-1.0.0-FEATURES.md`. "Hotspots" are shared files; §13.6 says who touches them and when.
+
+| Pkg | Scope | Files (owner); hotspots | Depends on | Effort | Wave |
+|---|---|---|---|---|---|
+| **S1** bridge | Commands: `live_send`, `live_take_pending`, `live_publish`, `live_state`, `live_media_put`, debug-only `qa_guard_units`. Sequence numbers and acknowledgements, bounds, window checks, trailing coalescing. `slides_list` and `slides_load` open to the `live` window. Typed calls and event names. Rust tests for bounds, acknowledgements and the allow-list. | `src-tauri/src/live/bridge.rs` (new), `src-tauri/src/commands/live_bridge.rs` (new), `src/ipc/liveBridge.ts` (new). Hotspots: `commands/mod.rs` (`pub mod`, handler lines, `WINDOW_COMMANDS`), `commands/slides.rs` (`require_main` → main or live, in the two deck reads), `src-tauri/src/live/mod.rs` (`pub mod bridge`, append), `src-tauri/src/live/media.rs` (one `pub(crate)` import-from-bytes entry using the existing checks), `src/ipc/api.ts` (one re-export) | — | 2 d | 2, **can start now** |
+| **S2** portrait slide layouts | Layout format `SlideFormat \| '9:16'` (1080×1920) in `layoutSlide` and `drawSlide` (`DrawOptions.format`, `FORMAT_SIZE`), paddings per theme. Deck formats, Rust deck checks and PDF stay as they are. Vitest over a fixture deck (every kind × 8 themes). A QA flow writes the PNG sheet. | `src/panels/slides/{layout,themes,render}.ts` (+ tests) | — | 1.5 d | 2, **can start now** |
+| **S3** content in the run sheet | **Run entries:** all new kinds of §13.3 at once (interfaces, cleaners, `group`/`notes` in the envelope, Rust arms, parity cases); the `card` source kind and `show.look`. **In the Live Studio:** receiver (`live:item`, `live_take_pending`, acknowledgement); take, clear, next/prev; slots with default layouts per format and `safe.ts`; card painters for `point` and `text` on E's card code (other kinds get their painters in S4–S7 through the registry); the quote cache (`live_quote`, in memory); session-log marks; a `providePainter` registry in `pictures.ts`. **In the workspace:** `sendToLive` API; "Add to run sheet" next to "Show on stream" for verses and search hits; palette actions (next, previous, take, clear). | `src/live/content/**`. Hotspots: `src/live/scene/model.ts` + `check-show.cases.json` + `src-tauri/src/live/show.rs` (new kinds, `card`, `look`), E's `sources/bible.ts` (`goRun` branch), `ui/VersePanel.tsx` (`runLabel` branch), `sources/verseCard.ts`/`overlay.ts` (exports only), `src/live/sources/pictures.ts` (registry), one import each in `src/live/action.ts` and `src/live/ctxItems.ts` | **E**, S1, G (model.ts), J (platform routing) | 5 d | **first package after E has landed** (end of wave 2) |
+| **S4** sermon, notes and books on air | Pure builders: `from/sermon.ts` (groups per cue, §13.3), `from/note.ts` (headings → points, `passageLink`/`verseEmbed` → verses, work anchors → quotes via `listWorks`, `dossierEmbed` → dossier entries), `from/book.ts` (book-builder headings, own text, passages, quotes). Linked run both ways (`follow.ts`). Outline card with auto-paging (at most 7 points per page) and the recap card. Buttons: "Live Studio" in the sermon run sheet; "Send to Live Studio" for note documents (`note` target) and book-builder projects. | `src/live/content/from/**`, `src/live/content/follow.ts`, `src/live/content/cards/{outline,recap}.ts`. Hotspots: `src/panels/sermon/RunSheetPane.tsx` (one button), `src/panels/bookbuilder/ctxItems.ts` (one entry), `src/panels/prompter/run.ts` (`CueSource` `'live'`; `initRun` sends `docId`/`cueId`), `src/ipc/live.ts` (`LiveRunCue` optional fields) | S3 | 3.5 d | 3 |
+| **S5** slide source | Painter for the `slide` kind via `drawSlide` (deck design, or the Socinus theme in the look's colourway; 9:16 portrait layout or letterbox, per source). Follow mode from `slide` frames (the workspace subscribes to `useSlides` while presenting; quote text stripped, with a test). Own cursor for saved decks (`slides_load`). Quote slides through the S3 cache. Add-source entry and properties (deck picker via `slides_list`, follow, format handling). "Send deck to run sheet": one `slide` entry per slide; a deck with unsaved changes is saved first (asked). | `src/live/sources/slide.ts`, `src/live/ui/SlideProperties.tsx`, `src/live/content/from/slides.ts` | S3, S2 | 2.5 d | 3 |
+| **S6** teaching cards | Quote card (attribution reserved first; long quotes page). Word card (lemma script and direction, licence line). Compare card (side by side or stacked; CW1a differences when present). All on E's card code. "Show on stream" and "Add to run sheet" in the paragraph menu of works (`contribute` on `workBlock`), the word study and the compare panel. | `src/live/content/cards/{quote,word,compare}.ts`, `src/panels/work/live.ts`, `src/panels/wordstudy/live.ts`, `src/panels/compare/live.ts` (new). Hotspots: one mount line each in word study (after CW2) and compare (after CW1a); the work entry registers through `contribute` (no `WorkPanel.tsx` edit) | S3 | 2.5 d | 3 |
+| **SW** per-format pictures | `sourceBitmap.format`; bitmaps per source and format in the worker, with fallback; per-format painting in `pictures.ts` and E's runner for card, slide, verse and text sources | `src/live/engine/{protocol,worker}.ts`, `src/live/engine.ts`, `src/live/sources/pictures.ts`, E's `sources/verse.ts` (runner) | I, S3 | 1 d | 3, right after I |
+| **S7** reference cards | Person (portrait or monogram, dates, role). Timeline segment (3–7 events, vertical in 9:16). Picture card for map snapshots: atlas SVG with its CSS variables and fonts inlined → canvas → PNG → `live_media_put`, with the data credit. Dossier card (index fields). Reading plan "today" ("Add today's readings" queues the verses too). Entries in each panel. | `src/live/content/cards/{person,timeline,picture,dossier,plan}.ts`, `src/panels/{persons,timeline,atlas,dossier,plans}/live.ts` (new). Hotspots: one mount line per panel (dossier after PH3, plans after PH2, persons after PH1) | S6 | 3 d | 4 |
+| **S8** presenter and clicker | Presenter dock (§13.3); clicker keys through L's hotkey map (bare keys only while focused, global ones only with modifiers); the prompter frame gets a live line and follows takes | `src/live/ui/PresenterPanel.tsx` (+ css), `src/live/content/presenter.ts`. Hotspots: `src/panels/prompter/{sync.ts,PrompterView.tsx,run.ts}` (after S4), L's registration API in `src/live/hotkeys.ts`, one mount line (`LiveStudio.tsx`, or P's dock list once P has landed) | S4, L | 2.5 d | 4 |
+| **S9** "On air" dock, dragging | Workspace panel mirroring `live:state` (Next, Previous, Take, Clear), reachable from the palette like every panel. Drop zone: HTML5 on macOS and Linux, pointer drags on Windows. Plain text that parses as a passage → verses; other text → text card. Drag handles on word, person and compare cards. Drop onto the Live Studio window on macOS and Linux after a check (left out where it fails). | `src/panels/onair/**` (new), `src/live/content/drag.ts`, `src/live/content/drop.ts`. Hotspot: `src/panels/registry.tsx` (one entry, after AB3) | S3 | 2 d | 4 |
+| | **Total** | | | **25.5 d** | |
+
+Critical path: S1 → (E) → S3 → S4 → S8. S2 fills the time until E lands.
+
+**Acceptance.** Each list is checked in the real app: a QA build (`SOZZINI_QA_BUILD=1`), the QA hook with `@live` for checks inside the Live Studio, `qa_guard_units` for guard counters, a local RTMP server or a local recording (K) for frame checks, on macOS (Apple silicon) and Windows 11. Each package also passes `npx tsc -p tsconfig.json --noEmit`, `npx vitest run` and `cargo test --lib`, and adds its manual items to `docs/livestream/TESTING.md`.
+
+**S1**
+1. Live Studio closed: "Add to run sheet" opens it, and the entries arrive exactly once. This also holds when a second message is sent while the window is still loading.
+2. Live Studio open: entries arrive within 200 ms.
+3. A taken entry shows up in a workspace window's `live:state` within 200 ms. After the Live Studio closes, `live_state` returns `null`.
+4. Bounds:
+   - a 2 MB message is refused with a reason;
+   - 100 publishes per second reach the workspace as at most 10 events per second, and the last one always arrives;
+   - a 17th unacknowledged message drops the oldest.
+5. Allow-list:
+   - the `live` window can call `live_take_pending`, `live_publish`, `slides_list` and `slides_load`, and nothing else new;
+   - `live_send`, `live_state` and `live_media_put` refuse it;
+   - `command_allowed` tests and the registered-commands test pass;
+   - `qa_guard_units` exists only in QA builds.
+6. `live_media_put`:
+   - refuses SVG, HEIC, a renamed text file and 17 MB;
+   - a PNG shows up in the media library with its thumbnail;
+   - the same PNG again is stored once.
+7. The security review finds no new path to work text.
+
+**S2**
+1. The fixture deck (all 9 slide kinds) lays out in 9:16 for all 8 themes:
+   - every draw operation stays inside the canvas;
+   - no text falls below the theme's smallest step.
+2. 16:9 and 4:3 decks give the same draw operations as before (snapshot test), and their PDF and PNG exports pass their tests.
+3. The QA flow's PNG sheet is checked by eye.
+
+**S3** (first after E)
+1. "Show on stream" on a verse puts it on air within 300 ms (within 1 s when it has to open the Live Studio).
+2. "Add to run sheet" on a verse and on a search hit, and a point sent through `sendToLive`, appear in this order. "Play next" inserts after the current entry.
+3. Next, previous, take and clear from the palette of a workspace window act on the Live run sheet.
+4. Taking a point in a scene without a card slot adds one:
+   - 16:9: lower third inside title-safe;
+   - 9:16: the card clears the TikTok zone.
+
+   Moving the slot is saved with the show.
+5. The saved show holds the new entries with their references and own text, and no quote text (checked in the file). It reloads identically.
+6. Sending the same document twice leaves one set of its entries.
+7. Every take is one mark in the session log. After Stop, the chapter lines name the points.
+8. "Apply to all layers" changes the style of every verse, quiz and card source; the cards repaint within 100 ms.
+9. Safe zones, for every card kind with short and long content and each platform zone: no text box intersects the covered insets of the 9:16 format (vitest over the layout boxes).
+10. Cases and checks:
+    - `showParity` and `cargo test --lib live::show` pass with every new kind, `card` and `look`;
+    - the entry checks drop unknown fields, a `text` field on a quote entry, over-long strings and more than 40 quote references (vitest).
+
+**S4**
+1. A sermon with 5 main points, passage chips, two references typed in the text ("Röm 5,8", "Joh 3,16") and a reading, song and announcement cue goes to the Live Studio:
+   - one group per cue;
+   - every point's passages under it in speaking order, the typed references included, each passage once per group;
+   - the reading as verses;
+   - the song and the announcement as title lower thirds.
+2. Shown point by point with one key, a point lower third precedes its verses.
+3. The outline card highlights the current point and hints the next. It pages from the 8th point on.
+4. The recap card lists the points and the passages actually read.
+5. Linked run:
+   - a prompter key makes the matching group next in Live;
+   - taking an entry in Live moves the prompter and the presented deck;
+   - 20 alternating moves from both sides end in the same place, with no oscillation (QA flow);
+   - with "Auto take" off, a prompter move never puts anything on air by itself.
+6. A note document with 3 headings, 2 verse embeds, a passage link, a work-quote anchor and a dossier embed gives 3 points, 3 verse entries, 1 quote entry (reference only, checked in the message) and 1 dossier entry.
+7. A book-builder project with 2 headings, a passage and a quote block maps the same way.
+8. After an app restart the entries are still in the run sheet (saved with the show), still linked: the prompter follows again.
+
+**S5**
+1. Follow mode:
+   - presenting a deck in the workspace moves the slide source within 200 ms, also for an unsaved deck and for the slides panel's live mode;
+   - frames carry no quote text (test).
+2. A rendered program frame matches the presentation window's picture of the same slide: at most 1 % of pixels differ by more than 8/255 (the pixel comparison planned in W5).
+3. Own cursor: a saved deck of 12 slides with 2 quote slides runs page by page.
+4. Quote slides:
+   - each one's first take raises the guard's export units once (`qa_guard_units`), a second take in the same session does not;
+   - the citation is on the slide.
+5. 9:16:
+   - the portrait layout (S2) keeps text out of the TikTok zone;
+   - letterbox mode shows the 16:9 slide whole.
+6. "Send deck to run sheet" makes 12 entries; with unsaved changes it asks to save first.
+
+**S6**
+1. A quote card from a work paragraph's menu:
+   - author and work (from the guard's answer) are on screen in 16:9 and 9:16;
+   - the properties offer no way to hide them;
+   - the first take raises the export units once;
+   - paging through a long quote and taking it again raise nothing more;
+   - at the export limit the take is refused with the guard's reason and the program is unchanged;
+   - a DOM scan of the Live Studio (`@live`) never finds the quote text.
+2. Word cards for G26 and H430: lemma in the right script and direction, transliteration, Strong number, gloss, meaning cut at a sentence boundary, licence line.
+3. Compare card John 1:1 in LUT1912, RNT1630 and KJV: side by side in 16:9, stacked in 9:16, with differences marked once CW1a has landed.
+4. Share-card output is unchanged: `src/share/*` is not edited.
+
+**SW**
+1. With 16:9 and 9:16 on air, a card is a lower third in 16:9 and a centred card in 9:16, both sharp at output size (frame check).
+2. Text and verse sources keep working.
+3. Worker tests cover the per-format lookup and the fallback.
+
+**S7**
+1. Person card for Sozzini: portrait, dates, role. A person without a portrait gets a monogram.
+2. Timeline: 5 events around the focus, horizontal in 16:9 and vertical in 9:16.
+3. Map:
+   - "Show on stream" in the atlas puts the current view on air as a picture with the places credit (OpenBible.info, CC BY 4.0);
+   - its colours and labels match the panel;
+   - the library holds the snapshot once.
+4. Dossier card: title, question and passage only. The dossier counter is unchanged by sending it (`qa_guard_units`).
+5. Plan "today": plan, day and readings. "Add today's readings" queues the verses.
+
+**S8**
+1. The Presenter dock shows on air, next, the current entry's notes and the run clock (elapsed against planned); the overrun turns carmine.
+2. A presentation clicker (PageDown, PageUp, B) moves forward, moves back and blanks while the Live Studio has focus. Global hotkeys accept only combinations with a modifier.
+3. The prompter window on a second screen shows on air and next, and follows takes.
+4. Privacy:
+   - entry notes never reach the worker or a painter (unit test on the take path: no `ToWorker` message and no painter input carries `notes`);
+   - a 5-minute local recording (K) with notes open shows none of them.
+
+**S9**
+1. The "On air" dock mirrors the run sheet within 200 ms; Next, Previous, Take and Clear work.
+2. Dropping onto the dock, on macOS and on Windows 11:
+   - a passage typed as text queues verses;
+   - a word card handle queues a word card.
+3. Dragging onto the Live Studio window works on macOS, or the docs say it is not available. Windows does not offer it.
+
+### 13.6 Waves and conflict rules (additions to §12.3)
+
+| Wave | Live packages | S packages |
+|---|---|---|
+| 2 (running) | M, J, G, E, then F, H | S1 and S2 start now. **S3 starts when E has landed** (S1 landed). |
+| 3 | I, K, L, N | S4, S5 and S6 in parallel after S3; SW right after I |
+| 4 | O, P | S7, S8 (after S4 and L), S9 |
+
+The feature waves of `docs/PLAN-1.0.0-FEATURES.md` §7.2 run alongside:
+- S1–S3 next to F1;
+- S4–S6 and SW next to F2;
+- S7–S9 next to F3.
+
+**File rules:**
+- **`commands/mod.rs`:** S1 is the only S package that touches it. S1 appends in wave 2, one lander at a time with AB1 (the second rebases). It never lands while K holds the file in wave 3. This is an exception to "nobody in wave 2" (§12.3).
+- **Append-only, second lander rebases:**
+  - `src-tauri/src/live/mod.rs`: M in wave 2, K in wave 3.
+  - `src-tauri/src/live/media.rs`.
+  - `src/ipc/api.ts`: after AB1.
+- **`commands/slides.rs`:** S1 only (two guard calls).
+- **E's files** (`sources/{bible,verse,verseCard}.ts`, `sources/add.ts`, `overlay.ts`, `verses.ts`, `ui/VersePanel.tsx`): no S package touches them until E has landed. After that:
+  - S3 adds the `goRun` and `runLabel` branches and exports;
+  - SW adds per-format painting to E's runner;
+  - all of it is additive.
+- **`src/live/scene/model.ts`, `check-show.cases.json`, `src-tauri/src/live/show.rs`:** S3 only, after G and E (both change them in wave 2). S3 adds all S kinds at once, so later S packages do not touch these files.
+- **`src/live/sources/pictures.ts`:** S3 (registry), then SW (per format). Later packages only register.
+- **Worker files** (`engine/worker.ts`, `engine/protocol.ts`, `engine.ts`): SW lands right after I in wave 3, and O starts after SW. This amends "only I in wave 3". No other S package touches the worker.
+- **`src/panels/slides/{layout,themes,render}.ts`:** S2 only.
+- **Sermon and prompter files:** S4 first, then S8. Each adds one button or a few lines; the logic lives in `src/live/content/`.
+- **Mount lines in panels:** one line each; the logic sits in the panel's new `live.ts`.
+  - word study: after CW2;
+  - compare: after CW1a;
+  - dossier: after PH3;
+  - plans: after PH2;
+  - persons: after PH1;
+  - atlas and timeline: free;
+  - book builder: `ctxItems.ts`, one entry;
+  - work panel: through `contribute` only.
+- **`src/panels/registry.tsx`:** S9, one entry, after AB3. S9 needs no menu entry: the palette lists every panel.
+- **`src/live/hotkeys.ts`:** belongs to L. S8 registers its actions through L's API.
+- **`LiveStudio.tsx`:** shell rule of §12.3. Once P has landed, panels mount through P's dock list.
+- **N's templates:** they may use `card` and `slide` slots once S3 and S5 have landed. S packages do not edit `src/live/templates/`.
+
+### 13.7 Open questions for the owner
+
+Each has the recommendation the plan assumes until the owner decides.
+
+| # | Question | Recommendation |
+|---|---|---|
+| O9 | **Dossiers on air.** Show only the free index fields (title, question, passage), or also a short excerpt of the answer? The excerpt needs a new guarded stream path for dossier texts. | Index only in 1.0.0. |
+| O10 | **Personal books.** These are imported third-party files (PDF, EPUB, DOCX). Should a page or passage of them be offered on air, at the user's own responsibility for the rights? Books made in Studio's book builder are offered either way. | Not in 1.0.0. |
+| O11 | **Following the sermon.** Should a prompter or slide move in the workspace put the matching entry on air by itself, or only make it next for the operator to take? | Only next. "Auto take" is an opt-in per linked sermon. |

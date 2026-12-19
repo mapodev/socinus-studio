@@ -410,6 +410,13 @@ Licences and protection: persons, timeline, map texts and dossier texts are the 
 - Wave 3 (I, K, L, N): **K** owns `commands/mod.rs` for the Live side. L owns only `src/live/hotkeys.ts` and `ui/HotkeysPanel.tsx`.
 - Wave 4 (O, P): Live files only.
 - Outside `src/live/**` the Live packages touch `commands/mod.rs` (C, K), `src-tauri/src/commands/live*.rs`, `src-tauri/src/live/**` and `src/ipc/live.ts`. The feature packages never edit those Live files; on the shared `commands/mod.rs` they follow §7.3.
+- The Live packages S1–S9 and SW (Studio content on air, livestream PLAN §13) also append to shared files outside `src/live/**`:
+  - S1: `commands/mod.rs` and `src/ipc/api.ts` (one at a time with AB1, wave 2), and `commands/slides.rs`;
+  - S9: `src/panels/registry.tsx` (after AB3);
+  - S4, S8: one button or a few lines in `src/panels/sermon/RunSheetPane.tsx`, `src/panels/bookbuilder/ctxItems.ts` and `src/panels/prompter/`;
+  - S6, S7: one mount line in the word study, compare, dossier, plans and persons panels (after CW2, CW1a, PH3, PH2, PH1).
+
+  They follow §7.3 (rows below).
 
 ### 7.2 Feature waves
 
@@ -427,7 +434,7 @@ Suggested order inside the critical path: AB0 → AB1 → AB2 → AB6 → (AB7 d
 
 | File | Who (wave) | Rule |
 |---|---|---|
-| `src-tauri/src/commands/mod.rs` | AB1 (F1), AB2 (F2, not while K holds it), AB6 (F3); Live: K (wave 3) | Append `pub mod` and handler lines in the `// 1.0.0 features` block; land one at a time; second lander rebases |
+| `src-tauri/src/commands/mod.rs` | AB1 (F1), AB2 (F2, not while K holds it), AB6 (F3); Live: S1 (wave 2, one at a time with AB1), K (wave 3) | Append `pub mod` and handler lines in the `// 1.0.0 features` block; land one at a time; second lander rebases |
 | `src-tauri/src/commands/userlane.rs` (`COMMANDS`) | AB1, AB2, AB4, AB6, PH2 | Every new plain command that takes `State<UserStore>` is appended here, or `every_sync_user_store_command_runs_on_the_lane` fails; same landing order as `mod.rs` |
 | `src-tauri/src/user/schema.rs` | AB1 only (V26) | One migration for all audiobook tables |
 | `src-tauri/Cargo.toml`, `Cargo.lock` | AB1 (all audio deps), AB5 (`notify` if missing) | Rebase on any Live dependency change; never reorder |
@@ -435,9 +442,9 @@ Suggested order inside the critical path: AB0 → AB1 → AB2 → AB6 → (AB7 d
 | `src-tauri/src/modules/import.rs` | AB1 | `unpack_limited` becomes `pub(crate)`; nothing else |
 | `src-tauri/tauri.conf.json` (`fileAssociations`), `src-tauri/src/deeplink.rs`, `src/app/deeplinks.ts` | AB5 | One association (`m4b`, role Viewer), one `Incoming` variant; `windows.rs::route_launch` unchanged |
 | `src-tauri/src/qahook.rs` | nobody expected | Audio drops go through the existing `drop.txt`, the resume clock through AB2's debug-only command; a package that still needs a new request file appends it and documents it in the module header |
-| `src/panels/registry.tsx` | AB3 | One entry + texts import |
+| `src/panels/registry.tsx` | AB3; Live: S9 (after AB3) | One entry + texts import |
 | `src/app/App.tsx` | AB3 | One line in the top bar |
-| `src/ipc/api.ts` | AB1 | One re-export line |
+| `src/ipc/api.ts` | AB1; Live: S1 (after AB1) | One re-export line |
 | `src/app/actions.ts`, `src/app/menu/model.ts`, `src-tauri/src/menu.rs`, generated `src-tauri/menu.json` | PT1 → AB3 → PT2 → PC3 | Append only; regenerate `menu.json` with `npm run menu:json` in the same commit (`model.test.ts` fails when stale); menu ids checked by `menuIds.release.test.ts` |
 | `src/app/layouts.ts` | PT2 only | Presets move to `src/app/templates/`; save/restore stays |
 | `src/panels/reader/ReaderPanel.tsx`, `ReaderBars.tsx`, `ChapterView.tsx`, `ParallelView.tsx`, `split/Pane.tsx` | PC2 (F2) → PC3 → AB8 → CW1b (F3) | Serial; each keeps its change to a few lines and puts logic in its own module |
