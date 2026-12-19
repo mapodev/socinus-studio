@@ -1,0 +1,339 @@
+/* Bible layers drawer of the Live Studio (VersePanel.tsx): verse box, quiz card, run sheet. */
+
+.live-bible h2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.live-bible h2 svg {
+  color: var(--c-accent);
+}
+
+.live-bible-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.live-bible-head h2 {
+  flex: 1;
+  min-width: 0;
+}
+
+.live-bible-edition,
+.live-bible-go input,
+.live-bible-question,
+.live-bible-options input:not([type='radio']) {
+  font: inherit;
+  font-size: 13px;
+  color: var(--c-text);
+  background: var(--c-background);
+  border: 1px solid var(--c-separator);
+  border-radius: 6px;
+  padding: 5px 8px;
+  min-width: 0;
+}
+
+.live-bible-edition:focus-visible,
+.live-bible-go input:focus-visible,
+.live-bible-question:focus-visible,
+.live-bible-options input:focus-visible {
+  outline: 2px solid var(--c-accent);
+  outline-offset: -1px;
+}
+
+.live-bible-go {
+  display: flex;
+  gap: 6px;
+}
+
+.live-bible-go input {
+  flex: 1;
+}
+
+.live-side button.live-bible-icon {
+  display: inline-grid;
+  place-items: center;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 6px;
+}
+
+.live-side button.live-bible-icon[aria-pressed='true'] {
+  background: var(--c-accent-surface);
+  border-color: var(--c-accent);
+  color: var(--c-accent);
+}
+
+.live-side button.live-bible-primary:not(:disabled) {
+  background: var(--c-accent);
+  border-color: var(--c-accent);
+  color: var(--c-on-accent);
+}
+
+/* Show/hide: red when the layer is on screen, like the on-air badge. */
+.live-side button.live-bible-air[aria-pressed='true'] {
+  background: var(--c-danger);
+  border-color: var(--c-danger);
+  color: var(--c-on-selection);
+}
+
+.live-bible-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.live-bible-gap {
+  flex: 1;
+}
+
+.live-bible-count {
+  min-width: 44px;
+  text-align: center;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--c-text-secondary);
+}
+
+.live-bible-preview {
+  position: relative;
+  font-size: 12px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--c-background);
+  border: 1px solid var(--c-separator);
+  border-left: 3px solid var(--c-separator);
+}
+
+.live-bible-preview.is-on-air {
+  border-left-color: var(--c-danger);
+}
+
+.live-bible-preview-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.live-bible-preview-head strong {
+  flex: 1;
+  min-width: 0;
+  color: var(--c-reference);
+}
+
+.live-bible-preview-head span {
+  color: var(--c-text-secondary);
+  font-size: 11px;
+  text-align: end;
+}
+
+.live-bible-preview p {
+  margin: 4px 0 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.live-bible-state {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--c-text-secondary);
+}
+
+.live-bible-preview.is-on-air .live-bible-state {
+  color: var(--c-danger);
+  font-weight: 600;
+}
+
+.live-bible-sub {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--c-text-secondary);
+}
+
+.live-bible-recent ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.live-side .live-bible-recent button {
+  padding: 2px 8px;
+  font-size: 12px;
+  border-radius: 999px;
+}
+
+.live-bible-recent small {
+  color: var(--c-text-secondary);
+}
+
+.live-bible-question {
+  resize: vertical;
+  min-height: 2.6em;
+}
+
+.live-bible-options {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.live-bible-options li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.live-bible-options input:not([type='radio']) {
+  flex: 1;
+}
+
+.live-bible-options input[type='radio'] {
+  accent-color: var(--c-accent);
+  margin: 0;
+}
+
+.live-bible-letter {
+  width: 18px;
+  font-weight: 600;
+  font-size: 12px;
+  text-align: center;
+  color: var(--c-reference);
+}
+
+.live-bible-options li:has(input[type='radio']:checked) .live-bible-letter {
+  color: var(--c-success);
+}
+
+.live-bible-swatches {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.live-dock button.live-bible-swatch {
+  width: 26px;
+  height: 20px;
+  padding: 0;
+  border-radius: 4px;
+  border: 1px solid var(--c-separator);
+  /* The card's ground with its rubric mark and margin strip. */
+  background:
+    linear-gradient(to right, transparent 74%, var(--swatch-band) 74%),
+    linear-gradient(to right, transparent 18%, var(--swatch-mark) 18%, var(--swatch-mark) 26%, transparent 26%) 0 70% / 100% 30% no-repeat,
+    var(--swatch-ground);
+}
+
+.live-dock button.live-bible-swatch[aria-checked='true'] {
+  outline: 2px solid var(--c-accent);
+  outline-offset: 1px;
+}
+
+.live-run-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.live-run-list > li {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+}
+
+.live-run-list > li.is-current {
+  background: var(--c-accent-surface);
+  border-color: var(--c-accent);
+}
+
+.live-run-list > li.is-dragged {
+  opacity: 0.5;
+}
+
+.live-run-list > li.is-drop-before {
+  box-shadow: 0 -2px 0 var(--c-accent);
+}
+
+.live-run-list > li.is-drop-after {
+  box-shadow: 0 2px 0 var(--c-accent);
+}
+
+.live-run-grip {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  color: var(--c-text-secondary);
+  cursor: grab;
+  touch-action: none;
+}
+
+.live-side button.live-run-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  text-align: start;
+  background: none;
+  border-color: transparent;
+  white-space: nowrap;
+}
+
+.live-run-name svg {
+  flex: none;
+  color: var(--c-text-secondary);
+}
+
+.live-run-num {
+  min-width: 1.6em;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--c-text-secondary);
+  text-align: end;
+}
+
+.live-run-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.live-run-name small {
+  margin-left: auto;
+  padding-left: 6px;
+  color: var(--c-text-secondary);
+  font-size: 11px;
+}
+
+.live-run-list > li.is-current .live-run-name {
+  font-weight: 600;
+}
+
+.live-run-list > li.is-current .live-run-name svg {
+  color: var(--c-danger);
+}
+
+.live-run-list .live-bible-icon {
+  border-color: transparent;
+  background: none;
+  color: var(--c-text-secondary);
+}

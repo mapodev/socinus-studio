@@ -84,7 +84,8 @@ describe('Live Studio devices and editions', () => {
     expect(calls.setCamera).toBe(1);
     expect(calls.setMicrophone).toBe(1);
     expect(calls.listVersions).toBe(1);
-    expect(calls.setLowerThird).toBe(1);
+    // The verse box paints its layers through `sourceBitmap` (package E), never the engine's own lower third.
+    expect(calls.setLowerThird).toBe(0);
     expect(calls.enumerate).toBeLessThanOrEqual(3);
   });
 });

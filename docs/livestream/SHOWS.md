@@ -64,6 +64,34 @@ Image, slideshow, colour and text sources (`src/live/sources/`, properties in `u
 - **Show fields** (defaults in `checkShow` and `show.rs`): slideshow `order` (`sequence`/`shuffle`), `transition` (`fade`/`cut`), `transitionMs` 100–5000; colour `shape` (`linear`/`radial`), `stops` (≤ `MAX_COLOUR_STOPS` = 8, `at` 0–1); text `size` 8–400, `bold`, `outline`, `outlineWidth` 0–40, `shadow`, `wrap`, `ticker`, `tickerSpeed` 10–2000, font also `hebrew`.
 - **For E, F, G**: `provideSourceKind(kind, make)` adds a kind to the "Add source" menu and `provideSourceProperties(kind, View)` its properties view (both at module load of the package's own module), so `SourcesPanel.tsx` does not change.
 
+## Bible layers (package E)
+
+Verse lower thirds, full-screen verses and quiz cards as scene sources; the verse box, quiz card and run sheet in the studio's side drawer.
+
+| Part | Where |
+|---|---|
+| What is on air (verse, page, quiz, recent verses, run-sheet actions) | `src/live/sources/bible.ts` (`BibleLayers`, one per studio window; `bibleLayersOf(store)` finds it) |
+| Painters of the verse and quiz layers, layouts | `src/live/sources/verse.ts` (`startBibleLayers`, `bibleLayout`, `switchVerseLayout`) |
+| Verse card and quiz card (share-card look) | `src/live/sources/verseCard.ts` |
+| Lower third (band in a layer's box) | `src/live/overlay.ts` (`drawLowerThird`, `lowerThirdBox`) |
+| Verse pages, references, neighbouring verses, recent verses, quiz labels | `src/live/verses.ts` |
+| Drawer UI, source kinds and properties views | `src/live/ui/VersePanel.tsx` (+ `.css`) |
+
+- **Layers**: a verse source (`layout` `lowerThird` or `fullScreen`, `style` `paper`/`ink`/`ultramarine`/`carmine`, default `ink`) and a quiz source (`style`) are bitmap sources like D's: painted at the item's box in the displayed output, sent with `sourceBitmap`, faded in and out (250 ms) and cross-faded on a new page (150 ms). Every verse layer shows the same verse box: a lower third as a band at the bottom of its box (type scaled to the format's 1080p unit, smaller when the box is low), a full-screen verse as a share card (format nearest to the box, text, reference with the part of a split verse "Joh 3,17 (1/2)", edition, wordmark). Several verse layers may sit in one scene; each item is positioned, sized and hidden per scene and format as any other. "Add source" puts a new lower third in the title-safe band at the bottom; switching a verse source between lower third and full screen gives its unlocked items the natural box of the new layout.
+- **Quiz card**: question, two to six options with letters, the right one marked on "Reveal" (filled in the rubric colour with ✓, the others dimmed). Kept simple on purpose: no timer, no audience answers; the workspace Bible quiz (`live:quiz`) still sends its own card, which wins over the studio's. When the scene on air has no visible quiz layer, the card goes to the lower thirds as text (`quizLowerThird`). One Bible item is on air at a time: showing the quiz takes the verse off and the other way round.
+- **Verse box**: reference in DE/EN/PL forms and ranges ("Joh 3,16", "John 3:16", "J 3,16-18", "Röm 8,28; 1 Kor 13"), Enter shows it; parts of long verses (`MAX_SLIDE_CHARS`), previous/next verse beyond the passage (crossing chapters, stopping at the end of the book), automatic paging by reading time (stops at the last part), show/hide, edition switch on air (same passage and part). Recent passages (references only, at most 12) are kept in the window's `localStorage`, not in the show.
+- **Run sheet** (`show.runSheet`, saved with the scene collection): at most 200 entries, verse entries as canon-id ranges (≤ 16) plus edition code, quiz entries as question (≤ 300), options (2–6, ≤ 120 each) and right answer. Never verse text. `checkShow` and `show.rs` drop broken entries and leave the field out when the list is empty. Drawer: click to show, previous/next entry, drag or Alt+↑/↓ to reorder, Delete to remove.
+- **Content protection**: the edition picker and every way in (typed passage, cue from a workspace window, recent verse, run-sheet entry) accept only free editions (`isFreeEdition`: not an imported module, not protected); an imported module (`U_…`) is refused with a message. Works, footnotes and glossaries have no way onto a Bible layer.
+- **Session log**: every page shown while live is marked with its verse, as before.
+- **Engine**: the drawer no longer calls `LiveEngine.setLowerThird`. `setComposition` still empties the show's first lower-third verse source when its id changes (`composition.lowerThird`); the runner notices and sends both layers again. Package M can drop `setLowerThird` and `composition.lowerThird` from `engine.ts`/`composition.ts`.
+
+Open for later packages:
+
+- **M/I**: one bitmap per source serves every format (as in D); a lower third painted for the 16:9 output is fitted into a 9:16 box. Per-format bitmaps need a worker-protocol change (`sourceBitmap` with a format id).
+- **L** (hotkeys): `bibleLayersOf(store)` → `page(±1)`, `verseStep(±1)`, `stepRun(±1)`, `setShown`, `reveal`, `hideQuiz`.
+- **N** (templates): `newVerseSource`/`newQuizSource` and `bibleLayout` give sources and items with their natural boxes.
+- Slides and scene changes as run-sheet entries; a timer or audience answers for the quiz card.
+
 ## Commands
 
 All refuse calls from any window but `live` (`require_live` and `WINDOW_COMMANDS`).

@@ -30,6 +30,11 @@ pub const MAX_NAME: usize = 80;
 pub const MAX_TEXT: usize = 2000;
 pub const MAX_MEDIA_IDS: usize = 500;
 pub const MAX_COLOUR_STOPS: usize = 8;
+pub const MAX_RUN_ITEMS: usize = 200;
+pub const MAX_RUN_RANGES: usize = 16;
+pub const MAX_QUIZ_OPTIONS: usize = 6;
+pub const MAX_QUIZ_QUESTION: usize = 300;
+pub const MAX_QUIZ_OPTION: usize = 120;
 pub const MIN_SIDE: u32 = 160;
 pub const MAX_SIDE: u32 = 3840;
 const MAX_EXTENT: f64 = 10.0;
@@ -42,6 +47,11 @@ const FIT_MODES: &[&str] = &["fit", "fill", "stretch"];
 /// `model.ts::SCREEN_SURFACES` and `SCREEN_MAX_HEIGHTS` (screen sources, `sources/screen.ts`).
 const SCREEN_SURFACES: &[&str] = &["any", "monitor", "window"];
 const SCREEN_MAX_HEIGHTS: &[u32] = &[0, 720, 1080, 1440, 2160];
+/// `VERSE_STYLES`: the share-card colourways of verse and quiz sources.
+const VERSE_STYLES: &[&str] = &["paper", "ink", "ultramarine", "carmine"];
+/// Lowest and highest canon id (book 1–66, chapter and verse 0–999).
+const MIN_CANON: i64 = 1_000_000;
+const MAX_CANON: i64 = 66_999_999;
 
 /// Folder of the show files in the app data folder.
 pub const DIR_NAME: &str = "live-shows";
@@ -255,7 +265,8 @@ fn clean_source(v: &Value) -> Option<Value> {
             "ticker": boolean(o.get("ticker"), false),
             "tickerSpeed": num(o.get("tickerSpeed"), 10.0, 2000.0, 150.0),
         }),
-        "verse" => json!({ "layout": one_of(o.get("layout"), &["lowerThird", "fullScreen"], "lowerThird") }),
+        "verse" => json!({ "layout": one_of(o.get("layout"), &["lowerThird", "fullScreen"], "lowerThird"), "style": one_of(o.get("style"), VERSE_STYLES, "ink") }),
+        "quiz" => json!({ "style": one_of(o.get("style"), VERSE_STYLES, "ink") }),
         "slide" => json!({ "deckId": id_or_null(o.get("deckId")), "follow": boolean(o.get("follow"), true) }),
         _ => json!({}),
     };
@@ -326,6 +337,56 @@ fn clean_item(v: &Value, sources: &HashSet<String>, formats: &HashSet<String>, r
         "opacity": num(o.get("opacity"), 0.0, 1.0, 1.0),
         "layouts": layouts,
     }))
+}
+
+/// Edition codes of run-sheet verses (`EDITION_CODE` of `model.ts`): 1–40 of A–Z, a–z, 0–9, `_`, `-`.
+fn valid_edition_code(v: &str) -> bool {
+    !v.is_empty() && v.len() <= 40 && v.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// A canon id as JavaScript sees it: an integer number within the canon (`1.0` counts, `1.5` not).
+fn canon(v: &Value) -> Option<i64> {
+    let x = v.as_f64()?;
+    (x.fract() == 0.0 && x >= MIN_CANON as f64 && x <= MAX_CANON as f64).then_some(x as i64)
+}
+
+/// A run-sheet entry (`cleanRunItem`), or `None` when it cannot be repaired.
+fn clean_run_item(v: &Value) -> Option<Value> {
+    let o = v.as_object()?;
+    let id = str_of(o.get("id")).filter(|id| valid_id(id))?;
+    match str_of(o.get("kind"))? {
+        "verse" => {
+            let edition = str_of(o.get("edition")).filter(|e| valid_edition_code(e))?;
+            let mut ranges: Vec<Value> = Vec::new();
+            if let Some(Value::Array(list)) = o.get("ranges") {
+                for r in list {
+                    if ranges.len() >= MAX_RUN_RANGES {
+                        break;
+                    }
+                    let Some([a, b]) = r.as_array().map(Vec::as_slice).and_then(|x| <&[Value; 2]>::try_from(x).ok()) else { continue };
+                    let (Some(from), Some(to)) = (canon(a), canon(b)) else { continue };
+                    // One book per range, in order.
+                    if to < from || from / 1_000_000 != to / 1_000_000 {
+                        continue;
+                    }
+                    ranges.push(json!([from, to]));
+                }
+            }
+            (!ranges.is_empty()).then(|| json!({ "id": id, "kind": "verse", "ranges": ranges, "edition": edition }))
+        }
+        "quiz" => {
+            let options: Vec<String> = match o.get("options") {
+                Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).take(MAX_QUIZ_OPTIONS).map(|s| s.chars().take(MAX_QUIZ_OPTION).collect()).collect(),
+                _ => Vec::new(),
+            };
+            if options.len() < 2 {
+                return None;
+            }
+            let answer = js_round(num(o.get("answer"), 0.0, (options.len() - 1) as f64, 0.0)) as u64;
+            Some(json!({ "id": id, "kind": "quiz", "question": text(o.get("question"), MAX_QUIZ_QUESTION), "options": options, "answer": answer }))
+        }
+        _ => None,
+    }
 }
 
 /// Keeps the first entry per id, at most `max` entries; logs what was dropped (`uniqueList`).
@@ -426,7 +487,12 @@ pub fn check_show(raw: &Value) -> ShowCheck {
         program = scenes[0]["id"].as_str().unwrap_or_default().to_string();
         repairs.push("programSceneId: unknown, first scene used".into());
     }
-    let show = json!({ "schema": SHOW_SCHEMA, "formats": formats, "sources": sources, "scenes": scenes, "programSceneId": program });
+    let run_sheet = unique_list(v.get("runSheet"), MAX_RUN_ITEMS, &mut repairs, "runSheet", |r, _, _| clean_run_item(r));
+    let mut show = json!({ "schema": SHOW_SCHEMA, "formats": formats, "sources": sources, "scenes": scenes, "programSceneId": program });
+    // Only written when it has entries, like `checkShow`.
+    if !run_sheet.is_empty() {
+        show["runSheet"] = Value::Array(run_sheet);
+    }
     ShowCheck::Ok { show, repairs }
 }
 
@@ -679,7 +745,7 @@ mod tests {
             ],
             "sources": [
                 { "id": "camera-1", "kind": "camera", "name": "", "deviceId": "", "mirror": true },
-                { "id": "verse-1", "kind": "verse", "name": "", "layout": "lowerThird" },
+                { "id": "verse-1", "kind": "verse", "name": "", "layout": "lowerThird", "style": "ink" },
             ],
             "scenes": [{ "id": "scene-1", "name": "", "items": [
                 { "id": "item-camera", "sourceId": "camera-1", "name": "", "visible": true, "locked": false, "opacity": 1, "layouts": { "landscape": full("fill") } },
@@ -722,7 +788,7 @@ mod tests {
             line.split('=').nth(1).unwrap().trim().trim_end_matches(';').replace('_', "").parse().unwrap()
         };
         assert_eq!(constant("SHOW_SCHEMA"), SHOW_SCHEMA as u64);
-        for (name, v) in [("MAX_FORMATS", MAX_FORMATS), ("MAX_ACTIVE_FORMATS", MAX_ACTIVE_FORMATS), ("MAX_SOURCES", MAX_SOURCES), ("MAX_SCENES", MAX_SCENES), ("MAX_ITEMS", MAX_ITEMS), ("MAX_NAME", MAX_NAME), ("MAX_TEXT", MAX_TEXT), ("MAX_MEDIA_IDS", MAX_MEDIA_IDS), ("MAX_COLOUR_STOPS", MAX_COLOUR_STOPS)] {
+        for (name, v) in [("MAX_FORMATS", MAX_FORMATS), ("MAX_ACTIVE_FORMATS", MAX_ACTIVE_FORMATS), ("MAX_SOURCES", MAX_SOURCES), ("MAX_SCENES", MAX_SCENES), ("MAX_ITEMS", MAX_ITEMS), ("MAX_NAME", MAX_NAME), ("MAX_TEXT", MAX_TEXT), ("MAX_MEDIA_IDS", MAX_MEDIA_IDS), ("MAX_COLOUR_STOPS", MAX_COLOUR_STOPS), ("MAX_RUN_ITEMS", MAX_RUN_ITEMS), ("MAX_RUN_RANGES", MAX_RUN_RANGES), ("MAX_QUIZ_OPTIONS", MAX_QUIZ_OPTIONS), ("MAX_QUIZ_QUESTION", MAX_QUIZ_QUESTION), ("MAX_QUIZ_OPTION", MAX_QUIZ_OPTION)] {
             assert_eq!(constant(name), v as u64, "{name}");
         }
         assert_eq!(constant("MIN_SIDE"), MIN_SIDE as u64);
