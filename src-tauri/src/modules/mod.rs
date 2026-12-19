@@ -434,7 +434,11 @@ impl ModuleStore {
     pub fn open(dir: &Path) -> Result<ModuleStore> {
         std::fs::create_dir_all(dir)?;
         let index = Connection::open(dir.join("index.db"))?;
-        index.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
+        // FULL: the index is written only on import, rename, reorder and delete, and `cleanup`
+        // deletes every module file it does not list. With NORMAL a power loss could roll back the
+        // registration of a module whose file was already renamed into place, and the next start
+        // would delete that file (for a book made from the clipboard, its only copy).
+        index.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;")?;
         index.execute_batch(INDEX_DDL)?;
         let store = ModuleStore { dir: dir.to_path_buf(), index: Mutex::new(index), loaded: RwLock::new(HashMap::new()), write_lock: Mutex::new(()) };
         store.cleanup()?;

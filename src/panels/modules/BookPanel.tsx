@@ -46,18 +46,22 @@ export function BookPanel(props: PanelProps) {
 
   const book = books.find((b) => b.id === moduleId) ?? null;
 
+  /** The newest section request: an older answer that arrives later (quick clicks, another book) is dropped. */
+  const sectionRequest = useRef(0);
   const show = (sectionId: number | null, anchor: string | null) => {
     if (moduleId == null) return;
+    const request = ++sectionRequest.current;
     modulesApi
       .bookSection(moduleId, sectionId, sectionId == null ? anchor : null)
       .then((s) => {
+        if (request !== sectionRequest.current) return;
         setSection(s);
         // TOC anchors are element ids; link anchors are `doc#id`.
         setPendingAnchor(anchor == null ? null : anchor.includes('#') ? anchor.split('#').pop()! : sectionId != null ? anchor : null);
         setError(null);
         if (!anchor) main.current?.scrollTo({ top: 0 });
       })
-      .catch((e) => setError(explain(e)));
+      .catch((e) => request === sectionRequest.current && setError(explain(e)));
   };
 
   // Non-reactive parts of the effects below: the section to open is read when the book or the
@@ -70,14 +74,19 @@ export function BookPanel(props: PanelProps) {
     setSection(null);
     setHits(null);
     setQuery('');
+    let live = true;
     modulesApi
       .bookToc(moduleId)
       .then((toc) => {
+        if (!live) return;
         setToc(toc);
         setError(null);
       })
-      .catch((e) => setError(explainNow(e)));
+      .catch((e) => live && setError(explainNow(e)));
     showInitial();
+    return () => {
+      live = false;
+    };
   }, [moduleId, props.params.nav]);
 
   // Scroll to an anchor (TOC entry or internal link) once the section is rendered.

@@ -20,6 +20,12 @@ export interface Autosave {
   cancel: () => void;
   /** Whether a change is waiting to be written. */
   pending: () => boolean;
+  /**
+   * The save that just ran did not write (an error other than "busy"): the edit stays pending,
+   * so a reload does not replace it and the next change, a flush (closing, quitting, app undo) or
+   * the window hiding tries again. No timer: a save that keeps failing is not retried in a loop.
+   */
+  failed: () => void;
 }
 
 interface Timers {
@@ -75,7 +81,11 @@ export function createAutosave(save: () => Promise<void> | void, timers: Timers 
     firstChange = null;
   };
 
-  return { touch, flush, cancel, pending: () => firstChange != null };
+  const failed = () => {
+    if (firstChange == null) firstChange = timers.now();
+  };
+
+  return { touch, flush, cancel, pending: () => firstChange != null, failed };
 }
 
 /** How long after a save finished its `user-data-changed` echo is still expected. */

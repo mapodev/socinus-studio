@@ -9,6 +9,7 @@ import { inTauri } from '../../../ipc/api';
 import { currentLabel, emitToWindow, MERGE_INTO, windowsApi, type PanelTransfer } from '../../../ipc/windows';
 import { listSaved, restoreLayout, type SavedLayout } from '../../layouts';
 import { bumpMenuData } from '../../menu/dynamic';
+import { afterDiscard, unsavedWork } from '../../unsaved';
 import { getDockApi } from '../../workspaceApi';
 import { recordUi, registerUndoHandler } from '../index';
 import { knownPanels } from './known';
@@ -62,7 +63,7 @@ export async function closeAllRecorded(closeAll: () => void): Promise<void> {
   const api = getDockApi();
   if (!api) return;
   if (!inTauri() || currentLabel() === 'main') {
-    recordLayoutChange('undo.panel.close-all', closeAll);
+    replaceLayout('undo.panel.close-all', closeAll);
     return;
   }
   await windowsApi.saveLayout(api.toJSON()).catch(() => undefined);
@@ -76,6 +77,15 @@ export function recordLayoutSince(labelKey: string, before: SerializedDockview):
   const after = api.panels.length > 0 ? api.toJSON() : null;
   if (JSON.stringify(before) === JSON.stringify(after) || !fits(before, after)) return;
   recordUi({ type: 'layout.snapshot', labelKey, args: {}, scope: 'session', undo: { layout: before }, redo: { layout: after } });
+}
+
+/**
+ * A step that replaces every panel of this window (Close All, Reset Layout, a preset, a saved
+ * layout, a task): an editor holding unsaved changes (`unsaved.ts`) asks first, as closing its
+ * panel alone does; on "keep" nothing changes. Undo would bring the panel back, not its edits.
+ */
+export function replaceLayout(labelKey: string, mutate: (api: DockviewApi) => void, args: Record<string, string | number> = {}): void {
+  afterDiscard(unsavedWork(), 'closePanel', () => recordLayoutChange(labelKey, mutate, args));
 }
 
 /** Runs `mutate` on the dock and records the layout before/after as one step of this window. */

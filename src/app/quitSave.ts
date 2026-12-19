@@ -5,8 +5,8 @@
  * the app (`commands/quitsave.rs`). Closing one window runs the same save for that window
  * (`window-will-close`).
  *
- * Editors without autosave (the quiz builder) register their unsaved changes (`unsaved.ts`): then
- * the window first asks whether to quit (close) without saving. While the question is open Rust
+ * Editors without autosave (the quiz builder) and editors whose last save failed register their
+ * unsaved changes (`unsaved.ts`): then the window first asks whether to quit (close) without saving. While the question is open Rust
  * waits for it (`quitHold`); "Cancel" calls the quit or close off (`quitCancel`) and nothing is
  * answered.
  */

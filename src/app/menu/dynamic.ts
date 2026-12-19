@@ -24,7 +24,7 @@ import { focusWindow, movePanelToWindow, otherWindows, useWindows, windowLabel }
 import { currentLabel } from '../../ipc/windows';
 import { linkTargets, recentSessions } from '../sessions/model';
 import { linkWith, openSession, unlink, useSession } from '../sessions/sessions';
-import { changeSaved, recordLayoutChange } from '../undo/handlers/layout';
+import { changeSaved, replaceLayout } from '../undo/handlers/layout';
 
 const RECENT_DOCS = 12;
 const BOOKMARKS = 25;
@@ -289,7 +289,7 @@ export function runDynamic(id: string): void {
     case 'layout': {
       const saved = listSaved().find((l) => l.name === key);
       const d = getDockApi();
-      if (saved && d) recordLayoutChange('undo.layout.apply', (api) => api.fromJSON(saved.json), { name: key });
+      if (saved && d) replaceLayout('undo.layout.apply', (api) => api.fromJSON(saved.json), { name: key });
       return;
     }
     case 'layout-delete':

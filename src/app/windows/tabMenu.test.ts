@@ -182,6 +182,31 @@ describe('tab menu', () => {
     stop();
   });
 
+  it('asks before Close All drops an editor with unsaved changes', async () => {
+    const asked: string[] = [];
+    const answers = [false, true];
+    mockIPC((cmd, args) => {
+      if (cmd !== 'confirm_dialog') return null;
+      asked.push((args as { message: string }).message);
+      return answers.shift();
+    });
+    const dock = fakeDock([['reader', 'quiz'], ['notes']]);
+    setDockApi(dock.api);
+    const stop = registerUnsaved(() => ({ title: 'Quiz', panelId: 'quiz-0-1' }));
+    try {
+      const closeAll = () => byLabel(stripMenuNodes(dock.api, asGroup(dock.groups[1]!), browser), 'Close All')!.run!();
+      closeAll();
+      await vi.waitFor(() => expect(asked).toHaveLength(1));
+      await new Promise((r) => setTimeout(r, 0));
+      expect(dock.api.panels).toHaveLength(3);
+      closeAll();
+      await vi.waitFor(() => expect(dock.api.panels).toHaveLength(0));
+      expect(asked[0]).toContain('Quiz');
+    } finally {
+      stop();
+    }
+  });
+
   it('splits a copy of the tab to the right or below, duplicates it as the next tab', () => {
     const { api, groups, added } = fakeDock([['reader', 'lexicon']]);
     const g = groups[0]!;

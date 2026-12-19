@@ -233,11 +233,18 @@ pub fn open_db(path: &Path) -> Result<Connection> {
 
 /// A read-write connection of a second process (the MCP server) while the app may run: migrates
 /// only when the schema is behind (otherwise no write), attaches the undo journal and the sync
-/// capture (TEMP only) and leaves the crash cleanup and pruning to the app, so a call holds the
+/// capture (TEMP only) and leaves the crash cleanup and the routine snapshots to the app (only a
+/// migration takes its restore point here, which prunes as every snapshot does), so a call holds the
 /// write lock just for its own change.
 pub fn open_db_shared(path: &Path) -> Result<Connection> {
     let mut conn = Connection::open(path)?;
     safety::configure(&mut conn)?;
+    // An AI client may start the updated binary (`--mcp`) before the app ever ran: the restore
+    // point before a migration is taken here as the app takes it (`safety::open_and_prepare`).
+    let current = schema_version(&conn)?;
+    if current > 0 && current < schema::current_version() {
+        safety::snapshot(&conn, path, &format!("schema{current}"))?;
+    }
     migrate(&mut conn)?;
     undo::attach(&conn)?;
     crate::sync::db::install(&conn)?;

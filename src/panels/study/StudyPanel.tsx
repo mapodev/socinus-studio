@@ -4,16 +4,17 @@
  * it, and print it as handout in a leader and a participant version (Typst template "handout").
  * Studies are note documents of kind `study`; they are listed here and in the notes panel.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, BookOpen, Plus, Trash2, X } from 'lucide-react';
 import { fromCanonId, parseQuery } from '../../core/bibleref';
 import { inTauri, studyApi, userApi, type Anchor, type ResolvedQuote, type StudySources } from '../../ipc/api';
 import { useLinks, useSettings } from '../../app/store';
 import { UI_LANGS, useT, type UiLang } from '../../app/i18n';
 import { LIST_DELAY_MS, errorText, useUserData } from '../../app/userData';
-import { autoTitle, rangeLabel, refLangOf } from '../../app/docTitle';
+import { autoTitle, rangeLabel, refLangOf, TITLE_MAX } from '../../app/docTitle';
 import { useTypedDocument } from '../../app/useDocument';
 import { openPanel } from '../../app/workspaceApi';
+import { afterDiscard, unsavedWork } from '../../app/unsaved';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import { usePanelVisible } from '../usePanelVisible';
 import type { PanelProps } from '../registry';
@@ -58,9 +59,15 @@ export function StudyPanel(props: PanelProps) {
   const visible = usePanelVisible(props.api);
   const studies = useUserData(() => userApi.listDocuments({ kind: 'study' }), ['documents'], [], { delayMs: LIST_DELAY_MS, visible });
 
-  useEffect(() => {
-    setSelected(paramDoc);
-  }, [paramDoc, nav]);
+  // Another document (or "new"): an editor holding unsaved changes asks first (`unsaved.ts`). A
+  // document opened from outside that the user turns down leaves the panel parameters as they were.
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+  const choose = (next: number | null, keep?: () => void) => {
+    if (next !== selectedRef.current) afterDiscard(unsavedWork(props.api.id), 'leave', () => setSelected(next), keep);
+  };
+  const followParams = useEffectEvent(() => choose(paramDoc, () => props.api.updateParameters({ ...props.params, documentId: selectedRef.current })));
+  useEffect(() => followParams(), [paramDoc, nav]);
 
   useEffect(() => {
     if ((props.params.documentId ?? null) !== selected) props.api.updateParameters({ ...props.params, documentId: selected });
@@ -83,11 +90,11 @@ export function StudyPanel(props: PanelProps) {
       </PanelHeader>
       <div className="study-layout">
         <aside className="study-side">
-          <button type="button" className={`study-new-btn${selected == null ? ' active' : ''}`} onClick={() => setSelected(null)}>
+          <button type="button" className={`study-new-btn${selected == null ? ' active' : ''}`} onClick={() => choose(null)}>
             <Plus size={15} /> {t('study.new')}
           </button>
           <h3 className="study-side-h">{t('study.list')}</h3>
-          <DocumentList docs={studies.data ?? []} selected={selected} onSelect={setSelected} />
+          <DocumentList docs={studies.data ?? []} selected={selected} onSelect={(id) => choose(id)} />
           {studies.data && studies.data.length === 0 && <p className="muted small">{t('study.none')}</p>}
           {selected != null && <Backlinks documentId={selected} className="study-backlinks" visible={visible} />}
         </aside>
@@ -216,7 +223,7 @@ function StudyEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numbe
   const t = useT();
   const setPassage = useLinks((s) => s.setPassage);
   // `setDoc` for typing, `step` for tool actions: each is one undo entry of its own (useDocument.ts).
-  const { docId, title, doc, folderId, status, error, setTitle, setDoc, step, flush, onBlur } = useTypedDocument(id, parseStudy, onRedirect);
+  const { docId, title, doc, folderId, status, error, setTitle, setDoc, step, flush, cancel, onBlur } = useTypedDocument(id, parseStudy, onRedirect, panelApi.id);
   /** The document shown (the conflict copy after one): every action acts on it. */
   const shown = docId ?? id;
   const resolved = useResolved(doc);
@@ -230,6 +237,8 @@ function StudyEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numbe
   let number = 0;
 
   const remove = async () => {
+    // a pending (or failed) save would write the deleted document again
+    cancel();
     try {
       await userApi.deleteDocument(shown);
       onDeleted();
@@ -241,7 +250,7 @@ function StudyEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numbe
   return (
     <div className="study-editor" onBlur={onBlur}>
       <div className="study-meta">
-        <input className="study-title" value={title} aria-label={t('study.title')} placeholder={t('study.title')} onChange={(e) => setTitle(e.target.value)} />
+        <input className="study-title" value={title} maxLength={TITLE_MAX} aria-label={t('study.title')} placeholder={t('study.title')} onChange={(e) => setTitle(e.target.value)} />
         <div className="study-toolbar" role="toolbar">
           <ExportButtons documentId={shown} beforeExport={flush} leader label={t('study.leader')} panelApi={panelApi} onStatus={(m, e) => setMessage(m ? { text: m, error: !!e } : null)} />
           <ExportButtons documentId={shown} beforeExport={flush} leader={false} label={t('study.participant')} onStatus={(m, e) => setMessage(m ? { text: m, error: !!e } : null)} />

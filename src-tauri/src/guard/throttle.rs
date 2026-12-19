@@ -337,13 +337,13 @@ impl Store {
         hex::encode(m.finalize().into_bytes())
     }
 
+    /// Through a temporary file of its own name: the app and the MCP server (`--mcp`) never write
+    /// into one temporary file, even where the state file lock is not available.
     fn write(path: &Path, text: &str) -> std::io::Result<()> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        let tmp = path.with_extension("tmp");
-        std::fs::write(&tmp, text)?;
-        std::fs::rename(&tmp, path)
+        crate::fileio::write_atomic(path, text.as_bytes())
     }
 
     /// Writes the counters (atomically via a temporary file) to the state file and its mirror. A
@@ -377,6 +377,14 @@ impl Store {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return FileState::Fresh,
             Err(_) => return FileState::Tampered,
         };
+        if text.bytes().all(|b| b == 0) {
+            // Empty or zero-filled: what a power loss or system crash leaves of a file renamed
+            // before its data reached the disk (the state is written without a sync on every
+            // charge). Gains nothing over deleting the file (fresh; the other copy still holds
+            // the counters), so an honest crash is not punished. Anything else stays tampering.
+            log::warn!("guard: counter file {} is empty (crash), counted as missing", path.display());
+            return FileState::Fresh;
+        }
         let Ok(env) = serde_json::from_str::<Envelope>(&text) else { return FileState::Tampered };
         if env.build != self.build {
             // Different content build (update): different key, cannot verify. Gains nothing over
@@ -781,6 +789,47 @@ mod tests {
         std::fs::remove_file(state_path(&dir)).unwrap();
         std::fs::remove_file(mirror_path(&dir).unwrap()).unwrap();
         assert_eq!(mirrored().load(&mut Counters::default(), now, wall), LoadOutcome::Fresh);
+    }
+
+    /// A power loss right after a save can leave a state file renamed into place without its data
+    /// (empty, or zero-filled on NTFS): that is a crash, not tampering. The other copy still holds
+    /// the counters; written garbage stays tampering.
+    #[test]
+    fn a_file_emptied_by_a_crash_is_not_tampering() {
+        let dir = tmpdir("crash");
+        let mirrored = || Store::new(state_path(&dir), [3; 32], "b1").with_mirror(mirror_path(&dir));
+        let now = Instant::now();
+        let wall = SystemTime::now();
+        let mut c = Counters::default();
+        c.export.record(now, 200);
+        mirrored().save(&c, now, wall).unwrap();
+        for cut in [Vec::new(), vec![0u8; 4096]] {
+            std::fs::write(state_path(&dir), &cut).unwrap();
+            let mut back = Counters::default();
+            assert_eq!(mirrored().load(&mut back, now, wall), LoadOutcome::Restored, "{} bytes", cut.len());
+            assert!(back.export.check(now, 101).is_err(), "the mirror's stamps still count");
+            assert!(back.read_bucket(ReadKind::WorkSection).check(now, 1).is_ok(), "no penalty");
+        }
+        // Both copies cut: as if both were deleted (fresh), never the day-long penalty.
+        std::fs::write(mirror_path(&dir).unwrap(), b"").unwrap();
+        assert_eq!(mirrored().load(&mut Counters::default(), now, wall), LoadOutcome::Fresh);
+    }
+
+    /// The app and the MCP server (`--mcp`) both save the counters: each writes through a
+    /// temporary file of its own, never one fixed name that the other may hold at that moment.
+    #[test]
+    fn a_save_does_not_use_a_temporary_file_of_a_fixed_name() {
+        let dir = tmpdir("own-temp");
+        let store = Store::new(state_path(&dir), [3; 32], "b1");
+        let now = Instant::now();
+        // what the other process's write would block: a fixed `<state>.tmp` that cannot be written
+        std::fs::create_dir_all(state_path(&dir).with_extension("tmp")).unwrap();
+        let mut c = Counters::default();
+        c.export.record(now, 200);
+        store.save(&c, now, SystemTime::now()).unwrap();
+        let mut back = Counters::default();
+        assert_eq!(store.load(&mut back, now, SystemTime::now()), LoadOutcome::Restored);
+        assert!(back.export.check(now, 101).is_err());
     }
 
     #[test]

@@ -55,4 +55,20 @@ describe('PdfPanel', () => {
     await act(async () => finishSave());
     await waitFor(() => expect(saveButton.disabled).toBe(false));
   });
+
+  it('stops showing "Rendering…" when the form becomes invalid during a preview', async () => {
+    let finish = () => {};
+    h.render.mockImplementation(() => new Promise((r) => (finish = () => r(page))));
+    render(<PdfPanel {...props()} />);
+    await waitFor(() => expect(h.render).toHaveBeenCalledTimes(1), { timeout: 2000 * timingScale() });
+    const preview = screen.getByLabelText('Preview');
+    expect(preview.getAttribute('aria-busy')).toBe('true');
+    // An edit schedules the next preview, then the passages become empty before it starts.
+    fireEvent.click(screen.getByLabelText('Table of contents'));
+    fireEvent.change(screen.getByDisplayValue('Joh 3,16'), { target: { value: '' } });
+    await act(async () => finish());
+    await act(async () => new Promise((r) => setTimeout(r, 600 * timingScale())));
+    expect(preview.getAttribute('aria-busy')).toBe('false');
+    expect(h.render).toHaveBeenCalledTimes(1);
+  });
 });

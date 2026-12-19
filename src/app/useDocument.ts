@@ -11,6 +11,7 @@ import { userApi } from '../ipc/api';
 import { changeDeletes, changeTouches, errorText, isBusyError, useUserDataChanged } from './userData';
 import { useT } from './i18n';
 import { createAutosave, createOwnEcho, flushOnHide } from './autosave';
+import { registerUnsaved } from './unsaved';
 import { sealUndo } from './undo';
 
 export interface TypedDocument<T> {
@@ -31,6 +32,8 @@ export interface TypedDocument<T> {
    */
   step: (update: (doc: T) => T) => void;
   flush: () => Promise<void>;
+  /** Drops the pending edits (the document is being deleted: a later save would recreate it). */
+  cancel: () => void;
   onBlur: (e: FocusEvent<HTMLElement>) => void;
 }
 
@@ -43,6 +46,7 @@ export function useTypedDocument<T extends object>(
   id: number | null,
   parse: (value: unknown) => T | null,
   onRedirect?: (copyId: number) => void,
+  panelId?: string,
 ): TypedDocument<T> {
   const t = useT();
   const [docId, setDocId] = useState<number | null>(id);
@@ -59,6 +63,18 @@ export function useTypedDocument<T extends object>(
   const autosave = useMemo(() => createAutosave(() => save.current()), []);
   useEffect(() => flushOnHide(autosave), [autosave]);
   const flush = useCallback(() => autosave.flush(), [autosave]);
+  // A save that failed (full disk, a title over the limit) leaves the edit unsaved: closing the
+  // panel or quitting asks first instead of dropping it (`unsaved.ts`). It stays so while the next
+  // edits or retries are on their way, until a save succeeds.
+  const saveFailed = useRef(false);
+  useEffect(
+    () => registerUnsaved(() => (saveFailed.current ? { title: current.current.title.trim() || t('notes.untitled'), panelId } : null)),
+    [panelId, t],
+  );
+  const cancel = useCallback(() => {
+    autosave.cancel();
+    saveFailed.current = false;
+  }, [autosave]);
   /** The document as last loaded or saved (JSON): a change event with other content reloads. */
   const known = useRef('');
   /** Own saves: their change events skip the refetch. */
@@ -89,6 +105,7 @@ export function useTypedDocument<T extends object>(
         redirect.current = { from: c.id, to: copy.id };
         base.current = { id: copy.id, at: copy.updatedAt };
         known.current = JSON.stringify(copy.doc);
+        saveFailed.current = false;
         setStatus('saved');
         setError(t(saved.restored ? 'notes.savedAsNew' : 'notes.savedAsCopy'));
         setDocId(copy.id);
@@ -98,6 +115,7 @@ export function useTypedDocument<T extends object>(
       }
       base.current = { id: target, at: saved.updatedAt };
       known.current = JSON.stringify(saved.doc);
+      saveFailed.current = false;
       setStatus('saved');
       setError(null);
     } catch (e) {
@@ -107,6 +125,8 @@ export function useTypedDocument<T extends object>(
         autosave.touch();
         return;
       }
+      saveFailed.current = true;
+      autosave.failed();
       setStatus('error');
       setError(errorText(e, t));
     }
@@ -253,5 +273,5 @@ export function useTypedDocument<T extends object>(
     [autosave],
   );
 
-  return { docId, title, doc, folderId, status, error, setTitle, setDoc, step, flush, onBlur };
+  return { docId, title, doc, folderId, status, error, setTitle, setDoc, step, flush, cancel, onBlur };
 }

@@ -19,7 +19,7 @@ import type { ColorScheme } from '../theme/theme';
 import { COLOR_SCHEMES } from '../theme/colors';
 import { stepZoom } from './zoom';
 import { closePanel, noteClosed, snapshotPanel } from './undo/handlers/panels';
-import { closeAllRecorded, recordLayoutChange } from './undo/handlers/layout';
+import { closeAllRecorded, replaceLayout } from './undo/handlers/layout';
 import { openFindInActivePanel } from './find/registry';
 import './find/texts';
 
@@ -208,14 +208,14 @@ registerAction('close-all', {
 registerAction('layout-reset', {
   labelKey: 'action.layoutReset',
   keywords: 'reset layout zurücksetzen resetuj workspace arbeitsbereich',
-  run: () => recordLayoutChange('undo.layout.reset', resetLayout),
+  run: () => replaceLayout('undo.layout.reset', resetLayout),
 });
 PRESETS.forEach((p, i) =>
   registerAction(`layout-${p.id}`, {
     labelKey: `action.layout.${p.id}`,
     keys: i < 9 ? `mod+${i + 1}` : undefined,
     keywords: `layout ${p.id}`,
-    run: () => recordLayoutChange('undo.layout.preset', (d) => applyPreset(d, p.id), { name: translate(lang(), p.titleKey) }),
+    run: () => replaceLayout('undo.layout.preset', (d) => applyPreset(d, p.id), { name: translate(lang(), p.titleKey) }),
   }),
 );
 registerAction('zoom-in', { labelKey: 'action.zoomIn', keys: 'mod+=', keywords: 'zoom in interface ui scale vergrößern powiększ', run: () => zoomStep(1) });
