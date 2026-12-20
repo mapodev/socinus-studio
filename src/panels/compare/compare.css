@@ -35,3 +35,17 @@
 .cmp-rep-line { display: grid; grid-template-columns: 6.5em minmax(0, 1fr); column-gap: 10px; }
 .cmp-rep-code { font-family: var(--font-small); font-size: 11px; font-weight: 700; letter-spacing: 0.04em; color: var(--c-text-secondary); padding-top: 3px; }
 .cmp-rep-a { text-decoration-line: line-through; }
+/* "Mark differences against …" (baseMarks.ts): solid = differing word, dashed = different original word. */
+.cmp-base { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 0 0 12px; font-family: var(--font-small); font-size: 12px; color: var(--c-text-secondary); }
+.cmp-base label { display: inline-flex; align-items: center; gap: 5px; }
+.cmp-base select { font-size: 12px; padding: 2px 6px; max-width: 18em; }
+.cmp-base-legend { display: inline-flex; flex-wrap: wrap; gap: 6px 14px; }
+.cmp-base-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.cmp-swatch.cmp-by-lemma { height: 0; width: 14px; border-radius: 0; background: none; border-bottom: 2px dashed var(--c-difference); }
+.cmp-note { flex-basis: 100%; margin: 0; color: var(--c-text-secondary); }
+.cmp-mark {
+  color: var(--c-difference); background: color-mix(in srgb, var(--c-difference) 13%, transparent); border-radius: 2px;
+  text-decoration: underline; text-decoration-color: var(--c-difference); text-underline-offset: 3px; text-decoration-thickness: 1.5px;
+}
+.cmp-mark.cmp-by-lemma { background: none; text-decoration-style: dashed; }
+.cmp-count.none { color: var(--c-text-secondary); font-weight: 400; }

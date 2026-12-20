@@ -15,6 +15,7 @@ import { useT } from '../../app/i18n';
 import { useSettings } from '../../app/store';
 import { errorText } from '../../app/userData';
 import { refLabel } from '../crossrefs/CrossrefsPanel';
+import { chapterLinks, likelyLemma } from '../../core/diff';
 import { compareVerses, DEFAULT_OPTIONS, kindOf, pieces, reportCsv, reportMarkdown, wordsOf, type DiffKind, type DiffOptions, type LemmaOf, type ReportMeta, type ReportVerse } from './textDiff';
 import './reportTexts';
 
@@ -34,22 +35,10 @@ interface Props {
   to: number;
 }
 
-/** Lemma keys of the tokens of a chapter: linked original words first, else the edition's own numbers. */
-export function lemmaLookup(data: Pick<ChapterData, 'words' | 'tokenStrongs'>): LemmaOf | null {
-  if (data.words.length === 0 && data.tokenStrongs.length === 0) return null;
-  const words = new Map(data.words.filter((w) => w.strong != null).map((w) => [w.id, `${w.testament}${w.strong}`]));
-  const own = new Map<string, string>();
-  for (const t of data.tokenStrongs) {
-    const k = `${t.canonId}:${t.tokenIndex}`;
-    if (!own.has(k)) own.set(k, `${t.testament}${t.strong}`);
-  }
-  return (canonId, token) => {
-    for (const id of token.srcWordIds) {
-      const l = words.get(id);
-      if (l) return l;
-    }
-    return own.get(`${canonId}:${token.index}`) ?? null;
-  };
+/** Lemma keys of the tokens of a chapter, by the shared link policy of `src/core/diff/lemmas.ts`. */
+export function lemmaLookup(data: Pick<ChapterData, 'words' | 'tokenStrongs'> & Partial<Pick<ChapterData, 'verses' | 'aligns'>>): LemmaOf | null {
+  const links = chapterLinks(data);
+  return links ? likelyLemma(links) : null;
 }
 
 function reportVerses(data: ChapterData): { verses: ReportVerse[]; lemmas: boolean } {
