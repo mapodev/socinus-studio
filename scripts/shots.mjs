@@ -117,6 +117,9 @@ if (JSON.parse(readFileSync(script, 'utf8')).demoSync) {
   const file = encodeFile(state, { syncId: '5d0c1a2b3c4d5e6f708192a3b4c5d6e7', rev: 3, writtenBy: devices[0][0], writtenAt: now - devices[0][3] });
   writeFileSync(join(home, 'Dropbox', 'Socinus Sync.sscloud'), file);
 }
+// Store images (`docs/store/microsoft/shots.json`): another window size (`window`, points) and an
+// exact size for every image (`resize`, pixels, applied before the reduction below).
+const { window: winSize, resize } = JSON.parse(readFileSync(script, 'utf8'));
 let code = 1;
 try {
   await waitForHttp(devUrl, 60_000);
@@ -135,6 +138,7 @@ try {
         SOZZINI_SHOTS: script,
         SOZZINI_SHOTS_OUT: raw,
         SOZZINI_SHOTS_ONLY: only,
+        ...(Array.isArray(winSize) ? { SOZZINI_SHOTS_SIZE: `${winSize[0]}x${winSize[1]}` } : {}),
       },
     });
     const timer = setTimeout(() => {
@@ -179,6 +183,10 @@ for (const c of JSON.parse(readFileSync(script, 'utf8')).compose ?? []) {
     return out;
   });
   magick(...shadowed, '-background', BACKDROP, '-gravity', 'center', '+smush', '36', '-bordercolor', BACKDROP, '-border', '44', '-flatten', join(raw, c.name));
+}
+
+if (typeof resize === 'string' && /^\d+x\d+$/.test(resize)) {
+  for (const name of readdirSync(raw).filter((f) => f.endsWith('.png') && !f.startsWith('_'))) magick(join(raw, name), '-resize', `${resize}!`, join(raw, name));
 }
 
 // Reduce and copy: palette PNGs (pngquant, else ImageMagick), metadata stripped; `_` = intermediate.

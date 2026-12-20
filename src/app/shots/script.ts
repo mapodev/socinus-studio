@@ -87,6 +87,12 @@ export interface Script {
   setup?: Step[];
   /** `scripts/shots.mjs` puts a demo sync file with two other devices into `~/Dropbox` of the throw-away home. */
   demoSync?: boolean;
+  /** Window chrome to draw (`?platform=`, `src/app/platform.ts`), e.g. `windows` for Store images; default: this Mac's. */
+  platform?: 'macos' | 'windows' | 'linux';
+  /** Window size in points (`scripts/shots.mjs` hands it to Rust); default 1440 × 900. */
+  window?: [number, number];
+  /** Exact size in pixels of every image before it is reduced (`scripts/shots.mjs`, e.g. `1920x1080`). */
+  resize?: string;
   shots: Shot[];
   compose?: Compose[];
 }
@@ -99,7 +105,8 @@ export function parseScript(raw: unknown): Script {
   for (const shot of s.shots) {
     if (!shot || typeof shot.name !== 'string' || !Array.isArray(shot.steps)) throw new Error('script: every shot needs name and steps');
   }
-  return { setup: Array.isArray(s.setup) ? s.setup : [], shots: s.shots, ...(Array.isArray(s.compose) ? { compose: s.compose } : {}) };
+  const platform = s.platform === 'macos' || s.platform === 'windows' || s.platform === 'linux' ? { platform: s.platform } : {};
+  return { setup: Array.isArray(s.setup) ? s.setup : [], shots: s.shots, ...platform, ...(Array.isArray(s.compose) ? { compose: s.compose } : {}) };
 }
 
 /** Which shots to run: `only` = comma-separated names (without `.png`), empty = all. */

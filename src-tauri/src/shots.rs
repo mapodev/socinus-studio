@@ -24,6 +24,18 @@ use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 pub const WIDTH: f64 = 1440.0;
 pub const HEIGHT: f64 = 900.0;
 
+/// The window size: `SOZZINI_SHOTS_SIZE=<w>x<h>` (set by `scripts/shots.mjs` from the script's
+/// `window`, e.g. 1440x810 for 16:9 store images), else [`WIDTH`] × [`HEIGHT`].
+fn size() -> (f64, f64) {
+    parse_size(&std::env::var("SOZZINI_SHOTS_SIZE").unwrap_or_default()).unwrap_or((WIDTH, HEIGHT))
+}
+
+fn parse_size(v: &str) -> Option<(f64, f64)> {
+    let (w, h) = v.trim().split_once('x')?;
+    let (w, h) = (w.parse::<f64>().ok()?, h.parse::<f64>().ok()?);
+    ((640.0..=4096.0).contains(&w) && (480.0..=4096.0).contains(&h)).then_some((w, h))
+}
+
 /// The program path the AI-access settings show in screenshots (the installed app, `docs/MCP.md`).
 pub const SHOWN_BINARY: &str = "/Applications/Socinus Studio.app/Contents/MacOS/sozzini-studio";
 
@@ -64,7 +76,8 @@ pub fn prepare<R: Runtime>(app: &mut tauri::App<R>) {
 pub fn present<R: Runtime>(window: &WebviewWindow<R>) {
     println!("[shots] window {} ready", window.label());
     if window.label() != crate::quick::POPUP_LABEL {
-        let _ = window.set_size(tauri::LogicalSize::new(WIDTH, HEIGHT));
+        let (w, h) = size();
+        let _ = window.set_size(tauri::LogicalSize::new(w, h));
     }
     place_on_sharpest_monitor(window);
     #[cfg(target_os = "macos")]
@@ -298,6 +311,14 @@ mod tests {
         assert!(valid_name("reader-parallel-light.png"));
         for bad in ["../x.png", "a/b.png", "x.jpg", ".png", "a b.png"] {
             assert!(!valid_name(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn window_size_override() {
+        assert_eq!(parse_size("1536x864"), Some((1536.0, 864.0)));
+        for bad in ["", "1536", "x864", "10x10", "1536x864x2", "wide x tall"] {
+            assert_eq!(parse_size(bad), None, "{bad}");
         }
     }
 

@@ -74,9 +74,16 @@ pub async fn live_open(app: AppHandle, state: State<'_, LiveState>, cue: Option<
         .background_color(tauri::window::Color(0, 0, 0, 255))
         // The stream must not freeze when the window is covered or minimised (macOS 14+, PLAN §5).
         .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
-        .focused(true)
+        .focused(!crate::shots::enabled())
+        .visible(!crate::shots::enabled())
+        // Screenshot mode: no title bar, so the page fills the web view the snapshot is taken of.
+        .decorations(!crate::shots::enabled())
         .build()
         .map_err(|e| other(e.to_string()))?;
+    // Screenshot mode (debug builds): shown the quiet way, like the workspace windows.
+    if crate::shots::enabled() {
+        crate::shots::present(&window);
+    }
     let handle = app.clone();
     window.on_window_event(move |event| match event {
         // On air the window asks first (translated, in the page); quitting the app does not ask

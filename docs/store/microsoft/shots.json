@@ -1,0 +1,2391 @@
+{
+  "platform": "windows",
+  "window": [
+    1440,
+    810
+  ],
+  "resize": "1920x1080",
+  "setup": [
+    {
+      "lang": "en"
+    },
+    {
+      "theme": "light"
+    },
+    {
+      "settings": {
+        "hintsDismissed": true,
+        "fontSize": 18,
+        "zoom": 1
+      }
+    },
+    {
+      "call": "userApi.addHighlight",
+      "args": [
+        {
+          "type": "bible",
+          "version": null,
+          "canonFrom": 43001001,
+          "canonTo": 43001001
+        },
+        "yellow",
+        "fill"
+      ]
+    },
+    {
+      "call": "userApi.addHighlight",
+      "args": [
+        {
+          "type": "bible",
+          "version": null,
+          "canonFrom": 43001014,
+          "canonTo": 43001014
+        },
+        "green",
+        "fill"
+      ]
+    },
+    {
+      "call": "userApi.addHighlight",
+      "args": [
+        {
+          "type": "bible",
+          "version": null,
+          "canonFrom": 43001018,
+          "canonTo": 43001018
+        },
+        "blue",
+        "underline"
+      ]
+    },
+    {
+      "call": "userApi.addHighlight",
+      "args": [
+        {
+          "type": "bible",
+          "version": null,
+          "canonFrom": 43017003,
+          "canonTo": 43017003
+        },
+        "teal",
+        "fill"
+      ]
+    },
+    {
+      "call": "windowsApi.list",
+      "pick": {
+        "label": "main"
+      },
+      "as": "mainWindow"
+    },
+    {
+      "call": "api.listWorks",
+      "pick": {
+        "title": "Saviour",
+        "lang": "en"
+      },
+      "as": "work_en"
+    },
+    {
+      "call": "api.listWorks",
+      "pick": {
+        "title": "Retter",
+        "lang": "de"
+      },
+      "as": "work_de"
+    },
+    {
+      "call": "api.listWorks",
+      "pick": {
+        "title": "Zbawiciel",
+        "lang": "pl"
+      },
+      "as": "work_pl"
+    }
+  ],
+  "shots": [
+    {
+      "name": "en-01-reader.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "call": "userApi.createDocument",
+          "args": [
+            "The Word became flesh",
+            {
+              "type": "sermon",
+              "passage": {
+                "canonFrom": 43001001,
+                "canonTo": 43001018
+              },
+              "version": "KJV",
+              "lang": "en",
+              "items": [
+                {
+                  "id": "s1",
+                  "kind": "point",
+                  "level": 0,
+                  "text": "In the beginning was the Word",
+                  "refs": [
+                    {
+                      "canonFrom": 43001001,
+                      "canonTo": 43001002
+                    }
+                  ]
+                },
+                {
+                  "id": "s2",
+                  "kind": "passage",
+                  "level": 1,
+                  "text": "Wisdom beside God at creation",
+                  "refs": [
+                    {
+                      "canonFrom": 20008022,
+                      "canonTo": 20008030
+                    }
+                  ]
+                },
+                {
+                  "id": "s3",
+                  "kind": "point",
+                  "level": 0,
+                  "text": "The Word became flesh",
+                  "refs": [
+                    {
+                      "canonFrom": 43001014,
+                      "canonTo": 43001014
+                    }
+                  ]
+                },
+                {
+                  "id": "s4",
+                  "kind": "illustration",
+                  "level": 1,
+                  "text": "A promise written down, then kept in person",
+                  "refs": []
+                },
+                {
+                  "id": "s5",
+                  "kind": "point",
+                  "level": 0,
+                  "text": "The Son makes the Father known",
+                  "refs": [
+                    {
+                      "canonFrom": 43001018,
+                      "canonTo": 43001018
+                    }
+                  ]
+                },
+                {
+                  "id": "s6",
+                  "kind": "note",
+                  "level": 1,
+                  "text": "Compare 1 John 1:1-3: what we have seen and heard",
+                  "refs": [
+                    {
+                      "canonFrom": 62001001,
+                      "canonTo": 62001003
+                    }
+                  ]
+                }
+              ]
+            },
+            [
+              "sermon"
+            ],
+            "sermon",
+            null
+          ],
+          "as": "sermon_en"
+        },
+        {
+          "call": "userApi.createDocument",
+          "args": [
+            "Trinity",
+            {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Collected arguments on the doctrine. The decisive text is "
+                    },
+                    {
+                      "type": "wikiLink",
+                      "attrs": {
+                        "target": "ref",
+                        "key": "",
+                        "from": 43017003,
+                        "to": 43017003,
+                        "label": "John 17:3"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": ": the only true God, and Jesus Christ whom he has sent."
+                    }
+                  ]
+                }
+              ]
+            },
+            [
+              "doctrine"
+            ]
+          ],
+          "as": "trinity_en"
+        },
+        {
+          "call": "linksApi.documentUid",
+          "args": [
+            "$trinity_en.id"
+          ],
+          "as": "trinityUid_en"
+        },
+        {
+          "call": "linksApi.documentUid",
+          "args": [
+            "$sermon_en.id"
+          ],
+          "as": "sermonUid_en"
+        },
+        {
+          "call": "userApi.createDocument",
+          "args": [
+            "Prologue of John",
+            {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "heading",
+                  "attrs": {
+                    "level": 1
+                  },
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Prologue of John"
+                    }
+                  ]
+                },
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Who is the Word in "
+                    },
+                    {
+                      "type": "wikiLink",
+                      "attrs": {
+                        "target": "ref",
+                        "key": "",
+                        "from": 43001001,
+                        "to": 43001001,
+                        "label": "John 1:1"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": "? Socinus reads the beginning as the beginning of the gospel, not of the world; compare "
+                    },
+                    {
+                      "type": "text",
+                      "text": "1 John 1:1",
+                      "marks": [
+                        {
+                          "type": "passageLink",
+                          "attrs": {
+                            "from": 62001001,
+                            "to": 62001001,
+                            "auto": true
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "text": "."
+                    }
+                  ]
+                },
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "See my notes on the "
+                    },
+                    {
+                      "type": "wikiLink",
+                      "attrs": {
+                        "target": "doc",
+                        "key": "$trinityUid_en",
+                        "from": 0,
+                        "to": 0,
+                        "label": "Trinity"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": ", the sermon "
+                    },
+                    {
+                      "type": "wikiLink",
+                      "attrs": {
+                        "target": "doc",
+                        "key": "$sermonUid_en",
+                        "from": 0,
+                        "to": 0,
+                        "label": "The Word became flesh"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": " and the open question "
+                    },
+                    {
+                      "type": "wikiLink",
+                      "attrs": {
+                        "target": "title",
+                        "key": "Logos in Philo",
+                        "from": 0,
+                        "to": 0,
+                        "label": "Logos in Philo"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": "."
+                    }
+                  ]
+                }
+              ]
+            },
+            [
+              "John"
+            ]
+          ],
+          "as": "prologue_en"
+        },
+        {
+          "call": "linksApi.documentUid",
+          "args": [
+            "$prologue_en.id"
+          ],
+          "as": "prologueUid_en"
+        },
+        {
+          "call": "userApi.createDocument",
+          "args": [
+            "Reading plan: John",
+            {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Week 1: "
+                    },
+                    {
+                      "type": "wikiLink",
+                      "attrs": {
+                        "target": "doc",
+                        "key": "$prologueUid_en",
+                        "from": 0,
+                        "to": 0,
+                        "label": "Prologue of John"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": " — read it next to the Racovian NT note on "
+                    },
+                    {
+                      "type": "text",
+                      "text": "John 1:1",
+                      "marks": [
+                        {
+                          "type": "passageLink",
+                          "attrs": {
+                            "from": 43001001,
+                            "to": 43001001,
+                            "auto": true
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "text": "."
+                    }
+                  ]
+                }
+              ]
+            },
+            []
+          ],
+          "as": "plan_en"
+        },
+        {
+          "call": "sessionsApi.rename",
+          "args": [
+            "$mainWindow.session",
+            "Study of John 1"
+          ]
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "passage": {
+            "book": 43,
+            "chapter": 1,
+            "verse": 1
+          }
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "KJV",
+                "mode": "parallel",
+                "parallel": [
+                  "KJV",
+                  "RNT1630",
+                  "NES1904"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".rd-rail"
+        },
+        {
+          "capture": "en-01-reader.png"
+        }
+      ]
+    },
+    {
+      "name": "en-02-word-study.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "call": "sessionsApi.rename",
+          "args": [
+            "$mainWindow.session",
+            "Study of John 1"
+          ]
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "passage": {
+            "book": 43,
+            "chapter": 1,
+            "verse": 1
+          }
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "KJV"
+              },
+              "width": 640
+            },
+            {
+              "kind": "wordstudy",
+              "params": {
+                "group": null,
+                "testament": "NT",
+                "strong": "3056"
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".ws-donut-figure",
+          "timeout": 20000
+        },
+        {
+          "sleep": 800
+        },
+        {
+          "capture": "en-02-word-study.png"
+        }
+      ]
+    },
+    {
+      "name": "en-03-search.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "call": "sessionsApi.rename",
+          "args": [
+            "$mainWindow.session",
+            "Study of John 1"
+          ]
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "layout": [
+            {
+              "kind": "search",
+              "params": {
+                "tab": "meaning",
+                "query": "God raised him from the dead",
+                "version": "KJV"
+              },
+              "width": 800
+            },
+            {
+              "kind": "answer",
+              "params": {
+                "question": "Is the Son equal to the Father?"
+              }
+            }
+          ]
+        },
+        {
+          "sleep": 2500
+        },
+        {
+          "capture": "en-03-search.png"
+        }
+      ]
+    },
+    {
+      "name": "en-04-library.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "call": "sessionsApi.rename",
+          "args": [
+            "$mainWindow.session",
+            "Study of John 1"
+          ]
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "layout": [
+            {
+              "kind": "library",
+              "width": 600
+            },
+            {
+              "kind": "work",
+              "params": {
+                "workId": "$work_en.id",
+                "nav": 1
+              }
+            }
+          ]
+        },
+        {
+          "sleep": 1500
+        },
+        {
+          "capture": "en-04-library.png"
+        }
+      ]
+    },
+    {
+      "name": "en-05-notes.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "call": "sessionsApi.rename",
+          "args": [
+            "$mainWindow.session",
+            "Study of John 1"
+          ]
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "passage": {
+            "book": 43,
+            "chapter": 1,
+            "verse": 1
+          }
+        },
+        {
+          "layout": [
+            {
+              "kind": "notes",
+              "params": {
+                "documentId": "$prologue_en.id"
+              },
+              "width": 860
+            },
+            {
+              "kind": "reader",
+              "params": {
+                "version": "KJV"
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".note-backlinks .linked-doc"
+        },
+        {
+          "capture": "en-05-notes.png"
+        }
+      ]
+    },
+    {
+      "name": "en-06-live-studio.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "call": "sessionsApi.rename",
+          "args": [
+            "$mainWindow.session",
+            "Study of John 1"
+          ]
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "KJV"
+              }
+            }
+          ]
+        },
+        {
+          "call": "liveApi.open",
+          "args": [
+            {
+              "version": "KJV",
+              "canonIds": [
+                43017003
+              ]
+            }
+          ]
+        },
+        {
+          "sleep": 12000
+        },
+        {
+          "capture": "en-06-live-studio.png",
+          "window": "live"
+        },
+        {
+          "sleep": 3000
+        }
+      ]
+    },
+    {
+      "name": "en-07-slides.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "call": "sessionsApi.rename",
+          "args": [
+            "$mainWindow.session",
+            "Study of John 1"
+          ]
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "theme": "dark"
+        },
+        {
+          "layout": [
+            {
+              "kind": "sermon",
+              "params": {
+                "documentId": "$sermon_en.id"
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".sermon-action"
+        },
+        {
+          "click": ".sermon-action"
+        },
+        {
+          "wait": ".panel.slides"
+        },
+        {
+          "layout": [
+            {
+              "kind": "slides"
+            }
+          ]
+        },
+        {
+          "store": "slides",
+          "fn": "setTheme",
+          "args": [
+            "socinus"
+          ]
+        },
+        {
+          "store": "slides",
+          "fn": "setPresenting",
+          "args": [
+            true
+          ]
+        },
+        {
+          "store": "slides",
+          "fn": "goTo",
+          "args": [
+            2
+          ]
+        },
+        {
+          "wait": ".slides-presenter"
+        },
+        {
+          "capture": "en-07-slides.png"
+        },
+        {
+          "store": "slides",
+          "fn": "setPresenting",
+          "args": [
+            false
+          ]
+        },
+        {
+          "theme": "light"
+        }
+      ]
+    },
+    {
+      "name": "en-08-dossier.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "call": "sessionsApi.rename",
+          "args": [
+            "$mainWindow.session",
+            "Study of John 1"
+          ]
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "passage": {
+            "book": 43,
+            "chapter": 1,
+            "verse": 1
+          }
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "KJV"
+              },
+              "width": 700
+            },
+            {
+              "kind": "dossier",
+              "params": {
+                "id": "joh-1-1"
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".ds-page"
+        },
+        {
+          "sleep": 800
+        },
+        {
+          "capture": "en-08-dossier.png"
+        },
+        {
+          "call": "userApi.deleteDocument",
+          "args": [
+            "$plan_en.id"
+          ]
+        },
+        {
+          "call": "userApi.deleteDocument",
+          "args": [
+            "$prologue_en.id"
+          ]
+        },
+        {
+          "call": "userApi.deleteDocument",
+          "args": [
+            "$trinity_en.id"
+          ]
+        },
+        {
+          "call": "userApi.deleteDocument",
+          "args": [
+            "$sermon_en.id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "de-01-reader.png",
+      "steps": [
+        {
+          "lang": "de"
+        },
+        {
+          "call": "userApi.createDocument",
+          "args": [
+            "Das Wort ward Fleisch",
+            {
+              "type": "sermon",
+              "passage": {
+                "canonFrom": 43001001,
+                "canonTo": 43001018
+              },
+              "version": "LUT1912",
+              "lang": "de",
+              "items": [
+                {
+                  "id": "s1",
+                  "kind": "point",
+                  "level": 0,
+                  "text": "Im Anfang war das Wort",
+                  "refs": [
+                    {
+                      "canonFrom": 43001001,
+                      "canonTo": 43001002
+                    }
+                  ]
+                },
+                {
+                  "id": "s2",
+                  "kind": "passage",
+                  "level": 1,
+                  "text": "Die Weisheit bei Gott in der Schöpfung",
+                  "refs": [
+                    {
+                      "canonFrom": 20008022,
+                      "canonTo": 20008030
+                    }
+                  ]
+                },
+                {
+                  "id": "s3",
+                  "kind": "point",
+                  "level": 0,
+                  "text": "Das Wort ward Fleisch",
+                  "refs": [
+                    {
+                      "canonFrom": 43001014,
+                      "canonTo": 43001014
+                    }
+                  ]
+                },
+                {
+                  "id": "s4",
+                  "kind": "illustration",
+                  "level": 1,
+                  "text": "Ein Versprechen, erst aufgeschrieben, dann in Person gehalten",
+                  "refs": []
+                },
+                {
+                  "id": "s5",
+                  "kind": "point",
+                  "level": 0,
+                  "text": "Der Sohn macht den Vater bekannt",
+                  "refs": [
+                    {
+                      "canonFrom": 43001018,
+                      "canonTo": 43001018
+                    }
+                  ]
+                },
+                {
+                  "id": "s6",
+                  "kind": "note",
+                  "level": 1,
+                  "text": "Vgl. 1 Joh 1,1-3: was wir gesehen und gehört haben",
+                  "refs": [
+                    {
+                      "canonFrom": 62001001,
+                      "canonTo": 62001003
+                    }
+                  ]
+                }
+              ]
+            },
+            [
+              "Predigt"
+            ],
+            "sermon",
+            null
+          ],
+          "as": "sermon_de"
+        },
+        {
+          "call": "userApi.createDocument",
+          "args": [
+            "Dreieinigkeit",
+            {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Gesammelte Argumente zur Lehre. Der entscheidende Text ist "
+                    },
+                    {
+                      "type": "wikiLink",
+                      "attrs": {
+                        "target": "ref",
+                        "key": "",
+                        "from": 43017003,
+                        "to": 43017003,
+                        "label": "Joh 17,3"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": ": der allein wahre Gott, und Jesus Christus, den er gesandt hat."
+                    }
+                  ]
+                }
+              ]
+            },
+            [
+              "Lehre"
+            ]
+          ],
+          "as": "trinity_de"
+        },
+        {
+          "call": "linksApi.documentUid",
+          "args": [
+            "$trinity_de.id"
+          ],
+          "as": "trinityUid_de"
+        },
+        {
+          "call": "linksApi.documentUid",
+          "args": [
+            "$sermon_de.id"
+          ],
+          "as": "sermonUid_de"
+        },
+        {
+          "call": "userApi.createDocument",
+          "args": [
+            "Prolog des Johannes",
+            {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "heading",
+                  "attrs": {
+                    "level": 1
+                  },
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Prolog des Johannes"
+                    }
+                  ]
+                },
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Wer ist das Wort in "
+                    },
+                    {
+                      "type": "wikiLink",
+                      "attrs": {
+                        "target": "ref",
+                        "key": "",
+                        "from": 43001001,
+                        "to": 43001001,
+                        "label": "Joh 1,1"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": "? Sozzini liest den Anfang als Anfang des Evangeliums, nicht der Welt; vgl. "
+                    },
+                    {
+                      "type": "text",
+                      "text": "1 Joh 1,1",
+                      "marks": [
+                        {
+                          "type": "passageLink",
+                          "attrs": {
+                            "from": 62001001,
+                            "to": 62001001,
+                            "auto": true
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "text": "."
+                    }
+                  ]
+                },
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Siehe meine Notizen zur "
+                    },
+                    {
+                      "type": "wikiLink",
+                      "attrs": {
+                        "target": "doc",
+                        "key": "$trinityUid_de",
+                        "from": 0,
+                        "to": 0,
+                        "label": "Dreieinigkeit"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": ", die Predigt "
+                    },
+                    {
+                      "type": "wikiLink",
+                      "attrs": {
+                        "target": "doc",
+                        "key": "$sermonUid_de",
+                        "from": 0,
+                        "to": 0,
+                        "label": "Das Wort ward Fleisch"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": " und die offene Frage "
+                    },
+                    {
+                      "type": "wikiLink",
+                      "attrs": {
+                        "target": "title",
+                        "key": "Logos bei Philo",
+                        "from": 0,
+                        "to": 0,
+                        "label": "Logos bei Philo"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": "."
+                    }
+                  ]
+                }
+              ]
+            },
+            [
+              "Johannes"
+            ]
+          ],
+          "as": "prologue_de"
+        },
+        {
+          "call": "linksApi.documentUid",
+          "args": [
+            "$prologue_de.id"
+          ],
+          "as": "prologueUid_de"
+        },
+        {
+          "call": "userApi.createDocument",
+          "args": [
+            "Leseplan: Johannes",
+            {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Woche 1: "
+                    },
+                    {
+                      "type": "wikiLink",
+                      "attrs": {
+                        "target": "doc",
+                        "key": "$prologueUid_de",
+                        "from": 0,
+                        "to": 0,
+                        "label": "Prolog des Johannes"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": " – neben der Anmerkung des Rakower NT zu "
+                    },
+                    {
+                      "type": "text",
+                      "text": "Joh 1,1",
+                      "marks": [
+                        {
+                          "type": "passageLink",
+                          "attrs": {
+                            "from": 43001001,
+                            "to": 43001001,
+                            "auto": true
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "text": " lesen."
+                    }
+                  ]
+                }
+              ]
+            },
+            []
+          ],
+          "as": "plan_de"
+        },
+        {
+          "call": "sessionsApi.rename",
+          "args": [
+            "$mainWindow.session",
+            "Johannes 1 – Studium"
+          ]
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "passage": {
+            "book": 43,
+            "chapter": 1,
+            "verse": 1
+          }
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "LUT1912",
+                "mode": "parallel",
+                "parallel": [
+                  "LUT1912",
+                  "RNT1630",
+                  "NES1904"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".rd-rail"
+        },
+        {
+          "capture": "de-01-reader.png"
+        }
+      ]
+    },
+    {
+      "name": "de-02-word-study.png",
+      "steps": [
+        {
+          "lang": "de"
+        },
+        {
+          "call": "sessionsApi.rename",
+          "args": [
+            "$mainWindow.session",
+            "Johannes 1 – Studium"
+          ]
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "passage": {
+            "book": 43,
+            "chapter": 1,
+            "verse": 1
+          }
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "LUT1912"
+              },
+              "width": 640
+            },
+            {
+              "kind": "wordstudy",
+              "params": {
+                "group": null,
+                "testament": "NT",
+                "strong": "3056"
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".ws-donut-figure",
+          "timeout": 20000
+        },
+        {
+          "sleep": 800
+        },
+        {
+          "capture": "de-02-word-study.png"
+        }
+      ]
+    },
+    {
+      "name": "de-03-search.png",
+      "steps": [
+        {
+          "lang": "de"
+        },
+        {
+          "call": "sessionsApi.rename",
+          "args": [
+            "$mainWindow.session",
+            "Johannes 1 – Studium"
+          ]
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "layout": [
+            {
+              "kind": "search",
+              "params": {
+                "tab": "meaning",
+                "query": "Gott hat ihn von den Toten auferweckt",
+                "version": "LUT1912"
+              },
+              "width": 800
+            },
+            {
+              "kind": "answer",
+              "params": {
+                "question": "Ist der Sohn dem Vater gleich?"
+              }
+            }
+          ]
+        },
+        {
+          "sleep": 2500
+        },
+        {
+          "capture": "de-03-search.png"
+        }
+      ]
+    },
+    {
+      "name": "de-04-library.png",
+      "steps": [
+        {
+          "lang": "de"
+        },
+        {
+          "call": "sessionsApi.rename",
+          "args": [
+            "$mainWindow.session",
+            "Johannes 1 – Studium"
+          ]
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "layout": [
+            {
+              "kind": "library",
+              "width": 600
+            },
+            {
+              "kind": "work",
+              "params": {
+                "workId": "$work_de.id",
+                "nav": 1
+              }
+            }
+          ]
+        },
+        {
+          "sleep": 1500
+        },
+        {
+          "capture": "de-04-library.png"
+        }
+      ]
+    },
+    {
+      "name": "de-05-notes.png",
+      "steps": [
+        {
+          "lang": "de"
+        },
+        {
+          "call": "sessionsApi.rename",
+          "args": [
+            "$mainWindow.session",
+            "Johannes 1 – Studium"
+          ]
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "passage": {
+            "book": 43,
+            "chapter": 1,
+            "verse": 1
+          }
+        },
+        {
+          "layout": [
+            {
+              "kind": "notes",
+              "params": {
+                "documentId": "$prologue_de.id"
+              },
+              "width": 860
+            },
+            {
+              "kind": "reader",
+              "params": {
+                "version": "LUT1912"
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".note-backlinks .linked-doc"
+        },
+        {
+          "capture": "de-05-notes.png"
+        }
+      ]
+    },
+    {
+      "name": "de-06-live-studio.png",
+      "steps": [
+        {
+          "lang": "de"
+        },
+        {
+          "call": "sessionsApi.rename",
+          "args": [
+            "$mainWindow.session",
+            "Johannes 1 – Studium"
+          ]
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "LUT1912"
+              }
+            }
+          ]
+        },
+        {
+          "call": "liveApi.open",
+          "args": [
+            {
+              "version": "LUT1912",
+              "canonIds": [
+                43017003
+              ]
+            }
+          ]
+        },
+        {
+          "sleep": 12000
+        },
+        {
+          "capture": "de-06-live-studio.png",
+          "window": "live"
+        },
+        {
+          "sleep": 3000
+        }
+      ]
+    },
+    {
+      "name": "de-07-slides.png",
+      "steps": [
+        {
+          "lang": "de"
+        },
+        {
+          "call": "sessionsApi.rename",
+          "args": [
+            "$mainWindow.session",
+            "Johannes 1 – Studium"
+          ]
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "theme": "dark"
+        },
+        {
+          "layout": [
+            {
+              "kind": "sermon",
+              "params": {
+                "documentId": "$sermon_de.id"
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".sermon-action"
+        },
+        {
+          "click": ".sermon-action"
+        },
+        {
+          "wait": ".panel.slides"
+        },
+        {
+          "layout": [
+            {
+              "kind": "slides"
+            }
+          ]
+        },
+        {
+          "store": "slides",
+          "fn": "setTheme",
+          "args": [
+            "socinus"
+          ]
+        },
+        {
+          "store": "slides",
+          "fn": "setPresenting",
+          "args": [
+            true
+          ]
+        },
+        {
+          "store": "slides",
+          "fn": "goTo",
+          "args": [
+            2
+          ]
+        },
+        {
+          "wait": ".slides-presenter"
+        },
+        {
+          "capture": "de-07-slides.png"
+        },
+        {
+          "store": "slides",
+          "fn": "setPresenting",
+          "args": [
+            false
+          ]
+        },
+        {
+          "theme": "light"
+        }
+      ]
+    },
+    {
+      "name": "de-08-dossier.png",
+      "steps": [
+        {
+          "lang": "de"
+        },
+        {
+          "call": "sessionsApi.rename",
+          "args": [
+            "$mainWindow.session",
+            "Johannes 1 – Studium"
+          ]
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "passage": {
+            "book": 43,
+            "chapter": 1,
+            "verse": 1
+          }
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "LUT1912"
+              },
+              "width": 700
+            },
+            {
+              "kind": "dossier",
+              "params": {
+                "id": "joh-1-1"
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".ds-page"
+        },
+        {
+          "sleep": 800
+        },
+        {
+          "capture": "de-08-dossier.png"
+        },
+        {
+          "call": "userApi.deleteDocument",
+          "args": [
+            "$plan_de.id"
+          ]
+        },
+        {
+          "call": "userApi.deleteDocument",
+          "args": [
+            "$prologue_de.id"
+          ]
+        },
+        {
+          "call": "userApi.deleteDocument",
+          "args": [
+            "$trinity_de.id"
+          ]
+        },
+        {
+          "call": "userApi.deleteDocument",
+          "args": [
+            "$sermon_de.id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "pl-01-reader.png",
+      "steps": [
+        {
+          "lang": "pl"
+        },
+        {
+          "call": "userApi.createDocument",
+          "args": [
+            "Słowo ciałem się stało",
+            {
+              "type": "sermon",
+              "passage": {
+                "canonFrom": 43001001,
+                "canonTo": 43001018
+              },
+              "version": "PLBG",
+              "lang": "pl",
+              "items": [
+                {
+                  "id": "s1",
+                  "kind": "point",
+                  "level": 0,
+                  "text": "Na początku było Słowo",
+                  "refs": [
+                    {
+                      "canonFrom": 43001001,
+                      "canonTo": 43001002
+                    }
+                  ]
+                },
+                {
+                  "id": "s2",
+                  "kind": "passage",
+                  "level": 1,
+                  "text": "Mądrość u Boga przy stworzeniu",
+                  "refs": [
+                    {
+                      "canonFrom": 20008022,
+                      "canonTo": 20008030
+                    }
+                  ]
+                },
+                {
+                  "id": "s3",
+                  "kind": "point",
+                  "level": 0,
+                  "text": "Słowo ciałem się stało",
+                  "refs": [
+                    {
+                      "canonFrom": 43001014,
+                      "canonTo": 43001014
+                    }
+                  ]
+                },
+                {
+                  "id": "s4",
+                  "kind": "illustration",
+                  "level": 1,
+                  "text": "Obietnica najpierw spisana, potem dotrzymana w osobie",
+                  "refs": []
+                },
+                {
+                  "id": "s5",
+                  "kind": "point",
+                  "level": 0,
+                  "text": "Syn objawia Ojca",
+                  "refs": [
+                    {
+                      "canonFrom": 43001018,
+                      "canonTo": 43001018
+                    }
+                  ]
+                },
+                {
+                  "id": "s6",
+                  "kind": "note",
+                  "level": 1,
+                  "text": "Por. 1 J 1,1-3: co widzieliśmy i słyszeliśmy",
+                  "refs": [
+                    {
+                      "canonFrom": 62001001,
+                      "canonTo": 62001003
+                    }
+                  ]
+                }
+              ]
+            },
+            [
+              "kazanie"
+            ],
+            "sermon",
+            null
+          ],
+          "as": "sermon_pl"
+        },
+        {
+          "call": "userApi.createDocument",
+          "args": [
+            "Trójca",
+            {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Zebrane argumenty dotyczące tej nauki. Rozstrzygający tekst to "
+                    },
+                    {
+                      "type": "wikiLink",
+                      "attrs": {
+                        "target": "ref",
+                        "key": "",
+                        "from": 43017003,
+                        "to": 43017003,
+                        "label": "J 17,3"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": ": jedyny prawdziwy Bóg i Jezus Chrystus, którego posłał."
+                    }
+                  ]
+                }
+              ]
+            },
+            [
+              "nauka"
+            ]
+          ],
+          "as": "trinity_pl"
+        },
+        {
+          "call": "linksApi.documentUid",
+          "args": [
+            "$trinity_pl.id"
+          ],
+          "as": "trinityUid_pl"
+        },
+        {
+          "call": "linksApi.documentUid",
+          "args": [
+            "$sermon_pl.id"
+          ],
+          "as": "sermonUid_pl"
+        },
+        {
+          "call": "userApi.createDocument",
+          "args": [
+            "Prolog Ewangelii Jana",
+            {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "heading",
+                  "attrs": {
+                    "level": 1
+                  },
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Prolog Ewangelii Jana"
+                    }
+                  ]
+                },
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Kim jest Słowo w "
+                    },
+                    {
+                      "type": "wikiLink",
+                      "attrs": {
+                        "target": "ref",
+                        "key": "",
+                        "from": 43001001,
+                        "to": 43001001,
+                        "label": "J 1,1"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": "? Socyn czyta „początek” jako początek Ewangelii, nie świata; por. "
+                    },
+                    {
+                      "type": "text",
+                      "text": "1 J 1,1",
+                      "marks": [
+                        {
+                          "type": "passageLink",
+                          "attrs": {
+                            "from": 62001001,
+                            "to": 62001001,
+                            "auto": true
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "text": "."
+                    }
+                  ]
+                },
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Zobacz moje notatki o "
+                    },
+                    {
+                      "type": "wikiLink",
+                      "attrs": {
+                        "target": "doc",
+                        "key": "$trinityUid_pl",
+                        "from": 0,
+                        "to": 0,
+                        "label": "Trójcy"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": ", kazanie "
+                    },
+                    {
+                      "type": "wikiLink",
+                      "attrs": {
+                        "target": "doc",
+                        "key": "$sermonUid_pl",
+                        "from": 0,
+                        "to": 0,
+                        "label": "Słowo ciałem się stało"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": " i otwarte pytanie "
+                    },
+                    {
+                      "type": "wikiLink",
+                      "attrs": {
+                        "target": "title",
+                        "key": "Logos u Filona",
+                        "from": 0,
+                        "to": 0,
+                        "label": "Logos u Filona"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": "."
+                    }
+                  ]
+                }
+              ]
+            },
+            [
+              "Jan"
+            ]
+          ],
+          "as": "prologue_pl"
+        },
+        {
+          "call": "linksApi.documentUid",
+          "args": [
+            "$prologue_pl.id"
+          ],
+          "as": "prologueUid_pl"
+        },
+        {
+          "call": "userApi.createDocument",
+          "args": [
+            "Plan czytania: Jan",
+            {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Tydzień 1: "
+                    },
+                    {
+                      "type": "wikiLink",
+                      "attrs": {
+                        "target": "doc",
+                        "key": "$prologueUid_pl",
+                        "from": 0,
+                        "to": 0,
+                        "label": "Prolog Ewangelii Jana"
+                      }
+                    },
+                    {
+                      "type": "text",
+                      "text": " – czytać obok przypisu Rakowskiego NT do "
+                    },
+                    {
+                      "type": "text",
+                      "text": "J 1,1",
+                      "marks": [
+                        {
+                          "type": "passageLink",
+                          "attrs": {
+                            "from": 43001001,
+                            "to": 43001001,
+                            "auto": true
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "text",
+                      "text": "."
+                    }
+                  ]
+                }
+              ]
+            },
+            []
+          ],
+          "as": "plan_pl"
+        },
+        {
+          "call": "sessionsApi.rename",
+          "args": [
+            "$mainWindow.session",
+            "Studium Jana 1"
+          ]
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "passage": {
+            "book": 43,
+            "chapter": 1,
+            "verse": 1
+          }
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "PLBG",
+                "mode": "parallel",
+                "parallel": [
+                  "PLBG",
+                  "RNT1630",
+                  "NES1904"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".rd-rail"
+        },
+        {
+          "capture": "pl-01-reader.png"
+        }
+      ]
+    },
+    {
+      "name": "pl-02-word-study.png",
+      "steps": [
+        {
+          "lang": "pl"
+        },
+        {
+          "call": "sessionsApi.rename",
+          "args": [
+            "$mainWindow.session",
+            "Studium Jana 1"
+          ]
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "passage": {
+            "book": 43,
+            "chapter": 1,
+            "verse": 1
+          }
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "PLBG"
+              },
+              "width": 640
+            },
+            {
+              "kind": "wordstudy",
+              "params": {
+                "group": null,
+                "testament": "NT",
+                "strong": "3056"
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".ws-donut-figure",
+          "timeout": 20000
+        },
+        {
+          "sleep": 800
+        },
+        {
+          "capture": "pl-02-word-study.png"
+        }
+      ]
+    },
+    {
+      "name": "pl-03-search.png",
+      "steps": [
+        {
+          "lang": "pl"
+        },
+        {
+          "call": "sessionsApi.rename",
+          "args": [
+            "$mainWindow.session",
+            "Studium Jana 1"
+          ]
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "layout": [
+            {
+              "kind": "search",
+              "params": {
+                "tab": "meaning",
+                "query": "Bóg wskrzesił go z martwych",
+                "version": "PLBG"
+              },
+              "width": 800
+            },
+            {
+              "kind": "answer",
+              "params": {
+                "question": "Czy Syn jest równy Ojcu?"
+              }
+            }
+          ]
+        },
+        {
+          "sleep": 2500
+        },
+        {
+          "capture": "pl-03-search.png"
+        }
+      ]
+    },
+    {
+      "name": "pl-04-library.png",
+      "steps": [
+        {
+          "lang": "pl"
+        },
+        {
+          "call": "sessionsApi.rename",
+          "args": [
+            "$mainWindow.session",
+            "Studium Jana 1"
+          ]
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "layout": [
+            {
+              "kind": "library",
+              "width": 600
+            },
+            {
+              "kind": "work",
+              "params": {
+                "workId": "$work_pl.id",
+                "nav": 1
+              }
+            }
+          ]
+        },
+        {
+          "sleep": 1500
+        },
+        {
+          "capture": "pl-04-library.png"
+        }
+      ]
+    },
+    {
+      "name": "pl-05-notes.png",
+      "steps": [
+        {
+          "lang": "pl"
+        },
+        {
+          "call": "sessionsApi.rename",
+          "args": [
+            "$mainWindow.session",
+            "Studium Jana 1"
+          ]
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "passage": {
+            "book": 43,
+            "chapter": 1,
+            "verse": 1
+          }
+        },
+        {
+          "layout": [
+            {
+              "kind": "notes",
+              "params": {
+                "documentId": "$prologue_pl.id"
+              },
+              "width": 860
+            },
+            {
+              "kind": "reader",
+              "params": {
+                "version": "PLBG"
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".note-backlinks .linked-doc"
+        },
+        {
+          "capture": "pl-05-notes.png"
+        }
+      ]
+    },
+    {
+      "name": "pl-06-live-studio.png",
+      "steps": [
+        {
+          "lang": "pl"
+        },
+        {
+          "call": "sessionsApi.rename",
+          "args": [
+            "$mainWindow.session",
+            "Studium Jana 1"
+          ]
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "PLBG"
+              }
+            }
+          ]
+        },
+        {
+          "call": "liveApi.open",
+          "args": [
+            {
+              "version": "PLBG",
+              "canonIds": [
+                43017003
+              ]
+            }
+          ]
+        },
+        {
+          "sleep": 12000
+        },
+        {
+          "capture": "pl-06-live-studio.png",
+          "window": "live"
+        },
+        {
+          "sleep": 3000
+        }
+      ]
+    },
+    {
+      "name": "pl-07-slides.png",
+      "steps": [
+        {
+          "lang": "pl"
+        },
+        {
+          "call": "sessionsApi.rename",
+          "args": [
+            "$mainWindow.session",
+            "Studium Jana 1"
+          ]
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "theme": "dark"
+        },
+        {
+          "layout": [
+            {
+              "kind": "sermon",
+              "params": {
+                "documentId": "$sermon_pl.id"
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".sermon-action"
+        },
+        {
+          "click": ".sermon-action"
+        },
+        {
+          "wait": ".panel.slides"
+        },
+        {
+          "layout": [
+            {
+              "kind": "slides"
+            }
+          ]
+        },
+        {
+          "store": "slides",
+          "fn": "setTheme",
+          "args": [
+            "socinus"
+          ]
+        },
+        {
+          "store": "slides",
+          "fn": "setPresenting",
+          "args": [
+            true
+          ]
+        },
+        {
+          "store": "slides",
+          "fn": "goTo",
+          "args": [
+            2
+          ]
+        },
+        {
+          "wait": ".slides-presenter"
+        },
+        {
+          "capture": "pl-07-slides.png"
+        },
+        {
+          "store": "slides",
+          "fn": "setPresenting",
+          "args": [
+            false
+          ]
+        },
+        {
+          "theme": "light"
+        }
+      ]
+    },
+    {
+      "name": "pl-08-dossier.png",
+      "steps": [
+        {
+          "lang": "pl"
+        },
+        {
+          "call": "sessionsApi.rename",
+          "args": [
+            "$mainWindow.session",
+            "Studium Jana 1"
+          ]
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "passage": {
+            "book": 43,
+            "chapter": 1,
+            "verse": 1
+          }
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "PLBG"
+              },
+              "width": 700
+            },
+            {
+              "kind": "dossier",
+              "params": {
+                "id": "joh-1-1"
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".ds-page"
+        },
+        {
+          "sleep": 800
+        },
+        {
+          "capture": "pl-08-dossier.png"
+        },
+        {
+          "call": "userApi.deleteDocument",
+          "args": [
+            "$plan_pl.id"
+          ]
+        },
+        {
+          "call": "userApi.deleteDocument",
+          "args": [
+            "$prologue_pl.id"
+          ]
+        },
+        {
+          "call": "userApi.deleteDocument",
+          "args": [
+            "$trinity_pl.id"
+          ]
+        },
+        {
+          "call": "userApi.deleteDocument",
+          "args": [
+            "$sermon_pl.id"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -20,6 +20,7 @@ import { booksApi } from '../../ipc/books';
 import * as bookbuilder from '../../ipc/bookbuilder';
 import { logApi } from '../../ipc/log';
 import { currentLabel } from '../../ipc/windows';
+import { PLATFORM } from '../platform';
 import { shotsCapture, shotsLog, shotsQuick, shotsQuit, shotsScript } from '../../ipc/shots';
 import { parseScript, pickEntry, resolveVars, selectShots, stepKind, type PanelSpec, type Shot, type Step } from './script';
 import type { ThemeMode } from '../../theme/theme';
@@ -309,6 +310,12 @@ export async function startShots(): Promise<void> {
     const tracked = trackInvokes();
     await shotsLog(tracked ? 'IPC calls tracked' : 'IPC calls tracked through fetch');
     const script = parseScript(raw);
+    // Another window chrome: the page reads `?platform=` once when it loads, so load it again with it.
+    if (script.platform && script.platform !== PLATFORM) {
+      await shotsLog(`reloading with ?platform=${script.platform}`);
+      location.replace(`${location.pathname}?platform=${script.platform}`);
+      return;
+    }
     const only = (raw as { only?: string }).only;
     // The workspace restores itself first (fresh profile: the study layout).
     await shotsLog(`page ${document.visibilityState}, waiting for the workspace`);
