@@ -1,0 +1,50 @@
+/* Split view of the reader (ADR 0012): panes absolutely positioned inside .sv-root, sashes on the
+   borders. The root lets clicks through where the primary pane's body (a sibling) lies. */
+.sv-root { --sv-bar: 30px; position: relative; flex: 1; min-width: 0; min-height: 0; pointer-events: none; }
+.sv-pane {
+  position: absolute; display: flex; flex-direction: column; min-width: 0; min-height: 0; pointer-events: auto;
+  box-sizing: border-box; border-left: 1px solid var(--c-separator); border-top: 1px solid var(--c-separator);
+  background: var(--c-background);
+}
+.sv-pane.sv-main { background: transparent; pointer-events: none; }
+.sv-pane.sv-main > .sv-bar { pointer-events: auto; background: var(--c-background); }
+.sv-bar {
+  display: flex; align-items: center; gap: 4px; height: var(--sv-bar); flex: none; box-sizing: border-box; padding: 0 4px 0 6px;
+  border-bottom: 1px solid var(--c-separator); font-family: var(--font-small); font-size: 12px; color: var(--c-text-secondary);
+  white-space: nowrap; overflow: hidden;
+}
+.sv-bar .icon-btn { width: 24px; height: 24px; flex: none; }
+.sv-bar .icon-btn.active { color: var(--c-accent); }
+.sv-num {
+  display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 18px; height: 18px; border-radius: 9px;
+  font-size: 11px; font-weight: 700; background: var(--c-surface); color: var(--c-text-secondary);
+}
+.sv-lead .sv-num { background: var(--c-accent); color: var(--c-on-accent); }
+.sv-free .sv-num { background: transparent; box-shadow: inset 0 0 0 1px var(--c-separator); }
+.sv-edition { font-weight: 600; color: var(--c-text); }
+.sv-source { font-family: var(--font-small); font-size: 12px; font-weight: 600; padding: 1px 4px; max-width: 9em; min-width: 0; }
+.sv-place { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.sv-place { border: none; background: transparent; padding: 2px 4px; border-radius: 4px; font: inherit; color: inherit; cursor: pointer; }
+button.sv-place:hover:not(:disabled) { background: var(--c-surface); }
+button.sv-place:focus-visible { outline: 2px solid var(--c-accent); outline-offset: -2px; }
+.sv-spacer { flex: 1; min-width: 4px; }
+.sv-body { position: relative; display: flex; flex: 1; min-height: 0; min-width: 0; }
+.sv-body > .rd-scroll { flex: 1; min-width: 0; }
+.sv-scroll { overflow-anchor: none; }
+.sv-missing {
+  position: absolute; top: 6px; left: 50%; transform: translateX(-50%); z-index: 4; padding: 3px 10px; border-radius: 999px;
+  font-family: var(--font-small); font-size: 12px; background: var(--c-surface); color: var(--c-text-secondary);
+  border: 1px solid var(--c-separator); pointer-events: none;
+}
+/* Narrow panes: the page margins shrink like in a narrow panel. */
+.sv-pane .rd-page { padding-left: 1.2em; padding-right: 1.2em; }
+.sv-pane .rd-picker { top: calc(var(--sv-bar) + 4px); left: 6px; width: min(580px, calc(100% - 12px)); max-height: 80%; }
+
+.sv-sash { position: absolute; z-index: 6; pointer-events: auto; touch-action: none; background: transparent; }
+.sv-sash-v { cursor: col-resize; }
+.sv-sash-h { cursor: row-resize; }
+.sv-sash::after { content: ''; position: absolute; background: transparent; transition: background 0.12s ease; }
+.sv-sash-v::after { top: 0; bottom: 0; left: 3px; width: 2px; }
+.sv-sash-h::after { left: 0; right: 0; top: 3px; height: 2px; }
+.sv-sash:hover::after, .sv-sash:focus-visible::after, .sv-sash:active::after { background: var(--c-accent); }
+.sv-sash:focus-visible { outline: none; }

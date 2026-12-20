@@ -90,6 +90,8 @@ import type { ChapterRef } from './navigate';
 import { ChainBar } from '../../app/crosslinks/ChainBar';
 import { useOwnAt } from '../../app/crosslinks/OwnLinks';
 import { marksByVerse } from '../../app/crosslinks/model';
+// Split view: several panes in one panel (ADR 0012).
+import { useSplitHost } from './split/useSplitHost';
 
 export function ReaderPanel(props: PanelProps) {
   const t = useT();
@@ -528,6 +530,7 @@ export function ReaderPanel(props: PanelProps) {
     visible: (r) => {
       if (r.book === passage.book && r.chapter === passage.chapter) return;
       stayRef.current = refKey(r);
+      split.noteScroll(r);
       go({ book: r.book, chapter: r.chapter }, false);
     },
   };
@@ -1086,6 +1089,7 @@ export function ReaderPanel(props: PanelProps) {
   ) : null;
 
   const empty = rowsReady && (mode === 'parallel' ? columns.every((c) => c.verses.length === 0) : data!.verses.length === 0);
+  const split = useSplitHost({ raw: props.params.split, panelId: props.api.id, group, scrollRef, version: booksVersion, mode, passage, versions, books, go, setParams });
 
   return (
     <div ref={rootRef} className="panel reader rd-panel" onKeyDown={onKeyDown}>
@@ -1207,6 +1211,7 @@ export function ReaderPanel(props: PanelProps) {
         {aloud.button}
         {vf.testament && <VisualFilterMenu testament={vf.testament} />}
         {gf.testament && <GrammarFilterMenu testament={gf.testament} filters={gf.filters} save={gf.save} />}
+        {split.button}
         <span className="rd-sep" />
         <button
           type="button"
@@ -1232,7 +1237,7 @@ export function ReaderPanel(props: PanelProps) {
       {picker && <PassagePicker books={books} current={passage} onPick={onPick} onClose={() => setPicker(false)} favourites={favourites} lastRead={spots} editionLang={versions.find((v) => v.code === booksVersion)?.lang} />}
 
       <div className="rd-main">
-      <div className="rd-scrollwrap">
+      <div ref={split.bodyRef} className="rd-scrollwrap">
       <div
         ref={scrollRef}
         className={`rd-scroll${isProtected ? ' protected' : ''}${stale ? ' rd-stale' : ''}${contOn ? ' rd-continuous' : ''}`}
@@ -1325,6 +1330,7 @@ export function ReaderPanel(props: PanelProps) {
       )}
       {toast && <ReaderToast toast={toast} />}
       </div>
+      {split.view}
       {rail !== 'hidden' && (
         <aside className={`rd-rail ${rail}`}>
           <ContextRail

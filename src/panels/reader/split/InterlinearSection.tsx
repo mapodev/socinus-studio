@@ -1,0 +1,65 @@
+/**
+ * One chapter of a companion pane in interlinear mode: the reader's `InterlinearView` with the
+ * chapter's alignments, loaded through the same command as the reader's interlinear mode. Wrapped as
+ * a chapter section (`data-cs`) so continuous scroll and the coupler treat it like a read-mode chapter.
+ */
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { readerApi, type ChapterData, type InterlinearData, type ReaderVerse } from '../../../ipc/reader';
+import type { VerseToken } from '../../../core/tokens';
+import { useSettings } from '../../../app/store';
+import { InterlinearView } from '../InterlinearView';
+import type { VerseHandlers } from '../ChapterView';
+import { tokenEntries } from '../readerModel';
+import { alignmentIndex, buildLookups, mergeLookups, type WordEntry } from '../words';
+import { SECTION_ATTR } from '../useContinuous';
+import type { ChapterRef } from '../navigate';
+
+const NONE: ReadonlySet<number> = new Set();
+
+interface Props {
+  panelId: string;
+  version: string;
+  chapter: ChapterRef;
+  data: ChapterData;
+  title: string;
+  onWordClick: (row: ReaderVerse, entries: WordEntry[]) => void;
+}
+
+export const InterlinearSection = memo(function InterlinearSection({ panelId, version, chapter, data, title, onWordClick }: Props) {
+  const uiLang = useSettings((s) => s.uiLang);
+  const [loaded, setLoaded] = useState<{ key: string; data: InterlinearData } | null>(null);
+  const key = `${version}|${chapter.book}|${chapter.chapter}|${uiLang}`;
+  useEffect(() => {
+    let live = true;
+    readerApi
+      .interlinear(version, chapter.book, chapter.chapter, uiLang)
+      .then((d) => live && setLoaded({ key, data: d }))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [key, version, chapter.book, chapter.chapter, uiLang]);
+  const il = loaded?.key === key ? loaded.data : null;
+  const lookups = useMemo(() => {
+    const base = buildLookups(data.words, data.strongs, data.tokenStrongs, data.aligns);
+    return il ? mergeLookups(base, buildLookups(il.words, il.strongs)) : base;
+  }, [data, il]);
+  const index = useMemo(() => (il?.hasAlignments ? alignmentIndex(il.alignments) : null), [il]);
+  const latest = useRef({ lookups, index, onWordClick });
+  latest.current = { lookups, index, onWordClick };
+  const handlers = useMemo<Pick<VerseHandlers, 'onVerseNumber' | 'onWordClick' | 'onWordHover'>>(
+    () => ({
+      onVerseNumber: () => undefined,
+      onWordClick: (row: ReaderVerse, token: VerseToken) => {
+        const { lookups: lk, index: ix, onWordClick: click } = latest.current;
+        click(row, tokenEntries(lk, ix, row, token));
+      },
+    }),
+    [],
+  );
+  return (
+    <div className="rd-cs rd-cs-near" {...{ [SECTION_ATTR]: `${chapter.book}:${chapter.chapter}` }}>
+      <InterlinearView panelId={`${panelId}-c${chapter.book}-${chapter.chapter}`} data={data} interlinear={il} lookups={lookups} title={title} selected={NONE} focused={NONE} handlers={handlers} />
+    </div>
+  );
+});

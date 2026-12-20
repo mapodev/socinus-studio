@@ -1,0 +1,587 @@
+/**
+ * Split view of the reader panel (ADR 0012): 2–6 panes in one panel, arranged by the layout tree
+ * (`core/split/layoutTree.ts`) side by side, stacked or in mixed grids, with sashes between them.
+ *
+ * - **Panes are absolutely positioned** from `layoutRects`, in a stable DOM order (main first, then by
+ *   id), so splitting, rotating or resizing never remounts a pane and never resets its scroll offset.
+ *   The primary pane is the reader's own body (`host.bodyRef`, a sibling of this view): it is moved into
+ *   its rectangle by style, so the reader keeps every feature it has.
+ * - **Coupler** (`core/split/coupler.ts`): every pane's scroll element is attached (`geometry.ts`);
+ *   coupled panes follow the leader verse by verse, decoupled ones read on their own.
+ * - **Navigation coupling** (ADR 0012 point 6): when the leader's chapter changes, each coupled pane
+ *   loads the same place in its own numbering (`translate.ts`); a pane whose edition lacks it shows
+ *   "Not in this edition" and keeps its last text. A leading companion moves the primary pane too
+ *   (quietly: no history entry). The primary pane leads again after any other move of its passage
+ *   (a jump from another panel, the passage picker, its own buttons).
+ * - **Saved** in `params.split` (`state.ts`): tree, sources, modes, coupling, places of decoupled panes.
+ *   The minimum-size flip and the maximised pane are view state only.
+ */
+import './split.css';
+import './texts';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { ChevronLeft, ChevronRight, Ellipsis, Link2, Link2Off, X } from 'lucide-react';
+import type { BookInfo, VersionInfo } from '../../../ipc/api';
+import { useSettings, type LinkGroup, type Passage } from '../../../app/store';
+import { useT } from '../../../app/i18n';
+import { popupMenu } from '../../../app/contextmenu/open';
+import { VersionOptions } from '../../../app/VersionOptions';
+import { versionLabel, versionOption } from '../../../ipc/modules';
+import { Coupler, browserClock } from '../../../core/split/coupler';
+import { MIN_FRACTION, layoutRects, moveSash, pane, paneIds, splitAt, type LayoutNode, type SashRect } from '../../../core/split/layoutTree';
+import { samePassage } from '../history';
+import { neighborChapter, type ChapterRef } from '../navigate';
+import { PassagePicker, bookLong } from '../PassagePicker';
+import type { Mode } from '../readerModel';
+import { CompanionPane, type PaneJump } from './CompanionPane';
+import { attachPane } from './geometry';
+import { paneMenu, type SplitAction } from './menus';
+import { BAR_PX, minPaneSize, sourceCandidates } from './model';
+import { Sash } from './Sash';
+import { MAIN, addPane, applyPreset, coupleAll, equalizeAround, equalizeSplit, nextSource, removePane, resizeSash, rotateAround, setPane, type SplitState } from './state';
+import { translateChapter } from './translate';
+
+/** What the split view needs of the reader panel. */
+export interface SplitHost {
+  panelId: string;
+  group: LinkGroup | null;
+  /** The primary pane's scroll element and its body (moved into the first pane's rectangle). */
+  scrollRef: RefObject<HTMLDivElement | null>;
+  bodyRef: RefObject<HTMLDivElement | null>;
+  /** Edition of the primary pane (parallel mode: its first column). */
+  version: string;
+  mode: Mode;
+  passage: Passage;
+  versions: VersionInfo[];
+  books: BookInfo[];
+  /** Moves the primary pane; `record` = a history entry. */
+  go: (p: Passage, record?: boolean) => void;
+  /** `book:chapter` the primary pane's own continuous scroll just moved it to (set by the reader). */
+  ownScroll: RefObject<string | null>;
+  /** Saves the split state (null = one pane again). */
+  save: (next: SplitState | null) => void;
+}
+
+const sameRef = (a: ChapterRef | null | undefined, b: ChapterRef | null | undefined) => a?.book === b?.book && a?.chapter === b?.chapter;
+const byId = (a: string, b: string) => (a === MAIN ? -1 : b === MAIN ? 1 : Number(a.slice(1)) - Number(b.slice(1)));
+
+/** Applies an action of a split menu to the state (`null` = close the split view). */
+export function applySplitAction(state: SplitState | null, a: SplitAction, candidates: readonly string[], primary: string): SplitState | null | undefined {
+  switch (a.kind) {
+    case 'split':
+      return addPane(state, a.pane, a.dir, nextSource(state, primary, candidates));
+    case 'preset':
+      return applyPreset(state, a.name, (taken) => candidates.find((c) => c !== primary && !taken.includes(c)) ?? candidates[0] ?? primary);
+    case 'closeAll':
+      return null;
+    default:
+      if (!state) return undefined;
+  }
+  switch (a.kind) {
+    case 'syncAll':
+      return coupleAll(state);
+    case 'syncThis':
+      return setPane(state, a.pane, { coupled: true });
+    case 'rotate':
+      return rotateAround(state, a.pane);
+    case 'equal':
+      return equalizeAround(state, a.pane);
+    case 'mode':
+      return setPane(state, a.pane, { mode: a.mode });
+    case 'close':
+      return removePane(state, a.pane);
+    default:
+      return undefined;
+  }
+}
+
+export const SplitView = memo(function SplitView({ state, host }: { state: SplitState; host: SplitHost }) {
+  const t = useT();
+  const uiLang = useSettings((s) => s.uiLang);
+  const fontSize = useSettings((s) => s.fontSize);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState<{ x: number; y: number; w: number; h: number; em: number } | null>(null);
+  const [dragTree, setDragTree] = useState<LayoutNode | null>(null);
+  const dragFrom = useRef<LayoutNode | null>(null);
+  const [maxedId, setMaxed] = useState<string | null>(null);
+  const [picking, setPicking] = useState<string | null>(null);
+  const [leader, setLeader] = useState<string | null>(MAIN);
+  const [centers, setCenters] = useState<Record<string, ChapterRef | null>>(() =>
+    Object.fromEntries(Object.entries(state.panes).map(([id, p]) => [id, !p.coupled && p.place ? { book: p.place.book, chapter: p.place.chapter } : null])),
+  );
+  const centersNow = useRef(centers);
+  centersNow.current = centers;
+  /** Chapter jumps of companions (their own ‹ ›): the pane scrolls to the chapter's top. */
+  const [jumps, setJumps] = useState<Record<string, PaneJump>>({});
+  const [missing, setMissing] = useState<Record<string, boolean>>({});
+  const [booksOf, setBooksOf] = useState<Record<string, BookInfo[]>>({});
+
+  const coupler = useMemo(() => new Coupler(browserClock, { onLeader: (id) => setLeader(id) }), []);
+  useEffect(() => () => coupler.dispose(), [coupler]);
+
+  const latest = useRef({ state, host, min: { w: 0, h: 0 } });
+
+  // ---- Box and primary body -------------------------------------------------------------
+  const place = useCallback(() => {
+    const root = rootRef.current;
+    const body = host.bodyRef.current;
+    if (!root) return;
+    // The body leaves the flow first, so this view takes the whole width next to the rail.
+    if (body && body.style.position !== 'absolute') body.style.position = 'absolute';
+    const em = parseFloat(getComputedStyle(root).fontSize) || 13;
+    const next = { x: root.offsetLeft, y: root.offsetTop, w: root.clientWidth, h: root.clientHeight, em };
+    setBox((b) => (b && b.x === next.x && b.y === next.y && b.w === next.w && b.h === next.h && b.em === next.em ? b : next));
+  }, [host.bodyRef]);
+  useLayoutEffect(() => {
+    place();
+    const root = rootRef.current;
+    if (!root || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(place);
+    ro.observe(root);
+    return () => ro.disconnect();
+  }, [place]);
+  // The body goes back into the flow when the split view closes.
+  useLayoutEffect(() => {
+    const body = host.bodyRef.current;
+    return () => {
+      if (body) for (const k of ['position', 'left', 'top', 'width', 'height', 'visibility', 'zIndex'] as const) body.style[k] = '';
+    };
+  }, [host.bodyRef]);
+
+  const tree = dragTree ?? state.tree;
+  const order = useMemo(() => paneIds(state.tree), [state.tree]);
+  const shown = useMemo(() => [...order].sort(byId), [order]);
+  // A maximised pane that a preset or another window closed is no longer maximised.
+  const maxed = maxedId && order.includes(maxedId) ? maxedId : null;
+  useEffect(() => {
+    if (maxedId && !order.includes(maxedId)) setMaxed(null);
+    setPicking((p) => (p && !order.includes(p) ? null : p));
+  }, [order, maxedId]);
+  const min = useMemo(() => minPaneSize(box?.em ?? 13, fontSize), [box?.em, fontSize]);
+  latest.current = { state, host, min };
+  const layout = useMemo(() => (box ? layoutRects(tree, { x: 0, y: 0, w: box.w, h: box.h }, min) : null), [tree, box, min]);
+  const full = useMemo(() => (box && maxed ? layoutRects(pane(maxed), { x: 0, y: 0, w: box.w, h: box.h }, min).panes.get(maxed) : undefined), [box, maxed, min]);
+  const rectOf = (id: string) => (maxed === id ? full : layout?.panes.get(id));
+
+  useLayoutEffect(() => {
+    const body = host.bodyRef.current;
+    const r = maxed && maxed !== MAIN ? layout?.panes.get(MAIN) : rectOf(MAIN);
+    if (!body || !box || !r) return;
+    body.style.left = `${box.x + r.x}px`;
+    body.style.top = `${box.y + r.y + BAR_PX}px`;
+    body.style.width = `${r.w}px`;
+    body.style.height = `${Math.max(0, r.h - BAR_PX)}px`;
+    body.style.visibility = maxed && maxed !== MAIN ? 'hidden' : '';
+    body.style.zIndex = maxed === MAIN ? '3' : '';
+  });
+
+  // ---- Coupler wiring -------------------------------------------------------------------
+  const isCoupled = (id: string) => id === MAIN || (state.panes[id]?.coupled ?? false);
+  const coupledNow = useRef<Record<string, boolean>>({});
+  coupledNow.current = Object.fromEntries(order.map((id) => [id, isCoupled(id) && !missing[id]]));
+  useLayoutEffect(() => {
+    const el = host.scrollRef.current;
+    if (!el) return;
+    const detach = attachPane(coupler, MAIN, el, { coupled: true });
+    coupler.claim(MAIN);
+    return detach;
+  }, [coupler, host.scrollRef]);
+  const detachers = useRef(new Map<string, () => void>());
+  const scrollEls = useRef(new Map<string, HTMLDivElement>());
+  const register = useCallback(
+    (id: string, el: HTMLDivElement | null) => {
+      detachers.current.get(id)?.();
+      detachers.current.delete(id);
+      scrollEls.current.delete(id);
+      if (el) {
+        detachers.current.set(id, attachPane(coupler, id, el, { coupled: coupledNow.current[id] ?? true }));
+        scrollEls.current.set(id, el);
+      }
+    },
+    [coupler],
+  );
+  useEffect(() => {
+    for (const id of order) if (id !== MAIN && coupler.has(id)) coupler.setCoupled(id, coupledNow.current[id] ?? false);
+  });
+
+  // ---- Navigation coupling --------------------------------------------------------------
+  const { passage, version } = host;
+  /** The primary passage this view moved the primary pane to (not a claim of the primary). */
+  const ourNav = useRef<ChapterRef | null>(null);
+  /** The new leader also moved (a jump, its own ‹ ›): the others follow it even if their chapter overlaps. */
+  const navigated = useRef(false);
+  const lastLeader = useRef<string | null>(null);
+  const prevPassage = useRef(passage);
+  useEffect(() => {
+    const prev = prevPassage.current;
+    prevPassage.current = passage;
+    // The primary pane's own continuous scroll reached another chapter (reported by the reader just
+    // before the passage changed): no move of its own. Read and cleared on every run.
+    const own = host.ownScroll.current;
+    host.ownScroll.current = null;
+    if (samePassage(prev, passage)) return;
+    const nav = ourNav.current;
+    if (nav && sameRef(nav, passage) && passage.verse == null) {
+      ourNav.current = null;
+      return;
+    }
+    if (own === `${passage.book}:${passage.chapter}` && passage.verse == null) return;
+    // Any other change (picker, history, a jump from another panel): the primary leads and moves the others.
+    navigated.current = true;
+    coupler.claim(MAIN);
+  }, [passage, coupler, host.ownScroll]);
+
+  const leadSource = leader == null || leader === MAIN ? version : (state.panes[leader]?.source ?? version);
+  const leadRef: ChapterRef | null = leader == null || leader === MAIN ? { book: passage.book, chapter: passage.chapter } : (centers[leader] ?? null);
+  // Coupled panes follow the leader's chapter; a decoupled one without a chapter of its own starts there.
+  const followKey = order
+    .filter((id) => id !== leader && (isCoupled(id) || !centers[id]))
+    .map((id) => `${id}=${id === MAIN ? version : state.panes[id]?.source}`)
+    .join(',');
+  const leadKey = leadRef ? `${leader}|${leadSource}|${leadRef.book}:${leadRef.chapter}|${followKey}` : null;
+  useEffect(() => {
+    if (!leadRef) return;
+    const newLeader = lastLeader.current !== leader && !navigated.current;
+    lastLeader.current = leader;
+    navigated.current = false;
+    let live = true;
+    for (const id of order) {
+      if (id === leader || (!isCoupled(id) && (centersNow.current[id] || placing.current.has(id)))) continue;
+      const to = id === MAIN ? version : state.panes[id]?.source;
+      if (!to) continue;
+      // When only the leader changed (the user touched another pane), a follower whose chapter already
+      // holds the start of the leader's chapter stays: translating there and back is not always the
+      // identity (KJV Malachi 4 starts in Luther's 3; Luther's 3 starts in KJV 3).
+      const current = id === MAIN ? { book: passage.book, chapter: passage.chapter } : (centersNow.current[id] ?? null);
+      const back = newLeader && current && !missing[id] ? translateChapter(to, current, leadSource) : Promise.resolve(null);
+      void back
+        .then((b) => (b && sameRef(b, leadRef) ? current : translateChapter(leadSource, leadRef, to)))
+        .then((ref) => {
+          if (!live) return;
+          const h = latest.current.host;
+          if (id === MAIN) {
+            if (!ref || sameRef(ref, h.passage)) return;
+            ourNav.current = ref;
+            h.go({ book: ref.book, chapter: ref.chapter }, false);
+            return;
+          }
+          setMissing((m) => (m[id] === (ref == null) ? m : { ...m, [id]: ref == null }));
+          if (ref) setCenters((cs) => (sameRef(ref, cs[id]) ? cs : { ...cs, [id]: ref }));
+        })
+        // A failed read leaves the pane as it is (not "Not in this edition").
+        .catch(() => undefined);
+    }
+    return () => {
+      live = false;
+    };
+    // Runs when the leader's chapter or the set of coupled panes and their sources change (`leadKey`).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leadKey]);
+
+  /**
+   * The chapter at a companion's reading line changed by scrolling. Only the leader and decoupled panes
+   * move their window this way: a coupled follower's chapter comes from the leader (above), else its
+   * continuous scroll could pull it chapter after chapter away while it follows.
+   */
+  const onCenter = useCallback(
+    (id: string, ref: ChapterRef) => {
+      if (coupledNow.current[id] && coupler.leader() !== id) return;
+      setCenters((cs) => (sameRef(cs[id], ref) ? cs : { ...cs, [id]: ref }));
+    },
+    [coupler],
+  );
+  // Panes that went or changed their edition forget what belonged to the old one. A coupled pane gets
+  // the leader's chapter again; a decoupled one keeps its place, translated into the new edition.
+  const sourcesKey = order.map((id) => `${id}=${state.panes[id]?.source ?? ''}`).join(',');
+  const prevSources = useRef(new Map<string, string>());
+  /** Decoupled panes whose place is being translated into their new edition. */
+  const placing = useRef(new Set<string>());
+  useEffect(() => {
+    const prev = prevSources.current;
+    const next = new Map(order.filter((id) => id !== MAIN).map((id) => [id, state.panes[id]?.source ?? '']));
+    prevSources.current = next;
+    const drop = [...prev.keys()].filter((id) => next.get(id) !== prev.get(id));
+    if (drop.length === 0) return;
+    const without = (keep: (id: string) => boolean) => <T,>(m: Record<string, T>) => {
+      const out = { ...m };
+      for (const id of drop) if (!keep(id)) delete out[id];
+      return out;
+    };
+    const old = centersNow.current;
+    // A decoupled pane keeps its chapter until it is translated into the new edition (never the leader's).
+    const own = (id: string) => next.has(id) && state.panes[id]?.coupled === false && old[id] != null;
+    setCenters(without(own));
+    setMissing(without(() => false));
+    setJumps(without(() => false));
+    setBooksOf(without(() => false));
+    for (const id of drop) {
+      const from = prev.get(id);
+      const to = next.get(id);
+      const at = old[id];
+      if (!from || !to || !at || !own(id)) continue;
+      placing.current.add(id);
+      void translateChapter(from, at, to)
+        .then(
+          (ref) => ref,
+          () => null,
+        )
+        .then((ref) => {
+          placing.current.delete(id);
+          // Not in the new edition: the pane starts at the leader's chapter (no chapter → followKey).
+          setCenters((cs) => {
+            if (prevSources.current.get(id) !== to) return cs;
+            if (ref) return sameRef(ref, cs[id]) ? cs : { ...cs, [id]: ref };
+            const out = { ...cs };
+            delete out[id];
+            return out;
+          });
+        });
+    }
+    // Runs when the set of panes or their editions change (`sourcesKey`).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sourcesKey]);
+  const onBooks = useCallback((id: string, books: BookInfo[]) => setBooksOf((b) => ({ ...b, [id]: books })), []);
+  /** A reference in a companion's note moves the panel (stable, so the panes' memo holds). */
+  const goFromPane = useCallback((p: Passage) => latest.current.host.go(p), []);
+
+  // A decoupled pane keeps its own place in the panel parameters (chapter changes only).
+  useEffect(() => {
+    let next = state;
+    for (const [id, p] of Object.entries(state.panes)) {
+      const c = centers[id];
+      if (p.coupled || !c || (p.place && sameRef(p.place, c))) continue;
+      next = { ...next, panes: { ...next.panes, [id]: { ...p, place: { book: c.book, chapter: c.chapter } } } };
+    }
+    if (next !== state) {
+      const timer = window.setTimeout(() => latest.current.host.save(next), 400);
+      return () => window.clearTimeout(timer);
+    }
+  }, [centers, state]);
+
+  // ---- Actions ----------------------------------------------------------------------------
+  const candidates = useMemo(() => sourceCandidates(host.versions, version), [host.versions, version]);
+  const run = useCallback(
+    (a: SplitAction) => {
+      const { state: s, host: h } = latest.current;
+      if (a.kind === 'maximise') {
+        setMaxed(a.pane);
+        return;
+      }
+      if (a.kind === 'syncAll' || a.kind === 'syncThis') {
+        // Coupling again forgets the own place and aligns once (coupler.setCoupled / alignAll).
+        window.requestAnimationFrame(() => coupler.alignAll());
+      }
+      const next = applySplitAction(s, a, candidates, h.version);
+      if (next !== undefined) h.save(next);
+      if (a.kind === 'close' && maxed === a.pane) setMaxed(null);
+    },
+    [candidates, coupler, maxed],
+  );
+  const openMenu = (id: string, el: HTMLElement) => {
+    const { nodes, actions } = paneMenu(state, id, maxed, t);
+    const r = el.getBoundingClientRect();
+    void popupMenu(nodes, (n) => {
+      const a = actions.get(n.id);
+      if (a) run(a);
+    }, { x: r.left, y: r.bottom + 4, keyboard: true });
+  };
+  const toggleCoupled = (id: string) => {
+    const p = state.panes[id];
+    if (!p) return;
+    host.save(setPane(state, id, { coupled: !p.coupled }));
+  };
+  const setSource = (id: string, source: string) => host.save(setPane(state, id, { source }));
+  /** A companion's own navigation: it leads (coupled panes follow), its view goes to the verse or the chapter's top. */
+  const jumpTo = (id: string, to: ChapterRef, verse?: number) => {
+    navigated.current = true;
+    coupler.claim(id);
+    setCenters((cs) => ({ ...cs, [id]: to }));
+    setJumps((js) => ({ ...js, [id]: { ref: to, verse, seq: (js[id]?.seq ?? 0) + 1 } }));
+  };
+  const step = (id: string, delta: 1 | -1) => {
+    const c = centers[id];
+    const books = booksOf[id];
+    const to = c && books ? neighborChapter(books, c, delta) : null;
+    if (to) jumpTo(id, to);
+  };
+  const closePicker = useCallback(() => {
+    setPicking((p) => {
+      if (p) window.requestAnimationFrame(() => scrollEls.current.get(p)?.focus());
+      return null;
+    });
+  }, []);
+
+  // ---- Sashes -------------------------------------------------------------------------------
+  /** Smallest share of a split a pane may get: the minimum pane size along the sash's direction. */
+  const minShare = useCallback((sash: SashRect) => {
+    const px = sash.dir === 'row' ? latest.current.min.w : latest.current.min.h;
+    return Math.min(0.45, Math.max(MIN_FRACTION, sash.length > 0 ? px / sash.length : MIN_FRACTION));
+  }, []);
+  const dragged = useRef<LayoutNode | null>(null);
+  const onDrag = useCallback(
+    (sash: SashRect, delta: number) => {
+      const from = dragFrom.current ?? latest.current.state.tree;
+      dragFrom.current = from;
+      dragged.current = moveSash(from, sash.path, sash.index, delta, minShare(sash));
+      setDragTree(dragged.current);
+    },
+    [minShare],
+  );
+  const onDragEnd = useCallback((commit: boolean) => {
+    const d = dragged.current;
+    dragged.current = null;
+    dragFrom.current = null;
+    setDragTree(null);
+    if (commit && d) latest.current.host.save({ ...latest.current.state, tree: d });
+  }, []);
+  const onStep = useCallback(
+    (sash: SashRect, delta: number | null) => {
+      const s = latest.current.state;
+      latest.current.host.save(delta == null ? equalizeSplit(s, sash.path) : resizeSash(s, sash.path, sash.index, delta, minShare(sash)));
+    },
+    [minShare],
+  );
+
+  // ---- Render -------------------------------------------------------------------------------
+  const total = order.length;
+  const editionOf = (id: string) => {
+    const code = id === MAIN ? version : (state.panes[id]?.source ?? '');
+    const v = host.versions.find((x) => x.code === code);
+    return v ? versionLabel(v) : code;
+  };
+  const placeOf = (id: string) => {
+    const ref = id === MAIN ? passage : centers[id];
+    const books = id === MAIN ? host.books : booksOf[id];
+    const b = ref ? books?.find((x) => x.book === ref.book) : undefined;
+    return b && ref ? `${bookLong(b, uiLang)} ${ref.chapter}` : '';
+  };
+  const labelOf = (id: string) =>
+    `${id === MAIN ? `${t('split.primary')}, ` : ''}${t('split.paneLabel', { n: order.indexOf(id) + 1, total, edition: editionOf(id), state: isCoupled(id) ? t('split.coupled') : t('split.decoupled') })}`;
+
+  return (
+    <div
+      ref={rootRef}
+      className="sv-root"
+      onKeyDown={(e) => {
+        // Arrow keys on pane bars, sashes and companion panes stay here; the reader steps chapters with them.
+        if (/^Arrow/.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey) e.stopPropagation();
+      }}
+    >
+      {box &&
+        shown.map((id) => {
+          const r = rectOf(id);
+          if (!r) return null;
+          const hidden = maxed != null && maxed !== id;
+          const cfg = state.panes[id];
+          const n = order.indexOf(id) + 1;
+          return (
+            <section
+              key={id}
+              className={`sv-pane${id === MAIN ? ' sv-main' : ''}${leader === id && total > 1 ? ' sv-lead' : ''}${cfg && !cfg.coupled ? ' sv-free' : ''}`}
+              style={{ left: r.x, top: r.y, width: r.w, height: r.h, visibility: hidden ? 'hidden' : undefined, zIndex: maxed === id ? 3 : undefined }}
+              aria-label={labelOf(id)}
+              data-pane={id}
+            >
+              <div className="sv-bar">
+                <span className="sv-num" title={leader === id ? t('split.leads') : undefined}>
+                  {n}
+                </span>
+                {cfg ? (
+                  <select className="sv-source" aria-label={t('split.edition', { n })} value={cfg.source} onChange={(e) => setSource(id, e.target.value)}>
+                    <VersionOptions versions={host.versions} label={(v) => versionOption(v, t('modules.badge'))} />
+                  </select>
+                ) : (
+                  <span className="sv-edition">{editionOf(id)}</span>
+                )}
+                {cfg ? (
+                  <button
+                    type="button"
+                    className="sv-place"
+                    onMouseDown={(e) => {
+                      // The open picker closes on any mousedown outside it; this button toggles it itself.
+                      if (picking === id) e.stopPropagation();
+                    }}
+                    onClick={() => (picking === id ? closePicker() : setPicking(id))} aria-label={t('split.pick', { n })} title={t('split.pick', { n })} disabled={!booksOf[id]?.length}>
+                    {placeOf(id)}
+                  </button>
+                ) : (
+                  <span className="sv-place">{placeOf(id)}</span>
+                )}
+                <span className="sv-spacer" />
+                {cfg && (
+                  <>
+                    <button type="button" className="icon-btn" onClick={() => step(id, -1)} aria-label={t('split.prev')} title={t('split.prev')}>
+                      <ChevronLeft size={14} />
+                    </button>
+                    <button type="button" className="icon-btn" onClick={() => step(id, 1)} aria-label={t('split.next')} title={t('split.next')}>
+                      <ChevronRight size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className={`icon-btn sv-chain${cfg.coupled ? ' active' : ''}`}
+                      onClick={() => toggleCoupled(id)}
+                      aria-pressed={cfg.coupled}
+                      aria-label={cfg.coupled ? t('split.decouple') : t('split.couple')}
+                      title={cfg.coupled ? t('split.decouple') : t('split.couple')}
+                    >
+                      {cfg.coupled ? <Link2 size={14} /> : <Link2Off size={14} />}
+                    </button>
+                  </>
+                )}
+                <button type="button" className="icon-btn" aria-haspopup="menu" aria-label={t('split.menu')} title={t('split.menu')} onClick={(e) => openMenu(id, e.currentTarget)}>
+                  <Ellipsis size={14} />
+                </button>
+                {cfg && (
+                  <button type="button" className="icon-btn" onClick={() => run({ kind: 'close', pane: id })} aria-label={t('split.closePane')} title={t('split.closePane')}>
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+              {cfg && picking === id && booksOf[id] && (
+                <PassagePicker
+                  books={booksOf[id]}
+                  current={centers[id] ?? { book: booksOf[id][0]?.book ?? 1, chapter: 1 }}
+                  onPick={(p) => {
+                    closePicker();
+                    jumpTo(id, { book: p.book, chapter: p.chapter }, p.verse);
+                  }}
+                  onClose={closePicker}
+                  editionLang={host.versions.find((v) => v.code === cfg.source)?.lang}
+                />
+              )}
+              {cfg && (
+                <div className="sv-body">
+                  {missing[id] && (
+                    <div className="sv-missing" role="status">
+                      {t('split.notInEdition')}
+                    </div>
+                  )}
+                  <CompanionPane
+                    id={id}
+                    panelId={host.panelId}
+                    source={cfg.source}
+                    mode={cfg.mode}
+                    lang={host.versions.find((v) => v.code === cfg.source)?.lang}
+                    center={centers[id] ?? null}
+                    jump={jumps[id] ?? null}
+                    group={host.group}
+                    onCenter={onCenter}
+                    onBooks={onBooks}
+                    register={register}
+                    go={goFromPane}
+                    ariaLabel={labelOf(id)}
+                  />
+                </div>
+              )}
+            </section>
+          );
+        })}
+      {box &&
+        !maxed &&
+        layout?.sashes.map((s) => {
+          const split = splitAt(tree, s.path);
+          const before = split?.sizes.slice(0, s.index + 1).reduce((a, b) => a + b, 0) ?? 0.5;
+          return <Sash key={`${s.path.join('.')}-${s.index}`} sash={s} percent={before * 100} onDrag={onDrag} onDragEnd={onDragEnd} onStep={onStep} />;
+        })}
+    </div>
+  );
+});

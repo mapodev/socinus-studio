@@ -50,8 +50,10 @@ Built on the real reader (debug build with the QA bridge, WKWebView, macOS 26 on
 | 3 side by side, long chapter, 600 frames | LUT1912, KJV, VULG, Psalm 119 (VULG 118) | 17 / 18 / 22 ms | 1 / 1 ms | 0 | 119:117 ↔ 118:117 |
 | same, VULG pane leads | same | 17 / 18 / 19 ms | 1 / 1 ms | 0 | 119:44 in all three |
 | Decoupled pane 2 | same | 17 / 18 / 23 ms | — | pane 2 held, pane 3 0 | re-coupling aligned pane 2 at once (119:15) |
+| 6 panes, 2 × 3, main leads, 300 frames | LUT1912, KJV, NES1904 over ELB1905, PLBG, BSB, John 3 | 17 / 19 / 21 ms | 1 / 2 ms | 0 | 3:14 in all six |
+| same, a pane of the lower row leads | same | 17 / 19 / 22 ms | 1 / 1 ms | 0 | 3:1 in all six |
 
-The frame intervals equal the one-pane baseline: the split view adds no dropped frames that a single reader does not have. Followers move in the same task as the leader's scroll event (lag ≤ 1 ms, so within the same frame). Further checks in the app: Psalm 10 LUT1912 ↔ VULG 9:22; KJV Acts 8:37 against NES1904 (the Greek pane holds still while 8:37 passes, then aligns at 8:38); John 1 with a KJV pane in interlinear mode; ‹ › in a coupled companion moves the main pane to the next chapter, in a decoupled one only that pane; closing the split view leaves the reader's own scroll element in place (no remount). The 2 × 3 six-pane run and the Intel/Windows/Linux checks of point 9 are still open.
+The frame intervals equal the one-pane baseline: the split view adds no dropped frames that a single reader does not have. Followers move in the same task as the leader's scroll event (lag ≤ 1 ms, so within the same frame). Further checks in the app: Psalm 10 LUT1912 ↔ VULG 9:22; KJV Acts 8:37 against NES1904 (the Greek pane holds still while 8:37 passes, then aligns at 8:38); John 1 with a KJV pane in interlinear mode; ‹ › in a coupled companion moves the main pane to the next chapter, in a decoupled one only that pane; closing the split view leaves the reader's own scroll element in place (no remount). Six panes keep the baseline interval within one millisecond at p95. The Intel/Windows/Linux checks of point 9 are still open.
 
 Decisions and amendments from the spike:
 

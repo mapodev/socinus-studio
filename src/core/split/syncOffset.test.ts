@@ -82,7 +82,9 @@ describe('followerOffset', () => {
     const longer = list([100, 100, 100, 100], { start: 40 });
     expect(followerOffset(390, keys, longer, withBefore)?.offset).toBe(650);
   });
-  it('moves on continuously past a last anchored verse without height of its own', () => {
+  it("follows from the counterpart's top past a last anchored verse without height of its own", () => {
+    // Leader verses 2 and 3 start on one line (100); in the follower they are 100 px apart, so the
+    // target moves from verse 2's place to verse 3's there, not a verse's height beyond it.
     const lead = arrayGeometry([0, 100, 100], [100, 0, 0]);
     const own = list([100, 100, 100]);
     const keys = orientPoints(buildSyncPoints([1, 2, 3], [1, 2, 3]), 'a');

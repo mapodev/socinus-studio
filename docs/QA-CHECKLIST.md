@@ -97,3 +97,18 @@ Every panel opens without an error *(auto)*. By hand, one real action per panel:
 - [ ] Quit with unsaved note edits: they are there after the restart. Windows and passages come back. *(auto: layout)*
 - [ ] Quick lookup (⌥Space / Ctrl+Alt+Space) copies a verse with citation.
 - [ ] Updater: an installed previous version offers the new one after publishing (`docs/UPDATER.md`).
+
+## Split view (reader panes)
+
+In a reader panel, the split button in the toolbar (two columns icon) opens the arrangements.
+
+- [ ] "Split right" and "Split down" add a pane next to or below the main pane; the presets 2 side by side, 3 side by side, 2 stacked, 2 × 2 and 1 + 2 stacked give that arrangement. Each pane's edition select changes its text.
+- [ ] Three panes side by side (LUT1912, KJV, NES1904) at John 3: scrolling any pane with the wheel or trackpad moves the others smoothly, and when it stops all panes show the same verse at the top.
+- [ ] Two panes stacked (KJV over WLC) at Joel 2: scrolling to 2:28 shows Hebrew 3:1 below; the lower pane's title follows ("Joel 3").
+- [ ] LUT1912 Psalm 10 next to VULG shows Psalm 9:22 there; KJV Acts 8:37 next to NES1904: the Greek pane holds still while 8:37 passes.
+- [ ] The chain button decouples a pane: it scrolls and changes chapter (‹ ›) on its own, the others stay. Clicking it again aligns it to the others at once.
+- [ ] ‹ › in a coupled pane change the chapter of every pane. A jump from the lexicon or the passage picker moves the main pane and every coupled pane.
+- [ ] A pane whose edition lacks the passage says "Not in this edition" (e.g. NES1904 next to an Old Testament chapter).
+- [ ] Drag a pane border; with the keyboard: Tab to the border, ←/→ (↑/↓) move it, Home makes the panes equal. Narrowing the panel stacks side-by-side panes; widening it again restores them.
+- [ ] Pane menu (⋯): interlinear mode in a companion pane, maximise and show all panes, rotate, close. "Close split view" returns to the plain reader at the same place.
+- [ ] Quit and restart: the arrangement, editions, coupling and a decoupled pane's chapter come back.
