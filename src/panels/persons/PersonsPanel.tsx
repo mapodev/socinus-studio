@@ -17,7 +17,6 @@ import {
   personsAt, placeById, portraitOf, type Person, type TimelineEvent,
 } from './history';
 import './texts';
-import './palette';
 import './persons.css';
 import { FIND_ROOT } from '../../app/find/registry';
 

@@ -12,7 +12,7 @@ import { openPanel, openWork } from '../../app/workspaceApi';
 import { errorText, useUserData } from '../../app/userData';
 import { PanelHeader } from '../PanelHeader';
 import type { PanelProps } from '../registry';
-import { dateOfDay, dayLabel, dueDay, dayNumber, notStarted, planById, planDayDate, planStatus, planToday, readingLabel, readingPassage, type PlanDay, type ReadingPlan } from './plans';
+import { dateOfDay, dayLabel, dueDay, dayNumber, notStarted, planById, planDayDate, planStatus, planToday, readingLabel, readingPassage, startDayFor, type PlanDay, type ReadingPlan } from './plans';
 import { plansApi } from '../../ipc/plans';
 import { PlanBuilder } from './builder/PlanBuilder';
 import { useReadingPlans } from './builder/useCustomPlans';
@@ -26,8 +26,6 @@ import { FIND_ROOT } from '../../app/find/registry';
 /** Language of the works paired with a day (the works exist in DE and EN). */
 const worksLang = (lang: UiLang) => (lang === 'de' ? 'de' : 'en');
 
-/** Start day of a plan: today, or the later start chosen for a custom plan. */
-const startDayFor = (plan: ReadingPlan, today: number) => Math.max(today, plan.custom?.spec.startDay ?? today);
 
 function Readings({ day, lang }: { day: PlanDay; lang: UiLang }) {
   return (

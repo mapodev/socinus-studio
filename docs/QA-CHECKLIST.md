@@ -112,3 +112,13 @@ In a reader panel, the split button in the toolbar (two columns icon) opens the 
 - [ ] Drag a pane border; with the keyboard: Tab to the border, ←/→ (↑/↓) move it, Home makes the panes equal. Narrowing the panel stacks side-by-side panes; widening it again restores them.
 - [ ] Pane menu (⋯): interlinear mode in a companion pane, maximise and show all panes, rotate, close. "Close split view" returns to the plain reader at the same place.
 - [ ] Quit and restart: the arrangement, editions, coupling and a decoupled pane's chapter come back.
+
+## Command palette (⌘K / Ctrl+K)
+
+- [ ] Works by title in each of their languages ("Über die Kirche", "On the Church", "O Kościele") and by the Latin original title of Sozzini's works ("De Ecclesia", `src/panels/library/originalTitles.ts`); Enter opens the work.
+- [ ] "Werk: Kirche" / "work: church" lists sections by heading; Enter opens the work at that section. The other results do not wait for the sections.
+- [ ] A dispute dossier by its question ("Ist Jesus Gott"), a topic path ("Trinität"), a reading plan by name ("Bibel in einem Jahr").
+- [ ] "Leseplan starten Evangelien" starts the plan and opens it; for a running plan it only opens it, for a paused one it resumes it (ticked days stay).
+- [ ] A settings page ("Einstellungen Lesen" opens Settings › Reading), a saved layout by its name, and a menu-only command in a reader ("Nächstes Kapitel" with ⇧⌘→ shown) run like their menu entries.
+- [ ] Commands whose menu entry is disabled do not show (Undo with nothing to undo, chapter navigation without a reader).
+- [ ] Help › Keyboard Shortcuts (⌘/): every menu shortcut plus "Other shortcuts" (reading ruler), "No conflicts", the filter narrows the list; "Print…" opens the overview as PDF, "Save as PDF…" writes it.

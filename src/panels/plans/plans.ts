@@ -72,6 +72,11 @@ export function dayNumber(date: Date): number {
   return Math.round(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / DAY_MS);
 }
 
+/** Start day of a plan: today, or the later start chosen for a custom plan. */
+export function startDayFor(plan: Pick<ReadingPlan, 'custom'>, today: number): number {
+  return Math.max(today, plan.custom?.spec.startDay ?? today);
+}
+
 /** Local date of a calendar day number (noon, so DST shifts never change the date). */
 export function dateOfDay(day: number): Date {
   const d = new Date(day * DAY_MS);

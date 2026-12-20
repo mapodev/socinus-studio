@@ -8,7 +8,7 @@ import { fold } from './intents';
 export interface Rankable {
   id: string;
   label: string;
-  /** Extra words that should find the item (synonyms, other languages). */
+  /** Extra words that should find the item (synonyms, other languages); each line is matched as a phrase of its own. */
   keywords?: string;
   /** Matched by its source already (search hits, references): always kept, ranked by `score`. */
   fixedScore?: number;
@@ -56,11 +56,21 @@ export function fuzzyScore(query: string, text: string): number | null {
   return Math.min(500, 200 + score - Math.min(t.length, 60));
 }
 
+/** Best score of `query` against keywords; lines are separate phrases (a label in another language), each matched on its own. */
+function keywordScore(query: string, keywords: string): number | null {
+  let best: number | null = null;
+  for (const phrase of keywords.split('\n')) {
+    const s = phrase.trim() ? fuzzyScore(query, phrase) : null;
+    if (s !== null && (best === null || s > best)) best = s;
+  }
+  return best;
+}
+
 /** Best score of an item (label counts fully, keywords a little less). */
 export function itemScore(query: string, item: Rankable): number | null {
   if (item.fixedScore !== undefined) return item.fixedScore;
   const own = fuzzyScore(query, item.label);
-  const kw = item.keywords ? fuzzyScore(query, item.keywords) : null;
+  const kw = item.keywords ? keywordScore(query, item.keywords) : null;
   const kwScore = kw === null ? null : kw - 60;
   if (own === null) return kwScore;
   return kwScore === null ? own : Math.max(own, kwScore);

@@ -8,7 +8,7 @@ import { interpretQuery, parseReferenceHits, type QueryHit } from '../../core/bi
 import { PERICOPES } from '../../core/bibleref/pericopes';
 import { PANELS } from '../../panels/registry';
 import { formatKeys, listActions, newNote, newSlideDeck, openAtPassage, runAction, sharePassage } from '../actions';
-import { translate, type UiLang } from '../i18n';
+import { translate, UI_LANGS, type UiLang } from '../i18n';
 import { useLinks, useSettings } from '../store';
 import { openPanel } from '../workspaceApi';
 import { parseIntent } from './intents';
@@ -16,8 +16,16 @@ import { parsePassages } from '../copyverses/passages';
 import { openCopyVerses } from '../copyverses/store';
 import '../copyverses/texts';
 import { isDeepLink, openLinkText } from '../deeplinks';
+import { listSaved } from '../layouts';
+import { runDynamic } from '../menu/dynamic';
+import { menuEnv } from '../menu/env';
+import type { Plat } from '../menu/model';
+import type { MenuEnv } from '../menu/state';
+import { useUi, type SettingsTab } from '../ui';
+import { actionKeywords, entriesByAction, entryAvailable, menuKeywords, menuOnlyItems, menuPath } from './menuItems';
 import type { PaletteItem } from './sources';
 import '../texts';
+import './texts';
 
 /** Words that find a panel in any UI language. */
 const PANEL_KEYWORDS: Record<string, string> = {
@@ -211,28 +219,70 @@ export function dynamicItems(query: string, lang: UiLang): PaletteItem[] {
   return items;
 }
 
-/** Every panel and visible action, matched by the fuzzy ranking. */
-export function staticItems(lang: UiLang): PaletteItem[] {
-  const tr = (k: string) => translate(lang, k);
+/** Pages of the settings dialog, each reachable by name (PLAN-1.0.0 §4.2 PT1); a new tab fails type-checking here. */
+const SETTINGS_PAGE_SET = { general: true, reader: true, shortcuts: true, sync: true, ai: true, news: true, about: true } satisfies Record<SettingsTab, true>;
+export const SETTINGS_PAGES = Object.keys(SETTINGS_PAGE_SET) as SettingsTab[];
+
+/**
+ * Every panel, every visible action and every menu command (menu parity, `menuItems.ts`), the
+ * settings pages and the saved layouts, matched by the fuzzy ranking. An action with a menu entry
+ * shows only while that entry is enabled and carries its menu path as hint.
+ */
+export function staticItems(lang: UiLang, env?: MenuEnv, plat?: Plat): PaletteItem[] {
+  const tr = (k: string, v?: Record<string, string | number>) => translate(lang, k, v);
+  const live = env && plat ? null : menuEnv();
+  // The box's own input has the focus, which would count as typing in a field (Undo/Redo always
+  // enabled): the box offers them only when the app has something to undo or redo.
+  const given = env ?? live!.env;
+  const menu: MenuEnv = { ...given, ctx: { ...given.ctx, editing: false } };
+  const platform = plat ?? live!.plat;
+  const byAction = entriesByAction(platform);
   const open = tr('palette.open');
-  const panels: PaletteItem[] = PANELS.map((p) => ({
-    id: `open-${p.id}`,
-    label: tr(p.titleKey),
-    hint: open,
-    keywords: PANEL_KEYWORDS[p.id],
-    section: 'panel',
-    run: () => openPanel(p.id, {}, { reuse: p.id === 'home' || p.id === 'search' || p.id === 'library' }),
-  }));
+  const panels: PaletteItem[] = PANELS.map((p) => {
+    const entries = byAction.get(`panel-${p.id}`) ?? [];
+    return {
+      id: `open-${p.id}`,
+      label: tr(p.titleKey),
+      hint: open,
+      keywords: [PANEL_KEYWORDS[p.id] ?? '', ...entries.map(menuKeywords)].filter(Boolean).join('\n') || undefined,
+      section: 'panel' as const,
+      run: () => openPanel(p.id, {}, { reuse: p.id === 'home' || p.id === 'search' || p.id === 'library' }),
+    };
+  });
   const { themeMode, uiLang } = useSettings.getState();
   const actions: PaletteItem[] = listActions()
     .filter(([id, def]) => !def.hidden && id !== `theme-${themeMode}` && id !== `lang-${uiLang}`)
-    .map(([id, def]) => ({
-      id: `action-${id}`,
-      label: tr(def.labelKey),
-      keywords: def.keywords,
-      shortcut: def.keys ? formatKeys(def.keys) : undefined,
-      section: id.startsWith('theme-') || id.startsWith('lang-') || id.startsWith('toggle-') || id.startsWith('font-') ? 'setting' : 'command',
-      run: () => runAction(id),
-    }));
-  return [...panels, ...actions];
+    .flatMap(([id, def]) => {
+      const entries = byAction.get(id) ?? [];
+      const entry = entries[0];
+      if (entry && !entryAvailable(entry, menu)) return [];
+      return [
+        {
+          id: `action-${id}`,
+          label: tr(def.labelKey),
+          hint: entry ? menuPath(entry, lang) : undefined,
+          keywords: actionKeywords(def.keywords, entries, def.labelKey),
+          shortcut: def.keys ? formatKeys(def.keys) : undefined,
+          section: id.startsWith('theme-') || id.startsWith('lang-') || id.startsWith('toggle-') || id.startsWith('font-') ? ('setting' as const) : ('command' as const),
+          run: () => runAction(id),
+        },
+      ];
+    });
+  const settings: PaletteItem[] = SETTINGS_PAGES.map((tab) => ({
+    id: `settings-${tab}`,
+    label: tr(`palette.settings.${tab}`),
+    keywords: UI_LANGS.map((l) => translate(l, `palette.settings.${tab}`)).join('\n'),
+    section: 'setting',
+    run: () => useUi.getState().openSettings(tab),
+  }));
+  const layouts: PaletteItem[] = listSaved().map((l) => ({
+    // Encoded: a "@" in the name would read as the query mark of a recent item.
+    id: `layout-saved-${encodeURIComponent(l.name)}`,
+    label: l.name,
+    hint: tr('palette.layout'),
+    keywords: `layout ${UI_LANGS.map((x) => translate(x, 'palette.layout')).join(' ')}`,
+    section: 'command',
+    run: () => runDynamic(`layout:${l.name}`),
+  }));
+  return [...panels, ...actions, ...menuOnlyItems(lang, platform, menu), ...settings, ...layouts];
 }

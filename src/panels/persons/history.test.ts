@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { PanelProps } from '../registry';
 import { historyItems } from './palette';
+import { curatedTopicItems } from '../topics/palette';
 import { MAP, PERSONS, PLACES, TIMELINE, editionFor, lifeEventText, lifeSpan, nameMatch, paragraphs, personById, portraitOf } from './history';
 import { timingScale } from '../../testing/budget';
 
@@ -96,14 +97,14 @@ describe('persons panel', () => {
 });
 
 describe('one-box results (L13)', () => {
-  it('finds persons by any name form, places and topic paths', () => {
+  it('finds persons by any name form and places; topic paths come from their own source', () => {
     expect(nameMatch('socin', ['Fausto Sozzini', 'Faustus Socinus'])).toBe(2);
     expect(nameMatch('lawice', ['Lusławice'])).toBe(1);
     expect(historyItems('Sozzini', 'de')[0]).toMatchObject({ id: 'person-sozzini', label: 'Fausto Sozzini (1539–1604)' });
     expect(historyItems('Socyn', 'pl')[0]?.id).toBe('person-sozzini');
     expect(historyItems('Rakow', 'de').map((i) => i.id)).toContain('place-rakow');
     expect(historyItems('Crell', 'en').map((i) => i.id)).toEqual(['person-crell']);
-    expect(historyItems('Trinity', 'en').map((i) => i.id)).toContain('topic-trinity');
+    expect(curatedTopicItems('Trinity', 'en').map((i) => i.id)).toContain('topic-trinity');
     expect(historyItems('x', 'de')).toEqual([]);
   });
 });
