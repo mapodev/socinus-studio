@@ -119,4 +119,20 @@ describe('ContextRail', () => {
     expect(passages).toHaveBeenLastCalledWith(1, 'en', 5, 5);
     expect(document.querySelectorAll('.cx-hit')).toHaveLength(6);
   });
+
+  it('names the language of an excerpt from another language in the UI language', async () => {
+    useSettings.getState().setUiLang('pl');
+    render(rail(1));
+    await flush();
+    const tags = [...document.querySelectorAll('.cx-hit .cx-tags span')];
+    expect(tags).toHaveLength(3);
+    expect(tags[0]?.textContent).toBe('angielski');
+    expect(tags[0]?.getAttribute('title')).toBe('Język wydania: angielski');
+  });
+
+  it('shows no language tag when the excerpt is in the UI language', async () => {
+    render(rail(1));
+    await flush();
+    expect(document.querySelectorAll('.cx-hit .cx-tags')).toHaveLength(0);
+  });
 });

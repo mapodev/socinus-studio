@@ -286,14 +286,17 @@ struct VersionMeta {
     lang: String,
 }
 
-fn version_meta(store: &ContentStore, code: &str) -> Result<VersionMeta> {
-    store.with(locate_version(code), |c| {
+/// Code, title (in the document language `ui`, `content::titles`), licence and language of an edition.
+fn version_meta(store: &ContentStore, code: &str, ui: Lang) -> Result<VersionMeta> {
+    let mut meta = store.with(locate_version(code), |c| {
         Ok(c.query_row("SELECT code, title, license_text, attribution, lang FROM version WHERE code = ?1", [code], |r| {
             Ok(VersionMeta { code: r.get(0)?, title: r.get(1)?, license: r.get(2)?, attribution: r.get(3)?, lang: r.get(4)? })
         })
         .optional()?
         .ok_or_else(|| ContentError::Other(format!("Ausgabe {code} unbekannt")))?)
-    })
+    })?;
+    meta.title = crate::content::titles::edition_title(&meta.code, &meta.title, ui.code());
+    Ok(meta)
 }
 
 fn fetch_range(store: &ContentStore, code: &str, from: i64, to: i64, limit: usize) -> Result<Vec<Verse>> {
@@ -656,7 +659,7 @@ impl Ctx<'_> {
     fn sources(&self) -> Result<Value> {
         let mut out = Vec::new();
         for code in &self.versions_used {
-            let m = version_meta(self.store, code)?;
+            let m = version_meta(self.store, code, self.lang)?;
             out.push(json!({ "title": format!("{} ({})", m.title, m.code), "text": format!("{} {}", m.attribution, m.license) }));
         }
         Ok(json!({ "versions": out, "extra": self.extra_sources, "works": self.works_used }))
@@ -832,7 +835,7 @@ fn study_folder(cx: &mut Ctx, data: &PdfData, mode: Mode) -> Result<Value> {
         for code in &versions {
             let rows = fetched.next().unwrap_or_default();
             let rows = cx.gate.filter(code, rows);
-            let meta = version_meta(cx.store, code)?;
+            let meta = version_meta(cx.store, code, cx.lang)?;
             texts.push(json!({ "code": meta.code, "title": meta.title, "lang": meta.lang, "verses": verses_json(cx, &rows) }));
         }
         let notes: Vec<String> =
@@ -954,7 +957,7 @@ fn comparison(cx: &mut Ctx, data: &PdfData, mode: Mode) -> Result<Value> {
     }
     let mut cols = Vec::new();
     for code in &versions {
-        let m = version_meta(cx.store, code)?;
+        let m = version_meta(cx.store, code, cx.lang)?;
         cols.push(json!({ "code": m.code, "title": m.title, "lang": m.lang }));
     }
     Ok(json!({ "versions": cols, "groups": groups }))
@@ -1132,7 +1135,7 @@ fn interlinear(cx: &mut Ctx, data: &PdfData, mode: Mode) -> Result<Value> {
         groups.push(json!({ "heading": passage_heading(cx, p), "verses": out }));
     }
     let translation_lang = match &translation {
-        Some(code) => Some(version_meta(cx.store, code)?.lang),
+        Some(code) => Some(version_meta(cx.store, code, cx.lang)?.lang),
         None => None,
     };
     Ok(json!({ "groups": groups, "translation": translation, "translationLang": translation_lang }))
@@ -1352,7 +1355,7 @@ fn word_study(cx: &mut Ctx, data: &PdfData, mode: Mode) -> Result<Value> {
         "distribution": distribution,
         "renderings": renderings,
         "forms": grammar_forms,
-        "concordance": { "code": code, "lang": version_meta(cx.store, &code)?.lang, "items": concordance, "total": counts.1 },
+        "concordance": { "code": code, "lang": version_meta(cx.store, &code, cx.lang)?.lang, "items": concordance, "total": counts.1 },
     }))
 }
 
@@ -1433,7 +1436,7 @@ fn handout(cx: &mut Ctx, data: &PdfData, mode: Mode, sermon: bool) -> Result<Val
         Some(st) => Some(study_body(cx, st, study_quotes)),
         None => None,
     };
-    let meta = version_meta(cx.store, &code)?;
+    let meta = version_meta(cx.store, &code, cx.lang)?;
     let default_title = data.passages.first().map(|p| passage_heading(cx, *p));
     Ok(json!({
         "defaultTitle": default_title,

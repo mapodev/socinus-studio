@@ -39,12 +39,12 @@ const lang = (): UiLang => useSettings.getState().uiLang;
 const tr = (key: string, vars?: Record<string, string | number>) => translate(lang(), key, vars);
 const refLang = () => (lang() === 'en' ? 'en' : 'de'); // de/en: parsed back by the palette (`parseQuery`)
 
-/** Group-A passage as reference text in the UI language ("Joh 3,16" / "John 3:16"). */
+/** Group-A passage as reference text in the UI language ("Joh 3,16" / "John 3:16" / "J 3,16"; the palette reads all three back). */
 export function currentPassageText(): string {
   const p = useLinks.getState().passage.A;
   const from = p.book * 1_000_000 + p.chapter * 1000 + (p.verse ?? 0);
   const to = p.verse != null ? p.book * 1_000_000 + p.chapter * 1000 + (p.verseTo ?? p.verse) : from + 999;
-  return formatReference(from, to, refLang(), 'short');
+  return formatReference(from, to, lang(), 'short');
 }
 
 /** Creates a note document (titled after `ref` if given) and opens it in the notes panel. */

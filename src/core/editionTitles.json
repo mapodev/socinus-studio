@@ -1,0 +1,18 @@
+{
+  "LUT1912": { "de": "Lutherbibel 1912", "en": "Luther Bible 1912", "pl": "Biblia Lutra 1912" },
+  "ELB1905": { "de": "Elberfelder Übersetzung 1905 (unrevidiert)", "en": "Elberfelder Bible 1905 (unrevised)", "pl": "Biblia elberfeldzka 1905 (wersja nierewidowana)" },
+  "KJV": { "de": "King James Version (1769)", "en": "King James Version (1769)", "pl": "King James Version (1769)" },
+  "BSB": { "de": "Berean Standard Bible", "en": "Berean Standard Bible", "pl": "Berean Standard Bible" },
+  "PLBG": { "de": "Biblia Gdańska (1632, Ausgabe 1881)", "en": "Biblia Gdańska (1632, 1881 edition)", "pl": "Biblia Gdańska (1632, wydanie z 1881 r.)" },
+  "RNT1630": { "de": "Das Neue Testament (Raków 1630)", "en": "Racovian New Testament (1630)", "pl": "Nowy Testament Rakowski (1630)" },
+  "M_LXXG": { "de": "Septuaginta (griechisch, Brenton)", "en": "Septuagint (Greek, Brenton)", "pl": "Septuaginta (grecka, Brenton)" },
+  "M_LXXE": { "de": "Septuaginta (englisch, Brenton 1851)", "en": "Septuagint (English, Brenton 1851)", "pl": "Septuaginta (angielska, Brenton 1851)" },
+  "TR1550": { "de": "Textus Receptus (Stephanus 1550)", "en": "Textus Receptus (Stephanus 1550)", "pl": "Textus Receptus (Stephanus 1550)" },
+  "ELZ1624": { "de": "Textus Receptus (Elzevir 1624)", "en": "Textus Receptus (Elzevir 1624)", "pl": "Textus Receptus (Elzevir 1624)" },
+  "SCR1894": { "de": "Textus Receptus (Scrivener 1894)", "en": "Textus Receptus (Scrivener 1894)", "pl": "Textus Receptus (Scrivener 1894)" },
+  "RP2018": { "de": "Byzantinischer Text (Robinson-Pierpont 2018)", "en": "Byzantine Textform (Robinson-Pierpont 2018)", "pl": "Tekst bizantyjski (Robinson-Pierpont 2018)" },
+  "TISCH8": { "de": "Tischendorf, 8. große kritische Ausgabe (1869–1872)", "en": "Tischendorf, 8th major critical edition (1869–1872)", "pl": "Tischendorf, 8. wielkie wydanie krytyczne (1869–1872)" },
+  "WH1881": { "de": "Westcott-Hort 1881", "en": "Westcott-Hort 1881", "pl": "Westcott-Hort 1881" },
+  "NES1904": { "de": "Nestle 1904", "en": "Nestle 1904", "pl": "Nestle 1904" },
+  "WLC": { "de": "Hebräische Bibel (Codex Leningradensis, WLC)", "en": "Hebrew Bible (Leningrad Codex, WLC)", "pl": "Biblia hebrajska (Kodeks Leningradzki, WLC)" }
+}

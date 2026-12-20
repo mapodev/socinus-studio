@@ -87,7 +87,7 @@ export {
   parseReferences,
 } from './parser';
 
-export { formatReference } from './format';
+export { formatReference, isDisplayLang, referenceLang } from './format';
 export { parseTypedReferences } from './typed';
 
 export type { LexiconRef, LexiconRefOptions } from './lexiconRefs';

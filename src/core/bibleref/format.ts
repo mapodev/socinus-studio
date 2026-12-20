@@ -11,6 +11,21 @@ import type { DisplayLang, FormatStyle, VerseRef } from './types';
 
 const CHAPTER_END_VERSE = 999;
 
+/** Is `lang` a language with its own book forms (German, English, Polish)? */
+export function isDisplayLang(lang: string | undefined): lang is DisplayLang {
+  return lang === 'de' || lang === 'en' || lang === 'pl';
+}
+
+/**
+ * Reference language for verses of an edition (or a text) in `textLang`: German, English and Polish
+ * editions get their own book forms ("Joh 3,16", "John 3:16", "J 3,16"), any other edition (Greek,
+ * Hebrew, Latin, French …) those of the UI language `uiLang`. Never narrow `uiLang` to German or
+ * English before calling this: Polish has its own forms.
+ */
+export function referenceLang(textLang: string | undefined, uiLang: DisplayLang): DisplayLang {
+  return isDisplayLang(textLang) ? textLang : uiLang;
+}
+
 function label(book: number, lang: DisplayLang, style: FormatStyle): string {
   const value = style === 'short' ? bookAbbr(book, lang) : bookName(book, lang);
   if (value === undefined) {

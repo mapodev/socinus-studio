@@ -7,13 +7,14 @@
  * allows it (`fitToGuard`); work
  * quotes only as offset windows (`slides_quote_windows`), their text later via `slides_quotes`.
  */
-import { formatReference, fromCanonId, type Lang } from '../../core/bibleref';
+import { formatReference, fromCanonId, type DisplayLang } from '../../core/bibleref';
 import { translate, type UiLang } from '../../app/i18n';
 import { useSettings } from '../../app/store';
 import { openPanel } from '../../app/workspaceApi';
 import { api, inTauri, userApi, type Anchor, type Testament, type VersionInfo } from '../../ipc/api';
 import { parseQuery as parseSearch } from '../search/query';
 import { newDeck, quoteSlide, type PassageInput, type PassageVerse, type Slide, type WordInput } from './deck';
+import { refLang } from './build';
 import { dossierById, dossierGroups } from './dossiers';
 import {
   compareRows,
@@ -66,9 +67,9 @@ export function genLabels(): GenLabels {
   return Object.fromEntries(keys.map((k) => [k, tr(k === 'outline' ? 'slides.outline' : `slides.gen.${k}`)])) as unknown as GenLabels;
 }
 
-function context(refLang: Lang): GenContext {
+function context(forms: DisplayLang): GenContext {
   const s = useSlides.getState();
-  return { lang: refLang, labels: genLabels(), maxChars: slideTheme(s.deck.theme, s.deck.style).maxVerseChars, closingUrl: s.closingUrl };
+  return { lang: forms, labels: genLabels(), maxChars: slideTheme(s.deck.theme, s.deck.style).maxVerseChars, closingUrl: s.closingUrl };
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -91,9 +92,6 @@ function versions(): Promise<VersionInfo[]> {
   return versionsCache;
 }
 
-function refLangOf(e: Pick<VersionInfo, 'lang'> | undefined): Lang {
-  return e?.lang === 'en' ? 'en' : 'de';
-}
 
 /** The edition to use: the requested one, else the default edition, else the language default. */
 async function edition(code?: string): Promise<VersionInfo | null> {
@@ -155,7 +153,7 @@ function passageOf(e: VersionInfo, verses: LoadedVerse[], headings: PassageInput
   if (!first || !last) return null;
   return {
     range: { book: first.book, chapterFrom: first.chapter, verseFrom: first.verse, chapterTo: last.chapter, verseTo: last.verse },
-    lang: refLangOf(e),
+    lang: refLang(e),
     version: e.code,
     edition: e.title,
     protected: e.protected,
@@ -199,7 +197,7 @@ async function quotes(from: number, to: number): Promise<QuoteInput[]> {
   }));
 }
 
-async function lexiconWord(testament: Testament, number: number, canonId: number | null, refLang: Lang): Promise<WordInput | null> {
+async function lexiconWord(testament: Testament, number: number, canonId: number | null, forms: DisplayLang): Promise<WordInput | null> {
   const entry = await api.getStrong(testament, number, lang()).catch(() => null);
   if (!entry) return null;
   return {
@@ -209,7 +207,7 @@ async function lexiconWord(testament: Testament, number: number, canonId: number
     translit: entry.translit ?? '',
     gloss: entry.gloss?.text ?? '',
     definition: entry.def?.text ?? '',
-    reference: canonId ? formatReference(canonId, canonId, refLang, 'short') : '',
+    reference: canonId ? formatReference(canonId, canonId, forms, 'short') : '',
   };
 }
 
@@ -241,7 +239,7 @@ export function canonRuns(canonIds: readonly number[]): { from: number; to: numb
   return ranges(canonIds);
 }
 
-function refText(from: number, to: number, l: Lang): string {
+function refText(from: number, to: number, l: DisplayLang): string {
   return formatReference(from, to === from ? undefined : to, l, 'short').replace(/(\d)-(\d)/g, '$1–$2');
 }
 
@@ -264,7 +262,7 @@ export async function buildDeck(source: PresentSource): Promise<BuiltDeck | { er
     case 'collection': {
       const e = await edition(source.kind === 'list' ? source.version : undefined);
       if (!e) return { error: tr('content.missing') };
-      const ctx = context(refLangOf(e));
+      const ctx = context(refLang(e));
       let list = source.kind === 'list' ? source.ranges : [];
       const extra: Slide[] = [];
       if (source.kind === 'collection') {
@@ -283,7 +281,7 @@ export async function buildDeck(source: PresentSource): Promise<BuiltDeck | { er
     case 'search': {
       const e = await freeEdition(source.version);
       if (!e) return { error: tr('content.missing') };
-      const ctx = context(refLangOf(e));
+      const ctx = context(refLang(e));
       let ids = source.canonIds ?? [];
       let total = source.total ?? ids.length;
       if (ids.length === 0) {
@@ -303,7 +301,7 @@ export async function buildDeck(source: PresentSource): Promise<BuiltDeck | { er
       if (!d || !e) return { error: tr('slides.noVerses') };
       const primary = e.protected ? await freeEdition() : e;
       if (!primary) return { error: tr('content.missing') };
-      const ctx = context(refLangOf(primary));
+      const ctx = context(refLang(primary));
       const passage = await loadCanon(primary, d.canonFrom, d.canonTo);
       const others = (await compareEditions(primary)).filter((v) => !v.protected);
       const editions: CompareEdition[] = await Promise.all(
@@ -329,7 +327,7 @@ export async function buildDeck(source: PresentSource): Promise<BuiltDeck | { er
       const g = dossierGroups(lang()).find((x) => x.id === source.groupId);
       const e = await freeEdition();
       if (!g || !e) return { error: tr('slides.noVerses') };
-      const ctx = context(refLangOf(e));
+      const ctx = context(refLang(e));
       const stops = await Promise.all(
         g.dossiers.map(async (d) => ({ title: d.title, label: d.label, question: d.question, passage: await loadCanon(e, d.canonFrom, d.canonTo, false) })),
       );
@@ -338,7 +336,7 @@ export async function buildDeck(source: PresentSource): Promise<BuiltDeck | { er
     case 'word': {
       const e = await freeEdition();
       if (!e) return { error: tr('content.missing') };
-      const ctx = context(refLangOf(e));
+      const ctx = context(refLang(e));
       const word = await lexiconWord(source.testament, source.number, source.canonId ?? null, ctx.lang);
       if (!word) return { error: tr('slides.noWord') };
       const study = await api.wordStudy(source.testament, source.number).catch(() => null);
@@ -377,7 +375,7 @@ export async function buildDeck(source: PresentSource): Promise<BuiltDeck | { er
       const e = await edition(source.versions?.[0]);
       if (!e) return { error: tr('content.missing') };
       const chosen = await compareEditions(e, source.versions);
-      const ctx = context(refLangOf(chosen[0]));
+      const ctx = context(refLang(chosen[0]));
       const editions: CompareEdition[] = await Promise.all(
         chosen.map(async (v) => ({ version: v.code, edition: v.title, protected: v.protected, verses: (await canonVerses(v, source.from, source.to)).slice(0, 40) })),
       );

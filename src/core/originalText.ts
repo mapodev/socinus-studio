@@ -1,6 +1,6 @@
 /**
  * Display and comparison helpers for the original-language editions (Greek NT editions, Hebrew
- * Westminster Leningrad Codex) of `bibles.szdb`.
+ * Westminster Leningrad Codex) of `bibles.szdb`, and the edition titles in the interface languages.
  *
  * - Hebrew: cantillation marks (te'amim, U+0591–U+05AF) and vowel points (niqqud) can be hidden.
  *   Maqqef, paseq and sof pasuq are punctuation and stay.
@@ -8,6 +8,8 @@
  *   without accents, breathings, case and punctuation; movable nu and the οὕτω/οὕτως pair count as
  *   the same word, so only real textual differences are marked.
  */
+
+import editionTitles from './editionTitles.json';
 
 /** Cantillation marks (accents) of the Hebrew block, plus the meteg. */
 const HEB_ACCENT = /[֑-ֽ֯]/g;
@@ -31,33 +33,18 @@ export function hebrewDisplay(text: string, opts: HebrewDisplay): string {
 
 type Lang3 = 'de' | 'en' | 'pl';
 
-/** Names of the original-language editions in the interface languages (the package stores the English one). */
-export const ORIGINAL_TITLES: Readonly<Record<string, Readonly<Record<Lang3, string>>>> = Object.freeze({
-  TR1550: { de: 'Textus Receptus (Stephanus 1550)', en: 'Textus Receptus (Stephanus 1550)', pl: 'Textus Receptus (Stephanus 1550)' },
-  ELZ1624: { de: 'Textus Receptus (Elzevir 1624)', en: 'Textus Receptus (Elzevir 1624)', pl: 'Textus Receptus (Elzevir 1624)' },
-  SCR1894: { de: 'Textus Receptus (Scrivener 1894)', en: 'Textus Receptus (Scrivener 1894)', pl: 'Textus Receptus (Scrivener 1894)' },
-  RP2018: {
-    de: 'Byzantinischer Text (Robinson-Pierpont 2018)',
-    en: 'Byzantine Textform (Robinson-Pierpont 2018)',
-    pl: 'Tekst bizantyjski (Robinson-Pierpont 2018)',
-  },
-  TISCH8: {
-    de: 'Tischendorf, 8. große kritische Ausgabe (1869–1872)',
-    en: 'Tischendorf, 8th major critical edition (1869–1872)',
-    pl: 'Tischendorf, 8. wielkie wydanie krytyczne (1869–1872)',
-  },
-  WH1881: { de: 'Westcott-Hort 1881', en: 'Westcott-Hort 1881', pl: 'Westcott-Hort 1881' },
-  NES1904: { de: 'Nestle 1904', en: 'Nestle 1904', pl: 'Nestle 1904' },
-  WLC: {
-    de: 'Hebräische Bibel (Codex Leningradensis, WLC)',
-    en: 'Hebrew Bible (Leningrad Codex, WLC)',
-    pl: 'Biblia hebrajska (Kodeks Leningradzki, WLC)',
-  },
-});
+/**
+ * Edition titles in the interface languages (`editionTitles.json`, also read by the PDF export in
+ * `src-tauri/src/content/titles.rs`). The packages store one title per edition, partly German
+ * ("Biblia Gdańska (1632, Ausgabe 1881)", "Elberfelder Übersetzung 1905 (unrevidiert)") and English
+ * for the original-language texts; editions not listed (the further editions of `bibles.szdb`,
+ * imported modules) keep the title in their own language.
+ */
+export const EDITION_TITLES: Readonly<Record<string, Readonly<Record<Lang3, string>>>> = Object.freeze(editionTitles);
 
-/** Edition title in the interface language (other editions keep their own title). */
+/** Edition title in the interface language (editions without an entry keep their own title). */
 export function editionTitle(code: string, title: string, lang: string): string {
-  const t = ORIGINAL_TITLES[code];
+  const t = EDITION_TITLES[code];
   return t ? (t[lang as Lang3] ?? t.en) : title;
 }
 

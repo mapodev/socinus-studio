@@ -17,6 +17,7 @@ use crate::keys;
 pub mod editions;
 pub mod open;
 pub mod open_study;
+pub mod titles;
 #[cfg(test)]
 mod open_tests;
 

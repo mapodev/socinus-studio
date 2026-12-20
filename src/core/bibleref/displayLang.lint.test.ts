@@ -23,14 +23,22 @@ function sources(dir: string): string[] {
 
 /** `… ? 'de' : 'en'` or `… ? 'en' : 'de'`: a language narrowed to German/English. */
 const NARROW = String.raw`\?\s*'(?:de|en)'\s*:\s*'(?:de|en)'`;
-const DISPLAY = String.raw`(?:bookName|bookAbbr|formatReference)`;
+const DISPLAY = String.raw`(?:bookName|bookAbbr|formatReference|formatRange)`;
 
 function violations(file: string, text: string): string[] {
   const out: string[] = [];
   const inline = new RegExp(String.raw`${DISPLAY}\([^;\n]*${NARROW}`, 'g');
   for (const m of text.matchAll(inline)) out.push(`${file}: ${m[0]}`);
+  // A function named for references ("refLang", "refLangOf") that narrows: its result ends up in
+  // slides, layers and labels through types and fields this scan cannot follow. A narrowing for the
+  // DE/EN parser tables is marked "parsed back".
+  const refFn = new RegExp(
+    String.raw`(?:function (\w*[Rr]ef\w*)\([^)]*\)[^{]*\{\s*return|const (\w*[Rr]ef\w*)\s*=\s*\([^)]*\)\s*(?::\s*\w+\s*)?=>)\s*\(?[^;\n]*${NARROW}(?![^\n]*parsed back)`,
+    'g',
+  );
+  for (const m of text.matchAll(refFn)) out.push(`${file}: ${m[1] ?? m[2]} narrows to German/English`);
   // A value the user edits and the DE/EN parser reads back may stay narrowed, marked "parsed back".
-  for (const m of text.matchAll(new RegExp(String.raw`const (\w+) = [^;\n]*${NARROW}(?![^\n]*parsed back)`, 'g'))) {
+  for (const m of text.matchAll(new RegExp(String.raw`const (\w+)(?::\s*\w+)? = [^;\n]*${NARROW}(?![^\n]*parsed back)`, 'g'))) {
     const name = m[1]!;
     const use = new RegExp(String.raw`${DISPLAY}\([^;\n]*,\s*${name}\b`);
     const hit = use.exec(text);
