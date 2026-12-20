@@ -115,7 +115,7 @@ export function cardDefOf<K extends CardKind>(kind: K): CardDef<K> | null {
 }
 
 /** Puts an entry of a non-card kind on air (S5: `slide`); resolves false when it could not. */
-export type Taker<K extends ContentKind = ContentKind> = (entry: RunItemOf<K>, ctx: TakeContext & { live: LiveStore }) => Promise<boolean>;
+export type Taker<K extends ContentKind = ContentKind> = (entry: RunItemOf<K>, ctx: TakeContext & { live: LiveStore; /** A later take, a clear or the window closing came first: change nothing. */ superseded: () => boolean }) => Promise<boolean>;
 const takers = new Map<ContentKind, Taker<never>>();
 
 export function provideTaker<K extends Exclude<ContentKind, CardKind>>(kind: K, take: Taker<K>): void {
@@ -143,7 +143,7 @@ export interface ContentState {
   card: CardOnAir | null;
   /** The entry made next in line (verb `next`, S4's "Follow the sermon"); null: the one after the position. */
   cued: string | null;
-  /** Counts clears: sources of other kinds (S5's slides) go off when it changes. */
+  /** Counts what takes sources of other kinds (S5's slides) off: a clear, or a card, verse or quiz going on air. */
   clears: number;
 }
 

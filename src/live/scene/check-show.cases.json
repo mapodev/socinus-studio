@@ -7036,5 +7036,120 @@
       },
       "repairs": []
     }
+  },
+  {
+    "name": "slide source: design and portrait only when set",
+    "input": {
+      "schema": 1,
+      "formats": [
+        {
+          "id": "landscape",
+          "name": "",
+          "base": {
+            "w": 1280,
+            "h": 720
+          },
+          "output": {
+            "w": 1280,
+            "h": 720
+          },
+          "fps": 30,
+          "videoKbps": 4500,
+          "active": true
+        }
+      ],
+      "sources": [
+        {
+          "id": "sl-a",
+          "kind": "slide",
+          "name": "",
+          "deckId": "deck-1",
+          "follow": false,
+          "design": "theme",
+          "portrait": "letterbox"
+        },
+        {
+          "id": "sl-b",
+          "kind": "slide",
+          "name": "",
+          "deckId": null,
+          "follow": true,
+          "design": "deck",
+          "portrait": "layout"
+        },
+        {
+          "id": "sl-c",
+          "kind": "slide",
+          "name": "",
+          "deckId": "deck-2",
+          "design": "THEME",
+          "portrait": true
+        }
+      ],
+      "scenes": [
+        {
+          "id": "scene-1",
+          "name": "",
+          "items": []
+        }
+      ],
+      "programSceneId": "scene-1"
+    },
+    "expect": {
+      "show": {
+        "schema": 1,
+        "formats": [
+          {
+            "id": "landscape",
+            "name": "",
+            "base": {
+              "w": 1280,
+              "h": 720
+            },
+            "output": {
+              "w": 1280,
+              "h": 720
+            },
+            "fps": 30,
+            "videoKbps": 4500,
+            "active": true
+          }
+        ],
+        "sources": [
+          {
+            "id": "sl-a",
+            "name": "",
+            "kind": "slide",
+            "deckId": "deck-1",
+            "follow": false,
+            "design": "theme",
+            "portrait": "letterbox"
+          },
+          {
+            "id": "sl-b",
+            "name": "",
+            "kind": "slide",
+            "deckId": null,
+            "follow": true
+          },
+          {
+            "id": "sl-c",
+            "name": "",
+            "kind": "slide",
+            "deckId": "deck-2",
+            "follow": true
+          }
+        ],
+        "scenes": [
+          {
+            "id": "scene-1",
+            "name": "",
+            "items": []
+          }
+        ],
+        "programSceneId": "scene-1"
+      },
+      "repairs": []
+    }
   }
 ]

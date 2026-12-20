@@ -47,6 +47,19 @@ export function quoteCache(fetch: QuoteFetch = liveApi.quote, max = MAX_CACHED_Q
   };
 }
 
+const windowQuotes = new WeakMap<object, QuoteCache>();
+
+/**
+ * The quote cache of a Live Studio window, shared by the run sheet's takes and the slide source
+ * (package S5), so a quote slide shown both ways charges the guard once. `make` builds it the first
+ * time (tests pass one with their own fetch).
+ */
+export function quoteCacheOf(live: object, make: () => QuoteCache = () => quoteCache()): QuoteCache {
+  let cache = windowQuotes.get(live);
+  if (!cache) windowQuotes.set(live, (cache = make()));
+  return cache;
+}
+
 /** Dossiers kept per window (the oldest grant is forgotten first). */
 export const MAX_CACHED_DOSSIERS = 32;
 

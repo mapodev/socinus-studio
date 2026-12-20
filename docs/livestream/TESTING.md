@@ -154,6 +154,16 @@ In the real app (debug build with the QA hook, fresh identifier, no stream keys)
 4. Prompter key in the workspace: the matching group is next in Live (nothing on air); a take in Live moves the prompter. With "Auto take" on, a prompter key takes the group.
 5. A selection in an own book: "Show on stream" puts a text card with title and author on air; the rights notice shows once.
 
+## Slides on air (package S5, PLAN §13.5)
+
+Automated: `npx vitest run src/live/sources/slide.test.ts` (follow frames carry no quote text, protected Bible text or notes; frames checked again in the Live Studio; receiver → painter for an unsaved deck and live mode; the same layout and placement as the presentation; a 12-slide deck with two quote slides walked from the run sheet, each quote fetched once; a clear while the deck loads changes nothing; 9:16 text anchors inside the TikTok and Shorts safe regions; letterbox placement; "Send deck to run sheet" asks before saving), `npx vitest run src/live/scene/showParity.test.ts` and `cargo test --lib live::` (the `slide` source fields, only the newest slide frame waits on the bridge).
+
+In the real app (debug build with the QA hook, fresh identifier, no stream keys):
+1. Add a slide source (follow), present a deck in the workspace: the program follows each key; edit the current slide without saving: the program follows.
+2. Compare the presentation window with the program frame of a recording (≤ 1 % of pixels differ by more than 8/255).
+3. "Send deck to run sheet" for a 12-slide deck with two quote slides; take through it: `qa_guard_units` rises once per quote slide, not again when taken a second time; the citation is on the slide.
+4. 9:16: portrait layout clear of the zones; with "Whole, with bars" the 16:9 slide letterboxed.
+
 ## Per-format pictures (package SW, PLAN §13.11)
 
 Automated: `npx vitest run src/live/engine/worker.scene.test.ts src/live/sources/feed.test.ts src/live/sources/pictures.test.ts src/live/sources/verse.test.ts src/live/content/cardPainter.test.ts` (per-format lookup and fallback, flow control per format, painting per painted format, forgetting a format).

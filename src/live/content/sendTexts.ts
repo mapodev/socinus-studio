@@ -6,6 +6,11 @@ import { addTexts } from '../../app/i18n';
 
 addTexts({
   de: {
+    'live.send.deck': 'Foliensatz an den Ablaufplan des Live-Studios senden',
+    'live.send.emptyDeck': 'Der Foliensatz hat keine Folien.',
+    'live.send.saveDeck': 'Das Live-Studio liest den gespeicherten Foliensatz. Ungespeicherte Änderungen jetzt speichern und senden?',
+    'live.send.saveAndSend': 'Speichern und senden',
+    'live.send.deckChanged': 'Der Foliensatz wurde beim Speichern geändert. Bitte erneut senden.',
     'live.send.toLive': 'An das Live-Studio senden',
     'live.send.sent.one': '{n} Eintrag im Ablaufplan des Live-Studios',
     'live.send.sent.few': '{n} Einträge im Ablaufplan des Live-Studios',
@@ -22,6 +27,11 @@ addTexts({
     'live.send.rights': 'Wenn Sie aus importierten Büchern senden, sind Sie selbst für die Rechte daran verantwortlich.',
   },
   en: {
+    'live.send.deck': 'Send deck to the Live Studio’s run sheet',
+    'live.send.emptyDeck': 'The deck has no slides.',
+    'live.send.saveDeck': 'The Live Studio reads the saved deck. Save the unsaved changes now and send?',
+    'live.send.saveAndSend': 'Save and send',
+    'live.send.deckChanged': 'The deck changed while saving. Please send it again.',
     'live.send.toLive': 'Send to Live Studio',
     'live.send.sent.one': '{n} entry in the Live Studio’s run sheet',
     'live.send.sent.few': '{n} entries in the Live Studio’s run sheet',
@@ -38,6 +48,11 @@ addTexts({
     'live.send.rights': 'When you stream from imported books, you are responsible for the rights to them.',
   },
   pl: {
+    'live.send.deck': 'Wyślij prezentację do planu Studia na żywo',
+    'live.send.emptyDeck': 'Prezentacja nie ma slajdów.',
+    'live.send.saveDeck': 'Studio na żywo odczytuje zapisaną prezentację. Zapisać teraz niezapisane zmiany i wysłać?',
+    'live.send.saveAndSend': 'Zapisz i wyślij',
+    'live.send.deckChanged': 'Prezentacja zmieniła się podczas zapisywania. Proszę wysłać ją ponownie.',
     'live.send.toLive': 'Wyślij do Studia na żywo',
     'live.send.sent.one': '{n} pozycja w planie Studia na żywo',
     'live.send.sent.few': '{n} pozycje w planie Studia na żywo',

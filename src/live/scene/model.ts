@@ -179,10 +179,17 @@ export interface VerseSource extends SourceBase<'verse'> {
   layout: 'lowerThird' | 'fullScreen';
   style?: VerseStyle;
 }
-/** A deck of the slides panel; `follow` = the presentation's current slide, else its own cursor. */
+/**
+ * A deck of the slides panel; `follow` = the presentation's current slide, else its own cursor
+ * (package S5). `design: 'theme'` paints the Socinus theme in the look's colourway instead of the
+ * deck's design; `portrait: 'letterbox'` shows the deck's own format whole in portrait formats
+ * instead of the slides' portrait layout. Both are written only when set.
+ */
 export interface SlideSource extends SourceBase<'slide'> {
   deckId: string | null;
   follow: boolean;
+  design?: 'theme';
+  portrait?: 'letterbox';
 }
 /**
  * A quiz card: the card of a running Bible quiz ("Show on stream" in its presenter), or a question
@@ -832,7 +839,7 @@ function cleanSource(v: unknown): Source | null {
     case 'verse':
       return { id, name, kind: 'verse', layout: oneOf(v.layout, ['lowerThird', 'fullScreen'] as const, 'lowerThird'), style: oneOf(v.style, VERSE_STYLES, 'ink') };
     case 'slide':
-      return { id, name, kind: 'slide', deckId: idOrNull(v.deckId), follow: bool(v.follow, true) };
+      return { id, name, kind: 'slide', deckId: idOrNull(v.deckId), follow: bool(v.follow, true), ...(v.design === 'theme' ? { design: 'theme' as const } : {}), ...(v.portrait === 'letterbox' ? { portrait: 'letterbox' as const } : {}) };
     case 'quiz':
       return { id, name, kind: 'quiz', style: oneOf(v.style, VERSE_STYLES, 'ink') };
     case 'card':

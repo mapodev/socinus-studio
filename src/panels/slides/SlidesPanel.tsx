@@ -3,7 +3,7 @@
  * quotes; editing, presenting on a second screen with presenter view, live mode and export.
  */
 import { useEffect, useId, useRef, useState, type RefObject } from 'react';
-import { FilePlus, FolderOpen, Play, Radio, Save, Trash2 } from 'lucide-react';
+import { FilePlus, FolderOpen, ListPlus, Play, Radio, Save, Trash2 } from 'lucide-react';
 import { useT } from '../../app/i18n';
 import { errorText } from '../../app/userData';
 import { api, inTauri, type DeckMeta } from '../../ipc/api';
@@ -23,6 +23,7 @@ import './texts';
 import './texts.themes';
 import './palette';
 import './slides.css';
+import '../../live/content/sendTexts';
 import { useDialogFocus } from '../../app/focusTrap';
 import { Floating } from '../../app/floating';
 
@@ -156,6 +157,17 @@ export function SlidesPanel(props: PanelProps) {
     }
   };
 
+  const toLive = () =>
+    import('../../live/content/sendDocs')
+      .then((m) =>
+        m.deckToLive({
+          get: () => useSlides.getState(),
+          save: () => saveDeck(t('slides.untitled')),
+          savedIds: async () => (await api.slidesList()).map((d) => d.id),
+        }),
+      )
+      .catch((e: unknown) => setSaveState(errorText(e, t)));
+
   useEffect(() => {
     if (!saveState) return;
     const id = window.setTimeout(() => setSaveState(null), 2500);
@@ -194,6 +206,9 @@ export function SlidesPanel(props: PanelProps) {
         </div>
         <button type="button" className="icon-btn" title={t('slides.save')} aria-label={t('slides.save')} disabled={!tauri || deck.slides.length === 0} onClick={() => void save()}>
           <Save size={16} />
+        </button>
+        <button type="button" className="icon-btn" title={t('live.send.deck')} aria-label={t('live.send.deck')} disabled={!tauri || deck.slides.length === 0} onClick={() => void toLive()}>
+          <ListPlus size={16} />
         </button>
         {!presenting && mode !== 'live' && (
           <button type="button" className="primary-btn small" disabled={!tauri || deck.slides.length === 0} onClick={() => void presentOrNotify()}>

@@ -16,8 +16,8 @@
  *
  * Receiver contract (Live Studio, package S3): listen to `LIVE_ITEM` first and hold the events,
  * then `takePending(applied)`, then apply everything in `seq` order, skipping `seq <= applied`.
- * A `seq` greater than `applied + 1` means a gap (sent while the window was loading): take the
- * pending messages again. Acknowledge with `ack: applied` in the next `publish`.
+ * A `seq` greater than `applied + 1` means a gap (sent while the window was loading, or a `slide`
+ * frame replaced by a newer one): take the pending messages again. Acknowledge with `ack: applied` in the next `publish`.
  */
 import { invoke } from './invoke';
 import type { LiveMediaItem } from './live';

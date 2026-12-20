@@ -79,7 +79,8 @@ export function addSourceItem(show: LiveShow, sceneId: string, source: Source, f
   const fresh = !show.sources.some((s) => s.id === source.id);
   if (!canAdd(show, sceneId, fresh)) return show;
   // A verse lower third gets its own band in every format: one derived from 16:9 would be a thin strip in 9:16.
-  const formats = (source.kind === 'verse' && source.layout === 'lowerThird') || source.kind === 'card' ? show.formats : [format];
+  // A slide fills the canvas of every format: its painter lays the slide out for each (package S5).
+  const formats = (source.kind === 'verse' && source.layout === 'lowerThird') || source.kind === 'card' || source.kind === 'slide' ? show.formats : [format];
   const layouts = Object.fromEntries(formats.map((f) => [f.id, firstLayout(source, f)]));
   const item: SceneItem = { id: itemId, sourceId: source.id, name: '', visible: true, locked: false, opacity: 1, layouts };
   const bottom = source.kind === 'colour';

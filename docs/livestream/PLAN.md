@@ -1081,3 +1081,14 @@ What S4 built (acceptance S4 1–8; API in `SHOWS.md` "Sermon, notes and books o
 - **Outline aside:** an outline taken in the middle of a document leaves the run-sheet position where it is (`CardDef.aside`), so "next" goes on with the sermon; the current point is the nearest point entry at or before the position.
 - **Follow** switches are per computer (`sozzini.live.follow`, not in the full backup): "Follow the sermon" on, "Auto take" off by default, per sermon. `live:run-cue` now goes on every cue change by key, click, slide or the running prompter (not manual scrolling), with an empty label while the run clock is stopped (the session log skips those). The Live Studio applies one cue at a time and, of cues arriving meanwhile, only the latest. The prompter follows a take only when the cue on air changes, so taking the next verse of a cue leaves it where the preacher is. A sermon sent without a saved run sheet cannot be followed (its cue ids are made for that send); the notice says so.
 - **Personal books (O10):** the selection menu in the reader of own books; at most 1,200 characters per entry; a one-time notice about rights.
+
+### 13.13 S5 notes (slides on air)
+
+What S5 built (acceptance S5 1–5; API in `SHOWS.md` "Slides on air") and where it differs from §13.3:
+- **Model:** `SlideSource` gains `design: 'theme'` and `portrait: 'letterbox'`, written only when set (TS cleaner, Rust `show.rs`, a parity case).
+- **Bridge:** Rust keeps only the newest waiting `slide` frame (a closed Live Studio gets the current picture, entries are never pushed out); the workspace sends a frame only when the picture changes and once with `count: 0` when the presentation ends, and again when a Live Studio appears.
+- **Quote cache per window** (`quoteCacheOf`): the run sheet and the slide painter share it, so a quote slide is charged once however it comes on air.
+- **Takers and "on air":** an entry put on air by a taker (`slide`) counts as on air until a clear or the next take, so "Next" goes on from it; a card, verse or quiz going on air takes the slide off (`ContentState.clears` counts all of these); a taker whose take was overtaken (a clear, a newer take, a quiz) changes nothing (`superseded`).
+- **Quote slides on air only:** a slide source fetches quote text only while it is in the program, with the guard's author and work (§13.4 no. 4); a refusal is asked again when the slide comes back.
+- **Live mode** frames carry no deck id; **protected Bible slides** (module editions) and protected compare columns show the deck file's state in the Live Studio (no fetch path for them).
+

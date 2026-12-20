@@ -15,7 +15,10 @@ import { buildRunSheet, type RunSheet } from '../../panels/sermon/runsheet';
 import type { LiveVerb } from '../../ipc/api';
 import type { RunItem } from '../scene/model';
 import { bookEntries, PERSONAL_PASSAGE_CHARS, personalPassageEntry, type PersonalPassage } from './from/book';
+import { confirmStep } from '../../app/confirm';
+import type { Deck } from '../../panels/slides/deck';
 import { bookDocId, noteDocId } from './from/ids';
+import { deckEntries } from './from/slides';
 import { noteEntries } from './from/note';
 import { sermonEntries } from './from/sermon';
 import { sendToLive } from './send';
@@ -59,6 +62,30 @@ export async function noteToLive(documentId: number): Promise<number> {
   const uiLang = useSettings.getState().uiLang;
   const works = await api.listWorks().catch(() => []);
   return queue(noteEntries(d.doc as DocJson, { docId: noteDocId(d.id), title: d.title, edition: defaultEdition(), works, lang: uiLang }));
+}
+
+/**
+ * "Send deck to run sheet" (package S5): one `slide` entry per slide. The Live Studio reads the
+ * saved deck, so a deck with unsaved changes (or never saved) is saved first, when the user agrees.
+ */
+export async function deckToLive(slides: { get: () => { deck: Deck; dirty: boolean }; save: () => Promise<void>; savedIds: () => Promise<readonly string[]> }): Promise<number> {
+  const { deck, dirty } = slides.get();
+  if (deck.slides.length === 0) {
+    notice(tr('live.send.emptyDeck'), true);
+    return 0;
+  }
+  const saved = (await slides.savedIds()).includes(deck.id);
+  if (dirty || !saved) {
+    if (!(await confirmStep(tr('live.send.saveDeck'), tr('live.send.saveAndSend')))) return 0;
+    await slides.save();
+    const after = slides.get();
+    // Edited while saving, or another deck opened: the saved state is not what the user sees.
+    if (after.deck.id !== deck.id || after.dirty) {
+      notice(tr('live.send.deckChanged'), true);
+      return 0;
+    }
+  }
+  return queue(deckEntries(slides.get().deck));
 }
 
 /** A book-builder project. */

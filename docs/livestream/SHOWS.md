@@ -240,6 +240,26 @@ await sendToLive({ type: 'items', verb: 'queue', entries }, true);
 provideCard('outline', { placement: () => 'side', fresh: true, pages: (e, ctx) => outlinePages(e, ctx.run, ctx.t), draw });
 ```
 
+## Slides on air (package S5)
+
+A `slide` source shows a deck of the slides panel with the slides' own renderer (`drawSlide`), so the program shows what the presentation window shows (`src/live/sources/slide.ts`, properties in `ui/SlideProperties.tsx`):
+
+| Field | Values | Meaning |
+|---|---|---|
+| `follow` | `true` (default) | the slide the workspace presents: deck, live mode, unsaved edits, blackout and the black end screen |
+| | `false` with `deckId` | a saved deck with its own cursor: run-sheet `slide` entries put a slide on air, Back and Next in the properties move it; a clear, or a card, verse or quiz going on air, takes it off until the next slide take |
+| `design` | missing / `'theme'` | the deck's design / the Socinus theme in the show look's colourway |
+| `portrait` | missing / `'letterbox'` | in portrait formats the slides' 9:16 layout (text clear of the TikTok and Shorts zones) / the deck's format whole, with black bars |
+
+- **Follow frames:** while presenting, every change of the picture goes over the bridge as a `slide` message (`content/from/slides.ts` `slideMessage`: speaker notes, quote text, protected Bible text and protected compare columns emptied; Rust empties them again). When the presentation ends a frame with `count: 0` takes the picture off. The bridge keeps only the newest waiting slide frame, so a run of slide changes never pushes run-sheet entries out; a Live Studio opened later gets the current picture again.
+- **Quote slides** get their text in the Live Studio through `live_quote` (the guard) while their source is in the program (a deck rehearsed in the preview charges nothing), from the window's quote cache shared with the run sheet (`quoteCacheOf`): one charge per quote and window session, whether the slide comes by take or by follow. Author and work come from the guard's answer, with "…" when the text was cut. A refusal leaves the slide's "text not loaded" line and is asked again only when the slide comes back. Protected Bible text and protected columns are never fetched: those slides show what the deck file holds.
+- **Run sheet:** "Send deck to run sheet" (button in the slides panel head) queues one `slide` entry per slide (`deckEntries`, group `deck:<id>`, the slide's speaker notes as private `notes`). The Live Studio reads the saved deck, so a deck with unsaved changes or never saved is saved first when the user agrees. A `slide` take reads the deck again, puts it on an own-cursor slide source of the program scene (one of this deck first, else any, else a new one filling the canvas in every format) and takes the card off.
+
+```ts
+import { deckEntries } from '../../live/content/from/slides';
+await sendToLive({ type: 'items', verb: 'queue', entries: deckEntries(deck) }, true);
+```
+
 ## Templates (package N)
 
 Ready-made shows and scenes, each laid out for 16:9 and 9:16 at once. Code: `src/live/templates/` (`frame.ts` safe-area geometry, `scenes.ts` scene templates, `shows.ts` platform setups, `own.ts` the user's own templates), UI `src/live/ui/TemplatesPanel.tsx` (side section "Templates": scene gallery, save as template), `NewShowDialog.tsx` ("New …" of the scene collection), `TemplatePreview.tsx` (drawn sketches, nothing captured).

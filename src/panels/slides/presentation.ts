@@ -6,7 +6,8 @@
  * slides panel is hidden behind another tab.
  */
 import { emitTo } from '@tauri-apps/api/event';
-import { api, inTauri, listenHere } from '../../ipc/api';
+import { api, inTauri, listenHere, liveBridgeApi, LIVE_STATE, type LiveBridgeState } from '../../ipc/api';
+import { slideMessage } from '../../live/content/from/slides';
 import { translate } from '../../app/i18n';
 import { useSettings } from '../../app/store';
 import { useUi } from '../../app/ui';
@@ -44,6 +45,25 @@ export function currentFrame(): PresentFrame {
 function sendFrame(): void {
   if (!useSlides.getState().presenting) return;
   emitTo(PRESENT_WINDOW, EV_FRAME, currentFrame()).catch(() => undefined);
+}
+
+/** The last frame sent to the Live Studio (JSON), so an unchanged picture is not sent again. */
+let liveSent = '';
+
+/**
+ * Sends what the presentation shows to the Live Studio's slide sources in follow mode (package
+ * S5): every change of the picture while presenting, and once "ended" after it. Quote text stays
+ * here (`slideMessage`); the bridge keeps only the newest frame for a closed Live Studio.
+ */
+function sendLiveFrame(force = false): void {
+  const message = slideMessage(useSlides.getState());
+  const key = JSON.stringify(message);
+  if (key === liveSent && !force) return;
+  liveSent = key;
+  // Refused (too many sends in a second, too large): the next change, or this one again, is sent.
+  liveBridgeApi.send(message).catch(() => {
+    if (liveSent === key) liveSent = '';
+  });
 }
 
 export async function startPresentation(): Promise<void> {
@@ -145,6 +165,16 @@ export function initPresentation(): void {
   useSettings.subscribe((s, prev) => {
     if (s.uiLang !== prev.uiLang) sendFrame();
   });
+  useSlides.subscribe((s, prev) => {
+    if (s.presenting || prev.presenting) sendLiveFrame();
+  });
+  // A Live Studio opened (or reopened) after the last change gets the picture shown now.
+  let liveOpen = false;
+  listenHere<LiveBridgeState | null>(LIVE_STATE, (e) => {
+    const open = e.payload !== null;
+    if (open && !liveOpen && useSlides.getState().presenting) sendLiveFrame(true);
+    liveOpen = open;
+  }).catch(() => undefined);
   window.addEventListener('keydown', (e) => {
     if (!useSlides.getState().presenting || e.metaKey || e.ctrlKey || e.altKey) return;
     // In text fields only the page keys of presenter remotes navigate (live mode keeps its input focused).

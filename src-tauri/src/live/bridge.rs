@@ -9,8 +9,9 @@
 //!   kind `quote` and objects flagged `protected` lose their `text`, as `sanitize_deck` does for
 //!   deck files (defence in depth: no protected text in transit, PLAN §13.4 no. 1). Each message
 //!   gets a sequence number and is kept until the Live Studio acknowledges it: at most
-//!   [`MAX_PENDING`] messages for at most [`PENDING_TTL`], the oldest dropped first. So a message
-//!   emitted while the Live Studio is closed or still loading is taken with `live_take_pending`.
+//!   [`MAX_PENDING`] messages for at most [`PENDING_TTL`], the oldest dropped first; a `slide`
+//!   frame replaces the one still waiting (package S5). So a message emitted while the Live Studio
+//!   is closed or still loading is taken with `live_take_pending`.
 //! - **Live → Workspace** ([`State`], [`Bridge::publish`]): the run-sheet state, labels only
 //!   (typed: unknown fields are dropped, strings cut), at most [`MAX_STATE_BYTES`]; its `ack`
 //!   acknowledges messages. Relayed as `live:state` at most once per [`STATE_INTERVAL`]
@@ -356,6 +357,11 @@ impl Bridge {
     /// [`MAX_PENDING_BYTES`].
     pub fn keep(&mut self, message: Value, bytes: usize, now: Instant) -> Item {
         self.expire(now);
+        // A presented slide (package S5) replaces the one still waiting: only the newest picture
+        // matters, and a run of slide changes must not push run-sheet entries out.
+        if message.get("type").and_then(Value::as_str) == Some("slide") {
+            self.pending.retain(|(i, _, _)| i.message.get("type").and_then(Value::as_str) != Some("slide"));
+        }
         self.seq += 1;
         let item = Item { seq: self.seq, message };
         self.pending.push_back((item.clone(), now, bytes));
@@ -519,6 +525,24 @@ mod tests {
             b.keep(big.clone(), bytes, t0);
         }
         assert_eq!(b.pending(0, t0).iter().map(|i| i.seq).collect::<Vec<_>>(), vec![2, 3, 4, 5]);
+    }
+
+    #[test]
+    fn only_the_newest_presented_slide_waits() {
+        let mut b = Bridge::default();
+        let t0 = Instant::now();
+        let slide = |i: u64| check_message(json!({ "type": "slide", "deckId": "deck-a", "index": i, "count": 40, "design": { "style": "paper" }, "slide": null })).unwrap().0;
+        b.keep(items(1), 100, t0);
+        // 30 slide changes while the Live Studio is closed: the entries stay, one slide waits.
+        for i in 0..30 {
+            b.keep(slide(i), 100, t0);
+        }
+        b.keep(items(1), 100, t0);
+        let left = b.pending(0, t0);
+        assert_eq!(left.len(), 3);
+        assert_eq!(left.iter().map(|i| i.message["type"].as_str().unwrap()).collect::<Vec<_>>(), vec!["items", "slide", "items"]);
+        assert_eq!(left[1].message["index"], 29);
+        assert_eq!(left[1].seq, 31);
     }
 
     #[test]

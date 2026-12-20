@@ -319,7 +319,17 @@ fn clean_source(v: &Value) -> Option<Value> {
         }
         "verse" => json!({ "layout": one_of(o.get("layout"), &["lowerThird", "fullScreen"], "lowerThird"), "style": one_of(o.get("style"), VERSE_STYLES, "ink") }),
         "quiz" => json!({ "style": one_of(o.get("style"), VERSE_STYLES, "ink") }),
-        "slide" => json!({ "deckId": id_or_null(o.get("deckId")), "follow": boolean(o.get("follow"), true) }),
+        "slide" => {
+            let mut v = json!({ "deckId": id_or_null(o.get("deckId")), "follow": boolean(o.get("follow"), true) });
+            // Written only when set (package S5), like the camera's `mirrorOutput`.
+            if o.get("design").and_then(Value::as_str) == Some("theme") {
+                v["design"] = json!("theme");
+            }
+            if o.get("portrait").and_then(Value::as_str) == Some("letterbox") {
+                v["portrait"] = json!("letterbox");
+            }
+            v
+        }
         "card" => json!({ "placement": one_of(o.get("placement"), CARD_PLACEMENTS, "lowerThird"), "style": one_of(o.get("style"), VERSE_STYLES, "ink") }),
         _ => json!({}),
     };

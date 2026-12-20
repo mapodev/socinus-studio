@@ -24,7 +24,7 @@ import { bibleLayersOf, runSheetOf, type BibleLayers } from '../sources/bible';
 import type { LiveStore } from '../store';
 import { cardDefOf, contentStateOf, provideContentTake, takerOf, type CardDef, type CardKind, type CardPage, type ContentKind, type TakeContext } from './cards';
 import { contentLabel } from './labels';
-import { dossierCache, quoteCache, type DossierCache, type QuoteCache } from './quotes';
+import { dossierCache, quoteCacheOf, type DossierCache, type QuoteCache } from './quotes';
 import { ensureSlot, slotSceneId } from './slots';
 
 /** Messages for the window's message line: a text key with values, or the error of a refusal. */
@@ -83,7 +83,7 @@ export function contentControllerOf(live: LiveStore): ContentController | null {
 
 export function startContent(live: LiveStore, speech: ContentSpeech, opts: ControllerOptions = {}): ContentController {
   const state = contentStateOf(live);
-  const quotes = opts.quotes ?? quoteCache();
+  const quotes = opts.quotes ?? quoteCacheOf(live);
   const dossiers = opts.dossiers ?? dossierCache();
   /** Entries that went on air in this window session (the recap's passages read). */
   const aired = new Set<string>();
@@ -106,6 +106,8 @@ export function startContent(live: LiveStore, speech: ContentSpeech, opts: Contr
   const bible = (): BibleLayers | null => bibleLayersOf(live);
   const list = () => runSheetOf(live.getState().show);
   const position = () => bible()?.state.getState().runItem ?? null;
+  /** The entry a taker put on air (S5's slides): on air until a clear or the next take of any kind. */
+  let other: string | null = null;
 
   const ctx = (show: LiveShow): TakeContext => {
     const uiLang = speech.uiLang();
@@ -193,8 +195,10 @@ export function startContent(live: LiveStore, speech: ContentSpeech, opts: Contr
     }
     if (slot.show !== current) live.setState({ show: slot.show });
     ahead.delete(item.id);
-    const { cued } = state.getState();
-    state.setState({ card: { entryId: item.id, kind: item.kind, sourceId: slot.sourceId, pages, page: 0 }, cued: cued === item.id ? null : cued });
+    const { cued, clears } = state.getState();
+    // A card takes a slide off (S5), as a verse does (below).
+    other = null;
+    state.setState({ card: { entryId: item.id, kind: item.kind, sourceId: slot.sourceId, pages, page: 0 }, cued: cued === item.id ? null : cued, clears: clears + 1 });
     // The Bible layers go off (a passage still loading too); the run sheet's position moves here,
     // unless the card is shown aside from a position further on.
     const b = bible();
@@ -219,9 +223,12 @@ export function startContent(live: LiveStore, speech: ContentSpeech, opts: Contr
       speech.say('live.content.noCard', { kind: speech.t(`live.content.kind.${item.kind}`) });
       return false;
     }
-    ++seq;
-    const ok = await taker(item as never, { ...ctx(live.getState().show), live });
-    if (ok && !disposed) {
+    const my = ++seq;
+    const superseded = () => my !== seq || disposed;
+    const ok = await taker(item as never, { ...ctx(live.getState().show), live, superseded });
+    if (superseded()) return false;
+    if (ok) {
+      other = item.id;
       const { cued } = state.getState();
       state.setState({ card: null, cued: cued === item.id ? null : cued });
       bible()?.cancelPending();
@@ -281,6 +288,7 @@ export function startContent(live: LiveStore, speech: ContentSpeech, opts: Contr
     },
     clear() {
       ++seq;
+      other = null;
       stopHide();
       if (state.getState().card) state.setState({ card: null, clears: state.getState().clears + 1 });
       else state.setState({ clears: state.getState().clears + 1 });
@@ -306,6 +314,7 @@ export function startContent(live: LiveStore, speech: ContentSpeech, opts: Contr
     onAirId() {
       const pos = position();
       if (!pos) return null;
+      if (pos === other) return pos;
       const card = state.getState().card;
       if (card) return card.entryId === pos ? pos : null;
       const bs = bible()?.state.getState();
@@ -356,15 +365,16 @@ export function startContent(live: LiveStore, speech: ContentSpeech, opts: Contr
     watched = b;
     offBible =
       b?.state.subscribe((s, prev) => {
-        // A verse take that starts loading is newer than a card take still waiting (for the guard).
-        if (s.loading && !prev.loading) ++seq;
+        // A verse take that starts loading, or a quiz going on air, is newer than a card or slide
+        // take still waiting (for the guard, for the deck).
+        if ((s.loading && !prev.loading) || (s.quiz && !prev.quiz)) ++seq;
         // A verse or quiz card of the run sheet went on air (the recap lists the passages read).
         if (s.runItem && (s.shown || s.quiz) && (s.runItem !== prev.runItem || !(prev.shown || prev.quiz))) air(s.runItem);
         if ((s.shown && !prev.shown) || (s.quiz && !prev.quiz) || (s.shown && s.verse !== prev.verse)) {
-          if (state.getState().card) {
-            stopHide();
-            state.setState({ card: null });
-          }
+          if (state.getState().card) stopHide();
+          // The card and a slide (S5) go off.
+          other = null;
+          state.setState({ card: null, clears: state.getState().clears + 1 });
         }
         if (s.runItem !== prev.runItem) {
           // The cued entry went on air (E's run sheet, a step): it is no longer next.
