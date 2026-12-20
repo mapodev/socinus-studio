@@ -5,7 +5,7 @@
  */
 import './modules.css';
 import './texts';
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { ChevronLeft, ChevronRight, Info } from 'lucide-react';
 import { useT } from '../../app/i18n';
 import { useSettings } from '../../app/store';
@@ -20,6 +20,9 @@ import { opensWithTitle } from './rich';
 import { useModuleImport } from './importStore';
 import { useModuleError } from './moduleError';
 import { FIND_ROOT } from '../../app/find/registry';
+import { popupMenu } from '../../app/contextmenu/open';
+import { inTauri } from '../../ipc/api';
+import '../../live/content/sendTexts';
 
 export function BookPanel(props: PanelProps) {
   const t = useT();
@@ -131,6 +134,32 @@ export function BookPanel(props: PanelProps) {
   };
 
   const lang = book?.lang || uiLang;
+
+  /**
+   * The selection's menu (owner decision O10, livestream package S4): copy, and a passage of the
+   * book on air or into the Live Studio's run sheet as a text card with title and author.
+   */
+  const onContextMenu = (e: MouseEvent) => {
+    // Only a selection wholly inside this book's text (not one dragged on into another panel).
+    const sel = window.getSelection();
+    const range = sel && sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
+    if (!book || !range || !main.current?.contains(range.commonAncestorContainer)) return;
+    const text = range.toString().trim();
+    if (!text) return;
+    e.preventDefault();
+    const passage = { title: book.title || book.sourceName, author: book.author || null, text };
+    const send = (verb: 'show' | 'queue') => () => import('../../live/content/sendDocs').then((m) => m.passageToLive(passage, verb)).catch((err: unknown) => setError(explain(err)));
+    void popupMenu(
+      [
+        { type: 'item', id: 'copy', label: t('live.send.copy'), enabled: true, run: () => navigator.clipboard.writeText(text).catch(() => undefined) },
+        { type: 'separator' },
+        { type: 'item', id: 'live.show', label: t('live.send.showPassage'), enabled: inTauri(), run: send('show') },
+        { type: 'item', id: 'live.queue', label: t('live.send.queuePassage'), enabled: inTauri(), run: send('queue') },
+      ],
+      (n) => void n.run?.(),
+      { x: e.clientX, y: e.clientY },
+    );
+  };
   // A section that opens with its heading shows that heading (with its links) as the title.
   const blocks = useMemo(() => (section ? parseRich(section.body) : []), [section]);
   const head = section && opensWithTitle(blocks, section.title) ? blocks.slice(0, 1) : null;
@@ -202,7 +231,7 @@ export function BookPanel(props: PanelProps) {
               />
             )}
           </nav>
-          <div className="mb-main" ref={main} {...FIND_ROOT}>
+          <div className="mb-main" ref={main} {...FIND_ROOT} onContextMenu={onContextMenu}>
             {error && <p className="mm-error">{error}</p>}
             {section && (
               <>

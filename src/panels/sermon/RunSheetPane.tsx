@@ -6,7 +6,7 @@
  * while presenting) and opens the teleprompter.
  */
 import { useState } from 'react';
-import { ArrowDown, ArrowUp, ListChecks, MonitorPlay, Plus, Presentation, RefreshCw, Star, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ListChecks, MonitorPlay, Plus, Presentation, Radio, RefreshCw, Star, X } from 'lucide-react';
 import { api, inTauri, type VersionInfo } from '../../ipc/api';
 import { useSettings, type LinkGroup } from '../../app/store';
 import { useT } from '../../app/i18n';
@@ -17,6 +17,7 @@ import { newDeck, type PassageInput } from '../slides/deck';
 import { loadPassages } from '../slides/build';
 import { useRun } from '../prompter/run';
 import '../prompter/texts';
+import '../../live/content/sendTexts';
 import type { SermonDoc } from './model';
 import { clock, minutes, targetStatus } from './timing';
 import {
@@ -134,6 +135,11 @@ export function RunSheetPane({ doc, title, docId, wpm, words, versions, group, s
             <button type="button" className="sermon-action runsheet-prompter" onClick={() => void openPrompter()}>
               <MonitorPlay size={14} /> {t('runsheet.openPrompter')}
             </button>
+            {inTauri() && (
+              <button type="button" className="sermon-action runsheet-live" onClick={() => void flush().then(() => import('../../live/content/sendDocs')).then((m) => m.sermonToLive(doc, sheet, docId, title)).catch((e) => setMessage({ text: errorText(e, t), error: true }))}>
+                <Radio size={14} /> {t('live.send.toLive')}
+              </button>
+            )}
           </div>
           {message && <p className={message.error ? 'error small' : 'muted small'}>{message.text}</p>}
           <ol className="runsheet-cues">

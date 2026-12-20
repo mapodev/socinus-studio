@@ -9,6 +9,8 @@ import type { Rect } from '../scene/transform';
 import { cardDefOf, type CardKind, type TakeContext } from './cards';
 import { clearOf } from './cardPainter';
 import type { CardDrawEnv } from './cards/draw';
+import './cards/dossier';
+import './cards/outline';
 import './cards/point';
 import { attributionOf, textPages, TEXT_PAGE_CHARS } from './cards/text';
 import { inside, safeRect, zonesFor } from './safe';
@@ -21,7 +23,8 @@ const FORMATS = [
 const LONG = 'Denn also hat Gott die Welt geliebt, dass er seinen eingeborenen Sohn gab, damit alle, die an ihn glauben, nicht verloren werden. '.repeat(6);
 const QUOTE = { text: LONG, workTitle: 'De Jesu Christo servatore, pars tertia, caput sextum', author: 'Faustus Socinus', lang: 'la', truncated: false };
 
-const ctx = (): TakeContext => ({ quote: async () => QUOTE, t: (k) => k, uiLang: 'de', show: {} as never });
+const DOSSIER = { id: 'joh-1-1', lang: 'de', label: 'Joh 1,1', title: 'Das Wort im Anfang', question: LONG.slice(0, 280), canonFrom: 43001001, canonTo: 43001001, excerpt: LONG.slice(0, 600), truncated: true };
+const ctx = (): TakeContext => ({ quote: async () => QUOTE, dossier: async () => DOSSIER, run: { list: [], position: null, aired: new Set() }, t: (k) => k, uiLang: 'de', show: {} as never });
 
 const entries: Record<string, RunItem[]> = {
   point: [
@@ -33,6 +36,12 @@ const entries: Record<string, RunItem[]> = {
     { id: 't2', kind: 'text', title: LONG.slice(0, 200), text: LONG, source: 'Eigenes Buch, S. 12' },
   ],
   quote: [{ id: 'q1', kind: 'quote', workId: 1, blockId: 2, start: null, end: null, author: 'Faustus Socinus', work: 'De Jesu Christo servatore' }],
+  outline: [
+    { id: 'o1', kind: 'outline', title: 'Kurz', points: ['I. Gott'], active: 0 },
+    { id: 'o2', kind: 'outline', title: LONG.slice(0, 200), points: Array.from({ length: 12 }, (_, i) => `${i + 1}. ${LONG.slice(0, 120)}`), active: 8 },
+    { id: 'o3', kind: 'outline', title: 'Rückblick', points: Array.from({ length: 9 }, (_, i) => `${i + 1}. Punkt`), active: null, group: { docId: 'sermon:1', cueId: 'recap', title: 'Predigt', plannedS: null } },
+  ],
+  dossier: [{ id: 'd1', kind: 'dossier', dossierId: 'joh-1-1', title: 'Das Wort im Anfang', question: 'Wer ist das Wort?', reference: 'Joh 1,1' }],
 };
 
 /** Text boxes of a drawn page in canvas pixels. */

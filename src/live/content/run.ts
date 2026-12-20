@@ -24,7 +24,7 @@ import { bibleLayersOf, runSheetOf, type BibleLayers } from '../sources/bible';
 import type { LiveStore } from '../store';
 import { cardDefOf, contentStateOf, provideContentTake, takerOf, type CardDef, type CardKind, type CardPage, type ContentKind, type TakeContext } from './cards';
 import { contentLabel } from './labels';
-import { quoteCache, type QuoteCache } from './quotes';
+import { dossierCache, quoteCache, type DossierCache, type QuoteCache } from './quotes';
 import { ensureSlot, slotSceneId } from './slots';
 
 /** Messages for the window's message line: a text key with values, or the error of a refusal. */
@@ -65,12 +65,16 @@ const isCardKind = (kind: ContentKind): kind is CardKind => kind !== 'slide';
 
 export interface ControllerOptions {
   quotes?: QuoteCache;
+  dossiers?: DossierCache;
   now?: () => number;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (h: unknown) => void;
 }
 
 const controllers = new WeakMap<LiveStore, ContentController>();
+
+/** Entries remembered as aired per window session (the oldest forgotten first). */
+const MAX_AIRED = 1000;
 
 /** The content controller running in a Live Studio window (its hotkeys drive it, package L); null without one. */
 export function contentControllerOf(live: LiveStore): ContentController | null {
@@ -80,6 +84,14 @@ export function contentControllerOf(live: LiveStore): ContentController | null {
 export function startContent(live: LiveStore, speech: ContentSpeech, opts: ControllerOptions = {}): ContentController {
   const state = contentStateOf(live);
   const quotes = opts.quotes ?? quoteCache();
+  const dossiers = opts.dossiers ?? dossierCache();
+  /** Entries that went on air in this window session (the recap's passages read). */
+  const aired = new Set<string>();
+  const air = (id: string) => {
+    aired.delete(id);
+    aired.add(id);
+    if (aired.size > MAX_AIRED) aired.delete(aired.values().next().value as string);
+  };
   const now = opts.now ?? Date.now;
   const setTimer = opts.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
   const clearTimer = opts.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
@@ -95,7 +107,10 @@ export function startContent(live: LiveStore, speech: ContentSpeech, opts: Contr
   const list = () => runSheetOf(live.getState().show);
   const position = () => bible()?.state.getState().runItem ?? null;
 
-  const ctx = (show: LiveShow): TakeContext => ({ quote: quotes.get, t: speech.t, uiLang: speech.uiLang(), show });
+  const ctx = (show: LiveShow): TakeContext => {
+    const uiLang = speech.uiLang();
+    return { quote: quotes.get, dossier: (id) => dossiers.get(id, uiLang === 'de' || uiLang === 'pl' ? uiLang : 'en'), run: { list: runSheetOf(show), position: position(), aired }, t: speech.t, uiLang, show };
+  };
 
   const stopHide = () => {
     if (hideTimer !== null) clearTimer(hideTimer);
@@ -122,7 +137,7 @@ export function startContent(live: LiveStore, speech: ContentSpeech, opts: Contr
 
   const pagesOf = async <K extends CardKind>(def: CardDef<K>, item: RunItem, show: LiveShow): Promise<CardPage[]> => {
     const ready = ahead.get(item.id);
-    if (ready && !def.protected && JSON.stringify(ready.entry) === JSON.stringify(item)) return ready.pages;
+    if (ready && !def.protected && !def.fresh && JSON.stringify(ready.entry) === JSON.stringify(item)) return ready.pages;
     return await def.pages(item as never, ctx(show));
   };
 
@@ -132,7 +147,7 @@ export function startContent(live: LiveStore, speech: ContentSpeech, opts: Contr
     const item = id ? list().find((r) => r.id === id) : undefined;
     if (!item || item.kind === 'verse' || item.kind === 'quiz' || !isCardKind(item.kind)) return;
     const def = cardDefOf(item.kind);
-    if (!def || def.protected || ahead.get(item.id)?.entry === item) return;
+    if (!def || def.protected || def.fresh || ahead.get(item.id)?.entry === item) return;
     try {
       const built = def.pages(item as never, ctx(live.getState().show));
       void Promise.resolve(built).then(
@@ -180,11 +195,16 @@ export function startContent(live: LiveStore, speech: ContentSpeech, opts: Contr
     ahead.delete(item.id);
     const { cued } = state.getState();
     state.setState({ card: { entryId: item.id, kind: item.kind, sourceId: slot.sourceId, pages, page: 0 }, cued: cued === item.id ? null : cued });
-    // The Bible layers go off (a passage still loading too); the run sheet's position moves here.
+    // The Bible layers go off (a passage still loading too); the run sheet's position moves here,
+    // unless the card is shown aside from a position further on.
     const b = bible();
-    b?.cancelPending();
-    b?.state.setState({ shown: false, auto: false, quiz: null, runItem: item.id });
     const d = def as CardDef<CardKind>;
+    const sheet = runSheetOf(current);
+    const position = b?.state.getState().runItem ?? null;
+    const back = position !== null && sheet.findIndex((r) => r.id === position) > sheet.findIndex((r) => r.id === item.id);
+    b?.cancelPending();
+    b?.state.setState({ shown: false, auto: false, quiz: null, runItem: d.aside && back ? position : item.id });
+    air(item.id);
     mark(d.mark?.(item as never, d.protected ? null : pages) ?? contentLabel(item, speech.t).text);
     planHide();
     prepare();
@@ -206,6 +226,7 @@ export function startContent(live: LiveStore, speech: ContentSpeech, opts: Contr
       state.setState({ card: null, cued: cued === item.id ? null : cued });
       bible()?.cancelPending();
       bible()?.state.setState({ shown: false, auto: false, quiz: null, runItem: item.id });
+      air(item.id);
       mark(contentLabel(item, speech.t).text);
       prepare();
     }
@@ -302,6 +323,8 @@ export function startContent(live: LiveStore, speech: ContentSpeech, opts: Contr
       const pos = b?.state.getState().runItem;
       const toPos = pos ? moved.get(pos) : undefined;
       if (b && toPos) b.state.setState({ runItem: toPos });
+      // The recap's passages read: the entries keep counting as aired under their new ids.
+      for (const [from, to] of moved) if (aired.has(from)) air(to);
     },
     dispose() {
       disposed = true;
@@ -312,6 +335,8 @@ export function startContent(live: LiveStore, speech: ContentSpeech, opts: Contr
       state.setState({ card: null, cued: null });
       ahead.clear();
       quotes.clear();
+      dossiers.clear();
+      aired.clear();
     },
   };
 
@@ -333,6 +358,8 @@ export function startContent(live: LiveStore, speech: ContentSpeech, opts: Contr
       b?.state.subscribe((s, prev) => {
         // A verse take that starts loading is newer than a card take still waiting (for the guard).
         if (s.loading && !prev.loading) ++seq;
+        // A verse or quiz card of the run sheet went on air (the recap lists the passages read).
+        if (s.runItem && (s.shown || s.quiz) && (s.runItem !== prev.runItem || !(prev.shown || prev.quiz))) air(s.runItem);
         if ((s.shown && !prev.shown) || (s.quiz && !prev.quiz) || (s.shown && s.verse !== prev.verse)) {
           if (state.getState().card) {
             stopHide();

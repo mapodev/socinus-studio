@@ -5,7 +5,7 @@
  * or a recording does not charge again. Never written anywhere: not into the show, the run sheet,
  * the bridge state, a log, `localStorage` or a session-log mark.
  */
-import { liveApi, type LiveQuote } from '../../ipc/api';
+import { liveApi, type LiveDossier, type LiveQuote } from '../../ipc/api';
 import type { QuoteRef } from './cards';
 
 /** References kept per window; the oldest grant is forgotten first (a re-take of it charges again). */
@@ -37,6 +37,44 @@ export function quoteCache(fetch: QuoteFetch = liveApi.quote, max = MAX_CACHED_Q
       const p = fetch(ref.workId, ref.blockId, ref.start, ref.end);
       grants.set(key, p);
       // A refusal is not kept: the next take asks the guard again.
+      p.catch(() => grants.get(key) === p && grants.delete(key));
+      while (grants.size > max) grants.delete(grants.keys().next().value as string);
+      return p;
+    },
+    clear() {
+      grants.clear();
+    },
+  };
+}
+
+/** Dossiers kept per window (the oldest grant is forgotten first). */
+export const MAX_CACHED_DOSSIERS = 32;
+
+export type DossierFetch = (id: string, lang: string) => Promise<LiveDossier>;
+
+export interface DossierCache {
+  /** A dossier with its excerpt: charged once per window session and language, then from memory. */
+  get: (id: string, lang: string) => Promise<LiveDossier>;
+  clear: () => void;
+}
+
+/**
+ * Dossier excerpts on air (owner decision O9, package S4), kept like quote grants: in the window's
+ * memory only, a refusal not kept, never written anywhere.
+ */
+export function dossierCache(fetch: DossierFetch = liveApi.dossier, max = MAX_CACHED_DOSSIERS): DossierCache {
+  const grants = new Map<string, Promise<LiveDossier>>();
+  return {
+    get(id, lang) {
+      const key = `${id}\u001f${lang}`;
+      const known = grants.get(key);
+      if (known) {
+        grants.delete(key);
+        grants.set(key, known);
+        return known;
+      }
+      const p = fetch(id, lang);
+      grants.set(key, p);
       p.catch(() => grants.get(key) === p && grants.delete(key));
       while (grants.size > max) grants.delete(grants.keys().next().value as string);
       return p;

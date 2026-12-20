@@ -194,6 +194,9 @@ pub const WINDOW_COMMANDS: &[(&str, &[&str])] = &[
             // A show as a file (package N): the paths come from the dialogs Rust opens.
             "live_show_export",
             "live_show_import",
+            // A dispute dossier on air (owner decision O9, package S4): index fields and a short
+            // excerpt of the answer through the guard.
+            "live_dossier",
         ],
     ),
 ];
@@ -387,6 +390,7 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         live::live_close,
         live::live_status,
         live::live_quote,
+        live::live_dossier,
         live_show::live_show_list,
         live_show::live_show_load,
         live_show::live_show_save,
@@ -666,7 +670,7 @@ mod tests {
     /// stream data or touch stream keys (workspace windows only open it and send verses).
     #[test]
     fn live_window_has_its_own_allowlist() {
-        for c in ["live_take_cue", "live_settings", "live_settings_set", "live_key_set", "live_key_delete", "live_start", "live_push", "live_stop", "live_status", "live_quote", "live_close", "list_versions", "get_chapter", "confirm_dialog", "log_write", "preaching_save", "preaching_update", "preaching_verse_list", "preaching_earlier", "live_show_list", "live_show_load", "live_show_save", "live_show_rename", "live_show_delete", "live_media_list", "live_media_import", "live_media_delete", "live_record_info", "live_record_folder_pick", "live_record_folder_reset", "live_record_start", "live_record_stop", "live_record_pause", "live_record_status", "live_record_reveal", "live_close_ack", "live_quit_ready", "live_hotkeys_set", "live_show_export", "live_show_import"] {
+        for c in ["live_take_cue", "live_settings", "live_settings_set", "live_key_set", "live_key_delete", "live_start", "live_push", "live_stop", "live_status", "live_quote", "live_close", "list_versions", "get_chapter", "confirm_dialog", "log_write", "preaching_save", "preaching_update", "preaching_verse_list", "preaching_earlier", "live_show_list", "live_show_load", "live_show_save", "live_show_rename", "live_show_delete", "live_media_list", "live_media_import", "live_media_delete", "live_record_info", "live_record_folder_pick", "live_record_folder_reset", "live_record_start", "live_record_stop", "live_record_pause", "live_record_status", "live_record_reveal", "live_close_ack", "live_quit_ready", "live_hotkeys_set", "live_show_export", "live_show_import", "live_dossier"] {
             assert!(command_allowed("live", c), "{c}");
         }
         // The session log: its own save/edit/list commands only; no listing, reading or deleting
@@ -675,7 +679,7 @@ mod tests {
             assert!(!command_allowed("live", c), "{c}");
         }
         for label in ["present", "quick", "backup-quit", "Live", "live2", ""] {
-            for c in ["live_push", "live_key_set", "live_start", "live_quote", "live_record_start", "live_record_reveal", "live_close_ack", "live_quit_ready"] {
+            for c in ["live_push", "live_key_set", "live_start", "live_quote", "live_dossier", "live_record_start", "live_record_reveal", "live_close_ack", "live_quit_ready"] {
                 assert!(!command_allowed(label, c), "{label} {c}");
             }
         }

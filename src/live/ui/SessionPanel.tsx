@@ -46,7 +46,8 @@ export function SessionPanel() {
     const listeners = listenerSet();
     // Run sheet cues (FEATURES A5): one time mark each while on air (the recorder exists only then).
     void listenHere<LiveRunCue>(LIVE_RUN_CUE, (e) => {
-      if (typeof e.payload?.label === 'string') store.getState().recorder?.mark(Date.now(), { label: e.payload.label });
+      // '' while the run clock is not started (the cue only moves "Follow the sermon", package S4).
+      if (typeof e.payload?.label === 'string' && e.payload.label) store.getState().recorder?.mark(Date.now(), { label: e.payload.label });
     }).then(listeners.keep, fail);
     void listenHere(LIVE_CLOSE_REQUESTED, () => void closeRequested()).then(listeners.keep, fail);
     // The app quits while a session runs: Rust holds the exit until the last batches are handed over.

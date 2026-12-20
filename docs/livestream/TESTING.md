@@ -143,6 +143,17 @@ In the real app (debug build with the QA hook, fresh identifier, no stream keys)
 4. A quote entry taken: the text comes through `live_quote` at that moment (`qa_guard_units` export rises once; a second take does not raise it), and the saved show file contains no quote text.
 5. Restart: the run sheet is back.
 
+## Sermon, notes and books on air (package S4, PLAN §13.5)
+
+Automated: `npx vitest run src/live/content` (builders for a sermon with five points, typed references and reading/song/announcement cues, a note document and a book-builder project; personal-book passages; outline paging at the 8th point; recap with the passages read; the dossier excerpt charged when taken, never ahead, once per window, under its attribution; the linked run: 20 alternating moves without oscillation, no take with "Auto take" off, no echo of a move from Live) and `cargo test --lib commands::live` (the excerpt cut, the three guard counters for `live_dossier`, the allow-list).
+
+In the real app (debug build with the QA hook, fresh identifier, no stream keys):
+1. A sermon with points, chips and a reading: "Live Studio" in its run sheet; the Live Studio shows outline, one group per cue and recap.
+2. Take point by point with one key, in 16:9 and 9:16: the point lower third, then its verses; the outline card highlights the current point (second page from the 8th point).
+3. A dossier entry taken: `qa_guard_units` rises once in all three counters; a second take does not raise them; the saved show contains no excerpt.
+4. Prompter key in the workspace: the matching group is next in Live (nothing on air); a take in Live moves the prompter. With "Auto take" on, a prompter key takes the group.
+5. A selection in an own book: "Show on stream" puts a text card with title and author on air; the rights notice shows once.
+
 ## Per-format pictures (package SW, PLAN §13.11)
 
 Automated: `npx vitest run src/live/engine/worker.scene.test.ts src/live/sources/feed.test.ts src/live/sources/pictures.test.ts src/live/sources/verse.test.ts src/live/content/cardPainter.test.ts` (per-format lookup and fallback, flow control per format, painting per painted format, forgetting a format).

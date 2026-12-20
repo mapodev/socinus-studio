@@ -516,6 +516,99 @@ pub async fn live_quote(app_state: State<'_, AppState>, webview: Webview, work_i
     crate::commands::blocking(move || guarded_quote(&store, ExportKind::Stream, work_id, block_id, start, end)).await
 }
 
+/// Longest excerpt of a dossier's answer on air (owner decision O9: "a short excerpt"; well within
+/// the 1,200 characters of a work quote on air).
+pub const DOSSIER_EXCERPT_CHARS: usize = 600;
+
+/// A dispute dossier on air (owner decision O9, livestream PLAN §13.8): the free index fields and,
+/// when the dossier package is installed, a short excerpt of the Socinian answer.
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveDossier {
+    pub id: String,
+    pub lang: String,
+    pub label: String,
+    pub title: String,
+    pub question: String,
+    pub canon_from: i64,
+    pub canon_to: i64,
+    /// `None` without the dossier package (the card shows the index fields only).
+    pub excerpt: Option<String>,
+    /// The answer goes on after the excerpt.
+    pub truncated: bool,
+}
+
+/// The first `max` characters of `text` at a sentence end (at a word when no sentence ends in the
+/// last third), and whether text was left out.
+pub fn excerpt_of(text: &str, max: usize) -> (String, bool) {
+    let text = text.trim();
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= max {
+        return (text.to_string(), false);
+    }
+    let head = &chars[..max];
+    // A sentence end is followed by white space in the full text (the cut is no end: "Joh." or "3." at the cut).
+    let sentence = (0..head.len()).rev().find(|&i| matches!(head[i], '.' | '!' | '?' | ';') && chars.get(i + 1).is_some_and(|c| c.is_whitespace()));
+    let end = match sentence {
+        Some(i) if i + 1 >= max * 2 / 3 => i + 1,
+        _ => (0..head.len()).rev().find(|&i| head[i].is_whitespace()).filter(|&i| i >= max / 2).unwrap_or(max),
+    };
+    (head[..end].iter().collect::<String>().trim_end().to_string(), true)
+}
+
+/// A dossier for the Live Studio. The excerpt goes through the guard as one export action
+/// (`ExportKind::Stream` in spirit): the dossier read throttle (distinct dossiers), the export rule's
+/// hourly and daily units and the dossier export pot, each for the excerpt's characters. The window
+/// keeps the answer for its session, so a re-take or paging costs nothing more. Without the dossier
+/// package only the free index fields come back, and nothing is counted.
+pub(crate) fn dossier_on_air(store: &crate::content::ContentStore, id: &str, lang: &str) -> Result<LiveDossier> {
+    use crate::commands::{context, dossier};
+    use crate::content::Db;
+    let lang = match lang {
+        "de" | "pl" => lang,
+        _ => "en",
+    };
+    let link = context::all_dossiers(lang).into_iter().find(|d| d.id == id).ok_or_else(|| other(format!("[live] no dossier {id}")))?;
+    let mut out = LiveDossier {
+        id: link.id,
+        lang: lang.to_string(),
+        label: link.label,
+        title: link.title,
+        question: link.question,
+        canon_from: link.canon_from,
+        canon_to: link.canon_to,
+        excerpt: None,
+        truncated: false,
+    };
+    if !store.has(Db::Dossiers) {
+        return Ok(out);
+    }
+    let doc = store.with(Db::Dossiers, |c| dossier::doc_in(c, id, lang))?.ok_or_else(|| other(format!("[live] no dossier {id}")))?;
+    let (excerpt, truncated) = excerpt_of(&doc.socinian.summary, DOSSIER_EXCERPT_CHARS);
+    if excerpt.is_empty() {
+        return Ok(out);
+    }
+    // The read throttle first, then the smaller pot: a refusal there leaves the export units alone.
+    let chars = excerpt.chars().count();
+    crate::guard::check_dossier(id, lang)?;
+    crate::guard::check_dossier_export(chars)?;
+    crate::guard::check_export_chars(chars)?;
+    out.excerpt = Some(excerpt);
+    out.truncated = truncated;
+    Ok(out)
+}
+
+/// A dispute dossier put on air (`dossier_on_air`); the Live Studio only.
+#[tauri::command]
+pub async fn live_dossier(app_state: State<'_, AppState>, webview: Webview, id: String, lang: String) -> Result<LiveDossier> {
+    require_live(&webview)?;
+    if id.is_empty() || id.len() > 64 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        return Err(other("[live] no such dossier"));
+    }
+    let store = app_state.store()?;
+    crate::commands::blocking(move || dossier_on_air(&store, &id, &lang)).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -656,5 +749,47 @@ mod tests {
         assert_eq!(stored_keys(&c, &Keychainish { refuse: true }, "app"), vec!["yt".to_string()]);
         assert!(stored_keys(&c, &Keychainish { refuse: false }, "app").is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dossier_excerpts_end_at_a_sentence() {
+        assert_eq!(excerpt_of("  Short answer.  ", 600), ("Short answer.".to_string(), false));
+        let long = "First sentence here. Second sentence follows; third part. ".repeat(20);
+        let (e, cut) = excerpt_of(&long, 100);
+        assert!(cut && e.chars().count() <= 100 && (e.ends_with('.') || e.ends_with(';')), "{e}");
+        // No sentence end in the last third: at a word.
+        let words = "word ".repeat(60);
+        let (e, cut) = excerpt_of(&words, 100);
+        assert!(cut && e.chars().count() <= 100 && e.ends_with("word"), "{e}");
+        // One long word: cut at the limit.
+        let (e, _) = excerpt_of(&"x".repeat(300), 100);
+        assert_eq!(e.chars().count(), 100);
+        // A dot right at the cut ("3." of "3.16") is no sentence end: back to the last real one.
+        let at_cut = format!("{} siehe Joh 3.16 und mehr", "Satz eins ist hier zu Ende. Noch mehr Worte".repeat(2));
+        let (e, cut) = excerpt_of(&at_cut, at_cut.find("3.16").unwrap() + 2);
+        assert!(cut && e.ends_with("Ende."), "{e}");
+    }
+
+    /// The excerpt is counted once per call against the dossier read throttle, the export units and
+    /// the dossier export pot; an unknown id is refused; without text nothing is charged.
+    #[test]
+    fn a_dossier_on_air_goes_through_the_guard() {
+        let Some(dir) = crate::content::locate_content_dir(Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".."))) else { return };
+        let Ok(store) = crate::content::ContentStore::open(&dir) else { return };
+        if !store.has(crate::content::Db::Dossiers) {
+            return;
+        }
+        assert!(dossier_on_air(&store, "no-such-dossier", "de").is_err());
+        let before = crate::guard::qa_units();
+        let d = dossier_on_air(&store, "joh-1-1", "pl").unwrap();
+        let excerpt = d.excerpt.as_deref().expect("an excerpt with the package");
+        assert!(!excerpt.is_empty() && excerpt.chars().count() <= DOSSIER_EXCERPT_CHARS);
+        assert!(!d.title.is_empty() && !d.question.is_empty() && d.canon_from > 0);
+        let after = crate::guard::qa_units();
+        assert!(after.0 > before.0, "export units: {before:?} -> {after:?}");
+        assert_eq!(after.1, before.1 + 1, "one distinct dossier read");
+        assert!(after.2 > before.2, "dossier export pot");
+        // An unknown language falls back to English.
+        assert_eq!(dossier_on_air(&store, "joh-1-1", "xx").unwrap().lang, "en");
     }
 }

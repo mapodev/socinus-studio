@@ -8,7 +8,8 @@
  */
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { inTauri, liveApi } from '../../ipc/api';
+import { inTauri, listenHere, liveApi, LIVE_STATE, type LiveBridgeState } from '../../ipc/api';
+import { liveCueIndex, sermonDocId } from '../../live/content/from/ids';
 import { translate, type UiLang } from '../../app/i18n';
 import { useSettings } from '../../app/store';
 import { shownSlides, useSlides, type SlidesState } from '../slides/store';
@@ -27,8 +28,11 @@ import {
 } from './model';
 import './texts';
 
-/** What moved the current cue: scrolling past it does not scroll the prompter back. */
-export type CueSource = 'key' | 'click' | 'slides' | 'scroll';
+/**
+ * What moved the current cue: scrolling past it does not scroll the prompter back; a move from the
+ * Live Studio (`live`, a take there) is not sent back to it.
+ */
+export type CueSource = 'key' | 'click' | 'slides' | 'scroll' | 'live';
 
 export interface RunState {
   /** Sermon document of the run sheet on the prompter. */
@@ -46,6 +50,8 @@ export interface RunState {
   cueOf: Record<string, string>;
   /** The prompter is open on a second screen. */
   screen: boolean;
+  /** What moved the current cue last (null: nothing yet). */
+  source: CueSource | null;
 
   /** Shows the run sheet of `docId` (keeps the current cue when it is still there). */
   load: (docId: number, title: string, blocks: PrompterBlock[]) => void;
@@ -74,6 +80,7 @@ export const useRun = create<RunState>()(
       deckId: null,
       cueOf: {},
       screen: false,
+      source: null,
 
       load: (docId, title, blocks) =>
         set((s) => {
@@ -81,7 +88,7 @@ export const useRun = create<RunState>()(
           const id = same ? s.blocks[s.current]?.cueId : undefined;
           const kept = id ? blocks.findIndex((b) => b.cueId === id) : -1;
           const current = kept >= 0 ? kept : same ? Math.min(s.current, Math.max(0, blocks.length - 1)) : 0;
-          return same ? { title, blocks, current } : { docId, title, blocks, current, jump: s.jump + 1, playing: false, clock: IDLE_CLOCK };
+          return same ? { title, blocks, current } : { docId, title, blocks, current, jump: s.jump + 1, playing: false, clock: IDLE_CLOCK, source: null };
         }),
       goToCue: (index, source, now = Date.now()) => {
         const s = get();
@@ -93,8 +100,9 @@ export const useRun = create<RunState>()(
           current: i,
           jump: source === 'scroll' ? s.jump : s.jump + 1,
           clock: switchClock(s.clock, s.blocks[i]?.cueId ?? null, now),
+          source,
         });
-        if (changed && (source === 'key' || source === 'click')) moveSlidesTo(s.blocks[i]!.cueId);
+        if (changed && (source === 'key' || source === 'click' || source === 'live')) moveSlidesTo(s.blocks[i]!.cueId);
       },
       act: (action, now = Date.now()) => {
         const s = get();
@@ -112,7 +120,7 @@ export const useRun = create<RunState>()(
             s.goToCue(s.current - 1, 'key', now);
             break;
           case 'top':
-            set({ jump: s.jump + 1, current: 0, clock: switchClock(s.clock, s.blocks[0]?.cueId ?? null, now) });
+            set({ jump: s.jump + 1, current: 0, clock: switchClock(s.clock, s.blocks[0]?.cueId ?? null, now), source: 'key' });
             break;
           default:
             set({ settings: applySetting(s.settings, action) });
@@ -122,7 +130,7 @@ export const useRun = create<RunState>()(
       setSettings: (patch) => set((s) => ({ settings: cleanSettings({ ...s.settings, ...patch }) })),
       start: (now = Date.now()) => set((s) => ({ clock: startClock(s.clock, s.blocks[s.current]?.cueId ?? null, now) })),
       stop: (now = Date.now()) => set((s) => ({ clock: stopClock(s.clock, now), playing: false })),
-      reset: () => set((s) => ({ clock: IDLE_CLOCK, playing: false, current: 0, jump: s.jump + 1 })),
+      reset: () => set((s) => ({ clock: IDLE_CLOCK, playing: false, current: 0, jump: s.jump + 1, source: null })),
       linkDeck: (deckId, cueOf, docId) => set({ deckId, cueOf, ...(docId != null && docId !== get().docId ? { docId } : {}) }),
       setScreen: (on) => set({ screen: on }),
     }),
@@ -197,15 +205,49 @@ export function followSlides(s: SlidesState, prev: SlidesState, now: number = Da
 
 let started = false;
 
-/** Sends every cue change of a started run to the Live Studio (it logs them while on air). */
+/** Moves the Live Studio follows (§13.3): a key, a click, a presented slide, or the auto-scrolling prompter. */
+const linkedMove = (r: Pick<RunState, 'source' | 'playing'>) => r.source === 'key' || r.source === 'click' || r.source === 'slides' || (r.source === 'scroll' && r.playing);
+
+/**
+ * The message for the Live Studio when the run changed from `prev` to `r`, or null: once the run
+ * clock is started, the label for the session log on a cue change and when the clock starts; on a
+ * cue change by key, click, slide or the running prompter, the document and cue for "Follow the
+ * sermon" (package S4). The move a take in the Live Studio caused is not sent back.
+ */
+export function runCueMessage(r: RunState, prev: RunState, lang: UiLang): { label: string; link?: { docId: string; cueId: string } } | null {
+  const id = r.blocks[r.current]?.cueId;
+  const moved = id !== prev.blocks[prev.current]?.cueId || r.docId !== prev.docId;
+  const clock = r.clock.startedAt != null;
+  const startedNow = clock && prev.clock.startedAt == null;
+  const fromLive = r.source === 'live' && r.jump !== prev.jump;
+  if (!id || (!moved && !startedNow) || fromLive) return null;
+  const label = clock ? cueLabel(r.blocks[r.current], lang) : '';
+  const link = moved && r.docId != null && linkedMove(r) ? { docId: sermonDocId(r.docId), cueId: id } : undefined;
+  return label || link ? { label, ...(link ? { link } : {}) } : null;
+}
+
+/**
+ * Sends cue changes to the Live Studio (it logs them while on air and follows them, S4), and moves
+ * the current cue to the cue of the Live Studio's entry on air (a take there; tagged `live`).
+ */
 export function initRun(): void {
   if (started) return;
   started = true;
+  if (!inTauri()) return;
   useRun.subscribe((r, prev) => {
-    if (r.clock.startedAt == null || !inTauri()) return;
-    const id = r.blocks[r.current]?.cueId;
-    if (id === prev.blocks[prev.current]?.cueId && prev.clock.startedAt != null) return;
-    const label = cueLabel(r.blocks[r.current], useSettings.getState().uiLang);
-    if (label) void liveApi.runCue(label).catch(() => undefined);
+    const m = runCueMessage(r, prev, useSettings.getState().uiLang);
+    if (m) void liveApi.runCue(m.label, m.link).catch(() => undefined);
   });
+  // The cue on air in the Live Studio: the prompter moves when it changes (another entry of the
+  // same cue, such as its next verse, leaves the prompter where the preacher is).
+  let onAir: string | null = null;
+  void listenHere<LiveBridgeState | null>(LIVE_STATE, (e) => {
+    const r = useRun.getState();
+    const docId = r.docId == null ? null : sermonDocId(r.docId);
+    const i = docId ? liveCueIndex(e.payload, docId, r.blocks) : null;
+    const key = i == null ? null : `${docId}\u001f${r.blocks[i]!.cueId}`;
+    if (key === onAir) return;
+    onAir = key;
+    if (i != null && i !== r.current) r.goToCue(i, 'live');
+  }).catch(() => undefined);
 }

@@ -53,7 +53,7 @@ export interface CardText {
 export const NO_CLEAR: EdgePixels = { top: 0, right: 0, bottom: 0, left: 0 };
 
 /** The box less what is covered. */
-function clearRect(box: Size, clear: EdgePixels): Rect {
+export function clearRect(box: Size, clear: EdgePixels): Rect {
   return { x: clear.left, y: clear.top, w: Math.max(1, box.w - clear.left - clear.right), h: Math.max(1, box.h - clear.top - clear.bottom) };
 }
 
@@ -206,7 +206,7 @@ export function drawBand(ctx: Ctx, card: CardText, env: CardDrawEnv): Rect[] {
 // Panel.
 
 /** Ground, margin strip and wordmark over the whole box; the wordmark only where nothing covers the strip. */
-function drawPanelChrome(ctx: Ctx, box: Size, f: CardFrame, verseStyle: VerseStyle, wordmark: boolean): void {
+export function drawPanelChrome(ctx: Ctx, box: Size, f: CardFrame, verseStyle: VerseStyle, wordmark: boolean): void {
   const colors = cardColors[verseStyle];
   ctx.clearRect(0, 0, box.w, box.h);
   ctx.fillStyle = colors.ground;
@@ -225,7 +225,7 @@ function drawPanelChrome(ctx: Ctx, box: Size, f: CardFrame, verseStyle: VerseSty
 }
 
 /** The box of a laid-out text drawn at (x, y). */
-const layoutBox = (l: TextLayout, x: number, y: number, w: number, rtl: boolean): Rect => {
+export const layoutBox = (l: TextLayout, x: number, y: number, w: number, rtl: boolean): Rect => {
   const width = Math.max(0, ...l.lines.map((line) => line.width));
   return { x: rtl ? x + w - width : x, y, w: width, h: l.height };
 };

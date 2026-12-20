@@ -6,18 +6,22 @@
  * and the state publisher (`src/live/content/`), and provides the `card` source kind.
  */
 import { Eraser, PanelBottom, PanelRight, Maximize, Play, SkipBack, SkipForward, Sparkles } from 'lucide-react';
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import type { StoreApi } from 'zustand/vanilla';
 import { useStore } from 'zustand';
 import { addTexts, useT } from '../../app/i18n';
-import { liveBridgeApi, listenHere, LIVE_ITEM, type LiveBridgeItem } from '../../ipc/api';
+import { liveBridgeApi, listenHere, LIVE_ITEM, LIVE_RUN_CUE, type LiveBridgeItem, type LiveRunCue } from '../../ipc/api';
 import { cardColors } from '../../share/cardTheme';
 import { lookOf, MAX_LOWER_THIRD_S, newId, VERSE_STYLES, type CardPlacement, type CardSource, type RunItem, type ShowLook, type VerseStyle } from '../scene/model';
 import { nextName } from '../sources/add';
 import { bibleLayersOf, runSheetOf } from '../sources/bible';
 import { contentStateOf } from '../content/cards';
 import '../content/cardPainter';
+import '../content/cards/dossier';
+import '../content/cards/outline';
 import '../content/cards/point';
 import '../content/cards/text';
+import { followPrefs, setAutoTake, startFollow, type FollowPrefs } from '../content/follow';
 import { contentLabel } from '../content/labels';
 import { startPublisher } from '../content/publish';
 import { startReceiver } from '../content/receiver';
@@ -53,6 +57,9 @@ addTexts({
     'live.content.place.side': 'Seite',
     'live.content.place.full': 'Vollbild',
     'live.content.cardHint': 'Zeigt Einträge des Ablaufplans (Punkte, Texte, Zitate …) dieses Platzes, wenn sie gesendet werden.',
+    'live.content.follow': 'Der Predigt folgen',
+    'live.content.followHint': 'Ein Wechsel im Teleprompter oder in den Folien macht den passenden Abschnitt hier zum nächsten Eintrag.',
+    'live.content.autoTake': 'Automatisch senden: {title}',
   },
   en: {
     'live.content.title': 'Studio content',
@@ -77,6 +84,9 @@ addTexts({
     'live.content.place.side': 'Side',
     'live.content.place.full': 'Full screen',
     'live.content.cardHint': 'Shows run-sheet entries (points, texts, quotes …) of this place when they are taken.',
+    'live.content.follow': 'Follow the sermon',
+    'live.content.followHint': 'A move in the prompter or the slides makes the matching cue the next entry here.',
+    'live.content.autoTake': 'Auto take: {title}',
   },
   pl: {
     'live.content.title': 'Treści ze Studia',
@@ -101,6 +111,9 @@ addTexts({
     'live.content.place.side': 'Bok',
     'live.content.place.full': 'Pełny ekran',
     'live.content.cardHint': 'Pokazuje pozycje planu (punkty, teksty, cytaty …) tego miejsca, gdy zostaną nadane.',
+    'live.content.follow': 'Podążaj za kazaniem',
+    'live.content.followHint': 'Zmiana w prompterze lub na slajdach ustawia tu odpowiednią część jako następną pozycję.',
+    'live.content.autoTake': 'Nadawaj automatycznie: {title}',
   },
 });
 
@@ -176,6 +189,7 @@ export function ContentPanel() {
   const speech = useSpeech();
   const { fail } = useFail();
   const [controller, setController] = useState<ContentController | null>(null);
+  const prefs = useMemo(() => followPrefs(), []);
 
   // One controller, receiver and publisher per studio window.
   useEffect(() => {
@@ -201,20 +215,60 @@ export function ContentPanel() {
         publisher.touch();
       },
     });
+    const stopFollow = startFollow(store, c, { listen: (handler) => listenHere<LiveRunCue>(LIVE_RUN_CUE, (e) => handler(e.payload)), prefs, fail });
     setController(c);
     return () => {
+      stopFollow();
       receiver.dispose();
       publisher.dispose();
       c.dispose();
       setController(null);
     };
-  }, [store, speech, fail]);
+  }, [store, speech, fail, prefs]);
 
   if (!controller) return null;
-  return <ContentDrawer controller={controller} />;
+  return <ContentDrawer controller={controller} prefs={prefs} />;
 }
 
-function ContentDrawer({ controller }: { controller: ContentController }) {
+/** The speaker's notes of an entry: its own, else those of the first entry of its group. */
+export function notesOf(list: readonly RunItem[], item: RunItem | undefined): string {
+  if (!item) return '';
+  if (item.notes) return item.notes;
+  const g = item.group;
+  if (!g?.cueId) return '';
+  return list.find((r) => r.group?.docId === g.docId && r.group.cueId === g.cueId && r.notes)?.notes ?? '';
+}
+
+/** Sermons in the run sheet (follow and auto take apply to them), in run-sheet order. */
+function linkedSermons(list: readonly RunItem[]): { docId: string; title: string }[] {
+  const out: { docId: string; title: string }[] = [];
+  for (const r of list) {
+    const g = r.group;
+    if (g?.docId.startsWith('sermon:') && !out.some((d) => d.docId === g.docId)) out.push({ docId: g.docId, title: g.title || g.docId });
+  }
+  return out;
+}
+
+function FollowSwitches({ prefs, list }: { prefs: StoreApi<FollowPrefs>; list: readonly RunItem[] }) {
+  const t = useT();
+  const p = useStore(prefs);
+  const sermons = linkedSermons(list);
+  if (sermons.length === 0) return null;
+  return (
+    <div className="live-content-follow">
+      <label className="live-check" title={t('live.content.followHint')}>
+        <input type="checkbox" checked={p.follow} onChange={(e) => prefs.setState({ follow: e.target.checked })} /> {t('live.content.follow')}
+      </label>
+      {sermons.map((d) => (
+        <label key={d.docId} className="live-check live-content-auto">
+          <input type="checkbox" disabled={!p.follow} checked={p.auto.includes(d.docId)} onChange={(e) => setAutoTake(prefs, d.docId, e.target.checked)} /> {t('live.content.autoTake', { title: d.title })}
+        </label>
+      ))}
+    </div>
+  );
+}
+
+function ContentDrawer({ controller, prefs }: { controller: ContentController; prefs: StoreApi<FollowPrefs> }) {
   const t = useT();
   const store = useLiveStore();
   const { fail } = useFail();
@@ -238,6 +292,7 @@ function ContentDrawer({ controller }: { controller: ContentController }) {
   const onAir = controller.onAirId();
   const nextId = controller.nextId();
   const current = list.find((r) => r.id === onAir);
+  const notes = notesOf(list, current);
   const look = lookOf(show);
   const setLook = (patch: Partial<ShowLook>) => editScenes(store, (s) => ({ ...s, look: { ...lookOf(s), ...patch } }));
   const run = (p: Promise<boolean>) => void p.catch(fail);
@@ -269,12 +324,13 @@ function ContentDrawer({ controller }: { controller: ContentController }) {
         <dt>{t('live.content.upNext')}</dt>
         <dd>{label(nextId)}</dd>
       </dl>
-      {current?.notes ? (
+      {notes ? (
         <div className="live-content-notes">
           <span>{t('live.content.notes')}</span>
-          <p>{current.notes}</p>
+          <p>{notes}</p>
         </div>
       ) : null}
+      <FollowSwitches prefs={prefs} list={list} />
       <div className="live-prop">
         <span>{t('live.content.look')}</span>
         <Swatches value={look.style} onChange={(style) => setLook({ style })} label={t('live.content.look')} />

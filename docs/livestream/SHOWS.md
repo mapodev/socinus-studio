@@ -207,11 +207,38 @@ Verbs: `queue` appends, `next` inserts after the position and cues the first ent
 Open for later packages:
 
 - **I** (studio mode, landed): a take puts its slot into the **program** scene in both modes (`slots.ts` `slotSceneId`), so a run entry goes on air at once and the preview stays the user's to edit. A card source in the preview scene shows the same picture (one picture per source, like D's and E's). When the program goes to a scene without the card's slot, the card goes off; the next take adds the slot to that scene.
-- **S4**: `cue(id)` for "Follow the sermon"; groups and notes are already in the model and the state; the Presenter dock (S8) reads `contentStateOf`, `nextId()`, `onAirId()`.
+- **S4** (landed, see "Sermon, notes and books on air" below): the Presenter dock (S8) reads `contentStateOf`, `nextId()`, `onAirId()` and the entry's notes (`notesOf` in `ui/ContentPanel.tsx`: its own, else its group's first).
 - **S5**: `provideTaker('slide', …)`, `providePainter('slide', …)`, `provideMessageHandler('slide', …)`; clear: watch `contentStateOf(store).clears`.
-- **S6**: `provideCard('quote' | 'word' | 'compare', …)`; `quote` replaces S3's plain card. O10 personal books: `text` entries with `source`.
+- **S6**: `provideCard('quote' | 'word' | 'compare', …)`; `quote` replaces S3's plain card.
 - **SW** (done): card painters run once per painted format, each with the format it paints for (`ProvidedPaintEnv.format`, `layout`, `unit`); the 9:16 card keeps clear of that format's platform zones. PLAN §13.11.
 - **N** (templates): `slotLayout(placement, format, destinations)` gives a slot's natural box; `applyStyleToAll(show, style)` the look.
+
+
+## Sermon, notes and books on air (package S4)
+
+Documents become run-sheet entries in the workspace with pure builders (`content/from/`), are queued with `sendToLive` and replace themselves in place when sent again (same `group.docId`):
+
+| Source | `group.docId` | Groups (`group.cueId`) | Entries |
+|---|---|---|---|
+| Sermon run sheet (`from/sermon.ts`, button "Live Studio" in the run sheet) | `sermon:<document id>` | one per cue (the cue's id) | point cue: a `point` (number and title as in the editor), then `verse` entries from the chips of its items and from references typed in their text, in speaking order, each passage once per group (notes to self are not read); reading: its `verse` entries; illustration: a `text`; song, prayer, announcement …: a `point` with the cue kind as number. Cue notes and note items go to `notes` of the group's first entry. |
+| Note document (`from/note.ts`, "Send to Live Studio" in the note's menu; a sermon document sends its run sheet) | `note:<document id>` | `top`, then `h1`, `h2` … per heading | heading: `point`; passage link and Bible embed: `verse` (the embed's edition, else the default); work-quote embed: `quote` (reference only, `listWorks` maps slug + language to `workId`); dossier embed: `dossier` (index fields only) |
+| Book-builder project (`from/book.ts`, button in the project head) | `book:<project id>` | as notes | heading: `point`; own text: `text` (Markdown markers stripped); Bible block: `verse` (first edition); quote block: `quote` |
+
+A document with points gets an `outline` entry first (`cueId` `outline`, its points as the editor numbers them, at most 40) and one last (`cueId` `recap`), within the run sheet's 200 entries. Ids shared by builders and Live Studio are in `from/ids.ts` (no imports of panel code).
+
+- **Outline card** (`cards/outline.ts`, side slot, built when taken: `fresh`; `aside`: taken in the middle of the document it leaves the run-sheet position where it is): the current point is the nearest point entry of the same document at or before the run's position that the outline lists; highlighted with the rubric bar, the next one in the quote colour, the others dimmed. At most 7 points per page; the page holding the current point is shown, with "i/n" and, when the next point is on the next page, "Next: …" in the foot. A lower third shows the current point and the next in its foot.
+- **Recap** (an `outline` entry with `cueId` `recap`): all points (7 per page) and the passages of the document that went on air in this window session (`RunView.aired`, in run-sheet order, each once; up to 6 under the last points, more on pages of their own).
+- **Dossier card** (`cards/dossier.ts`, owner decision O9, protected): `TakeContext.dossier(id)` → `live_dossier` (workspace label `live` only): title, question, passage and an excerpt of at most 600 characters of the Socinian answer, cut at a sentence end. One take in a window session charges the guard once (`check_dossier` read throttle, `check_export_chars`, `check_dossier_export`; `content/quotes.ts` `dossierCache`, at most 32, refusals not kept); without the dossier package only the index fields. The kicker "Socinus Studio · Dispute dossier: <title>" is on every page and is never cut.
+- **Personal books** (O10, `from/book.ts` `personalPassageEntry`): a selection in the reader of an own book → "Show on stream" (verb `show`) or "Add to run sheet" (`queue`): a `text` entry with the book's title, the source "author: title" and at most 1,200 characters (cut at a word, with "…"). The first time a notice says the user is responsible for the rights.
+- **Linked run** (`content/follow.ts`, `panels/prompter/run.ts`): a cue change of the prompter by key or click, of the presented deck, or of the running prompter sends `live:run-cue` with `{ label, docId, cueId }` (`label` only while the run clock runs: the session log; manual scrolling sends no link). With "Follow the sermon" on (drawer "Studio content", per computer, on by default) the Live Studio cues the group's first entry; with "Auto take" on for that sermon it takes it (one at a time, the latest of a quick run of keys). A cue whose group is on air or holds the position changes nothing, except that a cue left from an earlier move of the same document is dropped. The other way, the workspace hears `live:state` and, when the cue on air changes, moves its prompter there (`liveCueIndex`) as a move from `live`, which also moves the deck and is never sent back. The sermon's run sheet must be saved (built in the sermon editor): its cue ids link the two sides.
+
+```ts
+import { sermonEntries } from '../../live/content/from/sermon';
+const entries = sermonEntries(doc, sheet, { docId, title, edition: 'LUT1912', t });
+await sendToLive({ type: 'items', verb: 'queue', entries }, true);
+// In the Live Studio, a card that depends on the run: built when taken, never ahead.
+provideCard('outline', { placement: () => 'side', fresh: true, pages: (e, ctx) => outlinePages(e, ctx.run, ctx.t), draw });
+```
 
 ## Templates (package N)
 

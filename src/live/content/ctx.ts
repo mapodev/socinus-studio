@@ -9,6 +9,7 @@ import '../../app/contextmenu/hooks';
 import { useSettings } from '../../app/store';
 import { useUi } from '../../app/ui';
 import { sendToLive, verseEntry } from './send';
+import './sendTexts';
 
 addTexts({
   de: { 'ctx.verse.liveQueue': 'Zum Ablaufplan hinzufügen', 'live.content.queued': 'Im Ablaufplan des Live-Studios' },
@@ -38,4 +39,17 @@ contribute({
   order: 21,
   label: 'ctx.verse.liveQueue',
   run: (t) => queueVerses(t.version, [t.canonId]),
+});
+
+// "Send to Live Studio" for note documents (package S4): headings, passages, quotes and dossiers
+// of a note, the run sheet of a sermon. The builders load when it is chosen.
+contribute<'note'>({
+  id: 'note.live',
+  kinds: ['note'],
+  group: 'present',
+  order: 20,
+  label: 'live.send.toLive',
+  run: async (t) => {
+    await (await import('./sendDocs')).noteToLive(t.documentId);
+  },
 });

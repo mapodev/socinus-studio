@@ -6,7 +6,7 @@
  * typesetting, exactly like the PDF panel. Every change is undoable (⌘Z).
  */
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { BookPlus, FileDown, FileText, Heading, LibraryBig, Pilcrow, Plus, Printer, SeparatorHorizontal, Trash2 } from 'lucide-react';
+import { BookPlus, FileDown, FileText, Heading, LibraryBig, Pilcrow, Plus, Printer, Radio, SeparatorHorizontal, Trash2 } from 'lucide-react';
 import { api, inTauri, type PdfPreview, type VersionInfo } from '../../ipc/api';
 import {
   BOOK_FONTS,
@@ -23,6 +23,7 @@ import { useT } from '../../app/i18n';
 import { useSettings } from '../../app/store';
 import { errorText, useUserData } from '../../app/userData';
 import { PanelHeader } from '../PanelHeader';
+import '../../live/content/sendTexts';
 import type { PanelProps } from '../registry';
 import { BlockRow } from './BlockEditor';
 import { defaultSettings, defaultVersions, dropIndex, fileName, moveItem, newBlock, parseBookPassages } from './model';
@@ -446,6 +447,11 @@ export function BookBuilderPanel(props: PanelProps) {
             <main className="bb-main">
               <div className="bb-head">
                 <h2 className="bb-title">{project.title}</h2>
+                {inTauri() && project.blockCount > 0 && (
+                  <button type="button" className="bb-icon" title={t('live.send.toLive')} aria-label={t('live.send.toLive')} onClick={() => void import('../../live/content/sendDocs').then((m) => m.bookToLive(project.id, project.title)).catch(onError)}>
+                    <Radio size={15} />
+                  </button>
+                )}
                 {confirmDelete ? (
                   <button type="button" className="bb-danger" autoFocus onBlur={() => setConfirmDelete(false)} onClick={() => void bookApi.remove(project.id).catch(onError)}>
                     {t('book.deleteConfirm')}

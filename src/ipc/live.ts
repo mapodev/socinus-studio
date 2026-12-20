@@ -106,6 +106,23 @@ export interface LiveQuote {
   truncated: boolean;
 }
 
+/**
+ * A dispute dossier on air (`live_dossier`, owner decision O9): the free index fields and, with the
+ * dossier package, a short excerpt of the answer, counted by the guard when it is fetched.
+ */
+export interface LiveDossier {
+  id: string;
+  lang: string;
+  label: string;
+  title: string;
+  question: string;
+  canonFrom: number;
+  canonTo: number;
+  /** null without the dossier package. */
+  excerpt: string | null;
+  truncated: boolean;
+}
+
 /** Event to the Live Studio with a `LiveCue`. */
 export const LIVE_CUE = 'live:cue';
 /**
@@ -127,9 +144,15 @@ export const LIVE_RUN_CUE = 'live:run-cue';
 /** Label of the Live Studio window (`live::WINDOW_LABEL`). */
 export const LIVE_WINDOW = 'live';
 
-/** A cue of the run sheet (FEATURES A5): only its label, for the session log's time mark. */
+/**
+ * A cue of the run sheet (FEATURES A5): its label for the session log's time mark ('' when the run
+ * clock is not started), and the document and cue it belongs to (`group.docId`/`group.cueId` of
+ * the Live run sheet's entries, package S4), which "Follow the sermon" makes next.
+ */
 export interface LiveRunCue {
   label: string;
+  docId?: string;
+  cueId?: string;
 }
 
 /** A saved show (`live::show::ShowMeta`). */
@@ -235,10 +258,12 @@ export const liveApi = {
   quitReady: () => invoke<void>('live_quit_ready'),
   status: () => invoke<LiveSessionStatus | null>('live_status'),
   /** Tells an open Live Studio the run sheet's current cue (nothing happens when it is closed). */
-  runCue: (label: string) => emitToWindow(LIVE_WINDOW, LIVE_RUN_CUE, { label } satisfies LiveRunCue),
+  runCue: (label: string, link?: { docId: string; cueId: string }) => emitToWindow(LIVE_WINDOW, LIVE_RUN_CUE, { label, ...link } satisfies LiveRunCue),
   /** A work quote through the export rule (`ExportKind::Stream`). */
   quote: (workId: number, blockId: number, start: number | null, end: number | null) =>
     invoke<LiveQuote>('live_quote', { workId, blockId, start, end }),
+  /** A dispute dossier with a short excerpt of its answer through the guard (`live_dossier`). */
+  dossier: (id: string, lang: string) => invoke<LiveDossier>('live_dossier', { id, lang }),
   /** Saved shows, newest first. */
   showList: () => invoke<LiveShowMeta[]>('live_show_list'),
   /** A saved show; `null` id = the one opened last (null when there is none yet). */

@@ -58,6 +58,7 @@ export type {
   LiveDestination,
   LiveDestState,
   LiveDestStatus,
+  LiveDossier,
   LiveMediaDelete,
   LiveMediaFailure,
   LiveMediaImport,

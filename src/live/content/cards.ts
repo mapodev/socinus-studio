@@ -9,13 +9,14 @@
  *   the entry takes, builds its pages when it is taken (protected text only through
  *   `TakeContext.quote`, the guard), and paints a page. S3 registers `point` and `text`
  *   (`cards/point.ts`, `cards/text.ts`) and a plain quote card until S6 registers its own; S4
- *   `outline`; S6 `quote`, `word`, `compare`; S7 `person`, `timeline`, `picture`, `dossier`, `plan`.
+ *   `outline` (with the recap) and `dossier`; S6 `quote`, `word`, `compare`; S7 `person`,
+ *   `timeline`, `picture`, `plan`.
  * - **Takers** (`provideTaker`): kinds that go to another source than a card, i.e. `slide` (S5).
  * - **Window state** (`contentStateOf`): the card on air, per Live Studio window, read by the card
  *   painters (`cardPainter.ts`) and written by the take path (`run.ts`).
  */
 import { createStore, type StoreApi } from 'zustand/vanilla';
-import type { LiveQuote } from '../../ipc/api';
+import type { LiveDossier, LiveQuote } from '../../ipc/api';
 import type { CardPlacement, LiveShow, RunItem, RunItemOf, RunKind } from '../scene/model';
 import type { Rect } from '../scene/transform';
 import type { Ctx } from '../sources/verseCard';
@@ -43,10 +44,27 @@ export interface TakeContext {
    * nothing (kept in the window's memory only). Rejects with the guard's reason.
    */
   quote: (ref: QuoteRef) => Promise<LiveQuote>;
+  /**
+   * A dispute dossier with a short excerpt of its answer through the guard (`live_dossier`, O9):
+   * counted on its first take in this window session, then from memory. Rejects with the reason.
+   */
+  dossier: (id: string) => Promise<LiveDossier>;
+  /**
+   * The run sheet as the entry is taken: its entries, the position (the entry on air or taken
+   * last) and the entries that went on air in this window session (S4's outline and recap).
+   */
+  run: RunView;
   /** Translated text in the UI language. */
   t: (key: string, vars?: Record<string, string | number>) => string;
   uiLang: string;
   show: LiveShow;
+}
+
+/** The run sheet seen from a take (`TakeContext.run`). */
+export interface RunView {
+  list: readonly RunItem[];
+  position: string | null;
+  aired: ReadonlySet<string>;
 }
 
 /** One page of a card: plain data (no functions), compared as JSON to decide a repaint. */
@@ -64,6 +82,13 @@ export interface CardDef<K extends CardKind = CardKind> {
   draw: (ctx: Ctx, page: CardPage, env: CardDrawEnv) => Rect[] | void;
   /** The pages hold protected text: never built ahead, kept only while on air. */
   protected?: boolean;
+  /** The pages depend on the run (`TakeContext.run`): built when taken, never ahead. */
+  fresh?: boolean;
+  /**
+   * Shown beside the run: a take never moves the run-sheet position back to it (an outline taken
+   * in the middle of a sermon), so "next" goes on from where the preacher is.
+   */
+  aside?: boolean;
   /**
    * The session-log mark of a take (default: the entry's run-sheet label). `pages` is null for
    * protected cards: their text never goes into the log.

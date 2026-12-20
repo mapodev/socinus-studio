@@ -803,7 +803,7 @@ E's envelope `{ id, kind }` gains two optional fields, cleaned for every kind:
    - Word cards show the lexicon licence.
    - Map pictures show the data credit.
 5. **Canvas only.** Text on air is painted on canvas. The Live Studio's DOM (run sheet, presenter) shows quote labels, never quote text.
-6. **Not on air in 1.0.0:** dossier full texts, footnotes, glossaries, interpretation-timeline excerpts, cited answers, echoes and personal books. Dossier cards use the free index fields.
+6. **Not on air in 1.0.0:** dossier full texts, footnotes, glossaries, interpretation-timeline excerpts, cited answers and echoes. Dossier cards use the free index fields plus, per owner decision O9, one excerpt of at most 600 characters of the Socinian answer, charged on the guard when taken (`live_dossier`, §13.12). Passages of personal books go on air per O10 (at most 1,200 characters per entry, the user's responsibility).
 7. **Bridge commands check the window:** `live_send`, `live_state` and `live_media_put` accept workspace windows only; `live_take_pending` and `live_publish` accept the Live Studio only. They bound sizes, counts and rates.
 8. **The two deck reads add no path to work text:** the files they read are the user's own decks, which `sanitize_deck` keeps free of quote text. S1 gets a security review.
 
@@ -1071,3 +1071,13 @@ What SW built (acceptance SW 1–3; code: `engine/protocol.ts`, `engine/worker.t
 - **Flow control:** `MAX_IN_FLIGHT` counts per source and format, so a waiting picture of one format never replaces another format's.
 - **Painted formats:** `paintedFormats(show, shownFormatId)` = the compositor's outputs (every active format and the one shown in the editor). Text, painted colours, the provided kinds (`card`, later `slide` …) and E's verse and quiz layers are painted once per painted format, each at the item's box in that format's output and sent with that format (`formatEnvs`, `layerEnvs(show, formats)`). Images and slideshows stay one bitmap without a format, decoded once (`paintEnvs`). E's `paintFormat` rule is gone: a broadcast no longer decides which format gets the sharp picture.
 - **Cost:** with 16:9 and 9:16 on, every such source paints twice per change (tickers twice per step). A painter is made per source and format when the format joins and disposed when it leaves.
+
+### 13.12 S4 notes (sermon, notes and books on air)
+
+What S4 built (acceptance S4 1–8; API in `SHOWS.md` "Sermon, notes and books on air") and where it differs from §13.3:
+- **No model change.** Outline and recap are `outline` entries told apart by `group.cueId` (`outline`, `recap`); the outline's current point is derived from the run when taken (`fresh` cards are never built ahead), so `active` stays as sent.
+- **Dossier excerpt (O9):** a new command `live_dossier` (label `live` only) gives the index fields and at most 600 characters of the Socinian answer, charged on the dossier read throttle, the export units and the dossier export pot. The Live Studio keeps it in memory per dossier and language (at most 32), so a re-take does not charge again; nothing of it is written.
+- **Recap card** lives in `cards/outline.ts` (one painter for both). **Book-builder** entry point is a button in the project head: the context menu has no target kind for projects.
+- **Outline aside:** an outline taken in the middle of a document leaves the run-sheet position where it is (`CardDef.aside`), so "next" goes on with the sermon; the current point is the nearest point entry at or before the position.
+- **Follow** switches are per computer (`sozzini.live.follow`, not in the full backup): "Follow the sermon" on, "Auto take" off by default, per sermon. `live:run-cue` now goes on every cue change by key, click, slide or the running prompter (not manual scrolling), with an empty label while the run clock is stopped (the session log skips those). The Live Studio applies one cue at a time and, of cues arriving meanwhile, only the latest. The prompter follows a take only when the cue on air changes, so taking the next verse of a cue leaves it where the preacher is. A sermon sent without a saved run sheet cannot be followed (its cue ids are made for that send); the notice says so.
+- **Personal books (O10):** the selection menu in the reader of own books; at most 1,200 characters per entry; a one-time notice about rights.

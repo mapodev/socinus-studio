@@ -42,9 +42,21 @@ export const SETTINGS_KEYS: readonly string[] = [
  * App keys that never travel (update check state, the one-time report and forum hints, the first
  * start with the forum feature, the dismissed sync place offer and the teleprompter's run state —
  * mirror and speed fit this machine's prompter glass, the deck link this machine's slides — and
- * the Live Studio's camera choices, device ids of this machine).
+ * the Live Studio's camera choices, device ids of this machine, its follow switches, the
+ * operator's per computer, and the one-time rights hint for streaming from own books).
  */
-export const SETTINGS_EXCLUDED: readonly string[] = ['sozzini.updates', 'sozzini.reportHint', 'sozzini.forumHint', 'sozzini.forumSince', 'sozzini.sync.placeOfferDismissed', 'sozzini.prompter', 'sozzini.live.camera', 'sozzini.live.cameras'];
+export const SETTINGS_EXCLUDED: readonly string[] = [
+  'sozzini.updates',
+  'sozzini.reportHint',
+  'sozzini.forumHint',
+  'sozzini.forumSince',
+  'sozzini.sync.placeOfferDismissed',
+  'sozzini.prompter',
+  'sozzini.live.camera',
+  'sozzini.live.cameras',
+  'sozzini.live.follow',
+  'sozzini.live.bookRightsHint',
+];
 
 const settingKey = (key: string | null | undefined): key is string => !!key && SETTINGS_KEYS.includes(key);
 /** Larger single values stay out (nothing the app writes comes close). */

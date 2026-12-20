@@ -57,6 +57,17 @@
   unicode-bidi: plaintext;
 }
 
+.live-content-follow {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.live-content-auto {
+  padding-left: 18px;
+  font-size: 12px;
+}
+
 .live-content-row {
   display: flex;
   justify-content: flex-end;
