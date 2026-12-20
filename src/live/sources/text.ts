@@ -225,6 +225,8 @@ export function textPainter(sink: Sink, deps: Pick<PaintDeps, 'canvas' | 'fontRe
   let disposed = false;
   /** Running ticker: its timer, start time, and the line as measured for the current key. */
   let ticker: { timer: ReturnType<typeof setInterval>; start: number; line: string; width: number; ms: number } | null = null;
+  /** Whether the compositor holds a picture of this source (an empty text takes it off). */
+  let has = false;
 
   const surface = (box: Size): Ctx2D | null => {
     if (!canvas || canvas.width !== box.w || canvas.height !== box.h) {
@@ -234,7 +236,9 @@ export function textPainter(sink: Sink, deps: Pick<PaintDeps, 'canvas' | 'fontRe
     return ctx;
   };
   const send = () => {
-    if (canvas) sink(canvas.transferToImageBitmap(), 0);
+    if (!canvas) return;
+    sink(canvas.transferToImageBitmap(), 0);
+    has = true;
   };
 
   const stopTicker = () => {
@@ -271,6 +275,14 @@ export function textPainter(sink: Sink, deps: Pick<PaintDeps, 'canvas' | 'fontRe
     const w = want;
     if (!w || disposed) return;
     const { source, env } = w;
+    if (!source.text.trim()) {
+      // Nothing to read: the layer shows nothing (no background band), without waiting for a font.
+      stopTicker();
+      stopCountdown();
+      if (has) sink(null, 0);
+      has = false;
+      return;
+    }
     try {
       const font = cssFontOf(source, env.scale, deps.family(source.font));
       await deps.fontReady(font);
@@ -301,6 +313,12 @@ export function textPainter(sink: Sink, deps: Pick<PaintDeps, 'canvas' | 'fontRe
       } else stopCountdown();
       // Off air a ticker rests at its start: one line from the left.
       const shown: TextSource = timed.ticker ? { ...timed, wrap: false, align: 'start', text: tickerLine(timed.text) } : timed;
+      if (!shown.text.trim()) {
+        // Nothing to read: the layer shows nothing, not an empty background band.
+        if (has) sink(null, 0);
+        has = false;
+        return;
+      }
       drawText(c, source, env.box, env.scale, layoutText(shown, env.box, env.scale, deps.family(source.font), measure));
       send();
     } catch (e) {
@@ -325,7 +343,11 @@ export function textPainter(sink: Sink, deps: Pick<PaintDeps, 'canvas' | 'fontRe
       key = next;
       paint();
     },
-    repaint: () => paint(),
+    repaint: () => {
+      // A new compositor holds nothing yet.
+      has = false;
+      paint();
+    },
     dispose() {
       disposed = true;
       stopTicker();

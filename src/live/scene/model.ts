@@ -37,10 +37,16 @@ interface SourceBase<K extends SourceKind> {
   name: string;
 }
 
-/** `deviceId` '' = the system default camera. */
+/**
+ * `deviceId` '' = the system default camera. `mirror` mirrors the camera in the operator's views
+ * only (preview, program view, editor), as video-call apps show the self-view; what is encoded
+ * (stream and recording) stays the right way round, so viewers can read text held up to the
+ * camera. `mirrorOutput` (written only when set) mirrors the encoded picture too.
+ */
 export interface CameraSource extends SourceBase<'camera'> {
   deviceId: string;
   mirror: boolean;
+  mirrorOutput?: true;
 }
 /** Which kind of surface the system picker offers first (a hint: macOS always offers both). */
 export type ScreenSurface = 'any' | 'monitor' | 'window';
@@ -747,7 +753,7 @@ function cleanSource(v: unknown): Source | null {
   const name = text(v.name, MAX_NAME);
   switch (v.kind as SourceKind) {
     case 'camera':
-      return { id, name, kind: 'camera', deviceId: text(v.deviceId, 256), mirror: bool(v.mirror, true) };
+      return { id, name, kind: 'camera', deviceId: text(v.deviceId, 256), mirror: bool(v.mirror, true), ...(v.mirrorOutput === true ? { mirrorOutput: true as const } : {}) };
     case 'screen':
       return {
         id,

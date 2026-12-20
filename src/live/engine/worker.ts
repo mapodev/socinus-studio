@@ -26,6 +26,15 @@
  * Per-format pictures (package SW): a bitmap source may hold one picture per output format
  * (`sourceBitmap` with `format`), each with its own cross-fade; an output draws its own format's
  * picture, else the one without a format, else the first format's (fitted into the box).
+ *
+ * Mirrored cameras: a video source's `mirror` flips it only where the operator looks (the window's
+ * canvas, the studio-mode preview), as video calls show the self-view; encoded outputs flip it
+ * only with `mirrorOutput`, so viewers read text held up to the camera the right way round. An
+ * output nobody encodes is drawn for the operator. In studio mode the program view copies the
+ * encoded region, so the operator can check the true picture on air. In quick mode, while the
+ * displayed output is encoded and its scene shows a camera mirrored for the operator only, the
+ * window's picture of it is drawn once more into a region of its own (`monitorRegion`, after the
+ * outputs), when a present follows.
  */
 import { BatchBuilder, FLAG_CONFIG, FLAG_KEY, TRACK_AUDIO, TRACK_VIDEO_LANDSCAPE } from '../batch';
 import { AudioClock, dueFrame, frameDelay, frameTimestampUs, nowMs } from '../clock';
@@ -88,6 +97,15 @@ let previewRegion: Region | null = null;
 let programCanvas: OffscreenCanvas | null = null;
 let programView: OffscreenCanvasRenderingContext2D | null = null;
 const NO_LAYERS: WorkerLayer[] = [];
+/** Whether the draw under way is for the operator's eyes only (cameras flip by `mirror`, else by `mirrorOutput`). */
+let monitor = false;
+/**
+ * The window's own picture of the displayed output while that output is encoded and a camera is
+ * mirrored for the operator only (`monitorWanted`); null otherwise. Same size as the output's region.
+ */
+let monitorRegion: Region | null = null;
+/** Whether the last `render` drew `monitorRegion` (else the window shows the output's own region). */
+let monitorDrawn = false;
 
 const isEncoded = (o: WorkerOutput) => o.encode !== false;
 
@@ -235,6 +253,7 @@ function setPreview(next: WorkerPreview | null): void {
 }
 
 function setSources(list: WorkerSource[]): void {
+  const wanted = monitorWanted();
   for (const decl of list) {
     let s = sources.get(decl.id);
     if (s && s.decl.feed !== decl.feed) {
@@ -253,15 +272,18 @@ function setSources(list: WorkerSource[]): void {
     }
   }
   sourceList = [...sources.values()];
+  if (monitorWanted() !== wanted) relayout();
   markUsed();
 }
 
 function removeSource(id: string): void {
   const s = sources.get(id);
   if (!s) return;
+  const wanted = monitorWanted();
   forget(s);
   sources.delete(id);
   sourceList = [...sources.values()];
+  if (monitorWanted() !== wanted) relayout();
 }
 
 /**
@@ -295,16 +317,46 @@ function drawnSize(o: WorkerOutput): { w: number; h: number } {
 }
 
 /**
+ * Whether the window needs its own picture of the displayed output: quick mode (no preview), that
+ * output has an encoder and some camera is mirrored for the operator only (per frame,
+ * `mirroredForMonitor` decides whether the scene on air shows one).
+ */
+function monitorWanted(): boolean {
+  // Studio mode: the window shows the preview (mirrored there), the program view the true picture.
+  if (preview || !encoding?.video(display)) return false;
+  for (let i = 0; i < sourceList.length; i++) {
+    const d = sourceList[i]!.decl;
+    if (d.feed === 'video' && d.mirror && d.mirrorOutput !== true) return true;
+  }
+  return false;
+}
+
+/** Whether `list` draws a camera mirrored for the operator only (allocation-free). */
+function mirroredForMonitor(list: readonly WorkerLayer[] | undefined): boolean {
+  if (!list) return false;
+  for (let j = 0; j < list.length; j++) {
+    const d = sources.get(list[j]!.source)?.decl;
+    if (d && d.feed === 'video' && d.mirror && d.mirrorOutput !== true) return true;
+  }
+  return false;
+}
+
+/**
  * Places the outputs in the atlas again (new outputs, an encoder reduced while live, studio mode on
- * or off); the preview goes last, so it never moves an encoded output.
+ * or off, going live with a camera mirrored for the operator); the preview and the window's own
+ * picture go last, so they never move an encoded output.
  */
 function relayout(): void {
   const sizes = outputs.map(drawnSize);
-  const shown = preview ? outputs.find((o) => o.format === display) : undefined;
+  const displayed = outputs.find((o) => o.format === display);
+  const shown = preview ? displayed : undefined;
   if (shown) sizes.push({ w: shown.video.width, h: shown.video.height });
+  const mirrored = displayed && monitorWanted() ? displayed : undefined;
+  if (mirrored) sizes.push(drawnSize(mirrored));
   const layout = layoutRegions(sizes);
   regions = layout.regions.slice(0, outputs.length);
   previewRegion = shown ? layout.regions[outputs.length]! : null;
+  monitorRegion = mirrored ? layout.regions[outputs.length + (shown ? 1 : 0)]! : null;
   if (atlas && outputs.length > 0 && (atlas.width !== layout.w || atlas.height !== layout.h)) {
     atlas.width = layout.w;
     atlas.height = layout.h;
@@ -506,7 +558,7 @@ function drawLayer(l: WorkerLayer, r: Region, now: number, format: string): void
       if (layerQuad(quad, l, r.w, r.h, 0, 0, false)) comp.drawColour(quad, d.colour, d.colour2 ?? d.colour, s.dirX, s.dirY, l.opacity);
       return;
     case 'video':
-      if (s.cur.shown) drawPicture(s.cur, l, r, d.mirror, l.opacity);
+      if (s.cur.shown) drawPicture(s.cur, l, r, monitor ? d.mirror : d.mirrorOutput === true, l.opacity);
       else drawPicture(testPicture, l, r, false, l.opacity);
       return;
     case 'bitmap': {
@@ -612,22 +664,38 @@ function render(now: number): void {
   for (let i = 0; i < outputs.length; i++) {
     const o = outputs[i]!;
     if (!drawn(o)) continue;
-    const r = regions[i]!;
-    if (t && e < 1) {
-      drewTransition = true;
-      drawTransition(t, o.format, r, e, now);
-      continue;
-    }
-    comp.target(r);
-    comp.clear(0, 0, 0);
-    const list = layers[o.format];
-    if (list) drawLayers(list, r, now, o.format);
+    // A region nobody encodes is only seen in the window.
+    monitor = !(encoding?.encodes(o.format) ?? false);
+    drawProgram(t, e, o.format, regions[i]!, now);
+  }
+  monitor = true;
+  monitorDrawn = false;
+  const transiting = t !== null && e < 1;
+  // Only when a present follows (a hidden or overloaded window takes no picture).
+  const presents = presentTokens === null || presentTokens > 0;
+  if (presents && monitorRegion && (encoding?.encodes(display) ?? false) && (mirroredForMonitor(layers[display]) || (transiting && mirroredForMonitor(t.from[display])))) {
+    drawProgram(t, e, display, monitorRegion, now);
+    monitorDrawn = true;
   }
   if (preview && previewRegion) {
     comp.target(previewRegion);
     comp.clear(0, 0, 0);
     drawLayers(preview.layers[display] ?? NO_LAYERS, previewRegion, now, display);
   }
+  monitor = false;
+}
+
+/** The program of output `format` (with the transition under way, `e` into it) in region `r`. */
+function drawProgram(t: Running | null, e: number, format: string, r: Region, now: number): void {
+  if (t && e < 1) {
+    drewTransition = true;
+    drawTransition(t, format, r, e, now);
+    return;
+  }
+  comp!.target(r);
+  comp!.clear(0, 0, 0);
+  const list = layers[format];
+  if (list) drawLayers(list, r, now, format);
 }
 
 function copyRegion(to: OffscreenCanvas, ctx: OffscreenCanvasRenderingContext2D, r: Region): void {
@@ -667,6 +735,7 @@ function present(): void {
   if (!view || !canvas || !atlas) return;
   let program: Region | null = outputs.length === 0 ? wholeCanvas : null;
   for (let i = 0; i < outputs.length; i++) if (outputs[i]!.format === display) program = regions[i]!;
+  if (monitorDrawn && monitorRegion) program = monitorRegion;
   const main = previewRegion ?? program;
   if (main) copyRegion(canvas, view, main);
   if (previewRegion && program && programCanvas && programView) copyRegion(programCanvas, programView, program);

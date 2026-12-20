@@ -38,6 +38,8 @@ OBS-like program control in the Live Studio: a **preview** scene that is edited 
 
 With studio mode on, the worker appends a **preview region** to the atlas after the outputs (the displayed format's size), draws the preview scene there and copies it onto the window's canvas (the editor overlay sits on it); the program region of the displayed format is copied onto a second canvas (`programView`, transferred to the worker). The preview region is never encoded: encoders copy only their own regions, and the preview goes last so it never moves an encoded output. Off, the region and the program view go and the window canvas shows the program as before.
 
+Mirrored cameras (`mirror`) are flipped only for the operator: the preview region is drawn mirrored, the program view copies the encoded region (the true picture on air). In quick mode, while the displayed output is encoded and its scene shows such a camera, the worker draws that output once more into a **monitor region** after the outputs (`monitorRegion`, never encoded) and copies it onto the window's canvas; it skips that draw when no present follows (a hidden or overloaded window). A camera with `mirrorOutput` is flipped on air too, and needs no monitor region.
+
 **Sources in the preview** (requests of D, E, F, G):
 - Pictures (D) and Bible layers (E): painted like on air (slideshows and tickers run in the preview too; one picture per source, so a source in both scenes shows the same page).
 - Videos (F): a video of the preview scene is **cued**: its element opens and stands paused on its first frame (its in point; where it stopped when "restart" is off) and starts when the scene goes to program. A scene going out keeps playing until its transition is over.

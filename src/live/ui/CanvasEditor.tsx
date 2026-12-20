@@ -766,7 +766,8 @@ export function CanvasEditor() {
       grab,
       key: `drag:${++dragSeq}`,
       targets: editor.snap ? editorTargets(scene, format, show.formats, item.id, editor) : null,
-      mirror: source?.kind === 'camera' && source.mirror,
+      // As the window shows it: a camera mirrored in the operator's views (or on air too).
+      mirror: source?.kind === 'camera' && (source.mirror || source.mirrorOutput === true),
       moved: false,
     };
     e.currentTarget.setPointerCapture?.(e.pointerId);

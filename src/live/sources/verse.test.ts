@@ -259,6 +259,24 @@ describe('runner', () => {
     runner.dispose();
   });
 
+  it('an empty layer paints nothing in either format, also for a new engine; emptied, both pictures go', async () => {
+    const { live, bible, got, formats, runner, engine } = setup();
+    live.setState((s) => ({ show: { ...s.show, formats: s.show.formats.map((f) => ({ ...f, active: true })) } }));
+    await flush();
+    // A new engine repaints what the layers show: nothing.
+    live.setState({ engine: { ...engine } as never });
+    await flush();
+    expect(got).toEqual([]);
+    bible.setState(withVerse());
+    await flush();
+    expect(formats.slice().sort()).toEqual(['landscape', 'portrait']);
+    bible.setState({ shown: false });
+    await flush();
+    expect(got.slice(-2).map(([, b]) => b)).toEqual([null, null]);
+    expect(formats.slice(-2).sort()).toEqual(['landscape', 'portrait']);
+    runner.dispose();
+  });
+
   it('repaints everything for a new engine and nothing after dispose', async () => {
     const { live, bible, got, runner } = setup();
     bible.setState(withVerse());

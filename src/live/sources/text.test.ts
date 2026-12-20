@@ -139,6 +139,44 @@ describe('text painter', () => {
     expect(sent.map((b) => b.width)).toEqual([640, 640, 320]);
   });
 
+  it('an empty text shows nothing, not its background band; text again paints it', async () => {
+    const { c, sent, p } = setup();
+    const e = env({ box: { w: 400, h: 100 }, onAir: true });
+    // Never painted: nothing to take off either.
+    p.update(text({ text: '  \n ', background: '#102040' }), e);
+    await flush();
+    expect(sent).toEqual([]);
+    expect(c.canvases.flatMap((x) => x.ctx.calls)).toEqual([]);
+    p.update(text({ background: '#102040' }), e);
+    await flush();
+    expect(sent).toHaveLength(1);
+    // Emptied: the picture goes (null), with no band painted.
+    const before = c.canvases.flatMap((x) => x.ctx.calls).length;
+    p.update(text({ text: '', background: '#102040' }), e);
+    await flush();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toBeNull();
+    expect(c.canvases.flatMap((x) => x.ctx.calls)).toHaveLength(before);
+    // A ticker without text does not run either.
+    p.update(text({ text: ' ', ticker: true, background: '#102040' }), e);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(sent).toHaveLength(2);
+    p.repaint();
+    await flush();
+    expect(sent).toHaveLength(2);
+    // A running ticker emptied: its picture goes and it stops.
+    p.update(text({ text: 'Breaking news', ticker: true, background: '#102040' }), e);
+    await vi.advanceTimersByTimeAsync(300);
+    const running = sent.length;
+    expect(running).toBeGreaterThan(3);
+    p.update(text({ text: '', ticker: true, background: '#102040' }), e);
+    await flush();
+    expect(sent.at(-1)).toBeNull();
+    const after = sent.length;
+    await vi.advanceTimersByTimeAsync(500);
+    expect(sent).toHaveLength(after);
+  });
+
   it('draws background, shadow and outline under the fill', async () => {
     const { c, p } = setup();
     p.update(text({ background: '#00000080', outline: '#000000', outlineWidth: 3, shadow: '#00000099' }), env({ box: { w: 400, h: 100 }, scale: 2 }));

@@ -66,6 +66,10 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+/** The device pickers and the mirror pickers (their ids end in "-mirror"). */
+const devicePickers = () => (screen.getAllByRole('combobox') as HTMLSelectElement[]).filter((s) => !s.id.endsWith('-mirror'));
+const mirrorPickers = () => (screen.getAllByRole('combobox') as HTMLSelectElement[]).filter((s) => s.id.endsWith('-mirror'));
+
 const two: CameraSource[] = [
   { id: 'camera-1', kind: 'camera', name: '', deviceId: '', mirror: true },
   { id: 'camera-2', kind: 'camera', name: 'Guest', deviceId: '', mirror: false },
@@ -88,34 +92,45 @@ describe('DevicesPanel', () => {
   it('opens every camera source at once, each on its own device', async () => {
     await mount();
     expect(opened).toEqual(['front', 'usb']);
-    const selects = screen.getAllByRole('combobox') as HTMLSelectElement[];
-    expect(selects.map((s) => s.value)).toEqual(['auto', 'auto']);
+    expect(devicePickers().map((s) => s.value)).toEqual(['auto', 'auto']);
+    expect(mirrorPickers().map((s) => s.value)).toEqual(['preview', 'off']);
     expect(screen.getByText('Guest')).toBeTruthy();
     expect(screen.getByRole('option', { name: 'Automatic (USB)' })).toBeTruthy();
   });
 
   it('keeps "off" and a device on this computer, and the mirror in the show', async () => {
     const store = await mount();
-    const [first, second] = screen.getAllByRole('combobox') as HTMLSelectElement[];
+    const [first, second] = devicePickers();
     fireEvent.change(first!, { target: { value: 'off' } });
     fireEvent.change(second!, { target: { value: 'front' } });
-    fireEvent.click(screen.getAllByRole('checkbox')[1]!);
+    fireEvent.change(mirrorPickers()[1]!, { target: { value: 'preview' } });
     for (let i = 0; i < 5; i++) await act(async () => undefined);
     expect(JSON.parse(localStorage.getItem(CAMERAS_KEY)!)).toEqual({ choices: { 'camera-1': null, 'camera-2': 'front' } });
-    expect(store.getState().show.sources.find((s) => s.id === 'camera-2')).toMatchObject({ mirror: true });
+    expect(store.getState().show.sources.find((s) => s.id === 'camera-2')).toEqual(expect.objectContaining({ mirror: true }));
+    expect(store.getState().show.sources.find((s) => s.id === 'camera-2')).not.toHaveProperty('mirrorOutput');
+    expect(screen.queryByText(/Viewers then see the picture reversed/)).toBeNull();
+    // On air too: an explicit choice, with a note.
+    fireEvent.change(mirrorPickers()[0]!, { target: { value: 'all' } });
+    for (let i = 0; i < 5; i++) await act(async () => undefined);
+    expect(store.getState().show.sources.find((s) => s.id === 'camera-1')).toMatchObject({ mirror: true, mirrorOutput: true });
+    expect(screen.getByText(/Viewers then see the picture reversed/)).toBeTruthy();
+    fireEvent.change(mirrorPickers()[0]!, { target: { value: 'off' } });
+    for (let i = 0; i < 5; i++) await act(async () => undefined);
+    expect(store.getState().show.sources.find((s) => s.id === 'camera-1')).toEqual(expect.objectContaining({ mirror: false }));
+    expect(store.getState().show.sources.find((s) => s.id === 'camera-1')).not.toHaveProperty('mirrorOutput');
     expect(opened.at(-1)).toBe('front');
     cleanup();
     opened = [];
     await mount();
     expect(opened).toEqual(['front']);
-    expect((screen.getAllByRole('combobox') as HTMLSelectElement[]).map((s) => s.value)).toEqual(['off', 'front']);
+    expect(devicePickers().map((s) => s.value)).toEqual(['off', 'front']);
   });
 
   it('takes "no camera" of the single picker before', async () => {
     localStorage.setItem(LEGACY_CAMERA_KEY, JSON.stringify({ camera: null, mirror: true }));
     await mount();
     expect(opened).toEqual(['front']);
-    expect((screen.getAllByRole('combobox') as HTMLSelectElement[])[0]!.value).toBe('off');
+    expect(devicePickers()[0]!.value).toBe('off');
     expect(localStorage.getItem(LEGACY_CAMERA_KEY)).toBeNull();
   });
 

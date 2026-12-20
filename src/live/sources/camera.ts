@@ -146,10 +146,28 @@ export function cameraSources(show: Pick<LiveShow, 'sources'>): CameraSource[] {
   return show.sources.filter((s): s is CameraSource => s.kind === 'camera');
 }
 
-/** `show` with the mirror of camera source `id` set. */
-export function withMirror(show: LiveShow, id: string, mirror: boolean): LiveShow {
-  if (!show.sources.some((s) => s.id === id && s.kind === 'camera' && s.mirror !== mirror)) return show;
-  return { ...show, sources: show.sources.map((s) => (s.id === id && s.kind === 'camera' ? { ...s, mirror } : s)) };
+/**
+ * How a camera is mirrored: not at all, in the operator's views only (the default for a presenter
+ * facing the camera, as video calls show the self-view), or also on air (stream and recording).
+ */
+export type MirrorMode = 'off' | 'preview' | 'all';
+export const MIRROR_MODES: readonly MirrorMode[] = ['off', 'preview', 'all'];
+
+export function mirrorModeOf(source: CameraSource): MirrorMode {
+  return source.mirrorOutput ? 'all' : source.mirror ? 'preview' : 'off';
+}
+
+/** `show` with camera source `id` mirrored as `mode` says. */
+export function withMirror(show: LiveShow, id: string, mode: MirrorMode): LiveShow {
+  if (!show.sources.some((s) => s.id === id && s.kind === 'camera' && mirrorModeOf(s) !== mode)) return show;
+  return {
+    ...show,
+    sources: show.sources.map((s) => {
+      if (s.id !== id || s.kind !== 'camera') return s;
+      const { mirrorOutput: _old, ...rest } = s;
+      return { ...rest, mirror: mode !== 'off', ...(mode === 'all' ? { mirrorOutput: true as const } : {}) };
+    }),
+  };
 }
 
 export interface CameraStatus {
@@ -302,10 +320,10 @@ export class CameraCaptures {
     this.sync();
   }
 
-  /** Mirrors camera source `id` or not (saved with the show). */
-  setMirror(id: string, mirror: boolean): void {
+  /** Mirrors camera source `id` as `mode` says (saved with the show). */
+  setMirror(id: string, mode: MirrorMode): void {
     const s = this.store.getState();
-    const show = withMirror(s.show, id, mirror);
+    const show = withMirror(s.show, id, mode);
     if (show !== s.show) this.store.setState({ show });
   }
 

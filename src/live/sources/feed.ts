@@ -32,7 +32,7 @@ export function rgbaOf(hex: string): Rgba {
 export function workerSourceOf(source: Source): WorkerSource {
   switch (source.kind) {
     case 'camera':
-      return { id: source.id, feed: 'video', mirror: source.mirror };
+      return { id: source.id, feed: 'video', mirror: source.mirror || source.mirrorOutput === true, ...(source.mirrorOutput ? { mirrorOutput: true as const } : {}) };
     case 'screen':
       return { id: source.id, feed: 'video', mirror: false };
     case 'colour':

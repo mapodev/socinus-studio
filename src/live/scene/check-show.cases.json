@@ -6911,5 +6911,130 @@
         "programSceneId: unknown, first scene used"
       ]
     }
+  },
+  {
+    "name": "camera mirror: on air only when set to true",
+    "input": {
+      "schema": 1,
+      "formats": [
+        {
+          "id": "landscape",
+          "name": "",
+          "base": {
+            "w": 1280,
+            "h": 720
+          },
+          "output": {
+            "w": 1280,
+            "h": 720
+          },
+          "fps": 30,
+          "videoKbps": 4500,
+          "active": true
+        }
+      ],
+      "sources": [
+        {
+          "id": "cam-a",
+          "kind": "camera",
+          "name": "",
+          "deviceId": "",
+          "mirror": true,
+          "mirrorOutput": true
+        },
+        {
+          "id": "cam-b",
+          "kind": "camera",
+          "name": "",
+          "deviceId": "",
+          "mirror": true,
+          "mirrorOutput": "yes"
+        },
+        {
+          "id": "cam-c",
+          "kind": "camera",
+          "name": "",
+          "deviceId": "",
+          "mirror": false,
+          "mirrorOutput": false
+        },
+        {
+          "id": "cam-d",
+          "kind": "camera",
+          "name": "",
+          "deviceId": ""
+        }
+      ],
+      "scenes": [
+        {
+          "id": "scene-1",
+          "name": "",
+          "items": []
+        }
+      ],
+      "programSceneId": "scene-1"
+    },
+    "expect": {
+      "show": {
+        "schema": 1,
+        "formats": [
+          {
+            "id": "landscape",
+            "name": "",
+            "base": {
+              "w": 1280,
+              "h": 720
+            },
+            "output": {
+              "w": 1280,
+              "h": 720
+            },
+            "fps": 30,
+            "videoKbps": 4500,
+            "active": true
+          }
+        ],
+        "sources": [
+          {
+            "id": "cam-a",
+            "name": "",
+            "kind": "camera",
+            "deviceId": "",
+            "mirror": true,
+            "mirrorOutput": true
+          },
+          {
+            "id": "cam-b",
+            "name": "",
+            "kind": "camera",
+            "deviceId": "",
+            "mirror": true
+          },
+          {
+            "id": "cam-c",
+            "name": "",
+            "kind": "camera",
+            "deviceId": "",
+            "mirror": false
+          },
+          {
+            "id": "cam-d",
+            "name": "",
+            "kind": "camera",
+            "deviceId": "",
+            "mirror": true
+          }
+        ],
+        "scenes": [
+          {
+            "id": "scene-1",
+            "name": "",
+            "items": []
+          }
+        ],
+        "programSceneId": "scene-1"
+      },
+      "repairs": []
+    }
   }
 ]

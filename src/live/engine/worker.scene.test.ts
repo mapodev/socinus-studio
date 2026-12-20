@@ -748,6 +748,124 @@ describe('compositor worker studio mode (package I)', () => {
     await stop();
   });
 
+  it('mirrors a camera only where the operator looks; encoded outputs only with mirrorOutput', async () => {
+    const l = layer('a', 'cam');
+    const quadOf = (w: number, h: number, mirror: boolean) => {
+      const q = new Float32Array(QUAD_LENGTH);
+      layerQuad(q, l, w, h, 1280, 720, mirror);
+      return Array.from(q);
+    };
+    const targets = (n: number) => gl.calls.filter((c) => c.op === 'target').slice(-n);
+    const mirrored: WorkerSource = { id: 'cam', feed: 'video', mirror: true };
+    send({ type: 'canvas', outputs: [landscape, portrait], display: 'landscape' });
+    send({ type: 'sources', sources: [mirrored, BG] });
+    send({ type: 'scene', sceneId: 's', layers: { landscape: [l], portrait: [l] } });
+    send({ type: 'sourceFrame', id: 'cam', frame: new FakeFrame(1280, 720) as unknown as VideoFrame });
+    // Off air the displayed output is seen in the window only: mirrored, in its own region.
+    const [off] = await frame();
+    expect(off).toEqual([expect.objectContaining({ op: 'tex', q: quadOf(1280, 720, true) })]);
+    expect([atlasOf().width, atlasOf().height]).toEqual([2000, 1280]);
+
+    await start();
+    copies.length = 0;
+    const [land, port, mon] = await frame(3);
+    expect(targets(3)).toEqual([
+      { op: 'target', x: 0, y: 0, w: 1280, h: 720 },
+      { op: 'target', x: 1280, y: 0, w: 720, h: 1280 },
+      { op: 'target', x: 2000, y: 0, w: 1280, h: 720 },
+    ]);
+    // Encoded the right way round; the window gets its own mirrored picture of the displayed output.
+    expect(land).toEqual([expect.objectContaining({ q: quadOf(1280, 720, false) })]);
+    expect(port).toEqual([expect.objectContaining({ q: quadOf(720, 1280, false) })]);
+    expect(mon).toEqual([expect.objectContaining({ q: quadOf(1280, 720, true) })]);
+    expect(copies.filter((c) => c.to === canvas).at(-1)!.rect.slice(0, 4)).toEqual([2000, 0, 1280, 720]);
+    const encodedFrom = encoders.map((e) => copies.find((c) => c.to === e.frames.at(-1)!.source)!.rect.slice(0, 4));
+    expect(encodedFrom).toEqual([
+      [0, 0, 1280, 720],
+      [1280, 0, 720, 1280],
+    ]);
+
+    // A scene without the camera: no extra draw, the window shows the output's own region.
+    send({ type: 'scene', sceneId: 's2', layers: { landscape: [layer('b', 'bg')], portrait: [layer('b', 'bg')] } });
+    copies.length = 0;
+    await frame(2);
+    expect(targets(2)).toEqual([
+      { op: 'target', x: 0, y: 0, w: 1280, h: 720 },
+      { op: 'target', x: 1280, y: 0, w: 720, h: 1280 },
+    ]);
+    expect(copies.filter((c) => c.to === canvas).at(-1)!.rect.slice(0, 4)).toEqual([0, 0, 1280, 720]);
+
+    // Studio mode with the camera on program: the preview is the operator's (mirrored), the program
+    // view copies the encoded region (the true picture); no window region of its own.
+    send({ type: 'scene', sceneId: 's', layers: { landscape: [l], portrait: [l] } });
+    const programCanvas = new FakeOffscreen();
+    send({ type: 'programView', canvas: programCanvas as unknown as OffscreenCanvas });
+    send({ type: 'preview', preview: { sceneId: 'p', layers: { landscape: [l] } } });
+    copies.length = 0;
+    const [sLand, sPort, sPrev] = await frame(3);
+    expect(targets(3)).toEqual([
+      { op: 'target', x: 0, y: 0, w: 1280, h: 720 },
+      { op: 'target', x: 1280, y: 0, w: 720, h: 1280 },
+      { op: 'target', x: 2000, y: 0, w: 1280, h: 720 },
+    ]);
+    expect(gl.calls.filter((c) => c.op === 'target')).toHaveLength(3);
+    expect(sLand).toEqual([expect.objectContaining({ q: quadOf(1280, 720, false) })]);
+    expect(sPort).toEqual([expect.objectContaining({ q: quadOf(720, 1280, false) })]);
+    expect(sPrev).toEqual([expect.objectContaining({ q: quadOf(1280, 720, true) })]);
+    expect(copies.filter((c) => c.to === canvas).at(-1)!.rect.slice(0, 4)).toEqual([2000, 0, 1280, 720]);
+    expect(copies.filter((c) => c.to === programCanvas).at(-1)!.rect.slice(0, 4)).toEqual([0, 0, 1280, 720]);
+    send({ type: 'preview', preview: null });
+    send({ type: 'programView', canvas: null });
+
+    // A fade from the camera scene to one without: the window's region shows the outgoing camera
+    // mirrored; the encoded outputs fade it the right way round. After the fade no extra draw.
+    await frame(3);
+    send({ type: 'scene', sceneId: 's3', layers: { landscape: [layer('b', 'bg')], portrait: [layer('b', 'bg')] }, transition: { kind: 'fade', ms: 300, direction: 'left' } });
+    copies.length = 0;
+    gl.calls.length = 0;
+    await vi.advanceTimersByTimeAsync(34);
+    const quads = gl.calls.filter((c) => c.op === 'tex').map((c) => (c as { q: number[] }).q);
+    expect(quads).toEqual([quadOf(1280, 720, false), quadOf(720, 1280, false), quadOf(1280, 720, true)]);
+    expect(gl.calls.filter((c) => c.op === 'drawTarget')).toHaveLength(3);
+    expect(copies.filter((c) => c.to === canvas).at(-1)!.rect.slice(0, 4)).toEqual([2000, 0, 1280, 720]);
+    await vi.advanceTimersByTimeAsync(400);
+    copies.length = 0;
+    await frame(2);
+    expect(gl.calls.filter((c) => c.op === 'target')).toHaveLength(2);
+    expect(copies.filter((c) => c.to === canvas).at(-1)!.rect.slice(0, 4)).toEqual([0, 0, 1280, 720]);
+
+    send({ type: 'scene', sceneId: 's', layers: { landscape: [l], portrait: [l] } });
+
+    // Stopping with the camera mirrored for the operator only: the window's region goes.
+    await stop();
+    await frame();
+    expect([atlasOf().width, atlasOf().height]).toEqual([2000, 1280]);
+    await start();
+    await frame(3);
+    expect([atlasOf().width, atlasOf().height]).toEqual([3280, 1280]);
+
+    // Mirrored on air too (an explicit choice): every output flips it, the window's region goes.
+    send({ type: 'sources', sources: [{ id: 'cam', feed: 'video', mirror: true, mirrorOutput: true }] });
+    copies.length = 0;
+    const [land2, port2] = await frame(2);
+    expect(land2).toEqual([expect.objectContaining({ q: quadOf(1280, 720, true) })]);
+    expect(port2).toEqual([expect.objectContaining({ q: quadOf(720, 1280, true) })]);
+    expect(gl.calls.filter((c) => c.op === 'target')).toEqual([
+      { op: 'target', x: 0, y: 0, w: 1280, h: 720 },
+      { op: 'target', x: 1280, y: 0, w: 720, h: 1280 },
+    ]);
+    expect([atlasOf().width, atlasOf().height]).toEqual([2000, 1280]);
+    expect(copies.filter((c) => c.to === canvas).at(-1)!.rect.slice(0, 4)).toEqual([0, 0, 1280, 720]);
+    // Removing the last camera mirrored for the operator while live also lets the region go.
+    send({ type: 'sources', sources: [mirrored, BG] });
+    await frame(3);
+    expect([atlasOf().width, atlasOf().height]).toEqual([3280, 1280]);
+    send({ type: 'sourceRemove', id: 'cam' });
+    await frame(2);
+    expect([atlasOf().width, atlasOf().height]).toEqual([2000, 1280]);
+    await stop();
+  });
+
   it('a secondary encoder failing again stops only that output; resuming starts it again from a key frame', async () => {
     send({ type: 'canvas', outputs: [landscape, portrait], display: 'landscape' });
     await start();

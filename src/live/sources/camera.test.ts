@@ -9,7 +9,7 @@ import type { LiveSettings } from '../../ipc/api';
 import type { LiveEngine } from '../engine';
 import type { CameraSource, LiveShow } from '../scene/model';
 import { createLiveStore, type LiveStore } from '../store';
-import { CameraCaptures, cameraCapturesOf, CAMERAS_KEY, LEGACY_CAMERA_KEY, loadChoices, planCameras, withMirror, type CameraDeps, type CameraDevice } from './camera';
+import { CameraCaptures, cameraCapturesOf, CAMERAS_KEY, LEGACY_CAMERA_KEY, loadChoices, planCameras, withMirror, mirrorModeOf, type CameraDeps, type CameraDevice } from './camera';
 
 const settings: LiveSettings = {
   config: { destinations: [], video: '720p30' },
@@ -295,7 +295,15 @@ describe('CameraCaptures', () => {
 
   it('withMirror changes the camera source only', () => {
     const show = { sources: [cam('c1')] } as unknown as LiveShow;
-    expect(withMirror(show, 'c1', false)).toBe(show);
-    expect((withMirror(show, 'c1', true).sources[0] as CameraSource).mirror).toBe(true);
+    expect(withMirror(show, 'c1', 'off')).toBe(show);
+    const preview = withMirror(show, 'c1', 'preview');
+    expect(preview.sources[0]).toEqual({ ...cam('c1'), mirror: true });
+    expect(mirrorModeOf(preview.sources[0] as CameraSource)).toBe('preview');
+    const all = withMirror(preview, 'c1', 'all');
+    expect(all.sources[0]).toEqual({ ...cam('c1'), mirror: true, mirrorOutput: true });
+    expect(mirrorModeOf(all.sources[0] as CameraSource)).toBe('all');
+    // Back to the operator's views only: the on-air flag goes, not just turns false.
+    expect(withMirror(all, 'c1', 'preview').sources[0]).toEqual({ ...cam('c1'), mirror: true });
+    expect(withMirror(all, 'c1', 'off').sources[0]).toEqual(cam('c1'));
   });
 });

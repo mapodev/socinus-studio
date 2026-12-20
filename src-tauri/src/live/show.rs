@@ -237,7 +237,14 @@ fn clean_source(v: &Value) -> Option<Value> {
     let kind = str_of(o.get("kind")).filter(|k| SOURCE_KINDS.contains(k))?;
     let mut s = json!({ "id": id, "name": text(o.get("name"), MAX_NAME), "kind": kind });
     let extra = match kind {
-        "camera" => json!({ "deviceId": text(o.get("deviceId"), 256), "mirror": boolean(o.get("mirror"), true) }),
+        "camera" => {
+            let mut c = json!({ "deviceId": text(o.get("deviceId"), 256), "mirror": boolean(o.get("mirror"), true) });
+            // Mirrored on air too: written only when set (mirror alone is for the operator's views).
+            if o.get("mirrorOutput") == Some(&Value::Bool(true)) {
+                c["mirrorOutput"] = Value::Bool(true);
+            }
+            c
+        }
         "screen" => json!({
             "cursor": boolean(o.get("cursor"), true),
             "surface": one_of(o.get("surface"), SCREEN_SURFACES, "any"),

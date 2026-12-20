@@ -138,7 +138,11 @@ export interface WorkerOutput {
  *   gradient to `colour2` at `angle` degrees.
  */
 export type WorkerSource =
-  | { id: string; feed: 'video'; mirror: boolean }
+  /**
+   * `mirror`: mirrored in the operator's views only (the window's canvas, the studio-mode preview
+   * and program view); `mirrorOutput`: also in every encoded output (stream and recording).
+   */
+  | { id: string; feed: 'video'; mirror: boolean; mirrorOutput?: true }
   | { id: string; feed: 'bitmap' }
   | { id: string; feed: 'colour'; colour: Rgba; colour2: Rgba | null; angle: number };
 
