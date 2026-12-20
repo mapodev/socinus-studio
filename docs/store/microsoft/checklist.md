@@ -21,12 +21,12 @@ Start your submission). The release side of the work is in [`docs/RELEASING.md`]
       test-signed copy. It is unsigned; Partner Center signs it after certification.
 - [ ] On a Windows PC, with the package installed test-signed (`scripts/release/smoke-msix.ps1` does it
       the same way as the release runner): open **Tools › Live Studio…**, choose a real camera and
-      microphone, and check that both deliver a picture and a level. Packaged apps can need the
-      `webcam` and `microphone` device capabilities, and
-      [`AppxManifest.xml`](../../../scripts/release/msix/AppxManifest.xml) declares only `runFullTrust`.
-      If the camera or the microphone stays dark in the package (but works in the setup build), add
-      `<DeviceCapability Name="webcam" />` and `<DeviceCapability Name="microphone" />` and build
-      again before submitting. Remove the test package afterwards.
+      microphone, and check that both deliver a picture and a level. The first use asks for camera
+      and microphone access; afterwards Settings › Privacy & security › Camera and Microphone list
+      **Socinus Studio** with its own switch (the manifest declares the `webcam` and `microphone`
+      device capabilities, [`STORES.md`](../../STORES.md#microsoft-store-edition)). Turn the camera
+      switch off once and check that the Live Studio says that access was denied.
+      Remove the test package afterwards.
 - [ ] Optional, recommended: update https://studio.socinianism.com/privacy/ for the Store edition. It
       says the app checks GitHub for updates (§3.2) and keeps its data in `%APPDATA%` (§3.1); the Store
       edition has no updater (the Store updates it) and keeps its data in the package's private

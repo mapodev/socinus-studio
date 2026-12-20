@@ -222,6 +222,23 @@ reserved (product `9NQPBBV17BPN`). It is attached to the draft release and uploa
 texts, screenshots, the IARC answers and the submission checklist are in
 [`store/microsoft/`](store/microsoft/).
 
+**Camera and microphone.** The manifest also declares the device capabilities `webcam` and
+`microphone` for the Live Studio (`getUserMedia` in WebView2). A full-trust app runs as the user, not
+in an AppContainer, and Microsoft's documentation does not say that it is refused the camera
+without them; but it recommends declaring privacy-sensitive capabilities "even for Medium IL apps
+(where the application identity is used to provide individual privacy toggles)", so the package gets
+its own switch in Settings › Privacy & security › Camera and Microphone as soon as it is installed,
+and the camera guide says "Packaged apps: Add the webcam device capability"
+([App capability declarations](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/app-capability-declarations),
+[camera orientation guide](https://learn.microsoft.com/en-us/windows/apps/develop/camera/handle-device-orientation-with-mediacapture)).
+`webcam` covers only the picture; the sound needs `microphone`. Both are general device
+capabilities: no approval, but the Store shows them on the product page, and an app with
+capabilities that reach personal data must have a privacy policy (it has one). Screen capture
+(`getDisplayMedia`) needs no capability; `graphicsCapture` is for the Windows.Graphics.Capture API,
+which the app does not use. When Windows turns the camera off for the app (or for all apps), WebView2
+refuses the request and the Live Studio says that access was denied; "No camera (test picture)" still
+works.
+
 ## Owner steps, in order
 
 These are identity and account steps; nothing in the repository does them.

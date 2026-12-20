@@ -66,5 +66,18 @@
   </Applications>
   <Capabilities>
     <rescap:Capability Name="runFullTrust" />
+    <!--
+      Camera and microphone of the Live Studio (getUserMedia in WebView2). Microsoft recommends
+      declaring privacy-sensitive capabilities even for full-trust (Medium IL) packaged apps: the
+      package identity then gets its own switch under Settings > Privacy > Camera and Microphone from
+      installation on, and the Store lists both. "webcam" covers the video stream only; the
+      microphone needs its own capability. Device capabilities must follow every Capability element.
+      https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/app-capability-declarations
+      (Privacy-sensitive capabilities; Device capabilities)
+      https://learn.microsoft.com/en-us/windows/apps/develop/camera/handle-device-orientation-with-mediacapture
+      ("Packaged apps: Add the webcam device capability")
+    -->
+    <DeviceCapability Name="webcam" />
+    <DeviceCapability Name="microphone" />
   </Capabilities>
 </Package>

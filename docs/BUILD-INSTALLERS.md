@@ -276,7 +276,7 @@ target dir: only the app crate is compiled again). Layout as the NSIS setup inst
 | PublisherDisplayName, DisplayName | `Marcin Poholski`, `Socinus Studio` |
 | Version | `X.Y.Z.0` from the app version; a test version `X.Y.Z-ci.N` gives `X.Y.Z.0` too (never submitted). The Store reserves the fourth part (0) and refuses a first part of 0, so 0.x packages install and pass WACK but Partner Center does not take them |
 | Device family | `Windows.Desktop`, MinVersion `10.0.17763.0` (1809), MaxVersionTested `10.0.26100.0` |
-| Application | `sozzini-studio.exe`, `Windows.FullTrustApplication`, capability `runFullTrust` only |
+| Application | `sozzini-studio.exe`, `Windows.FullTrustApplication`; capabilities `runFullTrust` and the device capabilities `webcam` and `microphone` (Live Studio; [`STORES.md`](STORES.md#microsoft-store-edition)) |
 | Extensions | `socinusstudio://` (protocol) and `.sstudy` (file type), both passing `"%1"` like the NSIS registration; alias `socinus-studio.exe` |
 | Images | `build-msix.ps1` draws them from `src-tauri/icons/icon.png`: Square44x44Logo (scales and target sizes 16–256, plated, unplated, light unplated), Square150x150Logo, Wide310x150Logo, SmallTile, LargeTile, StoreLogo (scales 100–400); `makepri` indexes them into `resources.pri` |
 

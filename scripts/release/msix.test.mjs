@@ -47,8 +47,13 @@ describe('AppxManifest.xml', () => {
     expect(attr('TargetDeviceFamily', 'MinVersion')).toBe('10.0.17763.0');
     expect(attr('Application', 'EntryPoint')).toBe('Windows.FullTrustApplication');
     expect(manifest).toContain('<rescap:Capability Name="runFullTrust" />');
-    // Only what the desktop app needs: no other capability.
-    expect(manifest.match(/Capability Name="/g)).toHaveLength(1);
+    // Only what the desktop app needs: full trust, and camera and microphone for the Live Studio
+    // (device capabilities after every other capability, as the schema requires).
+    expect([...manifest.matchAll(/<(\S*Capability) Name="([^"]+)"/g)].map((m) => `${m[1]} ${m[2]}`)).toEqual([
+      'rescap:Capability runFullTrust',
+      'DeviceCapability webcam',
+      'DeviceCapability microphone',
+    ]);
   });
 
   it('starts the binary the NSIS setup installs, with its scheme and file type', () => {
