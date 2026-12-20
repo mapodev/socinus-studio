@@ -9,8 +9,9 @@ use serde::{Deserialize, Serialize};
 use super::{now_ms, Result, UserError};
 
 /// Longest plan day accepted (the longest bundled plan has 365 days; custom plans of Studio run
-/// up to ten years, `custom_plans::MAX_DAYS`).
-pub const MAX_DAY: i64 = super::custom_plans::MAX_DAYS;
+/// up to ten years, `custom_plans::MAX_DAYS`; plans of Socinus Bible up to 3660 days, the sync
+/// format's limit).
+pub const MAX_DAY: i64 = 3660;
 /// Most plans kept (mobile: 7 built-in + 50 custom).
 pub const MAX_PLANS: usize = 100;
 
@@ -32,8 +33,9 @@ pub struct PlanProgress {
     pub completed: Vec<DayDone>,
 }
 
+/// Bundled (`nt-90`), Studio's own (`u-…`) and Socinus Bible's plan ids (`custom:…`, `import:…`).
 fn check_id(plan_id: &str) -> Result<()> {
-    let ok = !plan_id.is_empty() && plan_id.len() <= 64 && plan_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    let ok = !plan_id.is_empty() && plan_id.len() <= 64 && plan_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == ':');
     if ok {
         Ok(())
     } else {
@@ -165,6 +167,12 @@ mod tests {
         assert!(set_day(&c, "unknown", 1, true).is_err());
         assert!(set_day(&c, "nt-90", 0, true).is_err());
         assert!(start(&c, "bad id;", 1).is_err());
+        // a plan of Socinus Bible (synced, §7.10) runs up to the format's 3660 days
+        start(&c, "custom:0123456789abcdef", 20_000).unwrap();
+        assert_eq!(set_day(&c, "custom:0123456789abcdef", 3660, true).unwrap().completed.len(), 1);
+        assert!(set_day(&c, "custom:0123456789abcdef", 3661, true).is_err());
+        assert!(start(&c, "custom:a.b", 1).is_err(), "a plan day's reading reference cannot hold a dot");
+        remove(&c, "custom:0123456789abcdef").unwrap();
         remove(&c, "nt-90").unwrap();
         assert!(list(&c).unwrap().is_empty());
         let days: i64 = c.query_row("SELECT count(*) FROM plan_day", [], |r| r.get(0)).unwrap();

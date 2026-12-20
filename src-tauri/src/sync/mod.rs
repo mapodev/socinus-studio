@@ -56,6 +56,8 @@ mod tests_vectors;
 mod tests_reading;
 #[cfg(test)]
 mod tests_xref;
+#[cfg(test)]
+mod tests_plans;
 
 use std::fmt;
 

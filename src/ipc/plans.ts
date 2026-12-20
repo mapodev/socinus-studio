@@ -41,8 +41,27 @@ export interface CustomPlan {
   updatedAt: number;
 }
 
+/**
+ * A reading plan of Socinus Bible that came through sync (sync format §7.10), read-only in Studio.
+ * Its days are the app's readings (morning and evening joined), split at book ends and limited to
+ * the KJV chapters; progress uses the plan progress commands of `userApi` with the app's plan id
+ * (`custom:…`, `import:…`).
+ */
+export interface AppPlan {
+  id: string;
+  name: string;
+  abbreviation: string;
+  /** `custom`: made in the app; `import`: imported there from a file. */
+  origin: 'custom' | 'import';
+  sourceLabel: string | null;
+  createdAt: number;
+  days: { day: number; readings: [number, number][]; verses: number }[];
+}
+
 export const plansApi = {
   customList: () => invoke<CustomPlan[]>('custom_plans_list'),
+  /** Plans of Socinus Bible from sync (read-only). */
+  appList: () => invoke<AppPlan[]>('custom_plans_app_list'),
   /** With `start`, the plan also starts on `spec.startDay` (one undo step). */
   customCreate: (name: string, spec: PlanSpec, start: boolean) => invoke<CustomPlan>('custom_plans_create', { name, spec, start }),
   /** `startDay` moves a running plan so the re-spread days start there. */

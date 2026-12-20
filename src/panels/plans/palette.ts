@@ -14,9 +14,9 @@ import { useUi } from '../../app/ui';
 import { errorTextNow } from '../../app/userData';
 import { openPanel } from '../../app/workspaceApi';
 import { inTauri, userApi, type PlanProgress } from '../../ipc/api';
-import { plansApi, type CustomPlan } from '../../ipc/plans';
+import { plansApi, type AppPlan, type CustomPlan } from '../../ipc/plans';
 import { customReadingPlan } from './builder/generate';
-import { PLANS, dayNumber, startDayFor, type ReadingPlan } from './plans';
+import { PLANS, appReadingPlan, dayNumber, startDayFor, type ReadingPlan } from './plans';
 import './texts';
 import '../../app/palette/texts';
 
@@ -57,15 +57,19 @@ export function matchPlans(plans: readonly ReadingPlan[], query: string, lang: U
   });
 }
 
-/** Custom plans and progress (`null`: unknown, so nothing may be started). Failures are not kept. */
-let cache: { at: number; custom: CustomPlan[]; progress: PlanProgress[] } | null = null;
+/** Own plans (Studio's, Socinus Bible's) and progress (`null`: unknown, so nothing may be started). Failures are not kept. */
+let cache: { at: number; custom: CustomPlan[]; app: AppPlan[]; progress: PlanProgress[] } | null = null;
 
-async function state(): Promise<{ custom: CustomPlan[]; progress: PlanProgress[] | null }> {
-  if (!inTauri()) return { custom: [], progress: null };
+async function state(): Promise<{ custom: CustomPlan[]; app: AppPlan[]; progress: PlanProgress[] | null }> {
+  if (!inTauri()) return { custom: [], app: [], progress: null };
   if (cache && Date.now() - cache.at <= 5_000) return cache;
-  const [custom, progress] = await Promise.all([plansApi.customList().catch(() => null), userApi.plans().catch(() => null)]);
-  if (custom && progress) cache = { at: Date.now(), custom, progress };
-  return { custom: custom ?? [], progress };
+  const [custom, app, progress] = await Promise.all([
+    plansApi.customList().catch(() => null),
+    plansApi.appList().catch(() => null),
+    userApi.plans().catch(() => null),
+  ]);
+  if (custom && app && progress) cache = { at: Date.now(), custom, app, progress };
+  return { custom: custom ?? [], app: app ?? [], progress };
 }
 
 const openPlan = (id: string) => openPanel('plans', { planId: id, builder: null }, { reuse: true });
@@ -89,8 +93,8 @@ export async function planItems(raw: string): Promise<PaletteItem[]> {
   const startText = startQuery(raw);
   const query = (startText ?? raw).trim();
   if (startText === null && query.length < 3) return [];
-  const { custom, progress } = await state();
-  const plans = [...PLANS, ...custom.map((c) => customReadingPlan(c, ''))];
+  const { custom, app, progress } = await state();
+  const plans = [...PLANS, ...custom.map((c) => customReadingPlan(c, '')), ...app.map((a) => appReadingPlan(a, ''))];
   const hits = matchPlans(plans, query, lang).slice(0, startText === null ? 4 : 10);
   if (startText === null) {
     return hits.map((p, n) => ({

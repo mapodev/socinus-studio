@@ -150,7 +150,15 @@ pub fn unlink(app: &AppHandle) -> Result<Status> {
         db::set_enabled(c, false)?;
         c.execute("DELETE FROM sync_meta WHERE key = 'config'", [])?;
         c.execute("DELETE FROM sync_capture", [])?;
-        Ok(())
+        // The app's reading plans are read-only copies that only sync keeps current (§7.10): they go,
+        // their progress stays; a new link brings them back.
+        let gone = c.execute("DELETE FROM app_plan", [])?;
+        Ok(gone)
+    })
+    .map(|gone| {
+        if gone > 0 {
+            let _ = app.emit(crate::commands::user::CHANGED_EVENT, json!({"area": "plans"}));
+        }
     })?;
     st.save_passphrase(None);
     *st.status.lock() = Status { state: "unlinked".into(), ..Default::default() };

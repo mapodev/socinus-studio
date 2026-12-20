@@ -648,7 +648,7 @@ mod tests {
         use crate::user::schema::{current_version, MIGRATIONS};
         let at = MIGRATIONS.iter().position(|m| *m == MIGRATION).expect("registered");
         assert_eq!(at + 1, 26, "audiobooks are schema V26");
-        assert_eq!(current_version(), 26);
+        assert!(current_version() >= 26);
         // A V25 database migrates: the audiobook tables appear, the data before stays.
         let mut c = Connection::open_in_memory().unwrap();
         {
@@ -663,7 +663,7 @@ mod tests {
             tx.commit().unwrap();
         }
         crate::user::migrate(&mut c).unwrap();
-        assert_eq!(crate::user::schema_version(&c).unwrap(), 26);
+        assert_eq!(crate::user::schema_version(&c).unwrap(), current_version());
         let n: i64 = c.query_row("SELECT count(*) FROM sqlite_master WHERE name LIKE 'audiobook%' OR name LIKE 'listening%'", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 9, "7 tables, the bookmark index and the delete trigger");
     }

@@ -1960,15 +1960,18 @@ fn chapters_of_reading([from, to]: [i64; 2]) -> Vec<reading::ChapterRef> {
 
 /// Chapters a day of a plan finishes, as the plans panel passes them to `user_plan_mark`
 /// (`chaptersOfDay`): a bundled plan's day from `plans.json`, a custom plan's (`u-…`) from its spec
-/// with the UI's generator (`custom_plans::generate_days`, the port of `generate.ts`). `None` for
-/// an unknown plan or day, or a custom spec this version cannot read.
+/// with the UI's generator (`custom_plans::generate_days`, the port of `generate.ts`), a synced
+/// plan of Socinus Bible's from its readings (`custom_plans::app`). `None` for an unknown plan or
+/// day, or a custom spec this version cannot read.
 pub fn plan_day_chapters(c: &Connection, plan_id: &str, day: i64) -> Option<Vec<reading::ChapterRef>> {
     let i = usize::try_from(day - 1).ok()?;
     let readings: Vec<[i64; 2]> = if plan_id.starts_with("u-") {
         let plan = user::custom_plans::get(c, plan_id).ok()?;
         user::custom_plans::generate_days(&plan.spec).into_iter().nth(i)?.readings
+    } else if let Some(days) = bundled_plans().get(plan_id) {
+        days.get(i)?.clone()
     } else {
-        bundled_plans().get(plan_id)?.get(i)?.clone()
+        user::custom_plans::app::days(c, plan_id)?.into_iter().nth(i)?.readings
     };
     let mut out: Vec<reading::ChapterRef> = Vec::new();
     for r in readings {
@@ -2157,5 +2160,18 @@ mod tests {
         assert!(!plan_day_chapters(&c, &p.id, inside as i64 + 1).unwrap().contains(&ch(19, 119)));
         let end = days.iter().position(|d| d.readings.iter().any(|r| r[1] == 19_119_176 || r[1] == 19_119_999)).expect("a day finishes Ps 119");
         assert!(plan_day_chapters(&c, &p.id, end as i64 + 1).unwrap().contains(&ch(19, 119)));
+        // A plan of Socinus Bible (synced, read-only): its days from the app's readings, evening too.
+        let app_plan = user::custom_plans::app::StoredPlan {
+            plan_id: "custom:0123456789abcdef".into(),
+            name: "Psalmen".into(),
+            abbreviation: String::new(),
+            origin: "custom".into(),
+            readings: serde_json::json!([{"morning": [{"canonFrom": 19_001_000, "canonTo": 19_002_999}], "evening": [{"canonFrom": 20_001_000, "canonTo": 20_001_999}]}]),
+            source_label: None,
+            created_at: 1,
+        };
+        user::custom_plans::app::put(&c, &app_plan, 1).unwrap();
+        assert_eq!(plan_day_chapters(&c, "custom:0123456789abcdef", 1), Some(vec![ch(19, 1), ch(19, 2), ch(20, 1)]));
+        assert_eq!(plan_day_chapters(&c, "custom:0123456789abcdef", 2), None);
     }
 }

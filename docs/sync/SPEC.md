@@ -1,6 +1,6 @@
 # sscloud format 1 — sync through one file
 
-- Status: normative, format 1.2 (1.0 of 2026-12-09, revised after three reviews the same day; minor 1 of 2026-12-11: `lastRead`, two pref keys, §7.6; minor 2 of 2026-12-17: own cross references and chains both ways, §7.7; reading progress both ways with per-device readings, §7.8; pref key `app.quickCopy`)
+- Status: normative, format 1.2 (1.0 of 2026-12-09, revised after three reviews the same day; minor 1 of 2026-12-11: `lastRead`, two pref keys, §7.6; minor 2 of 2026-12-17: own cross references and chains both ways, §7.7; reading progress both ways with per-device readings, §7.8; pref key `app.quickCopy`; amendment of 2026-12-20: reading plans both ways, §7.10)
 - Applies to: Socinus Studio 0.4.0 and later, Socinus Bible 1.1.0 and later
 - Decision record: [ADR 0005](../adr/0005-sscloud-sync.md)
 - Machine-readable parts: [`catalogue.json`](catalogue.json) (entities, fields, merge kinds, types, prefs)
@@ -576,7 +576,7 @@ Link: a completed plan day (tombstone = unticked). Sync: **B**. Id: `planDay:<pl
 
 #### `customPlan`
 
-User and imported reading plans. Sync: **B**. Id: `customPlan:<planId>`.
+User and imported reading plans. Sync: **B**. Id: `customPlan:<planId>`. Entry shape of `readings` and rules in §7.10.
 
 | Field | Kind | Type | Key | Default |
 |---|---|---|---|---|
@@ -995,10 +995,25 @@ Known limits: a delete concurrent with a reading on another device is resolved f
 
 Records of these entities are kept, merged and written back by Studio unchanged (§7.2), so nothing is lost; they are not projected there yet. Each needs a decision before either app changes:
 
-- **`customPlan`**: Studio stores the plan's spec (`studioSpec`) and computes its days; the format requires `readings` (type `readings`, one entry per day). The entry format of `readings` is not yet written down in this spec. Needed from the app team: the exact entry shape the app writes (proposal: an array of `canonRange` passages per day), so Studio can write `readings` for its plans and project plans the app created without `studioSpec`.
 - **`history`**: one record per target (§8.3 derived id from `anchorKey(target)`), Studio stores one row per visit. Studio can project it as the newest visit per target; not done yet because navigation history is ephemeral (§5.9) and of low value across devices.
 - **`slideDeck`** (class S): Studio's decks are files in its data folder, outside the change capture of `user.db`; projecting them needs the decks moved into `user.db` first. The app is not affected.
 - **Clean up deleted entries** (§5.7 "Too large"): a writer may drop tombstones older than 30 days, but a follower adopts a drop only for tombstones older than the hard-cap age (365 days, §5.7 "Following a drop") and would write the younger ones back. Before Studio offers the clean-up, the follower rule needs the drop's age limit (proposal: a header field `dropAgeMs`, readers of older minors keep using 365 days, which only delays the clean-up). Needs agreement and the app's follower change.
+
+### 7.10 Reading plans of both apps (`customPlan`)
+
+Amendment of 2026-12-20 (format 1.2; the catalogue and `formatVersion.minor` are unchanged). Each app syncs its own reading plans as `customPlan` records; their progress travels as `planState` and `planDay` records under the same `planId`, as for the bundled plans.
+
+**`readings`.** One entry per plan day, in order: entry *n* is day *n*. An entry is an object `{"morning": [range, …], "evening": [range, …]}`, a `range` an object `{"canonFrom": c, "canonTo": c}` of KJV canon ids `BBCCCVVV` (books 1 … 66, `canonFrom` ≤ `canonTo`); verse `000` stands for the start of a chapter and `999` for its end, so a whole chapter runs from `BBCCC000` to `BBCCC999`. `evening` MAY be absent or `null` (no evening reading); a writer SHOULD write `[]`. Members of an entry or a range a device does not know are ignored. A writer SHOULD keep each range within one book and at most 20 ranges in each half (the app's limit for its own plans); a reader accepts more within the size of the type `readings` (§7.1). An entry without ranges is a day without readings: it keeps its number, so the progress of every later day stays on its day. Example of a two-day plan: `[{"morning": [{"canonFrom": 19001000, "canonTo": 19002999}], "evening": [{"canonFrom": 20001000, "canonTo": 20001999}]}, {"morning": [{"canonFrom": 19003000, "canonTo": 19003999}], "evening": []}]`.
+
+**Origins.**
+- `custom` and `import` (written by the app; `planId` `custom:<16 hex>` or `import:<16 hex>`, the prefix naming the origin): `readings` is the plan, `studioSpec` is `null`. Studio projects these plans read-only: it shows them with their progress (morning and evening as one list, a range across books split at the book's end) and does not change them; it writes their records only when it writes back the state of the whole set (restoring an older version, keeping held deletes). Studio keeps them only while it is linked: unlinking removes them from Studio (their progress stays), a new link brings them back.
+- `studio` (written by Studio; `planId` `u-<16 hex>`): `studioSpec` is Studio's plan spec (generator version `v`, scope, pace, reading days `weekdays` as a bit mask from Monday, `startDay`; Studio `src-tauri/src/user/custom_plans.rs`) and `readings` are the days it generates, every range in `morning` (a day of a plan over many passages can have more than 20) and `evening` `[]`. Studio writes both whenever the plan changes and reads only `studioSpec`; a device without Studio's generator shows `readings`. Studio's builder refuses a plan whose readings would not fit the type `readings`; the plans it makes have about one reading a day for at most 3,650 days and fit.
+
+**Days and dates.** Day *n* of a plan is its *n*-th reading day from `planState.startDay`. A Studio plan whose `studioSpec.weekdays` leaves out weekdays has reading days only on the others; a device that ignores `studioSpec` counts every calendar day. The day numbers, and with them the progress, are the same on both; only the date shown for a day can differ.
+
+**Not projected.** A device that cannot hold a plan as it is keeps the record in its mirror without projecting it. Studio: `readings` the app would refuse, a `studioSpec` of a generator version it does not know, a `studio` plan whose `planId` does not start with `u-`, a `custom`/`import` plan whose `planId` does not start with `custom:`/`import:`, a `planId` with `.` (Studio's reading log cannot reference it), an `origin` it does not know, more than 50 own or 100 app plans, and, as shown in Studio (ranges split at book ends), a day with more than 200 readings or more than 200 chapters (the most a day can be marked read with) or a plan with more than 20,000 readings. Deleting a plan deletes its progress: the deleter writes tombstones for the plan's `planState` and `planDay` records too.
+
+**Older devices.** A Studio before this amendment keeps `customPlan` records unprojected; its first cycle after the update takes the entity up once (§12.2 "Newly projected entities"): its own plans are sent, the app's appear. An app that projects only `custom` and `import` keeps Studio's plans in its mirror and writes them back unchanged (§7.2).
 
 ## 8. Ids
 
@@ -1402,6 +1417,7 @@ Open points (outside this spec's authority):
 
 ## 16. Changelog
 
+- **1.2** (2026-12-20, amendment): §7.10 writes down the entry shape of `readings` (an object per day with `morning` and `evening` ranges `{canonFrom, canonTo}`, as the app writes it) and the rules for reading plans of both apps: Studio projects `customPlan` (it kept the records unprojected before, §7.9), shows the app's plans read-only and writes `readings` beside `studioSpec` for its own plans. The catalogue, the file format and `formatVersion.minor` are unchanged; devices of every minor keep syncing with each other.
 - **1.2** (2026-12-17, minor 2): own cross references both ways: `userXref` becomes class **B** (Studio projects it) and gains `kind` and `label`; new entities `xrefChain` and `xrefChainItem` (chains of cross references); rules in §7.7, dedupe key in §8.2, the one-time step for newly projected entities in §12.2. Reading progress both ways: `readChapter` and `readSection` become class **B**, gain `lastReadAt` (`max`) and per-device readings `d<deviceId>` (type `readTimes`, catalogue key `deviceFields`, projection rule 4 of §7.2, rules in §7.8). Pref key `app.quickCopy` (§7.4, the app's copy settings for a text selection). New cases in `schema-projection` and `prefs`. Writers that implement them write `formatVersion.minor = 2`. Readers of minor 0 and 1 keep the new fields, entities and pref key in their mirror and write them back (§12.2), so devices of all three minors sync with each other: an app of minor 1 shows the links without type and label and keeps both.
 
 - **1.1** (2026-12-11, amendment): §4.3 a change that cannot be stamped because its record carries the last valid stamp is not written, and the cycle goes on (also for the own `device` record); the earlier claim that no valid record can carry such a stamp was wrong (deviation 34). Scenario `scenario-hlc-overflow`; the reference simulator follows. Implementations and scenario runners must follow; the file format is unchanged.

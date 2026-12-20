@@ -57,7 +57,7 @@ vi.mock('../../ipc/api', async (importOriginal) => {
     },
   };
 });
-vi.mock('../../ipc/plans', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../ipc/plans')>()), plansApi: { customList: async () => [] } }));
+vi.mock('../../ipc/plans', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../ipc/plans')>()), plansApi: { customList: async () => [], appList: async () => [] } }));
 vi.mock('../../ipc/topicpaths', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../ipc/topicpaths')>()),
   topicPathsApi: { list: async () => [{ id: 7, title: 'Mein Weg zur Einheit Gottes', intro: '', origin: '', stationCount: 3, updatedAt: 1 }] },

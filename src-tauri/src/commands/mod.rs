@@ -600,6 +600,8 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         audiobooks::audiobook_play, audiobooks::audiobook_pause, audiobooks::audiobook_toggle, audiobooks::audiobook_seek,
         audiobooks::audiobook_skip, audiobooks::audiobook_chapter, audiobooks::audiobook_chapter_step, audiobooks::audiobook_rate,
         audiobooks::audiobook_sleep, audiobooks::audiobook_stop, audiobooks::audiobook_player_state, audiobooks::audiobook_debug,
+        // Reading plans of Socinus Bible through sync, read-only (PH2, sync format §7.10)
+        plans::custom_plans_app_list,
     ]
 }
 
