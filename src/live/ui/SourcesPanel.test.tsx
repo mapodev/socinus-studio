@@ -167,6 +167,24 @@ describe('properties', () => {
     expect(store.getState().editor.history.past).toHaveLength(1);
   });
 
+  it('gives a text a countdown (package N): {time} added, minutes or a time of day, and off again', async () => {
+    const store = mount();
+    await add('Text');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Text' }), { target: { value: 'Starting in' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Countdown' }));
+    expect(source<TextSource>(store, 'text')).toMatchObject({ text: 'Starting in {time}', countdown: { mode: 'duration', seconds: 300 } });
+    const minutes = screen.getByRole('spinbutton', { name: 'Minutes' });
+    fireEvent.change(minutes, { target: { value: '10' } });
+    fireEvent.blur(minutes);
+    expect(source<TextSource>(store, 'text').countdown?.seconds).toBe(600);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Counts' }), { target: { value: 'until' } });
+    fireEvent.change(screen.getByLabelText('Time'), { target: { value: '09:30' } });
+    expect(source<TextSource>(store, 'text').countdown).toEqual({ mode: 'until', seconds: 600, at: '09:30' });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Countdown' }));
+    expect(source<TextSource>(store, 'text').countdown).toBeUndefined();
+    expect(source<TextSource>(store, 'text').text).toBe('Starting in {time}');
+  });
+
   it('switches a colour to a radial gradient with a stop, and back to solid', async () => {
     const store = mount();
     await add('Colour');

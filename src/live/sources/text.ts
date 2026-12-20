@@ -7,9 +7,11 @@
  * A static text is painted once per change (text, style, box size, font loaded). A ticker paints a
  * frame per step while its scene is on air (at the output's frame rate, at most 30 per second),
  * measuring and laying out only when the text or box changes; off air it rests at its start.
+ * A countdown (package N) shows the time left where the text says `{time}`: it starts when its scene
+ * goes on air and paints again once a second (`formatCountdown`).
  * The text never enters the DOM of the stream; it is only what the user typed (no protected works).
  */
-import type { TextAlign, TextSource } from '../scene/model';
+import { COUNTDOWN_MARK, type TextAlign, type TextCountdown, type TextSource } from '../scene/model';
 import type { Size } from '../scene/transform';
 import { serial, type PaintDeps, type Painter, type PaintEnv, type Sink } from './paint';
 
@@ -25,6 +27,42 @@ export const TICKER_MAX_FPS = 30;
 export const TICKER_JOIN = '   •   ';
 
 export type Measure = (text: string) => number;
+
+// ---------------------------------------------------------------------------------------------
+// Countdowns (package N): `{time}` in the text shows the time left.
+
+/** "4:59", "1:05:00"; never below 0:00. */
+export function formatCountdown(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = String(s % 60).padStart(2, '0');
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+}
+
+/**
+ * Seconds until the next `at` ("HH:MM") after `now`, local time; a time up to an hour ago counts
+ * as passed (0), an earlier one as tomorrow's.
+ */
+export function secondsUntil(at: string, now: Date): number {
+  const [h, m] = at.split(':').map(Number);
+  const target = new Date(now);
+  target.setHours(h ?? 0, m ?? 0, 0, 0);
+  let left = (target.getTime() - now.getTime()) / 1000;
+  if (left < -3600) left += 86_400;
+  return Math.max(0, Math.ceil(left));
+}
+
+/** The time a countdown shows: `onAirFor` = seconds its scene has been on air (null: off air). */
+export function countdownLabel(cd: TextCountdown, onAirFor: number | null, now: Date): string {
+  if (cd.mode === 'until') return formatCountdown(secondsUntil(cd.at, now));
+  return formatCountdown(cd.seconds - Math.floor(onAirFor ?? 0));
+}
+
+/** A text that shows a countdown (it has one and says where). */
+export function hasCountdown(source: TextSource): source is TextSource & { countdown: TextCountdown } {
+  return source.countdown != null && source.text.includes(COUNTDOWN_MARK);
+}
 
 export interface TextLine {
   text: string;
@@ -179,7 +217,7 @@ interface Want {
   env: PaintEnv;
 }
 
-export function textPainter(sink: Sink, deps: Pick<PaintDeps, 'canvas' | 'fontReady' | 'family' | 'now'>, onError: (e: unknown) => void): Painter<TextSource> {
+export function textPainter(sink: Sink, deps: Pick<PaintDeps, 'canvas' | 'fontReady' | 'family' | 'now'>, onError: (e: unknown) => void, wall: () => Date = () => new Date()): Painter<TextSource> {
   let want: Want | null = null;
   let key = '';
   let canvas: OffscreenCanvas | null = null;
@@ -202,6 +240,20 @@ export function textPainter(sink: Sink, deps: Pick<PaintDeps, 'canvas' | 'fontRe
   const stopTicker = () => {
     if (ticker) clearInterval(ticker.timer);
     ticker = null;
+  };
+
+  /** A countdown on air: when its scene went on air, and the time last painted. */
+  let countdown: { timer: ReturnType<typeof setInterval>; start: number; label: string } | null = null;
+  const stopCountdown = () => {
+    if (countdown) clearInterval(countdown.timer);
+    countdown = null;
+  };
+  const labelOf = (source: TextSource & { countdown: TextCountdown }) => countdownLabel(source.countdown, countdown ? (deps.now() - countdown.start) / 1000 : null, wall());
+  /** Paints again when the time shown changes (checked four times a second). */
+  const checkCountdown = () => {
+    const w = want;
+    if (!w || !countdown || !hasCountdown(w.source)) return;
+    if (labelOf(w.source) !== countdown.label) paint();
   };
 
   const tick = () => {
@@ -237,12 +289,23 @@ export function textPainter(sink: Sink, deps: Pick<PaintDeps, 'canvas' | 'fontRe
         return;
       }
       stopTicker();
+      // A countdown runs while its scene is on air; off air it shows its full time (or the time
+      // left until its time of day, as of this paint).
+      let timed: TextSource = source;
+      if (hasCountdown(source)) {
+        if (!env.onAir) stopCountdown();
+        else if (!countdown) countdown = { timer: setInterval(checkCountdown, 250), start: deps.now(), label: '' };
+        const label = labelOf(source);
+        if (countdown) countdown.label = label;
+        timed = { ...source, text: source.text.replaceAll(COUNTDOWN_MARK, label) };
+      } else stopCountdown();
       // Off air a ticker rests at its start: one line from the left.
-      const shown: TextSource = source.ticker ? { ...source, wrap: false, align: 'start', text: tickerLine(source.text) } : source;
+      const shown: TextSource = timed.ticker ? { ...timed, wrap: false, align: 'start', text: tickerLine(timed.text) } : timed;
       drawText(c, source, env.box, env.scale, layoutText(shown, env.box, env.scale, deps.family(source.font), measure));
       send();
     } catch (e) {
       stopTicker();
+      stopCountdown();
       onError(e);
     }
   });
@@ -256,7 +319,7 @@ export function textPainter(sink: Sink, deps: Pick<PaintDeps, 'canvas' | 'fontRe
         ticker.start = now - ((now - ticker.start) * before.tickerSpeed) / source.tickerSpeed;
       }
       // The name and the ticker's speed do not change the picture (the speed is read every step).
-      const next = JSON.stringify([{ ...source, name: '', tickerSpeed: 0 }, env.box, env.scale, env.onAir && source.ticker, env.fps]);
+      const next = JSON.stringify([{ ...source, name: '', tickerSpeed: 0 }, env.box, env.scale, env.onAir && (source.ticker || hasCountdown(source)), env.fps]);
       want = { source, env };
       if (next === key) return;
       key = next;
@@ -266,6 +329,7 @@ export function textPainter(sink: Sink, deps: Pick<PaintDeps, 'canvas' | 'fontRe
     dispose() {
       disposed = true;
       stopTicker();
+      stopCountdown();
       want = null;
     },
   };

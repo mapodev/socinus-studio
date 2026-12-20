@@ -89,8 +89,7 @@ Every program action can have up to two keys, like OBS's hotkey settings. Code: 
 
 - **SW** (per-format bitmaps): the preview region is drawn for the displayed format, transitions per output format; per-format pictures must be chosen by the format of the region being drawn (`drawLayers` gets the region, `drawTransition` the format).
 - **K** (recording): record the program, i.e. the primary output's region (never the preview region, which is not an output); record-only mode can reuse the halted-output flow if its encoder stops.
-- **L** (hotkeys): done, see "Hotkeys" below.
-- **N** (templates): "be right back" exists as `addPanicScene`; templates can set `studio.panicSceneId` and a default transition.
+- **L** (hotkeys) and **N** (templates): done, see "Hotkeys" below and `SHOWS.md` "Templates".
 - **O** (video filters): filters applied in `drawLayer` apply to transitions and the preview as well. The fade binds its own framebuffer (`renderTo`); filter passes with their own framebuffers must restore the bound target (`Compositor.target` uses the bound target's height for the viewport).
 - **P** (layout): the views (`.live-views`: preview, "Transition", program) and the "Transitions" dock belong in P's dock layout; the stats dock can show `stats.transition`.
 - **Quick mode and videos**: a video scene put on program without being cued shows its other layers for about 200 ms until the video's first frame (studio mode cues it, so a take shows it at once). Cueing the next scene of the run sheet in quick mode would close that gap.

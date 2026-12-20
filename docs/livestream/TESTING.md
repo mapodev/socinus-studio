@@ -66,6 +66,19 @@ By hand:
 
 Last run 2026-12-20 (debug build, QA hook): 1 (recording, globe), 2 and the panic key in the window; the system-wide registration was accepted by the OS. Pressing it from another app (3) and 4 are open for the owner.
 
+## Templates (package N, `SHOWS.md` "Templates")
+
+Automated: `npx vitest run src/live/templates src/live/ui/TemplatesPanel.test.tsx src/live/ui/LibraryPanel.test.tsx src/live/sources/text.test.ts src/live/scene/showParity.test.ts` (every template valid without repairs, text inside the safe area in 16:9 and 9:16 also with TikTok's zones, shared cameras/verse/windows, panic scene, platform settings and destination plan, own templates, countdown) and `cargo test --lib live::show` (countdown in the shared cases, export/import of a show file).
+
+By hand:
+1. "Templates" → "Scene from a template …": eleven templates, each sketched in 16:9 and 9:16 (red: what the apps cover); "9:16" hides the landscape-only ones. Add "Sermon": a new scene on program (cued in studio mode), one undo step; its title, verse lower third and camera can be edited like any scene. Check each template in both formats in the preview, with "Safe areas" and the TikTok zone on in 9:16: no text under the apps' buttons.
+2. "Starting soon": the countdown runs from 5:00 while the scene is on air; in "Service" it counts to 10:00 (text source → "Countdown").
+3. "Scene collection" → "New …" → "YouTube and TikTok at once" with "Set up destinations": a new collection with both formats on (1080p30), the starting-soon scene on program, "Destinations" shows YouTube (16:9) and TikTok (9:16) without keys.
+4. "Scene as a template" / "Collection as a template": they appear under "Own templates" in the gallery and in "New …"; deleting removes them.
+5. "Export …" writes a `.json` file through the save dialog; "New …" → "From a file …" opens it as a new collection (on another machine pictures and videos stay empty until imported).
+
+Last run 2026-12-20 (debug build, QA hook, dialogs answered by `live-show-file.txt`): 1, 2 (duration), the dialog of 3 without creating (a template show uses the default microphone, which a QA run does not open) and 5; every template's screenshot in both formats was checked by eye.
+
 ## Owner's hand tests (a signed dev or release build on the Mac)
 
 Open the Live Studio from the one box ("Open Live Studio") or from the context menu of a verse ("Show on stream").

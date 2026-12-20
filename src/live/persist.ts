@@ -38,8 +38,8 @@ export interface ShowPersistence {
   flush: () => Promise<void>;
   /** Switches to a saved show; pending changes of the current one are written first. */
   open: (id: string) => Promise<void>;
-  /** Starts a new show from the quality preset, saved at once under `name`. */
-  create: (name: string) => Promise<void>;
+  /** Starts a new show (from the quality preset, or `show`, e.g. a template), saved at once under `name`. */
+  create: (name: string, show?: LiveShow) => Promise<void>;
   /** Saves a copy of the current show under `name` and switches to it. */
   duplicate: (name: string) => Promise<void>;
   rename: (name: string) => Promise<void>;
@@ -173,10 +173,10 @@ export function startShowPersistence(store: LiveStore, hooks: PersistHooks, timi
         await autosave.flush().catch(() => undefined);
         await load(id);
       }),
-    create: (name) =>
+    create: (name, show) =>
       step(async () => {
         await autosave.flush().catch(() => undefined);
-        await startNew(freshShow(), name);
+        await startNew(show ?? freshShow(), name);
       }),
     duplicate: (name) =>
       step(async () => {

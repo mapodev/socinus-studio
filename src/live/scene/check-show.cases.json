@@ -6715,5 +6715,201 @@
       },
       "repairs": []
     }
+  },
+  {
+    "name": "text countdowns: kept, repaired, dropped when not an object",
+    "input": {
+      "schema": 1,
+      "sources": [
+        {
+          "id": "cd-ok",
+          "kind": "text",
+          "text": "Starting in {time}",
+          "countdown": {
+            "mode": "until",
+            "seconds": 600,
+            "at": "09:45"
+          }
+        },
+        {
+          "id": "cd-bad",
+          "kind": "text",
+          "text": "{time}",
+          "countdown": {
+            "mode": "later",
+            "seconds": 0.4,
+            "at": "24:00"
+          }
+        },
+        {
+          "id": "cd-long",
+          "kind": "text",
+          "text": "{time}",
+          "countdown": {
+            "seconds": 999999.6,
+            "at": 9
+          }
+        },
+        {
+          "id": "cd-none",
+          "kind": "text",
+          "text": "x",
+          "countdown": "5 min"
+        },
+        {
+          "id": "cd-null",
+          "kind": "text",
+          "text": "x",
+          "countdown": null
+        }
+      ],
+      "scenes": [
+        {
+          "id": "s",
+          "items": []
+        }
+      ]
+    },
+    "expect": {
+      "show": {
+        "schema": 1,
+        "formats": [
+          {
+            "id": "landscape",
+            "name": "",
+            "base": {
+              "w": 1280,
+              "h": 720
+            },
+            "output": {
+              "w": 1280,
+              "h": 720
+            },
+            "fps": 30,
+            "videoKbps": 4500,
+            "active": true
+          }
+        ],
+        "sources": [
+          {
+            "id": "cd-ok",
+            "name": "",
+            "kind": "text",
+            "text": "Starting in {time}",
+            "font": "text",
+            "colour": "#ffffff",
+            "background": null,
+            "align": "start",
+            "size": 64,
+            "bold": false,
+            "outline": null,
+            "outlineWidth": 4,
+            "shadow": null,
+            "wrap": true,
+            "ticker": false,
+            "tickerSpeed": 150,
+            "countdown": {
+              "mode": "until",
+              "seconds": 600,
+              "at": "09:45"
+            }
+          },
+          {
+            "id": "cd-bad",
+            "name": "",
+            "kind": "text",
+            "text": "{time}",
+            "font": "text",
+            "colour": "#ffffff",
+            "background": null,
+            "align": "start",
+            "size": 64,
+            "bold": false,
+            "outline": null,
+            "outlineWidth": 4,
+            "shadow": null,
+            "wrap": true,
+            "ticker": false,
+            "tickerSpeed": 150,
+            "countdown": {
+              "mode": "duration",
+              "seconds": 1,
+              "at": "10:00"
+            }
+          },
+          {
+            "id": "cd-long",
+            "name": "",
+            "kind": "text",
+            "text": "{time}",
+            "font": "text",
+            "colour": "#ffffff",
+            "background": null,
+            "align": "start",
+            "size": 64,
+            "bold": false,
+            "outline": null,
+            "outlineWidth": 4,
+            "shadow": null,
+            "wrap": true,
+            "ticker": false,
+            "tickerSpeed": 150,
+            "countdown": {
+              "mode": "duration",
+              "seconds": 86400,
+              "at": "10:00"
+            }
+          },
+          {
+            "id": "cd-none",
+            "name": "",
+            "kind": "text",
+            "text": "x",
+            "font": "text",
+            "colour": "#ffffff",
+            "background": null,
+            "align": "start",
+            "size": 64,
+            "bold": false,
+            "outline": null,
+            "outlineWidth": 4,
+            "shadow": null,
+            "wrap": true,
+            "ticker": false,
+            "tickerSpeed": 150
+          },
+          {
+            "id": "cd-null",
+            "name": "",
+            "kind": "text",
+            "text": "x",
+            "font": "text",
+            "colour": "#ffffff",
+            "background": null,
+            "align": "start",
+            "size": 64,
+            "bold": false,
+            "outline": null,
+            "outlineWidth": 4,
+            "shadow": null,
+            "wrap": true,
+            "ticker": false,
+            "tickerSpeed": 150
+          }
+        ],
+        "scenes": [
+          {
+            "id": "s",
+            "name": "",
+            "items": []
+          }
+        ],
+        "programSceneId": "s"
+      },
+      "repairs": [
+        "formats: none, 16:9 added",
+        "programSceneId: unknown, first scene used"
+      ]
+    }
   }
 ]

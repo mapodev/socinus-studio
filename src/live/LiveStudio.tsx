@@ -25,6 +25,7 @@ import { ScreenProbePanel } from './ui/ScreenProbePanel';
 import { SessionPanel } from './ui/SessionPanel';
 import { SourcesPanel } from './ui/SourcesPanel';
 import { HealthLine, MessageLine, OnAirBadge } from './ui/StatusPanel';
+import { TemplatesPanel } from './ui/TemplatesPanel';
 import { HaltedOutputs, TransitionPanel } from './ui/TransitionPanel';
 import { VersePanel } from './ui/VersePanel';
 import { ContentPanel } from './ui/ContentPanel';
@@ -100,6 +101,7 @@ function Studio({ initial }: { initial: LiveSettings }) {
           <GoLivePanel />
           <RecordPanel />
           <LibraryPanel />
+          <TemplatesPanel />
           <HotkeysPanel />
           <ScreenProbePanel />
         </aside>

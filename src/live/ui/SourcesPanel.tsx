@@ -19,8 +19,12 @@ import { liveErrorText } from '../errors';
 import { loadMedia } from '../persist';
 import { editedFormat, editedScene, setItemLayout } from '../scene/edit';
 import {
+  COUNTDOWN_MARK,
   layoutFor,
   MAX_COLOUR_STOPS,
+  MAX_COUNTDOWN_S,
+  TIME_OF_DAY,
+  type TextCountdown,
   MAX_MEDIA_IDS,
   MAX_TEXT,
   type ColourSource,
@@ -114,6 +118,13 @@ addTexts({
     'live.sources.shadow': 'Schatten',
     'live.sources.ticker': 'Laufschrift',
     'live.sources.tickerSpeed': 'Tempo (px/s)',
+    'live.sources.countdown': 'Rückwärts zählen',
+    'live.sources.countdownHint': '{time} im Text zeigt die verbleibende Zeit.',
+    'live.sources.countdownMode': 'Zählt',
+    'live.sources.countdownMode.duration': 'ab Sendebeginn der Szene',
+    'live.sources.countdownMode.until': 'bis zu einer Uhrzeit',
+    'live.sources.countdownMinutes': 'Minuten',
+    'live.sources.countdownAt': 'Uhrzeit',
   },
   en: {
     'live.sources.title': 'Properties',
@@ -187,6 +198,13 @@ addTexts({
     'live.sources.shadow': 'Shadow',
     'live.sources.ticker': 'Ticker',
     'live.sources.tickerSpeed': 'Speed (px/s)',
+    'live.sources.countdown': 'Countdown',
+    'live.sources.countdownHint': '{time} in the text shows the time left.',
+    'live.sources.countdownMode': 'Counts',
+    'live.sources.countdownMode.duration': 'from when the scene goes on air',
+    'live.sources.countdownMode.until': 'to a time of day',
+    'live.sources.countdownMinutes': 'Minutes',
+    'live.sources.countdownAt': 'Time',
   },
   pl: {
     'live.sources.title': 'Właściwości',
@@ -260,6 +278,13 @@ addTexts({
     'live.sources.shadow': 'Cień',
     'live.sources.ticker': 'Pasek przewijany',
     'live.sources.tickerSpeed': 'Prędkość (px/s)',
+    'live.sources.countdown': 'Odliczanie',
+    'live.sources.countdownHint': '{time} w tekście pokazuje pozostały czas.',
+    'live.sources.countdownMode': 'Liczy',
+    'live.sources.countdownMode.duration': 'od wejścia sceny na antenę',
+    'live.sources.countdownMode.until': 'do godziny',
+    'live.sources.countdownMinutes': 'Minuty',
+    'live.sources.countdownAt': 'Godzina',
   },
 });
 
@@ -816,6 +841,47 @@ function TextProperties({ source }: PropertiesProps<TextSource>) {
         <input type="checkbox" aria-label={t('live.sources.ticker')} checked={source.ticker} onChange={(e) => patch({ ticker: e.target.checked })} />
         {source.ticker ? <NumberField value={source.tickerSpeed} min={10} max={2000} step={10} label={t('live.sources.tickerSpeed')} onCommit={(tickerSpeed) => patch({ tickerSpeed })} /> : null}
       </Row>
+      <CountdownRows source={source} patch={patch} />
+    </>
+  );
+}
+
+/** A countdown in the text (package N): `{time}` shows the time left. */
+function CountdownRows({ source, patch }: { source: TextSource; patch: (p: Partial<TextSource>) => void }) {
+  const t = useT();
+  const cd = source.countdown;
+  const set = (p: Partial<TextCountdown>) => cd && patch({ countdown: { ...cd, ...p } });
+  const toggle = (on: boolean) =>
+    patch(
+      on
+        ? { countdown: cd ?? { mode: 'duration', seconds: 300, at: '10:00' }, text: source.text.includes(COUNTDOWN_MARK) ? source.text : `${source.text}${source.text ? ' ' : ''}${COUNTDOWN_MARK}` }
+        : { countdown: undefined },
+    );
+  return (
+    <>
+      <Row label={t('live.sources.countdown')}>
+        <input type="checkbox" aria-label={t('live.sources.countdown')} checked={cd != null} onChange={(e) => toggle(e.target.checked)} />
+      </Row>
+      {cd ? (
+        <>
+          <Choice
+            label={t('live.sources.countdownMode')}
+            value={cd.mode}
+            options={(['duration', 'until'] as const).map((v) => ({ value: v, label: t(`live.sources.countdownMode.${v}`) }))}
+            onChange={(mode) => set({ mode })}
+          />
+          {cd.mode === 'duration' ? (
+            <Row label={t('live.sources.countdownMinutes')}>
+              <NumberField value={Math.round(cd.seconds / 6) / 10} min={0.5} max={MAX_COUNTDOWN_S / 60} step={0.5} label={t('live.sources.countdownMinutes')} onCommit={(m) => set({ seconds: Math.round(m * 60) })} />
+            </Row>
+          ) : (
+            <Row label={t('live.sources.countdownAt')}>
+              <input type="time" aria-label={t('live.sources.countdownAt')} value={cd.at} onChange={(e) => TIME_OF_DAY.test(e.target.value) && set({ at: e.target.value })} />
+            </Row>
+          )}
+          <p className="live-sources-hint">{t('live.sources.countdownHint')}</p>
+        </>
+      ) : null}
     </>
   );
 }

@@ -14,6 +14,7 @@ import { liveApi, liveMediaUrl, type LiveMediaImport, type LiveMediaItem, type L
 import { liveErrorText } from '../errors';
 import { loadMedia, startShowPersistence, type ShowPersistence } from '../persist';
 import { useLive, useLiveStore, useSpeech } from '../store';
+import { NewShowDialog } from './NewShowDialog';
 import './LibraryPanel.css';
 
 addTexts({
@@ -23,7 +24,9 @@ addTexts({
     'live.library.name': 'Name',
     'live.library.unnamed': 'Ohne Namen',
     'live.library.newer': '{name} (neuere Version, nur lesbar)',
-    'live.library.new': 'Neu',
+    'live.library.new': 'Neu …',
+    'live.library.export': 'Exportieren …',
+    'live.library.exported': 'Als Datei gespeichert.',
     'live.library.duplicate': 'Duplizieren',
     'live.library.delete': 'Löschen',
     'live.library.newName': 'Szenensammlung {n}',
@@ -61,7 +64,9 @@ addTexts({
     'live.library.name': 'Name',
     'live.library.unnamed': 'Untitled',
     'live.library.newer': '{name} (newer version, read-only)',
-    'live.library.new': 'New',
+    'live.library.new': 'New …',
+    'live.library.export': 'Export …',
+    'live.library.exported': 'Saved as a file.',
     'live.library.duplicate': 'Duplicate',
     'live.library.delete': 'Delete',
     'live.library.newName': 'Scene collection {n}',
@@ -99,7 +104,9 @@ addTexts({
     'live.library.name': 'Nazwa',
     'live.library.unnamed': 'Bez nazwy',
     'live.library.newer': '{name} (nowsza wersja, tylko do odczytu)',
-    'live.library.new': 'Nowa',
+    'live.library.new': 'Nowa …',
+    'live.library.export': 'Eksportuj …',
+    'live.library.exported': 'Zapisano jako plik.',
     'live.library.duplicate': 'Duplikuj',
     'live.library.delete': 'Usuń',
     'live.library.newName': 'Kolekcja scen {n}',
@@ -167,6 +174,7 @@ export function LibraryPanel() {
   const [mediaNotes, setMediaNotes] = useState<string[]>([]);
   const [importing, setImporting] = useState(false);
   const [nameInput, setNameInput] = useState('');
+  const [creating, setCreating] = useState(false);
 
   useEffect(() => setNameInput(showFile?.name ?? ''), [showFile]);
 
@@ -203,6 +211,15 @@ export function LibraryPanel() {
     if (!showFile) return;
     if (!(await confirmStep(t('live.library.deleteConfirm', { name: confirmPart(label({ name: showFile.name, readOnly: false })) }), t('live.library.delete')))) return;
     await run((p) => p.remove(showFile.id));
+  };
+
+  const exportShow = async () => {
+    if (!showFile) return;
+    try {
+      if (await liveApi.showExport(showFile.name || t('live.library.unnamed'), store.getState().show)) setShowNote(t('live.library.exported'));
+    } catch (e) {
+      setShowNote(t('live.library.failed', { message: liveErrorText(e, t) }));
+    }
   };
 
   const commitName = () => {
@@ -278,7 +295,7 @@ export function LibraryPanel() {
           />
         </label>
         <div className="live-row">
-          <button type="button" disabled={!ready || !offAir} onClick={() => void run((p) => p.create(t('live.library.newName', { n: shows.length + 1 })))}>
+          <button type="button" disabled={!ready || !offAir} aria-haspopup="dialog" onClick={() => setCreating(true)}>
             {t('live.library.new')}
           </button>
           <button type="button" disabled={!ready || !offAir} onClick={() => void run((p) => p.duplicate(t('live.library.copyName', { name: label({ name: showFile?.name ?? '', readOnly: false }) })))}>
@@ -287,7 +304,13 @@ export function LibraryPanel() {
           <button type="button" disabled={!ready || !offAir} onClick={() => void removeShow()}>
             {t('live.library.delete')}
           </button>
+          <button type="button" disabled={!ready} onClick={() => void exportShow()}>
+            {t('live.library.export')}
+          </button>
         </div>
+        {creating && offAir ? (
+          <NewShowDialog defaultName={t('live.library.newName', { n: shows.length + 1 })} onCreate={(name, show) => run((p) => p.create(name, show))} onClose={() => setCreating(false)} />
+        ) : null}
         {!offAir && <p className="live-note">{t('live.library.offAir')}</p>}
         {showNote && (
           <p className="live-note live-warn" role="alert">

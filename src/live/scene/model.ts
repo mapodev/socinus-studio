@@ -139,7 +139,26 @@ export interface TextSource extends SourceBase<'text'> {
   /** Runs the text as one line from right to left through the box, `tickerSpeed` base pixels per second. */
   ticker: boolean;
   tickerSpeed: number;
+  /** A countdown shown where the text says `{time}` (package N); absent = none. */
+  countdown?: TextCountdown;
 }
+/**
+ * A countdown of a text source (package N, "Starting soon"): `duration` counts `seconds` down from
+ * the moment its scene goes on air (again from the start each time); `until` counts down to the
+ * time of day `at` ("HH:MM", the computer's local time). Both stop at 0:00.
+ */
+export interface TextCountdown {
+  mode: CountdownMode;
+  seconds: number;
+  at: string;
+}
+export type CountdownMode = 'duration' | 'until';
+export const COUNTDOWN_MODES: readonly CountdownMode[] = ['duration', 'until'];
+/** Where a text shows its countdown. */
+export const COUNTDOWN_MARK = '{time}';
+export const MAX_COUNTDOWN_S = 86_400;
+/** A time of day "HH:MM" (24 h). */
+export const TIME_OF_DAY = /^([01]\d|2[0-3]):[0-5]\d$/;
 /** Colourways of the Bible layers, the four styles of the share card (`src/share/cardTheme.ts`). */
 export type VerseStyle = 'paper' | 'ink' | 'ultramarine' | 'carmine';
 export const VERSE_STYLES: readonly VerseStyle[] = ['paper', 'ink', 'ultramarine', 'carmine'];
@@ -691,6 +710,14 @@ const bool = (v: unknown, fallback: boolean): boolean => (typeof v === 'boolean'
 const oneOf = <T extends string>(v: unknown, all: readonly T[], fallback: T): T => (all.includes(v as T) ? (v as T) : fallback);
 const colour = (v: unknown, fallback: string): string => (typeof v === 'string' && validColour(v.toLowerCase()) ? v.toLowerCase() : fallback);
 const idOrNull = (v: unknown): string | null => (validId(v) ? v : null);
+/** `show.rs::clean_countdown`. */
+function cleanCountdown(v: Obj): TextCountdown {
+  return {
+    mode: oneOf(v.mode, COUNTDOWN_MODES, 'duration'),
+    seconds: Math.round(num(v.seconds, 1, MAX_COUNTDOWN_S, 300)),
+    at: typeof v.at === 'string' && TIME_OF_DAY.test(v.at) ? v.at : '10:00',
+  };
+}
 
 function cleanSize(v: unknown): Size | null {
   if (!isObj(v) || typeof v.w !== 'number' || typeof v.h !== 'number' || !(v.w > 0) || !(v.h > 0)) return null;
@@ -794,6 +821,7 @@ function cleanSource(v: unknown): Source | null {
         wrap: bool(v.wrap, true),
         ticker: bool(v.ticker, false),
         tickerSpeed: num(v.tickerSpeed, 10, 2000, 150),
+        ...(isObj(v.countdown) ? { countdown: cleanCountdown(v.countdown) } : {}),
       };
     case 'verse':
       return { id, name, kind: 'verse', layout: oneOf(v.layout, ['lowerThird', 'fullScreen'] as const, 'lowerThird'), style: oneOf(v.style, VERSE_STYLES, 'ink') };

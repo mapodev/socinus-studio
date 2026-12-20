@@ -264,8 +264,9 @@ pub const SETTINGS_KEYS: &[&str] = &[
     "sozzini.forumCard",
     "sozzini.bookmarks.sort",
     "sozzini.readingProgress",
-    // Live Studio: hotkeys (package L).
+    // Live Studio: hotkeys (package L) and own templates (package N).
     "sozzini.live.hotkeys",
+    "sozzini.live.templates",
 ];
 
 /// Local storage keys that may be saved and restored (the allow-list above).

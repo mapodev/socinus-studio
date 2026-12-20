@@ -32,6 +32,8 @@ pub const MAX_MEDIA_IDS: usize = 500;
 pub const MAX_COLOUR_STOPS: usize = 8;
 /// `model.ts::MAX_VIDEO_S`: in and out points of a video source, in seconds.
 pub const MAX_VIDEO_S: f64 = 86_400.0;
+/// Longest countdown of a text source (`model.ts::MAX_COUNTDOWN_S`).
+pub const MAX_COUNTDOWN_S: f64 = 86_400.0;
 pub const MAX_RUN_ITEMS: usize = 200;
 pub const MAX_RUN_RANGES: usize = 16;
 pub const MAX_QUIZ_OPTIONS: usize = 6;
@@ -287,7 +289,8 @@ fn clean_source(v: &Value) -> Option<Value> {
                 _ => Vec::new(),
             },
         }),
-        "text" => json!({
+        "text" => {
+            let mut v = json!({
             "text": text(o.get("text"), MAX_TEXT),
             "font": one_of(o.get("font"), &["text", "small", "display", "hebrew", "mono"], "text"),
             "colour": colour(o.get("colour"), "#ffffff"),
@@ -301,7 +304,12 @@ fn clean_source(v: &Value) -> Option<Value> {
             "wrap": boolean(o.get("wrap"), true),
             "ticker": boolean(o.get("ticker"), false),
             "tickerSpeed": num(o.get("tickerSpeed"), 10.0, 2000.0, 150.0),
-        }),
+            });
+            if let Some(Value::Object(c)) = o.get("countdown") {
+                v["countdown"] = clean_countdown(c);
+            }
+            v
+        }
         "verse" => json!({ "layout": one_of(o.get("layout"), &["lowerThird", "fullScreen"], "lowerThird"), "style": one_of(o.get("style"), VERSE_STYLES, "ink") }),
         "quiz" => json!({ "style": one_of(o.get("style"), VERSE_STYLES, "ink") }),
         "slide" => json!({ "deckId": id_or_null(o.get("deckId")), "follow": boolean(o.get("follow"), true) }),
@@ -311,6 +319,22 @@ fn clean_source(v: &Value) -> Option<Value> {
     let (Some(s_obj), Value::Object(extra)) = (s.as_object_mut(), extra) else { return None };
     s_obj.extend(extra);
     Some(s)
+}
+
+/// A text source's countdown (`model.ts::cleanCountdown`, package N).
+fn clean_countdown(c: &Map<String, Value>) -> Value {
+    let at = c.get("at").and_then(Value::as_str).filter(|a| time_of_day(a)).unwrap_or("10:00");
+    json!({
+        "mode": one_of(c.get("mode"), &["duration", "until"], "duration"),
+        "seconds": js_round(num(c.get("seconds"), 1.0, MAX_COUNTDOWN_S, 300.0)),
+        "at": at,
+    })
+}
+
+/// "HH:MM", 00:00–23:59 (`model.ts::TIME_OF_DAY`).
+fn time_of_day(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 5 && b[2] == b':' && b[0..2].iter().chain(&b[3..5]).all(u8::is_ascii_digit) && (b[0] - b'0') * 10 + (b[1] - b'0') < 24 && b[3] < b'6'
 }
 
 /// `transform.ts::clampCrop`.
@@ -1072,6 +1096,60 @@ pub fn media_users(dir: &Path, media_id: &str) -> Vec<ShowRef> {
         .collect()
 }
 
+// ---------------------------------------------------------------------------------------------
+// A show as a file of its own (package N): export and import through the system dialogs.
+
+/// A show read from a file the user chose.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportedShow {
+    pub name: String,
+    pub show: Value,
+    /// What the check repaired (English, for the log).
+    pub repairs: Vec<String>,
+}
+
+/// Writes `show` (checked first) with its name to `path`, in the format of the show library.
+pub fn export_file(path: &Path, name: &str, show: &Value, now_ms: i64) -> Result<(), LiveError> {
+    let show = match check_show(show) {
+        ShowCheck::Ok { show, .. } => show,
+        ShowCheck::NotAShow => return Err(err("not a show")),
+        ShowCheck::NewerSchema => return Err(err("written by a newer version of Socinus Studio; not saved")),
+    };
+    let bytes = serde_json::to_vec_pretty(&ShowFile { name: clean_name(name), updated_at: now_ms, show }).map_err(|e| err(e.to_string()))?;
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        return Err(err("show too large"));
+    }
+    crate::fileio::write_durable(path, &bytes)?;
+    Ok(())
+}
+
+/// Reads a show file (an exported one, a file of the show library, or a bare show), checked and
+/// repaired; refused when it is no show or a newer app wrote it.
+pub fn import_file(path: &Path) -> Result<ImportedShow, LiveError> {
+    let bytes = crate::fileio::read_capped(path, MAX_FILE_BYTES).map_err(|e| if crate::fileio::is_too_large(&e) { err("file too large") } else { LiveError::Io(e) })?;
+    let raw: Value = serde_json::from_slice(&bytes).map_err(|_| err("damaged file: not a show"))?;
+    let (name, show) = match raw.get("show") {
+        Some(show) if show.is_object() => (raw.get("name").and_then(Value::as_str).map(clean_name).unwrap_or_default(), show.clone()),
+        _ => (String::new(), raw),
+    };
+    match check_show(&show) {
+        ShowCheck::Ok { show, repairs } => Ok(ImportedShow { name, show, repairs }),
+        ShowCheck::NotAShow => Err(err("damaged file: not a show")),
+        ShowCheck::NewerSchema => Err(err("written by a newer version of Socinus Studio")),
+    }
+}
+
+/// Debug builds with the QA hook: `$SOZZINI_QA_DIR/live-show-file.txt` names the file "Export
+/// show …" writes or "Import show …" reads instead of a system dialog (read once, then removed).
+#[cfg(debug_assertions)]
+pub fn qa_file_override() -> Option<PathBuf> {
+    let file = Path::new(&std::env::var_os("SOZZINI_QA_DIR")?).join("live-show-file.txt");
+    let text = fs::read_to_string(&file).ok()?;
+    let _ = fs::remove_file(&file);
+    Some(PathBuf::from(text.trim())).filter(|p| p.is_absolute())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1418,6 +1496,29 @@ mod tests {
         save(&dir, "without", Some("Does not"), &default_show(), 1).unwrap();
         assert_eq!(media_users(&dir, &media), vec![ShowRef { id: "with".into(), name: "Uses it".into() }]);
         assert!(media_users(&dir, &"b".repeat(64)).is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn a_show_goes_out_to_a_file_and_comes_back_checked() {
+        let dir = temp_dir("export");
+        fs::create_dir_all(&dir).unwrap();
+        let raw = json!({ "schema": 1, "formats": [], "sources": [{ "id": "t", "kind": "text", "text": "Hi", "countdown": { "mode": "until", "at": "09:30" } }], "scenes": [{ "id": "s", "items": [] }], "programSceneId": "s" });
+        let path = dir.join("Sunday.json");
+        export_file(&path, "Sunday\u{7}", &raw, 5).unwrap();
+        let back = import_file(&path).unwrap();
+        assert_eq!(back.name, "Sunday");
+        assert_eq!(back.repairs, Vec::<String>::new());
+        assert_eq!(back.show["sources"][0]["countdown"], json!({ "mode": "until", "seconds": 300.0, "at": "09:30" }));
+        // A bare show, a file of the library and broken files.
+        fs::write(dir.join("bare.json"), serde_json::to_vec(&raw).unwrap()).unwrap();
+        assert_eq!(import_file(&dir.join("bare.json")).unwrap().name, "");
+        fs::write(dir.join("newer.json"), br#"{"name":"x","show":{"schema":99}}"#).unwrap();
+        assert!(import_file(&dir.join("newer.json")).unwrap_err().to_string().contains("newer version"));
+        fs::write(dir.join("junk.json"), b"{nope").unwrap();
+        assert!(import_file(&dir.join("junk.json")).unwrap_err().to_string().contains("not a show"));
+        fs::write(dir.join("list.json"), b"[1,2]").unwrap();
+        assert!(import_file(&dir.join("list.json")).unwrap_err().to_string().contains("not a show"));
+        assert!(export_file(&dir.join("no.json"), "x", &json!({ "schema": 99 }), 1).is_err());
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /** Scene collections and media library of the Live Studio (package C). */
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LiveMediaImport, LiveMediaItem, LiveSettings } from '../../ipc/api';
 
@@ -10,6 +10,8 @@ const state = vi.hoisted(() => ({
   usedBy: [] as { id: string; name: string }[],
   confirms: [] as string[],
   importResult: null as LiveMediaImport | null,
+  saves: [] as { id: string; name: string | null; show: { scenes: { name: string }[] } }[],
+  exports: [] as string[],
 }));
 
 vi.mock('../../ipc/api', async (original) => ({
@@ -17,7 +19,14 @@ vi.mock('../../ipc/api', async (original) => ({
   liveMediaUrl: (id: string, thumb = false) => `livemedia://localhost/${id}${thumb ? '.thumb' : ''}`,
   liveApi: {
     showLoad: async () => ({ id: 'sunday', name: 'Sunday', updatedAt: 1, scenes: 1, readOnly: false, show: { schema: 1 }, repairs: [] }),
-    showSave: async (id: string) => ({ id, name: 'Sunday', updatedAt: 2, scenes: 1, readOnly: false }),
+    showSave: async (id: string, show: { scenes: { name: string }[] }, name: string | null = null) => {
+      state.saves.push({ id, name, show });
+      return { id, name: name ?? 'Sunday', updatedAt: 2, scenes: show.scenes?.length ?? 1, readOnly: false };
+    },
+    showExport: async (name: string) => {
+      state.exports.push(name);
+      return true;
+    },
     showList: async () => [
       { id: 'sunday', name: 'Sunday', updatedAt: 2, scenes: 1, readOnly: false },
       { id: 'future', name: 'Future', updatedAt: 1, scenes: 3, readOnly: true },
@@ -88,6 +97,8 @@ beforeEach(() => {
   state.usedBy = [];
   state.confirms = [];
   state.importResult = null;
+  state.saves = [];
+  state.exports = [];
 });
 afterEach(cleanup);
 
@@ -137,5 +148,26 @@ describe('Live Studio library panel', () => {
     ]);
     expect(state.confirms[1]).toContain('Sunday');
     expect(screen.queryByRole('button', { name: 'Delete Intro.mp4' })).toBeNull();
+  });
+  it('“New …” starts a collection from a template; “Export …” writes the current one to a file', async () => {
+    const store = mount();
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'New …' }));
+    await settle();
+    const dialog = screen.getByRole('dialog', { name: 'New scene collection' });
+    expect(within(dialog).getByRole('textbox', { name: 'Name' })).toHaveProperty('value', 'Scene collection 3');
+    fireEvent.click(within(dialog).getByRole('radio', { name: /^Twitch 1080p60/ }));
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /^Set up destinations/ }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
+    await settle();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const created = state.saves.find((s) => s.name !== null)!;
+    expect(created.name).toBe('Scene collection 3');
+    expect(created.show.scenes.map((s) => s.name)).toContain('Just chatting (Twitch)');
+    expect(store.getState().showFile).toEqual({ id: created.id, name: 'Scene collection 3' });
+    fireEvent.click(screen.getByRole('button', { name: 'Export …' }));
+    await settle();
+    expect(state.exports).toEqual(['Scene collection 3']);
+    expect(screen.getByText('Saved as a file.')).toBeTruthy();
   });
 });

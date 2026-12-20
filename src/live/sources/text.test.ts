@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TextSource } from '../scene/model';
 import { deps, env, fakeCanvases, flush, type FakeBitmap } from './testFakes';
-import { cssFontOf, layoutText, LINE_HEIGHT, PADDING, TICKER_JOIN, tickerLine, tickerRuns, textPainter, wrapParagraph } from './text';
+import { countdownLabel, cssFontOf, formatCountdown, hasCountdown, layoutText, LINE_HEIGHT, PADDING, secondsUntil, TICKER_JOIN, tickerLine, tickerRuns, textPainter, wrapParagraph } from './text';
 
 const text = (patch: Partial<TextSource> = {}): TextSource => ({
   id: 't',
@@ -78,6 +78,31 @@ describe('ticker geometry', () => {
     const far = tickerRuns(1_000_000, 100, 50, 20);
     expect(far.length).toBeGreaterThan(0);
     expect(far.every((x) => x + 50 > 0 && x < 100)).toBe(true);
+  });
+});
+
+describe('countdowns (package N)', () => {
+  it('writes the time left and never goes below zero', () => {
+    expect(formatCountdown(300)).toBe('5:00');
+    expect(formatCountdown(299.9)).toBe('4:59');
+    expect(formatCountdown(65)).toBe('1:05');
+    expect(formatCountdown(3900)).toBe('1:05:00');
+    expect(formatCountdown(-4)).toBe('0:00');
+  });
+
+  it('counts to a time of day: later today, just passed, or tomorrow', () => {
+    const at = (h: number, m: number, s = 0) => new Date(2026, 11, 20, h, m, s);
+    expect(secondsUntil('10:00', at(9, 45))).toBe(900);
+    expect(secondsUntil('10:00', at(9, 59, 59))).toBe(1);
+    expect(secondsUntil('10:00', at(10, 30))).toBe(0);
+    expect(secondsUntil('10:00', at(23, 0))).toBe(11 * 3600);
+    expect(countdownLabel({ mode: 'until', seconds: 5, at: '10:00' }, null, at(9, 58, 30))).toBe('1:30');
+    // A duration runs only while on air.
+    expect(countdownLabel({ mode: 'duration', seconds: 300, at: '10:00' }, null, at(0, 0))).toBe('5:00');
+    expect(countdownLabel({ mode: 'duration', seconds: 300, at: '10:00' }, 61.5, at(0, 0))).toBe('3:59');
+    expect(hasCountdown(text({ text: 'In {time}', countdown: { mode: 'duration', seconds: 60, at: '10:00' } }))).toBe(true);
+    expect(hasCountdown(text({ text: 'In a minute', countdown: { mode: 'duration', seconds: 60, at: '10:00' } }))).toBe(false);
+    expect(hasCountdown(text({ text: 'In {time}' }))).toBe(false);
   });
 });
 
@@ -164,6 +189,48 @@ describe('text painter', () => {
     vi.advanceTimersByTime(2000);
     expect(sent.length).toBe(resting);
     expect(x()).toBeCloseTo(20 * PADDING);
+  });
+
+  it('runs a countdown from going on air, paints once a second and starts again on air', async () => {
+    const now = { t: 0 };
+    const { c, sent, p } = setup(now);
+    const shown = () => {
+      const calls = c.canvases.at(-1)!.ctx.calls;
+      const start = calls.map((k) => k.op).lastIndexOf('clearRect');
+      return calls.slice(start).filter((k) => k.op === 'fillText').map((k) => k.args[0]).join(' ');
+    };
+    const cd = text({ text: 'Starting in {time}', countdown: { mode: 'duration', seconds: 120, at: '10:00' } });
+    const e = env({ box: { w: 400, h: 60 }, onAir: false });
+    p.update(cd, e);
+    await flush();
+    expect(shown()).toBe('Starting in 2:00');
+    vi.advanceTimersByTime(3000);
+    expect(sent).toHaveLength(1);
+    p.update(cd, { ...e, onAir: true });
+    await flush();
+    expect(shown()).toBe('Starting in 2:00');
+    now.t = 1000;
+    vi.advanceTimersByTime(250);
+    await flush();
+    expect(shown()).toBe('Starting in 1:59');
+    now.t = 1500;
+    vi.advanceTimersByTime(250);
+    await flush();
+    expect(sent).toHaveLength(3);
+    now.t = 200_000;
+    vi.advanceTimersByTime(250);
+    await flush();
+    expect(shown()).toBe('Starting in 0:00');
+    // Off air and on again: from the full time.
+    p.update(cd, e);
+    await flush();
+    const resting = sent.length;
+    vi.advanceTimersByTime(5000);
+    expect(sent).toHaveLength(resting);
+    p.update(cd, { ...e, onAir: true });
+    await flush();
+    expect(shown()).toBe('Starting in 2:00');
+    p.dispose();
   });
 
   it('paints again on repaint and stops on dispose', async () => {

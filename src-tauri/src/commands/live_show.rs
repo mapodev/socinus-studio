@@ -84,6 +84,50 @@ pub async fn live_show_delete(app: AppHandle, webview: Webview, id: String) -> R
     crate::commands::blocking(move || Ok(show::delete(&dir, &id)?)).await
 }
 
+/// Writes the current show to a file the user chooses ("Export show …", package N); false when the
+/// dialog was cancelled.
+#[tauri::command]
+pub async fn live_show_export(app: AppHandle, webview: Webview, name: String, show: Value) -> Result<bool> {
+    require_live(&webview)?;
+    let window = webview.window();
+    crate::commands::blocking(move || {
+        #[cfg(debug_assertions)]
+        let picked = show::qa_file_override();
+        #[cfg(not(debug_assertions))]
+        let picked: Option<PathBuf> = None;
+        let file_name = format!("{}.json", sanitize_filename(&name));
+        let picked = picked.or_else(|| app.dialog().file().set_parent(&window).set_file_name(&file_name).add_filter("Socinus Studio", &["json"]).blocking_save_file().and_then(|p| p.into_path().ok()));
+        let Some(path) = picked else { return Ok(false) };
+        show::export_file(&path, &name, &show, now_ms())?;
+        Ok(true)
+    })
+    .await
+}
+
+/// Reads a show from a file the user chooses ("Import show …", package N); `None` when the dialog
+/// was cancelled. The window saves it as a new show.
+#[tauri::command]
+pub async fn live_show_import(app: AppHandle, webview: Webview) -> Result<Option<show::ImportedShow>> {
+    require_live(&webview)?;
+    let window = webview.window();
+    crate::commands::blocking(move || {
+        #[cfg(debug_assertions)]
+        let picked = show::qa_file_override();
+        #[cfg(not(debug_assertions))]
+        let picked: Option<PathBuf> = None;
+        let picked = picked.or_else(|| app.dialog().file().set_parent(&window).add_filter("Socinus Studio", &["json"]).blocking_pick_file().and_then(|p| p.into_path().ok()));
+        let Some(path) = picked else { return Ok(None) };
+        Ok(Some(show::import_file(&path)?))
+    })
+    .await
+}
+
+/// A file name from a show name: no path separators or characters the systems refuse.
+fn sanitize_filename(name: &str) -> String {
+    let clean: String = name.chars().map(|c| if c.is_control() || r#"/\:*?"<>|"#.contains(c) { '-' } else { c }).collect::<String>().trim().trim_matches('.').to_string();
+    if clean.is_empty() { "Show".into() } else { clean.chars().take(80).collect() }
+}
+
 #[tauri::command]
 pub async fn live_media_list(app: AppHandle, webview: Webview) -> Result<Library> {
     require_live(&webview)?;

@@ -236,3 +236,10 @@
 .live-sources-stop {
   grid-template-columns: auto minmax(0, 1fr) auto;
 }
+
+/* Countdown of a text source (package N). */
+.live-sources-hint {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--c-text-secondary);
+}

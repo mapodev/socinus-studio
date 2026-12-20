@@ -1,0 +1,221 @@
+/* Templates of the Live Studio (package N): side section, scene gallery and the new-show dialog. */
+
+.live-templates .live-row h2 {
+  flex: 1;
+}
+
+.live-templates .live-primary-soft {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.live-templates-sheet,
+.live-newshow {
+  display: flex;
+  flex-direction: column;
+  background: var(--c-sheet);
+  color: var(--c-text);
+  border: 1px solid var(--c-separator);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--c-shadow) 24%, transparent);
+  font-size: 12.5px;
+  outline: none;
+}
+
+.live-templates-sheet {
+  position: fixed;
+  z-index: 1500;
+  right: 376px;
+  top: 16px;
+  bottom: 16px;
+  width: min(760px, calc(100vw - 420px));
+}
+
+.live-newshow-backdrop {
+  position: fixed;
+  z-index: 1600;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--c-shadow) 30%, transparent);
+}
+
+.live-newshow {
+  width: min(860px, calc(100vw - 48px));
+  max-height: calc(100vh - 48px);
+}
+
+.live-templates-sheet-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 14px;
+  border-bottom: 1px solid var(--c-separator);
+}
+
+.live-templates-sheet-head h3 {
+  flex: 1;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.live-templates-sheet button,
+.live-newshow button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--c-text);
+  background: var(--c-surface);
+  border: 1px solid var(--c-separator);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.live-templates-sheet button:disabled,
+.live-newshow button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.live-templates-sheet .live-segments button[aria-pressed='true'] {
+  background: var(--c-accent-surface);
+  border-color: var(--c-accent);
+  color: var(--c-accent);
+}
+
+.live-templates-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px 16px;
+  overflow-y: auto;
+}
+
+.live-templates-sheet-body h4 {
+  margin: 4px 0 0;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--c-text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.live-templates-hint {
+  margin: 0;
+  color: var(--c-text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.live-templates-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.live-templates-grid > li {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
+.live-templates-sheet .live-template-card,
+.live-newshow .live-template-card {
+  flex: 1;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px;
+  text-align: start;
+  background: var(--c-background);
+  border-radius: 8px;
+}
+
+.live-templates-sheet .live-template-card:hover,
+.live-newshow .live-template-card:hover,
+.live-newshow .live-template-card[aria-checked='true'] {
+  border-color: var(--c-accent);
+}
+
+.live-newshow .live-template-card[aria-checked='true'] {
+  background: var(--c-accent-surface);
+  box-shadow: inset 0 0 0 1px var(--c-accent);
+}
+
+.live-template-sketches {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  height: 108px;
+}
+
+.live-template-preview {
+  height: 100%;
+  border-radius: 4px;
+  outline: 1px solid var(--c-separator);
+}
+
+.live-template-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+  font-size: 12.5px;
+}
+
+.live-template-badge {
+  padding: 0 5px;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--c-text-secondary);
+  border: 1px solid var(--c-separator);
+  border-radius: 4px;
+}
+
+.live-template-desc {
+  color: var(--c-text-secondary);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.live-templates-sheet .live-template-remove,
+.live-newshow .live-template-remove {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 3px;
+}
+
+.live-newshow-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--c-separator);
+}
+
+.live-newshow-foot .live-row {
+  justify-content: flex-end;
+}
+
+.live-newshow .live-primary-soft {
+  background: var(--c-accent-surface);
+  border-color: var(--c-accent);
+  color: var(--c-accent);
+}
+
+.live-newshow .live-field input {
+  font: inherit;
+}

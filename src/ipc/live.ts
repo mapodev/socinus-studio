@@ -133,6 +133,13 @@ export interface LiveRunCue {
 }
 
 /** A saved show (`live::show::ShowMeta`). */
+/** A show read from a file (`live::show::ImportedShow`). */
+export interface LiveShowImported {
+  name: string;
+  show: unknown;
+  repairs: string[];
+}
+
 export interface LiveShowMeta {
   id: string;
   name: string;
@@ -240,6 +247,10 @@ export const liveApi = {
   showSave: (id: string, show: unknown, name: string | null = null) => invoke<LiveShowMeta>('live_show_save', { id, name, show }),
   showRename: (id: string, name: string) => invoke<LiveShowMeta>('live_show_rename', { id, name }),
   showDelete: (id: string) => invoke<void>('live_show_delete', { id }),
+  /** Writes the show to a file chosen in the system dialog (Rust); false when cancelled (package N). */
+  showExport: (name: string, show: unknown) => invoke<boolean>('live_show_export', { name, show }),
+  /** Reads a show from a file chosen in the system dialog (Rust), checked; null when cancelled. */
+  showImport: () => invoke<LiveShowImported | null>('live_show_import'),
   mediaList: () => invoke<LiveMediaLibrary>('live_media_list'),
   /** Opens the system file dialog (Rust) and imports the picked files; cancelled = nothing added. */
   mediaImport: (kind: LiveMediaKind | null = null) => invoke<LiveMediaImport>('live_media_import', { kind }),
