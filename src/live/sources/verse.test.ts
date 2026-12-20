@@ -8,7 +8,7 @@ import { videoSettings } from '../encode';
 import { createLiveStore } from '../store';
 import type { BibleState } from './bible';
 import { fakeLayerDeps } from './bibleFakes';
-import { APPEAR_MS, bibleLayerPainter, bibleLayout, CHANGE_MS, layerEnvs, paintFormat, pictureOf, programHasQuiz, startBibleLayers, switchVerseLayout, type BiblePicture } from './verse';
+import { APPEAR_MS, bibleLayerPainter, bibleLayout, CHANGE_MS, layerEnvs, paintedFormats, pictureOf, programHasQuiz, startBibleLayers, switchVerseLayout, type BiblePicture } from './verse';
 import { addSourceItem } from './add';
 import { flush } from './testFakes';
 import type { LivePage } from '../verses';
@@ -108,25 +108,29 @@ describe('layouts and sizes', () => {
     expect(switchVerseLayout(next, 'v', 'fullScreen')).toBe(next);
   });
 
-  it('paints at the item box in the displayed output, type scaled to its 1080p unit', () => {
+  it('paints at the item box in each painted output, type scaled to its 1080p unit', () => {
     const show = baseShow();
-    const envs = layerEnvs(show);
+    const envs = layerEnvs(show, paintedFormats(show));
     // The default verse layer covers the 1280×720 frame.
-    expect(envs.get('verse-1')).toEqual({ box: { w: 1280, h: 720 }, unit: 720 / 1080 });
+    expect(envs.get('verse-1')).toEqual(new Map([['landscape', { box: { w: 1280, h: 720 }, unit: 720 / 1080 }]]));
     expect(envs.has('camera-1')).toBe(false);
+    expect(layerEnvs(show, []).size).toBe(0);
   });
 
-  it('paints for the format shown in the editor, while live only when it is encoded', () => {
+  it('paints for every active format and the one shown in the editor (package SW)', () => {
     const show = baseShow();
     const both = { ...show, formats: show.formats.map((f) => ({ ...f, active: true })) };
     const portrait = both.formats.find((f) => f.id === 'portrait')!;
-    expect(paintFormat(both, 'portrait', true)).toBe(portrait);
-    expect(layerEnvs(both, 'portrait').get('verse-1')).toEqual({ box: { w: portrait.output.w, h: portrait.output.h }, unit: Math.min(portrait.output.w, portrait.output.h) / 1080 });
-    // Off air the shown format decides; on air a format nobody receives does not.
+    expect(paintedFormats(both, 'portrait').map((f) => f.id)).toEqual(['landscape', 'portrait']);
+    expect(paintedFormats(both, 'landscape').map((f) => f.id)).toEqual(['landscape', 'portrait']);
+    const per = layerEnvs(both, paintedFormats(both)).get('verse-1')!;
+    expect(per.get('landscape')).toEqual({ box: { w: 1280, h: 720 }, unit: 720 / 1080 });
+    expect(per.get('portrait')).toEqual({ box: { w: portrait.output.w, h: portrait.output.h }, unit: Math.min(portrait.output.w, portrait.output.h) / 1080 });
+    // A format that is off is painted only while the editor shows it (the compositor draws it for the preview).
     expect(show.formats.find((f) => f.id === 'portrait')!.active).toBe(false);
-    expect(paintFormat(show, 'portrait')!.id).toBe('portrait');
-    expect(paintFormat(show, 'portrait', true)!.id).toBe('landscape');
-    expect(paintFormat(both, 'nope')!.id).toBe('landscape');
+    expect(paintedFormats(show, 'portrait').map((f) => f.id)).toEqual(['landscape', 'portrait']);
+    expect(paintedFormats(show, 'landscape').map((f) => f.id)).toEqual(['landscape']);
+    expect(paintedFormats(show, 'nope').map((f) => f.id)).toEqual(['landscape']);
   });
 });
 
@@ -184,13 +188,22 @@ describe('runner', () => {
     const live = createLiveStore(settings);
     const bible = createStore<BibleState>()(() => bibleState());
     const got: [string, unknown, number][] = [];
-    const engine = { closed: false, sourceBitmap: (id: string, b: unknown, ms: number) => void got.push([id, b, ms]) };
+    const formats: (string | undefined)[] = [];
+    const forgotten: [string, string][] = [];
+    const engine = {
+      closed: false,
+      sourceBitmap: (id: string, b: unknown, ms: number, format?: string) => {
+        got.push([id, b, ms]);
+        formats.push(format);
+      },
+      sourceForget: (id: string, format: string) => void forgotten.push([id, format]),
+    };
     live.setState({ engine: engine as never });
     const { deps } = fakeLayerDeps();
     const runner = startBibleLayers(live, bible, () => labels, (e) => {
       throw e;
     }, deps);
-    return { live, bible, got, runner, engine };
+    return { live, bible, got, formats, forgotten, runner, engine };
   }
 
   it('paints the verse layers of the show when the verse box shows something', async () => {
@@ -213,17 +226,36 @@ describe('runner', () => {
     runner.dispose();
   });
 
-  it('repaints at the size of the format shown in the editor', async () => {
-    const { live, bible, got, runner } = setup();
-    live.setState((s) => ({ show: { ...s.show, formats: s.show.formats.map((f) => ({ ...f, active: true })) } }));
+  it('paints one picture per painted format at its size and with its format; forgets a format no longer painted (package SW)', async () => {
+    const { live, bible, got, formats, forgotten, runner } = setup();
     bible.setState(withVerse());
     await flush();
+    // Only 16:9 is active and shown.
+    expect(formats).toEqual(['landscape']);
     expect((got.at(-1)![1] as { width: number }).width).toBe(1280);
+    // The editor shows 9:16 (off): it is painted too, for the preview; 16:9 is not painted again.
     live.setState((s) => ({ editor: { ...s.editor, formatId: 'portrait' } }));
     await flush();
     const portrait = live.getState().show.formats.find((f) => f.id === 'portrait')!;
-    expect(got.at(-1)!.slice(2)).toEqual([0]);
-    expect((got.at(-1)![1] as { width: number; height: number })).toMatchObject({ width: portrait.output.w, height: portrait.output.h });
+    expect(formats).toEqual(['landscape', 'portrait']);
+    expect(got.at(-1)![2]).toBe(APPEAR_MS);
+    expect(got.at(-1)![1] as { width: number; height: number }).toMatchObject({ width: portrait.output.w, height: portrait.output.h });
+    // Both on: a new page paints both formats; back to 16:9 in the editor keeps 9:16 (active).
+    live.setState((s) => ({ show: { ...s.show, formats: s.show.formats.map((f) => ({ ...f, active: true })) }, editor: { ...s.editor, formatId: 'landscape' } }));
+    await flush();
+    expect(forgotten).toEqual([]);
+    bible.setState((b) => ({ verse: { ...b.verse!, page: 0 } }));
+    await flush();
+    expect(formats.slice(-2).sort()).toEqual(['landscape', 'portrait']);
+    expect(got.slice(-2).map(([, , ms]) => ms)).toEqual([CHANGE_MS, CHANGE_MS]);
+    // 9:16 off again and not shown: its painter goes and the worker drops its picture.
+    live.setState((s) => ({ show: { ...s.show, formats: s.show.formats.map((f) => ({ ...f, active: f.id === 'landscape' })) } }));
+    await flush();
+    expect(forgotten).toEqual([['verse-1', 'portrait']]);
+    const before = got.length;
+    bible.setState({ shown: false });
+    await flush();
+    expect(formats.slice(before)).toEqual(['landscape']);
     runner.dispose();
   });
 

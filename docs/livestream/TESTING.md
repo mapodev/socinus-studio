@@ -141,6 +141,15 @@ In the real app (debug build with the QA hook, fresh identifier, no stream keys)
 4. A quote entry taken: the text comes through `live_quote` at that moment (`qa_guard_units` export rises once; a second take does not raise it), and the saved show file contains no quote text.
 5. Restart: the run sheet is back.
 
+## Per-format pictures (package SW, PLAN §13.11)
+
+Automated: `npx vitest run src/live/engine/worker.scene.test.ts src/live/sources/feed.test.ts src/live/sources/pictures.test.ts src/live/sources/verse.test.ts src/live/content/cardPainter.test.ts` (per-format lookup and fallback, flow control per format, painting per painted format, forgetting a format).
+
+In the real app (debug build with the QA hook, record-only (K) or two local `ffmpeg -listen 1` servers):
+1. 16:9 and 9:16 active, "Every output format, one file each"; a scene with a text lower third and a verse lower third (or a card taken from the run sheet). Record, show a verse, stop.
+2. Extract a frame of each file (`ffmpeg -ss 3 -i … -frames:v 1 x.png`): 16:9 shows the band across the bottom, 9:16 its own layout (more lines, above the apps' captions), both text sharp at the file's size (no stretched or blurred letters).
+3. Switch the editor between 16:9 and 9:16 while recording: nothing is repainted and neither file changes.
+
 ## Recording (package K, `RECORDING.md`)
 
 Automated: `cargo test --lib -- live::fmp4 live::record live::session live::exit commands::live_record`, `npx vitest run src/live/ui/SessionPanel.test.tsx` (close and quit hand over the last batches), `cargo test --lib live::ffmpeg_tests -- --ignored --nocapture` (fMP4 through `ffprobe`/`ffmpeg`, crash copy) and `npx vitest run src/live/record.test.ts src/live/LiveStudio.record.test.tsx src/live/broadcast.test.ts` (an output stopped while recording).

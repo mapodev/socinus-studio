@@ -144,7 +144,7 @@ export class LiveEngine {
           this.feed.reply(m.id, m.ok);
           break;
         case 'sourceTaken':
-          this.feed.taken(m.id);
+          this.feed.taken(m.id, m.format);
           break;
         case 'sourceSize':
           this.sizes.set(m.id, { width: m.width, height: m.height });
@@ -235,10 +235,16 @@ export class LiveEngine {
 
   /**
    * New picture of a bitmap source painted in the window (`sources/pictures.ts`; transferred,
-   * `null` empties it), cross-faded over `fadeMs`.
+   * `null` empties it), cross-faded over `fadeMs`. With `format`, painted for that output format
+   * only (package SW); outputs of other formats keep their own pictures.
    */
-  sourceBitmap(id: string, bitmap: ImageBitmap | null, fadeMs: number): void {
-    this.feed.bitmap(id, bitmap, fadeMs);
+  sourceBitmap(id: string, bitmap: ImageBitmap | null, fadeMs: number, format?: string): void {
+    this.feed.bitmap(id, bitmap, fadeMs, format);
+  }
+
+  /** Source `id` is no longer painted for output format `format`: the worker drops that picture (package SW). */
+  sourceForget(id: string, format: string): void {
+    this.feed.forgetFormat(id, format);
   }
 
   /** Picture size of a video source as the worker last reported it (null before its first frame). */

@@ -22,6 +22,10 @@
  * over: a cross-fade draws the scene going out into a render target and lays it over the scene
  * coming in, a slide draws both shifted within the output. A secondary output whose encoder fails
  * again after its rebuild stops on its own (the others go on), and a stopped output can be resumed.
+ *
+ * Per-format pictures (package SW): a bitmap source may hold one picture per output format
+ * (`sourceBitmap` with `format`), each with its own cross-fade; an output draws its own format's
+ * picture, else the one without a format, else the first format's (fitted into the box).
  */
 import { BatchBuilder, FLAG_CONFIG, FLAG_KEY, TRACK_AUDIO, TRACK_VIDEO_LANDSCAPE } from '../batch';
 import { AudioClock, dueFrame, frameDelay, frameTimestampUs, nowMs } from '../clock';
@@ -95,7 +99,19 @@ interface Picture {
   shown: boolean;
 }
 
-interface Src {
+/** A bitmap picture with its cross-fade: the current picture and the previous one fading out. */
+interface Slot {
+  /** Bitmap: the current picture. Video: the last uploaded frame. */
+  cur: Picture;
+  /** Bitmap: the previous picture while it fades out. */
+  prev: Picture;
+  /** Opacity the previous picture had when the fade began. */
+  prevAlpha: number;
+  fadeStart: number;
+  fadeMs: number;
+}
+
+interface Src extends Slot {
   decl: WorkerSource;
   /** Drawn by a layer of the current scene on some output; only those are uploaded. */
   used: boolean;
@@ -105,14 +121,16 @@ interface Src {
   track: MediaStreamTrack | null;
   /** Video: fed by `sourceFrame` (the window's fallback) rather than by a track. */
   viaFrames: boolean;
-  /** Video: the last uploaded frame. Bitmap: the current picture. */
-  cur: Picture;
-  /** Bitmap: the previous picture while it fades out. */
-  prev: Picture;
-  /** Opacity the previous picture had when the fade began. */
-  prevAlpha: number;
-  fadeStart: number;
-  fadeMs: number;
+  /**
+   * Bitmap: pictures painted for one output format each (`sourceBitmap` with `format`, package
+   * SW); null until the first. An output draws its format's picture, else the one without a
+   * format (`plain`), else `firstFormat`'s.
+   */
+  formats: Map<string, Slot> | null;
+  /** Bitmap: a picture without a format was sent (it is the fallback of formats without their own). */
+  plain: boolean;
+  /** Bitmap: the first slot of `formats` (no iterator in the frame loop). */
+  firstFormat: Slot | null;
   /** Colour: gradient direction. */
   dirX: number;
   dirY: number;
@@ -123,9 +141,17 @@ const sources = new Map<string, Src>();
 let sourceList: Src[] = [];
 
 const picture = (): Picture => ({ tex: null, w: 0, h: 0, shown: false });
+const slot = (): Slot => ({ cur: picture(), prev: picture(), prevAlpha: 0, fadeStart: 0, fadeMs: 0 });
 
 function newSource(decl: WorkerSource): Src {
-  return { decl, used: false, frame: null, reader: null, track: null, viaFrames: false, cur: picture(), prev: picture(), prevAlpha: 0, fadeStart: 0, fadeMs: 0, dirX: 0, dirY: -1 };
+  return { decl, used: false, frame: null, reader: null, track: null, viaFrames: false, ...slot(), formats: null, plain: false, firstFormat: null, dirX: 0, dirY: -1 };
+}
+
+/** The pictures output format `format` draws of bitmap source `s` (see `Src.formats`). */
+function slotFor(s: Src, format: string): Slot {
+  const own = s.formats?.get(format);
+  if (own) return own;
+  return s.plain || !s.firstFormat ? s : s.firstFormat;
 }
 
 /** Stops a video source's reader and track and drops its pending frame (the picture stays). */
@@ -151,6 +177,24 @@ function forget(s: Src): void {
   stopReading(s);
   dropPicture(s.cur);
   dropPicture(s.prev);
+  for (const f of s.formats?.values() ?? []) {
+    dropPicture(f.cur);
+    dropPicture(f.prev);
+  }
+  s.formats = null;
+  s.firstFormat = null;
+  s.plain = false;
+}
+
+/** The window stopped painting `format` for source `id`: its pictures go (the others stay). */
+function forgetFormat(id: string, format: string): void {
+  const s = sources.get(id);
+  const f = s?.formats?.get(format);
+  if (!s || !f) return;
+  dropPicture(f.cur);
+  dropPicture(f.prev);
+  s.formats!.delete(format);
+  s.firstFormat = s.formats!.values().next().value ?? null;
 }
 
 /** Which sources the current scene (and the one going out, and the preview) draws on the current outputs. */
@@ -322,12 +366,27 @@ function uploadFrames(): Promise<void> | null {
   return null;
 }
 
-/** A bitmap source's new picture (null = empty): the old one fades out over `fadeMs`, the new one in. */
-function setBitmap(id: string, bitmap: ImageBitmap | null, fadeMs: number): void {
-  const s = sources.get(id);
-  if (!s || s.decl.feed !== 'bitmap' || !comp) {
+/**
+ * A bitmap source's new picture (null = empty), for output `format` only when given: the old one
+ * fades out over `fadeMs`, the new one in.
+ */
+function setBitmap(id: string, bitmap: ImageBitmap | null, fadeMs: number, format?: string): void {
+  const src = sources.get(id);
+  if (!src || src.decl.feed !== 'bitmap' || !comp) {
     bitmap?.close();
     return;
+  }
+  let s: Slot = src;
+  if (format === undefined) src.plain = true;
+  else {
+    const formats = (src.formats ??= new Map());
+    let f = formats.get(format);
+    if (!f) {
+      f = slot();
+      formats.set(format, f);
+      src.firstFormat ??= f;
+    }
+    s = f;
   }
   const now = nowMs();
   const visible = s.cur.shown ? fadeAlpha(0, 1, s.fadeStart, s.fadeMs, now) : 0;
@@ -437,7 +496,8 @@ function drawPicture(p: Picture, l: WorkerLayer, r: Region, mirror: boolean, alp
   if (layerQuad(quad, l, r.w, r.h, p.w, p.h, mirror)) comp.drawTexture(p.tex, quad, alpha);
 }
 
-function drawLayer(l: WorkerLayer, r: Region, now: number): void {
+/** Layer `l` of output format `format` in region `r`. */
+function drawLayer(l: WorkerLayer, r: Region, now: number, format: string): void {
   const s = sources.get(l.source);
   if (!s || !comp) return;
   const d = s.decl;
@@ -450,9 +510,10 @@ function drawLayer(l: WorkerLayer, r: Region, now: number): void {
       else drawPicture(testPicture, l, r, false, l.opacity);
       return;
     case 'bitmap': {
-      const e = fadeAlpha(0, 1, s.fadeStart, s.fadeMs, now);
-      if (e < 1) drawPicture(s.prev, l, r, false, l.opacity * s.prevAlpha * (1 - e));
-      drawPicture(s.cur, l, r, false, l.opacity * e);
+      const p = slotFor(s, format);
+      const e = fadeAlpha(0, 1, p.fadeStart, p.fadeMs, now);
+      if (e < 1) drawPicture(p.prev, l, r, false, l.opacity * p.prevAlpha * (1 - e));
+      drawPicture(p.cur, l, r, false, l.opacity * e);
       return;
     }
   }
@@ -463,8 +524,8 @@ function drawn(o: WorkerOutput): boolean {
   return o.format === display || (encoding?.encodes(o.format) ?? false);
 }
 
-function drawLayers(list: readonly WorkerLayer[], r: Region, now: number): void {
-  for (let j = 0; j < list.length; j++) drawLayer(list[j]!, r, now);
+function drawLayers(list: readonly WorkerLayer[], r: Region, now: number, format: string): void {
+  for (let j = 0; j < list.length; j++) drawLayer(list[j]!, r, now, format);
 }
 
 /** The cross-fade's render target of output `format`, at `w`×`h` (made when first needed); null when GL has none. */
@@ -507,12 +568,12 @@ function drawTransition(t: Running, format: string, r: Region, e: number, now: n
       targetRegion.h = r.h;
       c.target(targetRegion);
       c.clear(0, 0, 0);
-      drawLayers(from, r, now);
+      drawLayers(from, r, now, format);
       c.renderTo(null);
     }
     c.target(r);
     c.clear(0, 0, 0);
-    drawLayers(to, r, now);
+    drawLayers(to, r, now, format);
     if (target) c.drawTarget(target, 1 - e);
     return;
   }
@@ -520,9 +581,9 @@ function drawTransition(t: Running, format: string, r: Region, e: number, now: n
   c.clear(0, 0, 0);
   slideOffsets(shift, t.direction, e, r.w, r.h);
   c.targetShifted(r, shift[0]!, shift[1]!);
-  drawLayers(from, r, now);
+  drawLayers(from, r, now, format);
   c.targetShifted(r, shift[2]!, shift[3]!);
-  drawLayers(to, r, now);
+  drawLayers(to, r, now, format);
 }
 
 /** Whether the last `render` drew a transition (frame times of transitions are counted apart). */
@@ -560,12 +621,12 @@ function render(now: number): void {
     comp.target(r);
     comp.clear(0, 0, 0);
     const list = layers[o.format];
-    if (list) drawLayers(list, r, now);
+    if (list) drawLayers(list, r, now, o.format);
   }
   if (preview && previewRegion) {
     comp.target(previewRegion);
     comp.clear(0, 0, 0);
-    drawLayers(preview.layers[display] ?? NO_LAYERS, previewRegion, now);
+    drawLayers(preview.layers[display] ?? NO_LAYERS, previewRegion, now, display);
   }
 }
 
@@ -1303,10 +1364,13 @@ scope.onmessage = (e) => {
     }
     case 'sourceBitmap':
       try {
-        setBitmap(m.id, m.bitmap, m.fadeMs);
+        setBitmap(m.id, m.bitmap, m.fadeMs, m.format);
       } finally {
-        post({ type: 'sourceTaken', id: m.id });
+        post(m.format === undefined ? { type: 'sourceTaken', id: m.id } : { type: 'sourceTaken', id: m.id, format: m.format });
       }
+      break;
+    case 'sourceForget':
+      forgetFormat(m.id, m.format);
       break;
     case 'sourceRemove':
       removeSource(m.id);

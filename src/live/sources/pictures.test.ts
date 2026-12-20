@@ -8,7 +8,8 @@ import { fullCanvas } from '../scene/transform';
 import { createLiveStore } from '../store';
 import { addSourceItem, canAdd, firstLayout, newPictureSource, nextName, PICTURE_KINDS, sourcesNotIn } from './add';
 import { capSize, MAX_PAINT_PIXELS, MAX_PAINT_SIDE, paintBox } from './paint';
-import { paintEnvs, startPictureSources } from './pictures';
+import { formatEnvs, paintEnvs, paintsPerFormat, startPictureSources } from './pictures';
+import { paintedFormats } from './verse';
 import { deps, fakeCanvases, fakeDecoder, flush, picture, type FakeBitmap } from './testFakes';
 
 const settings: LiveSettings = {
@@ -56,13 +57,17 @@ function showWith(sources: Source[], items: { id: string; sourceId: string; layo
 }
 
 describe('paint surroundings', () => {
-  it('takes the box of the item on air in the displayed output, and knows what is on air', () => {
+  /** Surroundings of the sources painted per format, in format `id`. */
+  const inFormat = (show: LiveShow, id = 'landscape', outgoing: Parameters<typeof formatEnvs>[3] = null) =>
+    new Map([...formatEnvs(show, new Map(), paintedFormats(show, id), outgoing)].map(([source, per]) => [source, per.get(id)!]));
+
+  it('takes the box of the item on air in each painted output, and knows what is on air', () => {
     const show = showWith(
       [text('t1'), text('t2'), text('orphan'), { id: 'c', kind: 'colour', name: '', colour: '#000000', colour2: null, angle: 0, shape: 'linear', stops: [] }],
       [{ id: 'i1', sourceId: 't1', layout: layout({ w: 0.5, h: 0.1 }) }, { id: 'i3', sourceId: 'c' }],
       [{ id: 'i2', sourceId: 't2' }],
     );
-    const envs = paintEnvs(show, new Map());
+    const envs = inFormat(show);
     // The worker draws the solid colour; the orphan is in no scene.
     expect([...envs.keys()]).toEqual(['t1', 't2']);
     const t1 = envs.get('t1')!;
@@ -70,22 +75,38 @@ describe('paint surroundings', () => {
     expect(t1.scale).toBe(1);
     expect(t1.onAir).toBe(true);
     expect(t1.maxSide).toBe(1280);
+    expect(t1.format.id).toBe('landscape');
     expect(envs.get('t2')!.onAir).toBe(false);
   });
 
   it('studio mode: sources of the preview scene and of the scene going out run as on air (package I)', () => {
     const show = showWith([text('t1'), text('t2')], [{ id: 'i1', sourceId: 't1' }], [{ id: 'i2', sourceId: 't2' }]);
-    expect(paintEnvs(show, new Map()).get('t2')!.onAir).toBe(false);
-    expect(paintEnvs(show, new Map(), { sceneId: 'scene-2', until: 0 }).get('t2')!.onAir).toBe(true);
+    expect(inFormat(show).get('t2')!.onAir).toBe(false);
+    expect(inFormat(show, 'landscape', { sceneId: 'scene-2', until: 0 }).get('t2')!.onAir).toBe(true);
     const studio = { ...show, studio: { on: true, previewSceneId: 'scene-2', transition: { kind: 'cut' as const, ms: 300, direction: 'left' as const }, panicSceneId: null } };
-    expect(paintEnvs(studio, new Map()).get('t2')!.onAir).toBe(true);
-    expect(paintEnvs({ ...studio, studio: { ...studio.studio, on: false } }, new Map()).get('t2')!.onAir).toBe(false);
+    expect(inFormat(studio).get('t2')!.onAir).toBe(true);
+    expect(inFormat({ ...studio, studio: { ...studio.studio, on: false } }).get('t2')!.onAir).toBe(false);
   });
 
-  it('decodes pictures for the largest active output', () => {
-    const show = showWith([text('t1')], [{ id: 'i1', sourceId: 't1' }]);
+  it('decodes pictures once, for the largest active output; text, painted colours and provided kinds per format (package SW)', () => {
+    const image = newPictureSource('image', 'img', '', '');
+    const radial: Source = { id: 'r', kind: 'colour', name: '', colour: '#000000', colour2: '#ffffff', angle: 0, shape: 'radial', stops: [] };
+    const show = showWith([text('t1'), image, radial], [{ id: 'i1', sourceId: 't1', layout: layout({ x: 0, y: 0.8, w: 1, h: 0.2 }) }, { id: 'i2', sourceId: 'img' }, { id: 'i3', sourceId: 'r' }]);
     const both = { ...show, formats: show.formats.map((f) => ({ ...f, active: true, output: f.id === 'portrait' ? { w: 1080, h: 1920 } : f.output })) };
-    expect(paintEnvs(both, new Map()).get('t1')!.maxSide).toBe(1920);
+    expect([text('t'), radial, image].map(paintsPerFormat)).toEqual([true, true, false]);
+    const once = paintEnvs(both, new Map());
+    expect([...once.keys()]).toEqual(['img']);
+    expect(once.get('img')!.maxSide).toBe(1920);
+    const per = formatEnvs(both, new Map(), paintedFormats(both, 'landscape'));
+    expect([...per.keys()]).toEqual(['t1', 'r']);
+    // Each format gets the item's box in its own output (9:16 derives its layout from 16:9 here).
+    const t1 = per.get('t1')!;
+    expect([...t1.keys()]).toEqual(['landscape', 'portrait']);
+    expect(t1.get('landscape')!.box).toEqual({ w: 1280, h: 144 });
+    expect(t1.get('portrait')!.format.id).toBe('portrait');
+    expect(t1.get('portrait')!.box.w).toBe(1080);
+    expect(t1.get('portrait')!.unit).toBe(1);
+    expect(formatEnvs(both, new Map(), []).size).toBe(0);
   });
 });
 
@@ -93,8 +114,12 @@ describe('picture runner', () => {
   function setup(show: LiveShow) {
     const store = createLiveStore(settings);
     store.setState({ show });
-    const sent: { id: string; bitmap: FakeBitmap | null; fade: number }[] = [];
-    const engine = { closed: false, sourceBitmap: vi.fn((id: string, bitmap: FakeBitmap | null, fade: number) => void sent.push({ id, bitmap, fade })) };
+    const sent: { id: string; bitmap: FakeBitmap | null; fade: number; format?: string }[] = [];
+    const engine = {
+      closed: false,
+      sourceBitmap: vi.fn((id: string, bitmap: FakeBitmap | null, fade: number, format?: string) => void sent.push({ id, bitmap, fade, format })),
+      sourceForget: vi.fn(),
+    };
     const c = fakeCanvases();
     const d = fakeDecoder();
     const errors: string[] = [];
@@ -121,6 +146,37 @@ describe('picture runner', () => {
     store.setState({ engine: engine2 as unknown as LiveEngine });
     await flush();
     expect(engine2.sourceBitmap).toHaveBeenCalledTimes(1);
+    runner.dispose();
+  });
+
+  it('paints text per painted format with its format, pictures once without one; forgets a format no longer painted (package SW)', async () => {
+    const image = { ...newPictureSource('image', 'img', '', ''), mediaId: 'a' } as Source;
+    const { store, sent, engine, d, runner } = setup(showWith([text('t1'), image], [{ id: 'i1', sourceId: 't1', layout: layout({ x: 0, y: 0.8, w: 1, h: 0.2 }) }, { id: 'i2', sourceId: 'img' }]));
+    store.setState({ engine: engine as unknown as LiveEngine, media: { items: [picture('a')], totalBytes: 0, maxBytes: 1, maxItems: 1 } });
+    await flush();
+    d.resolveAll();
+    await flush();
+    expect(sent.map((s) => [s.id, s.format]).sort()).toEqual([
+      ['img', undefined],
+      ['t1', 'landscape'],
+    ]);
+    // 9:16 goes on: the text gets a picture of its own, laid out for 9:16; the picture is not decoded again.
+    store.setState((s) => ({ show: { ...s.show, formats: s.show.formats.map((f) => ({ ...f, active: true })) } }));
+    await flush();
+    d.resolveAll();
+    await flush();
+    const portrait = store.getState().show.formats.find((f) => f.id === 'portrait')!;
+    expect(sent.slice(2).map((s) => [s.id, s.format])).toEqual([['t1', 'portrait']]);
+    expect(sent[2]!.bitmap!.width).toBe(portrait.output.w);
+    // A text change paints both formats.
+    store.setState((s) => ({ show: { ...s.show, sources: s.show.sources.map((x) => (x.id === 't1' ? { ...x, text: 'Neu' } : x)) } }));
+    await flush();
+    expect(sent.slice(3).map((s) => s.format).sort()).toEqual(['landscape', 'portrait']);
+    // 9:16 off again (the editor shows 16:9): the worker drops the 9:16 picture.
+    expect(engine.sourceForget).not.toHaveBeenCalled();
+    store.setState((s) => ({ show: { ...s.show, formats: s.show.formats.map((f) => ({ ...f, active: f.id === 'landscape' })) } }));
+    await flush();
+    expect(engine.sourceForget.mock.calls).toEqual([['t1', 'portrait']]);
     runner.dispose();
   });
 

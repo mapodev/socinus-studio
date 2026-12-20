@@ -6,9 +6,14 @@
  * One painter per such source that a scene uses. A painter paints only when what it shows changed
  * (its source, the size of the item's box, the media library) or the engine is new (a new worker
  * starts empty); slideshows and tickers also on their own clock, and only while their scene is on
- * air (or going out in a transition, or in the preview of studio mode: package I). Sizes: text and gradients are painted at the item's box in the displayed output (output
- * pixels, so the text is sharp at the encoded size), pictures decoded at most at the largest active
- * output side; every bitmap stays within `MAX_PAINT_PIXELS`.
+ * air (or going out in a transition, or in the preview of studio mode: package I).
+ *
+ * Sizes: text, painted gradients and the provided kinds (cards, slides …) are painted once per
+ * painted format (package SW: the active formats and the one shown in the editor, `paintedFormats`)
+ * at the item's box in that format's output (output pixels, so text is sharp at every encoded
+ * size and each format gets its own layout), and sent with that format; pictures (image,
+ * slideshow) are decoded once, at most at the largest active output side, and every format shows
+ * them fitted. Every bitmap stays within `MAX_PAINT_PIXELS`.
  */
 import { liveMediaUrl, type LiveMediaItem } from '../../ipc/api';
 import { activeFormats, layoutFor, type CanvasFormat, type ItemLayout, type LiveShow, type Scene, type SceneItem, type Source, type SourceKind, type TextFont } from '../scene/model';
@@ -19,7 +24,7 @@ import { capSize, MAX_PAINT_PIXELS, MAX_PAINT_SIDE, MIN_DECODE_SIDE, paintBox, t
 import { imagePainter } from './image';
 import { slideshowPainter, type SlideshowPainter } from './slideshow';
 import { textPainter } from './text';
-import { paintFormat } from './verse';
+import { paintedFormats } from './verse';
 
 /** Whether a source is painted here (a colour only when the worker cannot draw it; provided kinds always). */
 export function isPicture(source: Source): boolean {
@@ -30,9 +35,9 @@ export function isPicture(source: Source): boolean {
 // Provided painters (docs/livestream/PLAN.md §13.3, package S3).
 
 /**
- * Surroundings of a provided painter: D's, plus the canvas format painted for and the item's box
- * in it. The format follows E's rule for the Bible layers (`verse.ts` `paintFormat`): the format
- * shown in the editor, while broadcasting only if it goes out, else the first active one.
+ * Surroundings of a painter that paints for one format (package SW: text, painted colours and the
+ * provided kinds): D's, plus the canvas format painted for and the item's box in it. One painter
+ * runs per painted format (`paintedFormats`).
  */
 export interface ProvidedPaintEnv extends PaintEnv {
   format: CanvasFormat;
@@ -73,35 +78,58 @@ export function providePainter(kind: SourceKind, make: PainterFactory | null): v
   else provided.delete(kind);
 }
 
-/** Paint surroundings of every source of a provided kind a scene uses (pure; `paintEnvs` leaves them out). */
-export function providedEnvs(
+/**
+ * Whether a painted source is painted once per painted format (package SW): what is painted at its
+ * item's box (text, painted colours, the provided kinds). Images and slideshows are decoded once
+ * and fitted into every format's box.
+ */
+export function paintsPerFormat(source: Source): boolean {
+  return source.kind === 'text' || (source.kind === 'colour' && isPaintedColour(source)) || provided.has(source.kind);
+}
+
+/** Longest side pictures are decoded at: the largest side of the active outputs (at least `MIN_DECODE_SIDE`). */
+function decodeSide(show: LiveShow): number {
+  const active = activeFormats(show);
+  const formats = active.length ? active : show.formats.slice(0, 1);
+  return Math.min(MAX_PAINT_SIDE, Math.max(MIN_DECODE_SIDE, ...formats.map((f) => Math.max(f.output.w, f.output.h))));
+}
+
+/**
+ * Paint surroundings, per format of `formats` (`paintedFormats`), of every source a scene uses
+ * that is painted per format (`paintsPerFormat`; pure): source id → format id → surroundings.
+ * `outgoing`: the scene going out while a transition runs (it keeps running until it is gone).
+ */
+export function formatEnvs(
   show: LiveShow,
   media: ReadonlyMap<string, LiveMediaItem>,
-  shownFormatId?: string,
-  broadcasting = false,
+  formats: readonly CanvasFormat[],
   outgoing: LiveState['outgoing'] = null,
-): Map<string, ProvidedPaintEnv> {
-  const out = new Map<string, ProvidedPaintEnv>();
-  const format = paintFormat(show, shownFormatId, broadcasting);
-  if (!format) return out;
+): Map<string, Map<string, ProvidedPaintEnv>> {
+  const out = new Map<string, Map<string, ProvidedPaintEnv>>();
+  if (formats.length === 0) return out;
   const program = show.scenes.find((s) => s.id === show.programSceneId) ?? show.scenes[0];
   const onAir = runningSources(show, program, outgoing);
   const items = itemsBySource(show, program);
+  const maxSide = decodeSide(show);
   for (const source of show.sources) {
     const item = items.get(source.id);
-    if (!item || !provided.has(source.kind)) continue;
-    const layout = layoutFor(item, format, show.formats);
-    out.set(source.id, {
-      box: paintBox(layout, format.output),
-      scale: format.output.w / format.base.w,
-      maxSide: Math.min(MAX_PAINT_SIDE, Math.max(MIN_DECODE_SIDE, format.output.w, format.output.h)),
-      fps: format.fps,
-      onAir: onAir.has(source.id),
-      media,
-      format,
-      layout,
-      unit: Math.min(format.output.w, format.output.h) / 1080,
-    });
+    if (!item || !isPicture(source) || !paintsPerFormat(source)) continue;
+    const perFormat = new Map<string, ProvidedPaintEnv>();
+    for (const format of formats) {
+      const layout = layoutFor(item, format, show.formats);
+      perFormat.set(format.id, {
+        box: paintBox(layout, format.output),
+        scale: format.output.w / format.base.w,
+        maxSide,
+        fps: format.fps,
+        onAir: onAir.has(source.id),
+        media,
+        format,
+        layout,
+        unit: Math.min(format.output.w, format.output.h) / 1080,
+      });
+    }
+    out.set(source.id, perFormat);
   }
   return out;
 }
@@ -129,21 +157,22 @@ function itemsBySource(show: LiveShow, program: Scene | undefined): Map<string, 
 }
 
 /**
- * Paint surroundings of every painted source a scene uses (pure; the runner adds the media).
- * `outgoing`: the scene going out while a transition runs (it keeps running until it is gone).
+ * Paint surroundings of every picture a scene uses that is painted once for every format (images
+ * and slideshows; `formatEnvs` has the others), in the first active format (pure; the runner adds
+ * the media). `outgoing`: the scene going out while a transition runs (it keeps running until it
+ * is gone).
  */
 export function paintEnvs(show: LiveShow, media: ReadonlyMap<string, LiveMediaItem>, outgoing: LiveState['outgoing'] = null): Map<string, PaintEnv> {
-  const active = activeFormats(show);
-  const format = active[0] ?? show.formats[0];
+  const format = activeFormats(show)[0] ?? show.formats[0];
   const out = new Map<string, PaintEnv>();
   if (!format) return out;
   const program = show.scenes.find((s) => s.id === show.programSceneId) ?? show.scenes[0];
   const onAir = runningSources(show, program, outgoing);
   const items = itemsBySource(show, program);
-  const maxSide = Math.min(MAX_PAINT_SIDE, Math.max(MIN_DECODE_SIDE, ...(active.length ? active : [format]).map((f) => Math.max(f.output.w, f.output.h))));
+  const maxSide = decodeSide(show);
   for (const source of show.sources) {
     const item = items.get(source.id);
-    if (!item || !isPicture(source) || provided.has(source.kind)) continue;
+    if (!item || !isPicture(source) || paintsPerFormat(source)) continue;
     out.set(source.id, {
       box: paintBox(layoutFor(item, format, show.formats), format.output),
       scale: format.output.w / format.base.w,
@@ -158,6 +187,9 @@ export function paintEnvs(show: LiveShow, media: ReadonlyMap<string, LiveMediaIt
 
 /** Kind of painter a source needs ('' = none). */
 const painterKind = (s: Source) => (isPicture(s) ? s.kind : '');
+
+/** Key of a painter: the source id, with the format for one painted per format. */
+const painterKey = (id: string, format: string | null) => (format === null ? id : `${id}\u0000${format}`);
 
 function makePainter(source: Source, sink: Sink, deps: PaintDeps, onError: PaintError): Painter | null {
   switch (source.kind) {
@@ -193,17 +225,19 @@ export interface PictureSources {
  * has declared a new source before its first picture arrives.
  */
 export function startPictureSources(store: LiveStore, onError: PaintError, deps: PaintDeps = browserDeps()): PictureSources {
-  const painters = new Map<string, { kind: string; painter: Painter | ProvidedPainter }>();
+  /** Painters by source id, or by source id and format for those painted per format (`painterKey`). */
+  const painters = new Map<string, { kind: string; painter: Painter | ProvidedPainter; sourceId: string; format: string | null }>();
   let engine = store.getState().engine;
   let queued = false;
   let disposed = false;
 
   const sinkFor =
-    (id: string): Sink =>
+    (id: string, format: string | null): Sink =>
     (bitmap, fadeMs) => {
       const e = store.getState().engine;
       if (disposed || !e || e.closed) return void bitmap?.close();
-      e.sourceBitmap(id, bitmap, fadeMs);
+      if (format === null) e.sourceBitmap(id, bitmap, fadeMs);
+      else e.sourceBitmap(id, bitmap, fadeMs, format);
     };
 
   const sync = () => {
@@ -211,37 +245,43 @@ export function startPictureSources(store: LiveStore, onError: PaintError, deps:
     if (disposed) return;
     const s = store.getState();
     const media = new Map((s.media?.items ?? []).map((m) => [m.id, m]));
-    const envs: Map<string, PaintEnv> = paintEnvs(s.show, media, s.outgoing);
-    for (const [id, env] of providedEnvs(s.show, media, s.editor.formatId, s.phase !== 'off', s.outgoing)) envs.set(id, env);
+    const once = paintEnvs(s.show, media, s.outgoing);
+    const perFormat = formatEnvs(s.show, media, paintedFormats(s.show, s.editor.formatId), s.outgoing);
     const newEngine = s.engine !== engine;
     engine = s.engine;
     const seen = new Set<string>();
-    for (const source of s.show.sources) {
-      const env = envs.get(source.id);
-      if (!env) continue;
-      seen.add(source.id);
+    const visit = (source: Source, format: string | null, env: PaintEnv) => {
+      const key = painterKey(source.id, format);
+      seen.add(key);
       const kind = painterKind(source);
-      let entry = painters.get(source.id);
+      let entry = painters.get(key);
       if (entry && entry.kind !== kind) {
         entry.painter.dispose();
-        painters.delete(source.id);
+        painters.delete(key);
         entry = undefined;
       }
       if (!entry) {
-        const painter = painterFor(store, source, sinkFor(source.id), deps, onError);
-        if (!painter) continue;
-        entry = { kind, painter };
-        painters.set(source.id, entry);
+        const painter = painterFor(store, source, sinkFor(source.id, format), deps, onError);
+        if (!painter) return;
+        entry = { kind, painter, sourceId: source.id, format };
+        painters.set(key, entry);
         painter.update(source, env as ProvidedPaintEnv);
       } else {
         entry.painter.update(source, env as ProvidedPaintEnv);
         if (newEngine) entry.painter.repaint();
       }
+    };
+    for (const source of s.show.sources) {
+      const env = once.get(source.id);
+      if (env) visit(source, null, env);
+      for (const [format, fenv] of perFormat.get(source.id) ?? []) visit(source, format, fenv);
     }
-    for (const [id, entry] of painters) {
-      if (seen.has(id)) continue;
+    for (const [key, entry] of painters) {
+      if (seen.has(key)) continue;
       entry.painter.dispose();
-      painters.delete(id);
+      painters.delete(key);
+      // A format no longer painted: the worker drops its picture (a removed source is gone anyway).
+      if (entry.format !== null && s.engine && !s.engine.closed) s.engine.sourceForget(entry.sourceId, entry.format);
     }
   };
 
@@ -257,6 +297,7 @@ export function startPictureSources(store: LiveStore, onError: PaintError, deps:
 
   return {
     step(sourceId, delta) {
+      // Slideshows are painted once for every format: their key is the source id.
       const entry = painters.get(sourceId);
       if (entry?.kind !== 'slideshow') return false;
       (entry.painter as unknown as SlideshowPainter).step(delta);

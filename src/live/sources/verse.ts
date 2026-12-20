@@ -2,9 +2,11 @@
  * Bible layers of the Live Studio (1.0.0 package E): verse sources (lower third or full-screen
  * card) and quiz sources are painted in the window and reach the compositor as bitmaps
  * (`sourceBitmap`, `LiveEngine.sourceBitmap`), like the picture sources of package D
- * (`pictures.ts`, `paint.ts`): one painter per such source that a scene uses, painting only when
- * what it shows changed, at the size of the item's box in the displayed output. So they can be
- * placed, sized, cropped and shown or hidden per scene like any layer.
+ * (`pictures.ts`, `paint.ts`): one painter per such source that a scene uses and per painted
+ * format (package SW: the active formats and the one shown in the editor, `paintedFormats`),
+ * painting only when what it shows changed, at the size of the item's box in that format's output.
+ * So they can be placed, sized, cropped and shown or hidden per scene and format like any layer,
+ * and each format gets a picture laid out and sharp for its own box.
  *
  * What they show comes from the window's `BibleLayers` (`bible.ts`): every verse layer shows the
  * verse box's current page (if shown), every quiz layer the quiz card on air. A quiz card goes to
@@ -18,7 +20,7 @@ import type { StoreApi } from 'zustand/vanilla';
 import { slideFontsReady } from '../../panels/slides/render';
 import { ensureFonts } from '../../share/fonts';
 import { drawLowerThird, lowerThirdBox, type LowerThird } from '../overlay';
-import { activeFormats, layoutFor, type CanvasFormat, type ItemLayout, type LiveShow, type QuizSource, type Scene, type SceneItem, type Source, type VerseSource, type VerseStyle } from '../scene/model';
+import { layoutFor, type CanvasFormat, type ItemLayout, type LiveShow, type QuizSource, type Scene, type SceneItem, type Source, type VerseSource, type VerseStyle } from '../scene/model';
 import { fullCanvas, type Size } from '../scene/transform';
 import type { LiveStore } from '../store';
 import type { BibleState } from './bible';
@@ -114,7 +116,7 @@ export function pictureOf(source: BibleSource, bible: BibleState, quizLayerOnAir
 // Sizes.
 
 export interface LayerEnv {
-  /** The item's box in the displayed output, in output pixels (cropped parts included). */
+  /** The item's box in the output of the format painted for, in output pixels (cropped parts included). */
   box: Size;
   /** Output pixels per pixel of a 1080p frame (the output's shorter side / 1080). */
   unit: number;
@@ -132,29 +134,28 @@ function itemsBySource(show: LiveShow, program: Scene | undefined): Map<string, 
 }
 
 /**
- * The format Bible layers are painted for: the one shown in the editor and preview, except while
- * a broadcast runs without it (then the first encoded one, so viewers never get a picture sized
- * for a format nobody receives). One bitmap per source serves every output, so the other output
- * shows it fitted into its box (per-format bitmaps: package SW).
+ * The formats painted sources are painted for (package SW), in show order: the compositor's
+ * outputs, i.e. every active format and the one shown in the editor and preview (the first format
+ * when `shownFormatId` is unknown). Each gets its own picture of every such source, so no output
+ * shows a picture painted for another format's box.
  */
-export function paintFormat(show: LiveShow, shownFormatId?: string, broadcasting = false): CanvasFormat | undefined {
-  const active = activeFormats(show);
-  const shown = show.formats.find((f) => f.id === shownFormatId);
-  if (shown && (!broadcasting || active.includes(shown))) return shown;
-  return active[0] ?? show.formats[0];
+export function paintedFormats(show: LiveShow, shownFormatId?: string): CanvasFormat[] {
+  const shown = show.formats.find((f) => f.id === shownFormatId) ?? show.formats[0];
+  return show.formats.filter((f) => f.active || f === shown);
 }
 
-/** Paint sizes of every Bible layer a scene uses, in the format `paintFormat` picks (pure). */
-export function layerEnvs(show: LiveShow, shownFormatId?: string, broadcasting = false): Map<string, LayerEnv> {
-  const format = paintFormat(show, shownFormatId, broadcasting);
-  const out = new Map<string, LayerEnv>();
-  if (!format) return out;
+/** Paint sizes of every Bible layer a scene uses, per format of `formats` (pure): source id → format id → size. */
+export function layerEnvs(show: LiveShow, formats: readonly CanvasFormat[]): Map<string, Map<string, LayerEnv>> {
+  const out = new Map<string, Map<string, LayerEnv>>();
+  if (formats.length === 0) return out;
   const program = show.scenes.find((s) => s.id === show.programSceneId) ?? show.scenes[0];
   const items = itemsBySource(show, program);
   for (const source of show.sources) {
     const item = items.get(source.id);
     if (!item || !isBibleLayer(source)) continue;
-    out.set(source.id, { box: paintBox(layoutFor(item, format, show.formats), format.output), unit: Math.min(format.output.w, format.output.h) / 1080 });
+    const perFormat = new Map<string, LayerEnv>();
+    for (const format of formats) perFormat.set(format.id, { box: paintBox(layoutFor(item, format, show.formats), format.output), unit: Math.min(format.output.w, format.output.h) / 1080 });
+    out.set(source.id, perFormat);
   }
   return out;
 }
@@ -269,8 +270,9 @@ export interface BibleLayersRunner {
 }
 
 /**
- * Paints the Bible layers of a studio window into its engine. Store changes are handled in a
- * microtask, after the engine (`PreviewPanel`) declared new sources and applied the show.
+ * Paints the Bible layers of a studio window into its engine, once per painted format
+ * (`paintedFormats`), each picture sent with its format. Store changes are handled in a microtask,
+ * after the engine (`PreviewPanel`) declared new sources and applied the show.
  */
 export function startBibleLayers(
   live: LiveStore,
@@ -279,17 +281,18 @@ export function startBibleLayers(
   onError: (e: unknown, source: BibleSource) => void,
   deps: LayerDeps = browserLayerDeps(),
 ): BibleLayersRunner {
-  const painters = new Map<string, LayerPainter>();
+  /** Painters by source id and format. */
+  const painters = new Map<string, { painter: LayerPainter; sourceId: string; format: string }>();
   let engine = live.getState().engine;
   let queued = false;
   let disposed = false;
 
   const sinkFor =
-    (id: string): Sink =>
+    (id: string, format: string): Sink =>
     (bitmap, fadeMs) => {
       const e = live.getState().engine;
       if (disposed || !e || e.closed) return void bitmap?.close();
-      e.sourceBitmap(id, bitmap, fadeMs);
+      e.sourceBitmap(id, bitmap, fadeMs, format);
     };
 
   const sync = () => {
@@ -297,29 +300,35 @@ export function startBibleLayers(
     if (disposed) return;
     const s = live.getState();
     const b = bible.getState();
-    const envs = layerEnvs(s.show, s.editor.formatId, s.phase !== 'off');
+    const envs = layerEnvs(s.show, paintedFormats(s.show, s.editor.formatId));
     const newEngine = s.engine !== engine;
     engine = s.engine;
     const quizOnAir = programHasQuiz(s.show);
     const l = labels();
     const seen = new Set<string>();
     for (const source of s.show.sources) {
-      const env = envs.get(source.id);
-      if (!env || !isBibleLayer(source)) continue;
-      seen.add(source.id);
-      let painter = painters.get(source.id);
-      const fresh = !painter;
-      if (!painter) {
-        painter = bibleLayerPainter(sinkFor(source.id), deps, (e) => onError(e, source));
-        painters.set(source.id, painter);
+      const perFormat = envs.get(source.id);
+      if (!perFormat || !isBibleLayer(source)) continue;
+      const picture = pictureOf(source, b, quizOnAir, l);
+      for (const [format, env] of perFormat) {
+        const key = `${source.id}\u0000${format}`;
+        seen.add(key);
+        let entry = painters.get(key);
+        const fresh = !entry;
+        if (!entry) {
+          entry = { painter: bibleLayerPainter(sinkFor(source.id, format), deps, (e) => onError(e, source)), sourceId: source.id, format };
+          painters.set(key, entry);
+        }
+        entry.painter.update(picture, styleOf(source), env);
+        if (!fresh && newEngine) entry.painter.repaint();
       }
-      painter.update(pictureOf(source, b, quizOnAir, l), styleOf(source), env);
-      if (!fresh && newEngine) painter.repaint();
     }
-    for (const [id, painter] of painters) {
-      if (seen.has(id)) continue;
-      painter.dispose();
-      painters.delete(id);
+    for (const [key, entry] of painters) {
+      if (seen.has(key)) continue;
+      entry.painter.dispose();
+      painters.delete(key);
+      // A format no longer painted: the worker drops its picture (a removed source is gone anyway).
+      if (s.engine && !s.engine.closed) s.engine.sourceForget(entry.sourceId, entry.format);
     }
   };
 
@@ -339,7 +348,7 @@ export function startBibleLayers(
       disposed = true;
       offLive();
       offBible();
-      for (const painter of painters.values()) painter.dispose();
+      for (const { painter } of painters.values()) painter.dispose();
       painters.clear();
     },
   };

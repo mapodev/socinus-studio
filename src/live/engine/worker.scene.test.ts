@@ -414,6 +414,52 @@ describe('compositor worker scenes', () => {
     expect(await frame()).toEqual([[]]);
   });
 
+  it('per-format pictures: each output draws its own format, else the one without a format, else the first format; each fades on its own (package SW)', async () => {
+    send({ type: 'canvas', outputs: [landscape, portrait], display: 'landscape' });
+    await start();
+    send({ type: 'sources', sources: [LT] });
+    send({ type: 'scene', sceneId: 's', layers: { landscape: [layer('c', 'lt', { fit: 'stretch' })], portrait: [layer('c', 'lt', { fit: 'fit' })] } });
+    const texOf = (calls: Call[] | undefined) => calls!.map((c) => (c.op === 'tex' ? c.tex : c.op));
+    // Only a 16:9 picture: 9:16 shows it too (fitted, as before SW). The receipt names the format.
+    send({ type: 'sourceBitmap', id: 'lt', bitmap: new FakeBitmap(1280, 200) as unknown as ImageBitmap, fadeMs: 0, format: 'landscape' });
+    const wide = gl.uploads.at(-1)!.tex;
+    expect(posted.at(-1)).toEqual({ type: 'sourceTaken', id: 'lt', format: 'landscape' });
+    let [a, b] = await frame(2);
+    expect([texOf(a), texOf(b)]).toEqual([[wide], [wide]]);
+    // 9:16 gets its own, fading in; 16:9 stays as it is.
+    send({ type: 'sourceBitmap', id: 'lt', bitmap: new FakeBitmap(720, 400) as unknown as ImageBitmap, fadeMs: 250, format: 'portrait' });
+    const tall = gl.uploads.at(-1)!.tex;
+    expect(tall).not.toBe(wide);
+    [a, b] = await frame(2);
+    expect(a).toEqual([expect.objectContaining({ tex: wide, alpha: 1 })]);
+    expect(b).toEqual([expect.objectContaining({ tex: tall })]);
+    expect((b![0] as { alpha: number }).alpha).toBeLessThan(1);
+    // Placed with the 9:16 picture's own size in the 9:16 output.
+    const expected = new Float32Array(QUAD_LENGTH);
+    layerQuad(expected, layer('c', 'lt', { fit: 'fit' }), P.width, P.height, 720, 400, false);
+    expect((b![0] as { q: number[] }).q).toEqual(Array.from(expected));
+    await vi.advanceTimersByTimeAsync(300);
+    // A picture without a format is the fallback of formats without their own (none here).
+    send({ type: 'sourceBitmap', id: 'lt', bitmap: new FakeBitmap(100, 100) as unknown as ImageBitmap, fadeMs: 0 });
+    const plain = gl.uploads.at(-1)!.tex;
+    expect(posted.at(-1)).toEqual({ type: 'sourceTaken', id: 'lt' });
+    [a, b] = await frame(2);
+    expect([texOf(a), texOf(b)]).toEqual([[wide], [tall]]);
+    // 16:9 is no longer painted: its texture goes and 16:9 falls back to the picture without a format.
+    send({ type: 'sourceForget', id: 'lt', format: 'landscape' });
+    expect(gl.deleted).toContain(wide);
+    [a, b] = await frame(2);
+    expect([texOf(a), texOf(b)]).toEqual([[plain], [tall]]);
+    // A format emptied shows nothing there (no fallback); the others stay.
+    send({ type: 'sourceBitmap', id: 'lt', bitmap: null, fadeMs: 0, format: 'portrait' });
+    [a, b] = await frame(2);
+    expect([texOf(a), texOf(b)]).toEqual([[plain], []]);
+    // Removing the source deletes every picture of it.
+    send({ type: 'sourceRemove', id: 'lt' });
+    expect(gl.deleted).toEqual(expect.arrayContaining([plain, tall]));
+    await stop();
+  });
+
   it('draws colour sources with their colour', async () => {
     send({ type: 'sources', sources: [BG] });
     send({ type: 'scene', sceneId: 's', layers: { landscape: [layer('a', 'bg', { opacity: 0.25 })] } });

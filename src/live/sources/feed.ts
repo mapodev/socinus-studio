@@ -10,7 +10,8 @@
  * worker takes it. A video sends 30 of them a second (8 MB each at 1080p), so a worker that stalls
  * (GPU busy or lost) would let its message queue grow by about 250 MB/s. So at most
  * `MAX_IN_FLIGHT` of a source are on the way; a newer picture waits (only the newest, it replaces
- * an older one waiting) and a newer fallback frame is skipped.
+ * an older one waiting) and a newer fallback frame is skipped. Pictures painted per output format
+ * (package SW) are counted per source and format, so one format's picture never replaces another's.
  */
 import { nowMs } from '../clock';
 import type { Rgba, ToWorker, WorkerSource } from '../engine/protocol';
@@ -50,13 +51,20 @@ interface Pump {
   timer: number;
 }
 
-/** Frames or pictures of one source sent and not yet taken by the worker, at most. */
+/** Frames or pictures of one source (and format) sent and not yet taken by the worker, at most. */
 export const MAX_IN_FLIGHT = 2;
 
 interface Waiting {
+  id: string;
   bitmap: ImageBitmap | null;
   fadeMs: number;
+  format: string | undefined;
 }
+
+/** Flow-control key of a source's pictures for one output format (`undefined`: frames, or pictures for every format). */
+const flowKey = (id: string, format?: string) => (format === undefined ? id : `${id}\u0000${format}`);
+/** Whether flow-control key `key` belongs to source `id`. */
+const ofSource = (key: string, id: string) => key === id || key.startsWith(`${id}\u0000`);
 
 export class SourceFeed {
   /** Sources declared to the worker, with their declaration as sent. */
@@ -64,9 +72,9 @@ export class SourceFeed {
   /** Track hand-overs waiting for the worker's answer. */
   private readonly replies = new Map<string, (ok: boolean) => void>();
   private readonly pumps = new Map<string, Pump>();
-  /** Per source: frames and pictures the worker has not taken yet. */
+  /** Per source and format (`flowKey`): frames and pictures the worker has not taken yet. */
   private readonly inFlight = new Map<string, number>();
-  /** Per source: the newest picture held back while `MAX_IN_FLIGHT` are on the way. */
+  /** Per source and format (`flowKey`): the newest picture held back while `MAX_IN_FLIGHT` are on the way. */
   private readonly waiting = new Map<string, Waiting>();
 
   constructor(
@@ -176,47 +184,69 @@ export class SourceFeed {
     this.pumps.delete(id);
   }
 
-  /** New picture of a bitmap source (transferred); `null` empties it. Cross-fades over `fadeMs`. */
-  bitmap(id: string, bitmap: ImageBitmap | null, fadeMs: number): void {
-    if ((this.inFlight.get(id) ?? 0) >= MAX_IN_FLIGHT) {
-      this.waiting.get(id)?.bitmap?.close();
-      this.waiting.set(id, { bitmap, fadeMs });
+  /**
+   * New picture of a bitmap source (transferred); `null` empties it. Cross-fades over `fadeMs`.
+   * With `format`, the picture is for that output format only (package SW).
+   */
+  bitmap(id: string, bitmap: ImageBitmap | null, fadeMs: number, format?: string): void {
+    const key = flowKey(id, format);
+    if ((this.inFlight.get(key) ?? 0) >= MAX_IN_FLIGHT) {
+      this.waiting.get(key)?.bitmap?.close();
+      this.waiting.set(key, { id, bitmap, fadeMs, format });
       return;
     }
-    this.sendBitmap(id, bitmap, fadeMs);
+    this.sendBitmap(id, bitmap, fadeMs, format);
   }
 
-  /** The worker took a frame or picture of source `id`: the newest one held back goes now. */
-  taken(id: string): void {
-    const n = this.inFlight.get(id) ?? 0;
-    if (n <= 1) this.inFlight.delete(id);
-    else this.inFlight.set(id, n - 1);
-    const w = this.waiting.get(id);
-    if (!w || (this.inFlight.get(id) ?? 0) >= MAX_IN_FLIGHT) return;
-    this.waiting.delete(id);
-    this.sendBitmap(id, w.bitmap, w.fadeMs);
+  /**
+   * Source `id` is no longer painted for `format`: a picture of it held back is closed and the
+   * worker drops its picture of that format (its other pictures stay).
+   */
+  forgetFormat(id: string, format: string): void {
+    const key = flowKey(id, format);
+    this.waiting.get(key)?.bitmap?.close();
+    this.waiting.delete(key);
+    this.inFlight.delete(key);
+    if (this.declared.has(id)) this.send({ type: 'sourceForget', id, format });
   }
 
-  private sendBitmap(id: string, bitmap: ImageBitmap | null, fadeMs: number): void {
-    this.send({ type: 'sourceBitmap', id, bitmap, fadeMs }, bitmap ? [bitmap] : []);
-    this.sent(id);
+  /** The worker took a frame or picture of source `id` (for `format`): the newest one held back goes now. */
+  taken(id: string, format?: string): void {
+    const key = flowKey(id, format);
+    const n = this.inFlight.get(key) ?? 0;
+    if (n <= 1) this.inFlight.delete(key);
+    else this.inFlight.set(key, n - 1);
+    const w = this.waiting.get(key);
+    if (!w || (this.inFlight.get(key) ?? 0) >= MAX_IN_FLIGHT) return;
+    this.waiting.delete(key);
+    this.sendBitmap(w.id, w.bitmap, w.fadeMs, w.format);
   }
 
-  private sent(id: string): void {
-    this.inFlight.set(id, (this.inFlight.get(id) ?? 0) + 1);
+  private sendBitmap(id: string, bitmap: ImageBitmap | null, fadeMs: number, format?: string): void {
+    this.send(format === undefined ? { type: 'sourceBitmap', id, bitmap, fadeMs } : { type: 'sourceBitmap', id, bitmap, fadeMs, format }, bitmap ? [bitmap] : []);
+    this.sent(flowKey(id, format));
   }
 
-  /** Forgets the flow control of a source: its held-back picture is closed, its count restarts. */
+  private sent(key: string): void {
+    this.inFlight.set(key, (this.inFlight.get(key) ?? 0) + 1);
+  }
+
+  /** Forgets the flow control of a source (every format): its held-back pictures are closed, its counts restart. */
   private forget(id: string): void {
-    this.waiting.get(id)?.bitmap?.close();
-    this.waiting.delete(id);
-    this.inFlight.delete(id);
+    for (const [key, w] of [...this.waiting]) {
+      if (!ofSource(key, id)) continue;
+      w.bitmap?.close();
+      this.waiting.delete(key);
+    }
+    for (const key of [...this.inFlight.keys()]) if (ofSource(key, id)) this.inFlight.delete(key);
   }
 
   /** Stops every pump and answers every waiting hand-over with false (worker gone or engine disposed). */
   dispose(): void {
     for (const id of [...this.pumps.keys()]) this.stopPump(id);
     for (const id of [...this.replies.keys()]) this.settle(id, false);
-    for (const id of [...this.waiting.keys()]) this.forget(id);
+    for (const w of this.waiting.values()) w.bitmap?.close();
+    this.waiting.clear();
+    this.inFlight.clear();
   }
 }

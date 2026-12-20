@@ -87,7 +87,7 @@ Every program action can have up to two keys, like OBS's hotkey settings. Code: 
 
 ## Open points for later packages
 
-- **SW** (per-format bitmaps): the preview region is drawn for the displayed format, transitions per output format; per-format pictures must be chosen by the format of the region being drawn (`drawLayers` gets the region, `drawTransition` the format).
+- **SW** (per-format bitmaps, done): `drawLayers` gets the format of the region being drawn (the output's, the displayed one for the preview region, the output's in a transition) and picks each bitmap source's picture of that format (PLAN §13.11).
 - **K** (recording): record the program, i.e. the primary output's region (never the preview region, which is not an output); record-only mode can reuse the halted-output flow if its encoder stops.
 - **L** (hotkeys) and **N** (templates): done, see "Hotkeys" below and `SHOWS.md` "Templates".
 - **O** (video filters): filters applied in `drawLayer` apply to transitions and the preview as well. The fade binds its own framebuffer (`renderTo`); filter passes with their own framebuffers must restore the bound target (`Compositor.target` uses the bound target's height for the viewport).

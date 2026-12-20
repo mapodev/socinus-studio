@@ -218,8 +218,15 @@ export type ToWorkerV2 =
   /**
    * New picture of a `bitmap` source (transferred, the worker closes it); `null` empties it.
    * The change cross-fades over `fadeMs` (0 = cut; the v1 lower third used 250 ms).
+   *
+   * With `format` (package SW) the picture is painted for that output format only: the worker
+   * keeps one picture per source and format and draws an output with the picture of its own
+   * format; an output whose format has none takes the picture without a format, else the first
+   * format's (shown fitted, as before SW). Each format fades on its own.
    */
-  | { type: 'sourceBitmap'; id: string; bitmap: ImageBitmap | null; fadeMs: number }
+  | { type: 'sourceBitmap'; id: string; bitmap: ImageBitmap | null; fadeMs: number; format?: string }
+  /** The window no longer paints `format` for source `id`: the worker drops that picture (package SW). */
+  | { type: 'sourceForget'; id: string; format: string }
   /** Stops a source's track or reader, closes its frames and forgets its texture. */
   | { type: 'sourceRemove'; id: string };
 
@@ -228,5 +235,8 @@ export type FromWorkerV2 =
   | { type: 'sourceTrack'; id: string; ok: boolean; error: string | null }
   /** Picture size of a `video` source, sent with its first frame and whenever it changes. */
   | { type: 'sourceSize'; id: string; width: number; height: number }
-  /** Receipt for one `sourceFrame` or `sourceBitmap` (used or dropped): the window's flow control. */
-  | { type: 'sourceTaken'; id: string };
+  /**
+   * Receipt for one `sourceFrame` or `sourceBitmap` (used or dropped): the window's flow control,
+   * per source and format (`format` of the `sourceBitmap`, missing for one without).
+   */
+  | { type: 'sourceTaken'; id: string; format?: string };

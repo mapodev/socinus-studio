@@ -58,7 +58,7 @@ What the next packages need:
 Image, slideshow, colour and text sources (`src/live/sources/`, properties in `ui/SourcesPanel.tsx`).
 
 - **Painting**: `pictures.ts` runs one painter per such source that a scene uses and sends its bitmaps with `LiveEngine.sourceBitmap` (`sourceBitmap` of protocol v2). A painter paints only when what it shows changed (source fields, the item's box, the media library) or the engine is new; slideshows and tickers also on their own clock, and only while their scene is on air. Store changes are handled in a microtask, after the engine declared a new source.
-- **Sizes**: text and painted gradients at the item's box in the displayed output (output pixels; the box of the item in the scene on air, else of its first item; widened by its crop), pictures decoded at most at the largest active output side (at least 1280), every bitmap within 3840×2160 pixels and 4096 per side (`paint.ts`). One bitmap per source serves every format: a format whose box has another aspect shows it fitted (text items start with `fit`).
+- **Sizes**: text and painted gradients are painted once per painted format (package SW: every active format and the one shown in the editor, `paintedFormats`) at the item's box in that format's output (output pixels; the box of the item in the scene on air, else of its first item; widened by its crop) and sent with that format, so each output gets a picture laid out and sharp for its own box. Pictures (image, slideshow) are decoded once, at most at the largest active output side (at least 1280), and every format shows that bitmap fitted. Every bitmap stays within 3840×2160 pixels and 4096 per side (`paint.ts`).
 - **Colours**: solid and two-colour linear gradients are drawn by the worker (`feed: 'colour'`); radial gradients or stops in between make the source a bitmap source (`isPaintedColour`, same CSS conventions as the shader).
 - **Slideshows**: only the picture on air is in the compositor and at most one more is decoded ahead; pictures deleted from the library are skipped; shuffle draws a new order each round without repeating the last picture.
 - **Text**: font size in base pixels of the format, app fonts (`--font-*`), outline, shadow, background box (the whole item box), wrap at the box width; a ticker repaints at most 30 times a second while on air. Only what the user typed (no works, `MAX_TEXT`).
@@ -121,7 +121,7 @@ Verse lower thirds, full-screen verses and quiz cards as scene sources; the vers
 
 Open for later packages:
 
-- **SW** (per-format pictures): one bitmap per Bible layer serves every format. It is painted for the format shown in the editor and preview (`paintFormat`; while a broadcast runs only when that format is encoded, else for the first encoded one), so 16:9 gets a band lower third and a landscape card, 9:16 a narrower band with more lines and a story card. The other output shows that bitmap fitted (centred) into its own box: a 16:9 band in a 9:16 box comes out smaller, a 9:16 card in a 16:9 frame as a column. Switching the view while both formats are on air repaints for the newly shown one. SW gives `sourceBitmap` a format; the runner in `sources/verse.ts` then paints once per active format with `layerEnvs(show, formatId)`.
+- **SW** (per-format pictures, done): every Bible layer is painted once per painted format (`paintedFormats`: the active formats and the one shown in the editor) with `layerEnvs(show, formats)`, and each picture goes to the worker with its format. So with 16:9 and 9:16 on air at once, 16:9 gets a band lower third and a landscape card, 9:16 a narrower band with more lines and a story card, each sharp at its output size; switching the view repaints nothing. PLAN §13.11.
 - **L** (hotkeys): `bibleLayersOf(store)` → `page(±1)`, `verseStep(±1)`, `stepRun(±1)`, `setShown`, `reveal`, `hideQuiz`.
 - **N** (templates): `newVerseSource`/`newQuizSource` and `bibleLayout` give sources and items with their natural boxes.
 - Slides and scene changes as run-sheet entries; a timer or audience answers for the quiz card.
@@ -210,7 +210,7 @@ Open for later packages:
 - **S4**: `cue(id)` for "Follow the sermon"; groups and notes are already in the model and the state; the Presenter dock (S8) reads `contentStateOf`, `nextId()`, `onAirId()`.
 - **S5**: `provideTaker('slide', …)`, `providePainter('slide', …)`, `provideMessageHandler('slide', …)`; clear: watch `contentStateOf(store).clears`.
 - **S6**: `provideCard('quote' | 'word' | 'compare', …)`; `quote` replaces S3's plain card. O10 personal books: `text` entries with `source`.
-- **SW**: card painters get the format they paint for (`ProvidedPaintEnv.format`, E's `paintFormat` rule); per-format bitmaps then paint once per active format.
+- **SW** (done): card painters run once per painted format, each with the format it paints for (`ProvidedPaintEnv.format`, `layout`, `unit`); the 9:16 card keeps clear of that format's platform zones. PLAN §13.11.
 - **N** (templates): `slotLayout(placement, format, destinations)` gives a slot's natural box; `applyStyleToAll(show, style)` the look.
 
 ## Templates (package N)

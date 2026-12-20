@@ -56,6 +56,41 @@ describe('SourceFeed flow control', () => {
     expect(pictures()).toEqual(['a1', 'a2', 'b1', null]);
   });
 
+  it('counts each format of a source on its own: one format never replaces another one waiting (package SW)', () => {
+    const { f, sent } = feed();
+    f.declare([{ id: 'card', feed: 'bitmap' }]);
+    const shown = () => sent.flatMap((m) => (m.type === 'sourceBitmap' ? [`${(m.bitmap as unknown as { name: string }).name}@${m.format ?? '-'}`] : []));
+    for (const x of ['w1', 'w2', 'w3']) f.bitmap('card', bitmap(x), 0, 'landscape');
+    const tall = bitmap('t3');
+    for (const x of [bitmap('t1'), bitmap('t2'), tall]) f.bitmap('card', x, 0, 'portrait');
+    // Two of each format on the way; the third of each waits, neither replaced the other.
+    expect(shown()).toEqual(['w1@landscape', 'w2@landscape', 't1@portrait', 't2@portrait']);
+    expect(tall.close).not.toHaveBeenCalled();
+    f.taken('card', 'portrait');
+    expect(shown().at(-1)).toBe('t3@portrait');
+    f.taken('card', 'landscape');
+    expect(shown().at(-1)).toBe('w3@landscape');
+    // The newest of a format replaces only its own format's waiting picture.
+    const replaced = bitmap('w4');
+    const waiting = bitmap('w5');
+    f.bitmap('card', replaced, 0, 'landscape');
+    f.bitmap('card', waiting, 0, 'landscape');
+    expect(replaced.close).toHaveBeenCalledOnce();
+    // A receipt without a format (a format-less picture) frees nothing of the formats.
+    f.taken('card');
+    expect(shown().at(-1)).toBe('w3@landscape');
+    // A format no longer painted: its waiting picture is closed, the worker drops that format and its count restarts.
+    f.forgetFormat('card', 'landscape');
+    expect(waiting.close).toHaveBeenCalledOnce();
+    expect(sent.at(-1)).toEqual({ type: 'sourceForget', id: 'card', format: 'landscape' });
+    f.bitmap('card', bitmap('w7'), 0, 'landscape');
+    expect(shown().at(-1)).toBe('w7@landscape');
+    // Nothing is sent for a source the worker does not know.
+    const before = sent.length;
+    f.forgetFormat('gone', 'portrait');
+    expect(sent).toHaveLength(before);
+  });
+
   it('closes a held-back picture when its source goes or the feed is disposed', () => {
     const { f } = feed();
     f.declare([{ id: 'a', feed: 'bitmap' }, { id: 'b', feed: 'bitmap' }]);
