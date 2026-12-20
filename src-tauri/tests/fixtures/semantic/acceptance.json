@@ -1,0 +1,32 @@
+{
+  "comment": "Acceptance set of the meaning search of Socinus Bible (cases copied unchanged from its pipeline, pipeline/src/semantic/acceptance.json, on 2026-12-20). Verses: expected KJV canon ids (book*1,000,000 + chapter*1,000 + verse). Works: relevant are the sections of works in the query language in which the FTS5 query `fts` matches at least `minHits` paragraphs, and/or the sections of the whole works `works`. Measured over the first 10 hits (hit@10). Used by commands/semantic.rs `real::acceptance_set_matches_the_app`.",
+  "cases": [
+    {"id":"V01","lang":"de","kind":"verse","query":"Gott ist Liebe","expect":[62004008,62004016]},
+    {"id":"V02","lang":"en","kind":"verse","query":"love your enemies","expect":[40005044,42006027,42006035]},
+    {"id":"V03","lang":"pl","kind":"verse","query":"Bóg jest miłością","expect":[62004008,62004016]},
+    {"id":"V04","lang":"de","kind":"verse","query":"Der Herr ist mein Hirte","expect":[19023001]},
+    {"id":"V05","lang":"en","kind":"verse","query":"faith without works is dead","expect":[59002017,59002020,59002026]},
+    {"id":"V06","lang":"de","kind":"verse","query":"Der Tod ist der Lohn für die Sünde","expect":[45006023]},
+    {"id":"V07","lang":"en","kind":"verse","query":"one mediator between God and men","expect":[54002005]},
+    {"id":"V08","lang":"de","kind":"verse","query":"Der Vater ist größer als ich","expect":[43014028]},
+    {"id":"V09","lang":"pl","kind":"verse","query":"Na początku było Słowo","expect":[43001001]},
+    {"id":"V10","lang":"en","kind":"verse","query":"do not be anxious about tomorrow","expect":[40006025,40006031,40006034]},
+    {"id":"V11","lang":"de","kind":"verse","query":"Wie soll man mit seinen Feinden umgehen?","expect":[40005044,42006027,42006035,45012020,20025021]},
+    {"id":"V12","lang":"pl","kind":"verse","query":"Ojcze nasz, który jesteś w niebie","expect":[40006009,42011002]},
+    {"id":"V13","lang":"en","kind":"verse","query":"the dead will be raised imperishable","expect":[46015042,46015052]},
+    {"id":"V14","lang":"de","kind":"verse","query":"Niemand hat Gott jemals gesehen","expect":[43001018,62004012]},
+    {"id":"V15","lang":"en","kind":"verse","query":"God is a spirit and must be worshipped in spirit","expect":[43004024,43004023]},
+    {"id":"V16","lang":"pl","kind":"verse","query":"Kto wierzy w Syna, ma żywot wieczny","expect":[43003036,43003016,43003015,43005024,43006047,43006040]},
+    {"id":"W01","lang":"de","kind":"works","query":"Präexistenz Christi","expect":{"fts":"präexistenz OR praeexistenz OR \"vor seiner geburt\" OR \"ehe er geboren\"","minHits":1,"works":["ueber-die-existenz-des-eingeborenen-sohnes-gottes"]}},
+    {"id":"W02","lang":"de","kind":"works","query":"Christus ist nicht Gott von Natur","expect":{"fts":"\"von natur\" AND christus AND gott","minHits":2}},
+    {"id":"W03","lang":"de","kind":"works","query":"Genugtuung Christi für unsere Sünden","expect":{"fts":"genugtuung","minHits":3}},
+    {"id":"W04","lang":"en","kind":"works","query":"Did Christ pay the penalty of our sins to God?","expect":{"fts":"satisfaction","minHits":3}},
+    {"id":"W05","lang":"pl","kind":"works","query":"zadośćuczynienie Chrystusa za grzechy","expect":{"fts":"zadoscuczynien*","minHits":2}},
+    {"id":"W06","lang":"en","kind":"works","query":"Is the Holy Spirit a person of the Godhead?","expect":{"fts":"\"holy spirit\" AND person","minHits":3}},
+    {"id":"W07","lang":"de","kind":"works","query":"Soll man kleine Kinder taufen?","expect":{"fts":"kindertaufe OR (taufe AND kinder)","minHits":2}},
+    {"id":"W08","lang":"en","kind":"works","query":"Does God decide in advance who will be saved?","expect":{"fts":"predestin*","minHits":3}},
+    {"id":"W09","lang":"pl","kind":"works","query":"miłość nieprzyjaciół","expect":{"fts":"nieprzyjaci*","minHits":2}},
+    {"id":"W10","lang":"de","kind":"works","query":"Darf ein Christ ein Amt der Obrigkeit bekleiden und Krieg führen?","expect":{"fts":"obrigkeit OR krieg*","minHits":3}},
+    {"id":"W11","lang":"en","kind":"works","query":"Should Christians pray to Jesus Christ?","expect":{"fts":"invocation OR invoke* OR adoration","minHits":3}}
+  ]
+}
