@@ -126,7 +126,7 @@ pub fn unpack(zip_path: &Path, dest: &Path) -> Result<Vec<PathBuf>> {
 }
 
 /// [`unpack`] with a lower total for the unpacked contents (catalogue downloads).
-fn unpack_limited(zip_path: &Path, dest: &Path, max_unpacked: u64) -> Result<Vec<PathBuf>> {
+pub(crate) fn unpack_limited(zip_path: &Path, dest: &Path, max_unpacked: u64) -> Result<Vec<PathBuf>> {
     let max_unpacked = max_unpacked.min(MAX_UNPACKED);
     let mut a = zip::ZipArchive::new(File::open(zip_path)?).map_err(|_| ModuleError::new("corrupt", "the archive cannot be read"))?;
     if a.len() > MAX_ARCHIVE_MEMBERS {

@@ -96,3 +96,24 @@ export type { CiteWorkQuote, ErrataContext, CiteAnchor } from './cite';
 export * from './liveBridge';
 export * from './liveRecord';
 export * from './liveHotkeys';
+// 1.0.0 features
+export { audiobooksApi, audiobookErrorKey, catalogCoverUrl, AUDIOBOOK_PROGRESS, AUDIOBOOK_NOTE_MAX, AUDIOBOOK_REJECTS } from './audiobooks';
+export type {
+  AudiobookBookmark,
+  AudiobookCatalogItem,
+  AudiobookChapter,
+  AudiobookChoice,
+  AudiobookCodec,
+  AudiobookCommit,
+  AudiobookContainer,
+  AudiobookDetail,
+  AudiobookItem,
+  AudiobookPart,
+  AudiobookProgress,
+  AudiobookReject,
+  AudiobookStage,
+  StagedBook as AudiobookStagedBook,
+  StagedDelivery as AudiobookStagedDelivery,
+  StagedPlan as AudiobookStagedPlan,
+  StagedProblem as AudiobookStagedProblem,
+} from './audiobooks';

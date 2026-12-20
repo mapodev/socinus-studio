@@ -6,6 +6,7 @@
 //! stored as plain text, only as an [`Anchor`]; they are displayed through
 //! `commands::user::user_resolve_quotes`, which uses the read throttle.
 
+pub mod audiobooks;
 pub mod autobackup;
 pub mod backup;
 pub mod bookmarks;

@@ -3,7 +3,7 @@
 FROM rust:1-bookworm
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev \
+      libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev \
       patchelf file xdg-utils perl nodejs npm \
     && rm -rf /var/lib/apt/lists/*
 # Same CLI version as package-lock.json; the frontend (dist/) is built on the host.

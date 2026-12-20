@@ -1,5 +1,12 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "bundle": {
+    "linux": {
+      "deb": {
+        "depends": ["libasound2"]
+      }
+    }
+  },
   "app": {
     "windows": [
       {

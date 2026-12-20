@@ -80,6 +80,8 @@ pub mod live_bridge;
 pub mod live_record;
 pub mod sandbox;
 pub mod live_hotkeys;
+// 1.0.0 features
+pub mod audiobooks;
 
 /// Runs a command body on the blocking pool. Tauri runs plain (sync) commands on the main thread,
 /// where a slow query, folder scan or file write freezes every window; heavy commands are `async`
@@ -583,6 +585,13 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         live_bridge::live_media_put, live_bridge::qa_guard_units,
         // App Sandbox of the Mac App Store edition (docs/STORES.md)
         sandbox::sandbox_status,
+        // 1.0.0 features
+        // Audiobooks (ADR 0011, AB1): import, library, covers, bookmarks, catalogue
+        audiobooks::audiobooks_pick_files, audiobooks::audiobooks_pick_folder, audiobooks::audiobooks_stage,
+        audiobooks::audiobooks_staged_cover, audiobooks::audiobooks_commit, audiobooks::audiobooks_discard,
+        audiobooks::audiobooks_list, audiobooks::audiobook_get, audiobooks::audiobook_delete, audiobooks::audiobook_cover,
+        audiobooks::audiobook_bookmarks, audiobooks::audiobook_bookmark_add, audiobooks::audiobook_bookmark_note,
+        audiobooks::audiobook_bookmark_delete, audiobooks::audiobooks_catalog,
     ]
 }
 

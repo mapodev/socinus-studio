@@ -208,6 +208,8 @@ pub const MIGRATIONS: &[&[&str]] = &[
     super::crosslinks::MIGRATION,    // V23 own cross references and chains (A1; local, not synced)
     super::reading::MIGRATION,       // V24 reading progress and coverage (A2)
     super::reading::MIGRATION_SYNC,  // V25 readings of other devices (source `sync`, sync format 1.2)
+    // 1.0.0 features
+    super::audiobooks::MIGRATION,    // V26 audiobook library and listening statistics (AB1; app FORMAT.md steps 8 and 11)
 ];
 
 /// Current schema version.

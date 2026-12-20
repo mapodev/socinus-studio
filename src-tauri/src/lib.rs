@@ -29,6 +29,8 @@ pub mod qahook;
 pub mod sync;
 pub mod quick;
 pub mod windows;
+// 1.0.0 features
+pub mod audiobooks;
 
 use std::sync::Arc;
 

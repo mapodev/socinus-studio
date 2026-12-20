@@ -1,0 +1,770 @@
+{
+  "catalogVersion": 2,
+  "retrievedOn": "2026-11-27",
+  "works": [
+    {
+      "id": "rakower-katechismus",
+      "rank": 1,
+      "workSlug": "rakower-katechismus",
+      "author": {
+        "de": "Valentin Schmalz, Johannes Völkel, Hieronymus Moskorzowski",
+        "en": "Valentin Schmalz, Johannes Völkel, Hieronymus Moskorzowski",
+        "pl": "Walenty Smalc, Jan Völkel, Hieronim Moskorzowski"
+      },
+      "editions": [
+        {
+          "lang": "de",
+          "payhipId": "b/mstL7",
+          "title": "Rakower Katechismus",
+          "durationSec": 33840,
+          "durationSource": "product-page",
+          "album": "Rakower Katechismus",
+          "albumArtist": "Valentin Schmalz, Johannes Völkel, Hieronymus Moskorzowski",
+          "cover": "rakower-katechismus-de.jpg",
+          "chapterMs": [],
+          "fingerprints": []
+        },
+        {
+          "lang": "pl",
+          "payhipId": "b/aRzVd",
+          "title": "Katechizm Rakowski",
+          "durationSec": 29340,
+          "durationSource": "product-page",
+          "album": "Katechizm Rakowski",
+          "albumArtist": "Walenty Smalc, Jan Völkel, Hieronim Moskorzowski",
+          "cover": "rakower-katechismus-pl.jpg",
+          "chapterMs": [],
+          "fingerprints": []
+        },
+        {
+          "lang": "en",
+          "payhipId": "b/PhidW",
+          "title": "Racovian Catechism",
+          "durationSec": 34680,
+          "durationSource": "product-page",
+          "album": "Racovian Catechism",
+          "albumArtist": "Valentin Schmalz, Johannes Völkel, Hieronymus Moskorzowski",
+          "cover": "rakower-katechismus-en.jpg",
+          "chapterMs": [],
+          "fingerprints": []
+        }
+      ]
+    },
+    {
+      "id": "ueber-jesus-christus-den-retter",
+      "rank": 2,
+      "workSlug": "ueber-jesus-christus-den-retter",
+      "author": {
+        "de": "Fausto Sozzini",
+        "en": "Faustus Socinus"
+      },
+      "editions": [
+        {
+          "lang": "de",
+          "payhipId": "b/5Ip2S",
+          "title": "Über Jesus Christus den Retter",
+          "durationSec": 77480,
+          "durationSource": "ffprobe",
+          "album": "Über Jesus Christus den Retter",
+          "albumArtist": "Fausto Sozzini",
+          "cover": "ueber-jesus-christus-den-retter-de.jpg",
+          "chapterMs": [16980,252696,22198,369964,384770,521836,521920,643777,748194,549669,672740,632838,629485,594507,413194,733380,95698,610492,516167,548338,537443,536644,618453,548622,651219,629931,562083,479600,400317,477639,530627,450320,718780,632599,181363,598463,555099,528851,514166,433429,396554,593429,588081,534489,624920,633989,356711,498970,453742,347751,541080,428184,569885,353484,415391,492612,25331,996671,189398,645211,501711,487574,468470,699481,717420,673332,502384,462035,722530,747997,429576,532176,528033,491803,497883,729392,748237,28958,389222,539672,262217,591348,554208,756322,760271,686891,558454,720104,418572,409486,611755,458190,314933,738035,504044,725049,731924,198655,425048,459581,469378,507605,546221,682093,687095,496890,597725,441320,387783,692923,458820,728835,722423,578208,594775,538212,554968,388736,715165,738279,748791,703923,733603,52288,705959,491269,271253,567291,554675,605879,596522,357680,415356,541468,617922,702546,512997,715405,732185,636087,689281,651826,634097,723308,338090,88790,30288],
+          "fingerprints": [
+            "v1:171760597:db25f17998fa2dd534c5de3eb34eecb48728b59ef0c849f68c614de4f50d1764",
+            "v1:207777797:bd6e2aa9d5556df631e963e7950ec14b5eefea24b9bd66e753884062e96267a4",
+            "v1:258904543:1971308b6aaac4a67b0a84b77259c64db6700f4f6f9e5ab1a92c1efffa4fbc42",
+            "v1:342936419:1cd18f940cd99fdab1ab80cbe72c1b62fada9f3c3d10e89861443aef8bbfbe67",
+            "v1:978494954:3fba3b6f1097c39701f62ffbe46eb984b9c9cea3d89cd8721dd0365b083b977d"
+          ]
+        },
+        {
+          "lang": "en",
+          "payhipId": "b/HnS1s",
+          "title": "On Jesus Christ the Saviour",
+          "durationSec": 79154,
+          "durationSource": "ffprobe",
+          "album": "On Jesus Christ the Saviour",
+          "albumArtist": "Faustus Socinus",
+          "cover": "ueber-jesus-christus-den-retter-en.jpg",
+          "chapterMs": [15188,264898,22047,785336,970169,125619,646510,743292,569096,704371,649593,608949,604946,360791,719235,222988,500386,642700,154907,751724,201587,665982,550902,582503,844571,699288,379378,647429,761798,493498,486044,841138,772483,778127,419812,594457,454974,429833,422818,594542,595111,537004,640945,668186,556357,345558,824942,127149,775247,676214,813433,545550,27387,1048029,190736,783140,399447,523998,506880,480377,786178,233810,692233,547580,500328,736879,729683,450059,529455,658973,521491,371514,716960,829888,28019,593517,345545,254384,697423,461982,567218,835914,770761,569758,791047,378388,632334,799825,316413,751588,751872,607288,800941,535103,366556,544128,444572,588153,694277,688604,518127,582528,826400,709729,463422,721934,714314,589560,544486,600766,552994,401581,790856,778487,630117,686847,791405,727854,511840,274971,853476,616811,541548,401778,775126,798906,775849,802852,708656,744641,646630,702234,645002,639655,727494,363508,90945,30880],
+          "fingerprints": [
+            "v1:1020888573:2f9e55049cb9f52b67eb67b655a2966ddc2d33497aaf9c28e9490de4b077dd9b",
+            "v1:181187820:5122920665d2ded22d6107d19bb3c7c22d767aca89b6326a07eecc7eca132e39",
+            "v1:213107535:04c8e95168d2a747eec50dd1a1208351e3b5d138de9396b255ee928ff47cb80a",
+            "v1:267078504:74904153d75abd938045436d7d97f43b181d50c2da243f16c408af52c3f7e771",
+            "v1:362303772:6c744abe261522b0d62832c64e7bd9385027f32c23bfd901529ea22c8acf3f8a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "crell-de-uno-deo-patre",
+      "rank": 3,
+      "workSlug": "crell-de-uno-deo-patre",
+      "author": {
+        "de": "Johannes Crell",
+        "en": "Johannes Crell"
+      },
+      "editions": [
+        {
+          "lang": "de",
+          "payhipId": "b/WM5Fg",
+          "title": "Über den einen Gott, den Vater",
+          "durationSec": 65631,
+          "durationSource": "ffprobe",
+          "album": "Über den einen Gott, den Vater",
+          "albumArtist": "Johannes Crell",
+          "cover": "crell-de-uno-deo-patre-de.jpg",
+          "chapterMs": [19790,154736,711813,88355,531058,609460,682027,703480,568060,722373,618828,302091,693459,123016,509855,553293,557021,413908,404908,476524,246436,541711,626821,498686,736518,744903,656338,520178,470392,192751,161447,173950,190731,528867,452431,536493,481393,286891,324580,336861,499419,436217,346581,609797,768947,553629,572526,724395,631523,485957,639444,490864,291996,576526,242901,433098,280128,588348,336504,239727,759870,619524,626280,383967,601180,617522,597319,536651,731830,638924,495340,551020,616603,148377,110993,723882,760521,781406,663090,753919,767199,588888,276829,255747,662050,621595,422587,156686,316423,658709,424929,701769,759690,429796,457076,656592,283992,352995,91410,577772,635646,592653,442829,424862,403598,461951,394982,476156,156798,472653,665925,510147,546645,102872,237756,703728,225875,377759,409118,450776,575723,426258,451492,512828,449995,720677,208774,690753,686160,478976,651849,516708,566938,438612,323317,122112,35266],
+          "fingerprints": [
+            "v1:129803975:6b907767af2ff6a77ccaa8917e49ada69e7e1e3c4e82d88a9f2aee5e6b03c030",
+            "v1:172559808:f3c6d5c85c7286408a540d106893a69d02e869d10bb9a6979b908b09aba7dc3f",
+            "v1:204248225:d647ed89abd9b23337fbbf3de119b3f76ce0321ade98c571c717b0f15b42fb0e",
+            "v1:325496803:27396fa4aec8b24c6a6ec7ef148e03d527a944dd1b5d083080d991cc010199e7",
+            "v1:829317665:0489e043bb709f52483ec9777e18defd682539bac1d6408bd2d1ecbb0b039a56"
+          ]
+        },
+        {
+          "lang": "en",
+          "payhipId": "b/D92mo",
+          "title": "On the One God, the Father",
+          "durationSec": 68220,
+          "durationSource": "product-page",
+          "album": "On the One God, the Father",
+          "albumArtist": "Johannes Crell",
+          "cover": "crell-de-uno-deo-patre-en.jpg",
+          "chapterMs": [],
+          "fingerprints": []
+        }
+      ]
+    },
+    {
+      "id": "ueber-die-praedestination",
+      "rank": 4,
+      "workSlug": "ueber-die-praedestination",
+      "author": {
+        "de": "Fausto Sozzini",
+        "en": "Faustus Socinus"
+      },
+      "editions": [
+        {
+          "lang": "de",
+          "payhipId": "b/1gtV8",
+          "title": "Theologische Untersuchungen",
+          "durationSec": 39120,
+          "durationSource": "product-page",
+          "album": "Theologische Untersuchungen",
+          "albumArtist": "Fausto Sozzini",
+          "cover": "ueber-die-praedestination-de.jpg",
+          "chapterMs": [],
+          "fingerprints": []
+        },
+        {
+          "lang": "en",
+          "payhipId": "b/lajge",
+          "title": "Theological Lectures",
+          "durationSec": 39780,
+          "durationSource": "product-page",
+          "album": "Theological Lectures",
+          "albumArtist": "Faustus Socinus",
+          "cover": "ueber-die-praedestination-en.jpg",
+          "chapterMs": [],
+          "fingerprints": []
+        }
+      ]
+    },
+    {
+      "id": "crell-ethica-christiana",
+      "rank": 5,
+      "workSlug": "crell-ethica-christiana",
+      "author": {
+        "de": "Johannes Crell",
+        "en": "Johannes Crell"
+      },
+      "editions": [
+        {
+          "lang": "de",
+          "payhipId": "b/ycYvR",
+          "title": "Christliche Ethik",
+          "durationSec": 127343,
+          "durationSource": "ffprobe",
+          "album": "Christliche Ethik",
+          "albumArtist": "Johannes Crell",
+          "cover": "crell-ethica-christiana-de.jpg",
+          "chapterMs": [14971,315803,649045,714841,591734,554069,563578,714732,496052,668365,409577,662878,360597,435820,668452,752756,366060,571047,623250,646913,671730,298028,714272,724313,573222,597571,614775,400262,504308,657574,454942,563340,673698,223314,612237,669117,632903,718214,459986,444757,571571,571716,706609,647918,393215,672901,656617,751220,220831,724434,174044,663095,693433,746572,76615,691077,757858,126188,512591,679719,601941,758087,583591,578745,780586,494391,464446,688534,751312,751184,543735,624562,535161,283786,700629,717038,520487,623822,640133,620367,636860,679074,741516,352766,624683,629872,430477,730229,484014,557661,365130,712863,749685,235664,740964,509310,664221,730042,100468,661662,700440,698579,550433,620218,579507,751219,469930,567937,651608,637997,697081,600259,653433,704938,658071,566771,596699,479299,684151,232016,690563,716211,597290,221340,713934,498588,555197,455086,728866,698662,260905,691319,319488,486023,688527,590440,252755,427348,688956,605536,537491,646319,745805,563572,722045,366922,591687,550521,457494,470256,706853,183094,626391,193091,495701,603817,733798,614203,540944,525647,318125,646170,575257,490397,331911,698465,144389,618565,716502,622740,546571,447501,78996,491952,395194,135849,485996,320503,191019,477942,775128,418944,638242,618926,640905,227710,114191,672230,475746,647697,136157,469524,442390,371167,554029,50092,673280,403121,461594,640121,711282,172927,609150,486231,677037,745890,600364,673444,725654,236155,524165,665380,613043,539453,535567,734989,592691,280705,707730,107562,668286,658187,569595,695723,655209,604652,169392,684744,512234,512337,595426,695585,256615,328831,111324,30397],
+          "fingerprints": [
+            "v1:148137015:09789dfca7ded0d7c09a3c5ebdfd05c7c8aa1eb51ad1cc7ffc685d83fdc1fb59",
+            "v1:1600108763:3a7ce01c911974493b1c2d0cdb5679188563f78fbd505dab34d81147969c2c55",
+            "v1:225567291:e93463aa3ec800ec80ae7efd0d6d1714ff1036c943e405ce71a96cccff26f56d",
+            "v1:342593326:22402896f081015db6be7b81f12e2df79edc63b359153c2266fb1b74d6eee289",
+            "v1:398689971:34b196dcb398ebb6f805d2c9e04601d1fd327825125d61aed3cd91ff7405ea57",
+            "v1:486873883:07d294bcecab8b47ee51d0241adf036a45922ae3d97351994242815d0097ff35"
+          ]
+        },
+        {
+          "lang": "en",
+          "payhipId": "b/NE8wZ",
+          "title": "Christian Ethics",
+          "durationSec": 136500,
+          "durationSource": "product-page",
+          "album": "Christian Ethics",
+          "albumArtist": "Johannes Crell",
+          "cover": "crell-ethica-christiana-en.jpg",
+          "chapterMs": [],
+          "fingerprints": []
+        }
+      ]
+    },
+    {
+      "id": "schlichting-gegen-meisner",
+      "rank": 6,
+      "workSlug": "schlichting-gegen-meisner",
+      "author": {
+        "de": "Jonas Schlichting",
+        "en": "Jonas Schlichting"
+      },
+      "editions": [
+        {
+          "lang": "de",
+          "payhipId": "b/Oc6jk",
+          "title": "Über die heilige Dreieinigkeit",
+          "durationSec": 118896,
+          "durationSource": "ffprobe",
+          "album": "Über die heilige Dreieinigkeit",
+          "albumArtist": "Jonas Schlichting",
+          "cover": "schlichting-gegen-meisner-de.jpg",
+          "chapterMs": [19136,326951,521063,663916,757572,687215,732655,729510,742185,619517,294144,620382,619374,553559,600391,593114,617678,734201,593243,760824,373803,218831,488850,402144,164528,724611,751875,475246,623502,690890,549764,571938,588430,740020,732096,695357,635694,732106,80926,753101,669652,727510,737461,721734,705711,749237,671051,782981,598303,695405,472113,648097,649245,766093,750914,730948,769884,752636,708010,730960,758449,532833,570632,662153,625872,742356,669122,723500,654230,731157,765295,354254,651507,662359,747192,720555,755302,690771,621681,377883,418731,657668,447318,612229,369086,550417,553837,489734,641539,551876,580628,751023,536082,722176,636898,622389,536790,625626,555225,639527,588787,698822,762828,731827,419140,229459,700996,686001,634111,306865,85247,564333,526497,647443,608314,725486,700355,750982,617890,727831,577143,752756,219407,717047,664317,703425,638665,493453,563745,658546,688080,733592,722396,785122,666311,594900,597375,625505,706704,750148,639629,524070,722458,528669,753846,696853,415494,402597,679604,757774,584772,687520,740251,624784,583809,769298,764950,746202,701852,568178,554689,598070,380628,525859,771120,689657,666566,726424,741147,381963,229079,713616,765789,664169,743430,513502,507177,659759,764296,653510,678961,755817,463046,702378,742791,586982,498026,607928,716506,568716,719908,670844,101455,33793],
+          "fingerprints": [
+            "v1:1501666875:ed4db920235d068eb28d2b735139b9f0bd53851801df945bda8fff51cc91a24b",
+            "v1:159475973:e8082ff3a67acd8646fa2cb0f6fbf9a3d3f560843b9b6b16f45644027e2cbebd",
+            "v1:170177297:b80a7070cea84c59b128a84655752493a3ad5b33e14e061d83373a259770dc00",
+            "v1:178407507:3b381d739daed7249addf7ebbf3b4787b5df06d2e19ca9d13a87f1bbaa46b459",
+            "v1:213820092:70e560c0396480648ca945597b998d07f4348b5687dc624301339421cbf5a79e",
+            "v1:240320521:1cddb59a0a14b62e4286b5f1cab3c619967084f0edff862d3247d9bab8dbea72",
+            "v1:270528991:ba9b4a12b533e4564af7c9e205faec7d474c0a27efa1e24b247c2cfaff7a2c56",
+            "v1:274403230:d3f0e13bf2bb4028fe9816dbc6eaf728bf3ce225665914899c484ccda51769f9"
+          ]
+        },
+        {
+          "lang": "en",
+          "payhipId": "b/RCTni",
+          "title": "On the Holy Trinity",
+          "durationSec": 121016,
+          "durationSource": "ffprobe",
+          "album": "On the Holy Trinity",
+          "albumArtist": "Jonas Schlichting",
+          "cover": "schlichting-gegen-meisner-en.jpg",
+          "chapterMs": [],
+          "fingerprints": []
+        }
+      ]
+    },
+    {
+      "id": "religio-rationalis",
+      "rank": 7,
+      "workSlug": "religio-rationalis",
+      "author": {
+        "de": "Andrzej Wiszowaty",
+        "en": "Andrzej Wiszowaty"
+      },
+      "editions": [
+        {
+          "lang": "de",
+          "payhipId": "b/9Ec4l",
+          "title": "Vernünftige Religion",
+          "durationSec": 7800,
+          "durationSource": "product-page",
+          "album": "Vernünftige Religion",
+          "albumArtist": "Andrzej Wiszowaty",
+          "cover": "religio-rationalis-de.jpg",
+          "chapterMs": [],
+          "fingerprints": []
+        },
+        {
+          "lang": "en",
+          "payhipId": "b/mDQ05",
+          "title": "Rational Religion",
+          "durationSec": 8220,
+          "durationSource": "product-page",
+          "album": "Rational Religion",
+          "albumArtist": "Andrzej Wiszowaty",
+          "cover": "religio-rationalis-en.jpg",
+          "chapterMs": [],
+          "fingerprints": []
+        }
+      ]
+    },
+    {
+      "id": "ueber-die-rechtfertigung",
+      "rank": 8,
+      "workSlug": "ueber-die-rechtfertigung",
+      "author": {
+        "de": "Fausto Sozzini",
+        "en": "Faustus Socinus"
+      },
+      "editions": [
+        {
+          "lang": "de",
+          "payhipId": "b/upi4f",
+          "title": "Über die Rechtfertigung",
+          "durationSec": 16440,
+          "durationSource": "product-page",
+          "album": "Über die Rechtfertigung",
+          "albumArtist": "Fausto Sozzini",
+          "cover": "ueber-die-rechtfertigung-de.jpg",
+          "chapterMs": [],
+          "fingerprints": []
+        },
+        {
+          "lang": "en",
+          "payhipId": "b/neUIL",
+          "title": "On Justification",
+          "durationSec": 16740,
+          "durationSource": "product-page",
+          "album": "On Justification",
+          "albumArtist": "Faustus Socinus",
+          "cover": "ueber-die-rechtfertigung-en.jpg",
+          "chapterMs": [],
+          "fingerprints": []
+        }
+      ]
+    },
+    {
+      "id": "bergpredigt-kommentar",
+      "rank": 9,
+      "workSlug": "bergpredigt-kommentar",
+      "author": {
+        "de": "Fausto Sozzini",
+        "pl": "Faust Socyn"
+      },
+      "editions": [
+        {
+          "lang": "de",
+          "payhipId": "b/dgjt6",
+          "title": "Auslegung der Bergpredigt",
+          "durationSec": 43380,
+          "durationSource": "product-page",
+          "album": "Auslegung der Bergpredigt",
+          "albumArtist": "Fausto Sozzini",
+          "cover": "bergpredigt-kommentar-de.jpg",
+          "chapterMs": [],
+          "fingerprints": []
+        },
+        {
+          "lang": "pl",
+          "payhipId": "b/Ym4OZ",
+          "title": "Objaśnienie Kazania na Górze",
+          "durationSec": 37080,
+          "durationSource": "product-page",
+          "album": "Objaśnienie Kazania na Górze",
+          "albumArtist": "Faust Socyn",
+          "cover": "bergpredigt-kommentar-pl.jpg",
+          "chapterMs": [],
+          "fingerprints": []
+        }
+      ]
+    },
+    {
+      "id": "1-johannes-kommentar",
+      "rank": 10,
+      "workSlug": "1-johannes-kommentar",
+      "author": {
+        "de": "Fausto Sozzini",
+        "pl": "Faust Socyn",
+        "en": "Faustus Socinus"
+      },
+      "editions": [
+        {
+          "lang": "de",
+          "payhipId": "b/y58lr",
+          "title": "Erster Johannesbrief Kommentar",
+          "durationSec": 64570,
+          "durationSource": "ffprobe",
+          "album": "Erster Johannesbrief Kommentar",
+          "albumArtist": "Fausto Sozzini",
+          "cover": "1-johannes-kommentar-de.jpg",
+          "chapterMs": [15684,283048,197844,515528,484785,707247,585170,516844,244461,503789,240633,841240,372030,268206,104955,635226,512431,264517,418504,484686,510124,690946,724373,401876,476797,339218,310622,148347,434819,582796,133840,280315,259780,659449,470969,430311,423879,239878,685535,369181,510002,481089,487482,241417,307439,380206,527272,291752,450725,191939,287527,288371,472783,481107,775902,569323,366692,293126,532183,566029,309324,367971,531816,257561,620892,351837,333755,140888,308140,284621,794345,387665,652906,400576,500903,600791,615354,427877,94470,382962,402797,722716,356293,581408,371806,490374,304385,414226,490624,251394,404085,586909,376823,462295,464130,154825,650567,231866,544843,396614,255881,425554,396039,534431,548493,510827,262986,227894,455548,281408,335033,773030,875049,603872,218030,667594,715880,762648,672966,604655,493295,410558,383110,291648,386309,296032,619394,293164,358760,268502,399214,561285,495598,383286,266798,369361,712128,230061,483755,448418,348596,456927,411425,708210,435544,323258,290820,677613,224763,87575,30663],
+          "fingerprints": [
+            "v1:109591020:b26890a026bb9c0015b11b9e006e0b62fbccbb33badd59f17936942e91980c8a",
+            "v1:117635796:0772c3d4e5c0cae040292a80c08e4ac0e9f2954b210df8ea9d948b27332ffc5c",
+            "v1:125100169:2bb344cb06cdcb4455c16db032ebd5ad4188f915bbf453f6d63d84673b09cc26",
+            "v1:133188689:831a300531ec7e03dd0dd6b579d3ab63c5b7adc650a25bce1b725c415ff9c157",
+            "v1:155954852:6ca60d1cfbf5f2f49142dba3579866a283e254f14a47655eba46f313164fe652",
+            "v1:177142915:75b6d8ee8984907a53f5a8bf224f32927801f13ed4ab3aa9655e5cec1033fd37",
+            "v1:814443110:bbaccdc9a6587bf5a4176b54d0e9a7537b403621eef2c1425404cee70b6407cf"
+          ]
+        },
+        {
+          "lang": "en",
+          "payhipId": "b/LNQ9I",
+          "title": "Commentary on the First Epistle of John",
+          "durationSec": 65223,
+          "durationSource": "ffprobe",
+          "album": "Commentary on the First Epistle of John",
+          "albumArtist": "Faustus Socinus",
+          "cover": "1-johannes-kommentar-en.jpg",
+          "chapterMs": [13935,306920,213024,526019,494234,700434,583484,518507,251908,495977,236654,867945,373672,289683,107913,635802,535959,268117,428735,411052,72691,506938,686580,733266,395043,471798,339901,309741,136570,441164,594036,133668,277992,266882,651115,471275,434136,423726,245935,725695,377680,977412,508686,248396,309530,366022,514621,298981,466703,205221,289353,301594,932689,758417,569714,362454,292664,502382,554380,296499,373766,461060,49122,260208,633104,332772,335500,148024,305768,297460,808468,399650,659045,411027,501012,582233,616782,422999,95294,374961,386348,720139,357358,580741,383845,497432,312724,421168,480809,264352,395098,592306,378924,472105,485802,162635,659458,235925,549942,419010,257469,424228,396647,532950,548075,533365,267411,234055,479539,300438,342934,800407,811886,66225,612450,225928,948335,1003712,907005,623723,501830,420977,396965,309678,403192,298318,628917,298052,367492,274472,405298,1082091,381876,278556,359320,695660,238020,500431,477453,357598,453439,406663,731972,439910,325986,300427,689584,232375,82615,31225],
+          "fingerprints": [
+            "v1:834642675:360bba58dfea16b56b087fbac9d1a7292b2ca5d36982d2fd9fdca38830907a55"
+          ]
+        },
+        {
+          "lang": "pl",
+          "payhipId": "b/idGav",
+          "title": "Komentarz do Pierwszego Listu św. Jana",
+          "durationSec": 55076,
+          "durationSource": "ffprobe",
+          "album": "Komentarz do Pierwszego Listu św. Jana",
+          "albumArtist": "Faust Socyn",
+          "cover": "1-johannes-kommentar-pl.jpg",
+          "chapterMs": [13937,335850,171168,428622,409567,606777,495073,435843,215272,420548,199572,700845,326430,240210,92162,531353,424454,224747,364997,428646,426037,584033,606441,343959,396065,288849,265826,118926,363638,481491,112381,223661,222376,557681,402058,367706,345525,205371,597472,316037,857184,423345,216374,284201,329148,456671,247297,402914,169365,239974,253653,785627,640736,471051,319416,261827,445034,467411,258906,304297,434860,225083,532505,305336,290452,132578,270375,248743,704680,333608,566119,337647,441773,514276,524741,361926,81660,316393,323395,598644,310859,498166,324078,407257,256017,367018,419048,220338,347320,496039,318500,407439,399300,138612,558035,201484,462472,337526,216165,357727,320397,435239,468161,436976,226033,206051,394008,257947,272963,672267,747046,510221,189881,783148,760534,809152,501494,403664,346026,331393,255311,328715,243008,520548,238217,295021,220430,345602,498191,408332,319785,228995,308812,620196,199471,426834,378880,294068,383140,333604,597576,387154,295951,266996,586369,196676,81284,29832],
+          "fingerprints": [
+            "v1:101089096:25e61a8a4d41cd570958dcf1a63d307adde9f57f22b57ff570b268ce6abeec74",
+            "v1:106028566:be4a19e82964677a0952336d2a2cd5adeeedb04db9481c8bf5c2468132ffac7c",
+            "v1:114479293:690fdde047db55c4b4b43bc4a29c4183598ef6bd88aff390ed7123d77c1fdc12",
+            "v1:132484913:096161250767d7cc6bda630d32eae1c29f809c5dc5d0e184618662ac0b2afc47",
+            "v1:151616499:c5273ac1607b72b0652f65553602c16bcc6e82145c709687d24ae84bae2a534c",
+            "v1:695891137:e899d163d6f141d78ffcdef5539baaaad3bf242d8585820578230bdfc1199953",
+            "v1:93750159:4d5a2425bee709290fd7a482726b02ac52448585bdf3c76d64b8e680b9501562"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "schlichting-confessio",
+      "rank": 11,
+      "workSlug": "schlichting-confessio",
+      "author": {
+        "de": "Jonas Schlichting",
+        "en": "Jonas Schlichting"
+      },
+      "editions": [
+        {
+          "lang": "de",
+          "payhipId": "b/PlYHu",
+          "title": "Bekenntnis des christlichen Glaubens",
+          "durationSec": 12556,
+          "durationSource": "ffprobe",
+          "album": "Bekenntnis des christlichen Glaubens",
+          "albumArtist": "Jonas Schlichting",
+          "cover": "schlichting-confessio-de.jpg",
+          "chapterMs": [19642,276943,435542,59868,37545,475636,37019,294974,64859,542808,68964,257990,110845,1027638,270925,350465,134336,612261,80101,171707,215394,65558,327759,1009927,55362,82124,305149,102285,262049,232634,149501,258459,373742,771407,392676,1055532,261318,338934,372345,135676,187581,131301,101791,36958],
+          "fingerprints": [
+            "v1:157054551:83b422a7ce7bf901e98f3a3c36de492aff65cf1c0d65ac1a58c485ad094a37e0"
+          ]
+        },
+        {
+          "lang": "en",
+          "payhipId": "b/JT5VI",
+          "title": "Confession of the Christian Faith",
+          "durationSec": 13089,
+          "durationSource": "ffprobe",
+          "album": "Confession of the Christian Faith",
+          "albumArtist": "Jonas Schlichting",
+          "cover": "schlichting-confessio-en.jpg",
+          "chapterMs": [20091,291833,436358,55613,42139,505054,39991,305484,75728,596341,76704,265960,122106,1066372,298259,390666,144375,619162,90696,394572,63102,356288,1017648,58321,90241,333812,110194,257593,233079,159253,274091,148553,245355,832078,424587,1061869,264298,370827,352273,139661,181735,146944,96269,33694],
+          "fingerprints": [
+            "v1:166695286:e2e32d580470fa6b3fc19660981bde55696c9cbcc06128d495bdae18f2f3925b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "crell-ethica",
+      "rank": 12,
+      "workSlug": "crell-ethica",
+      "author": {
+        "de": "Johannes Crell",
+        "en": "Johannes Crell"
+      },
+      "editions": [
+        {
+          "lang": "de",
+          "payhipId": "b/lNTym",
+          "title": "Aristotelische Ethik",
+          "durationSec": 50755,
+          "durationSource": "ffprobe",
+          "album": "Aristotelische Ethik",
+          "albumArtist": "Johannes Crell",
+          "cover": "crell-ethica-de.jpg",
+          "chapterMs": [14059,336576,157008,424728,1586456,1042918,188537,273506,241606,514284,1860147,1646068,1959230,1984200,815938,688781,656443,584003,1935053,1885574,787630,1970682,1448194,1368966,1727026,1749069,1528919,776076,1652123,1671166,426806,1306361,454435,466060,818651,986885,1392784,295494,238625,992019,174216,243463,264907,586339,344425,497763,935301,427335,67677,810433,73445,146368,1170074,63949,1431839,1841706,222408,130758,345382,95501,29011],
+          "fingerprints": [
+            "v1:109546347:e0fc70e6dca5f59841693f64a000266cb5e083dfe251605728fe212cba453417",
+            "v1:152078243:05b91bb6d1dd24ffbbd50582d98bca177d8d919e41e4bae40ed12c91f2e9e10f",
+            "v1:182668286:01e65877c84dea29a6aef95e498ce3090fee964d067589c6aca6a1d73b2f06ed",
+            "v1:200297789:fb913cc3294565a8c364037bcfd03e4b98046449d86a11b0e22724099b03cb25",
+            "v1:641535134:34e059e0984063ea422795703633c5e1f49da23bc3a64c6b63b81e92c0186c1c"
+          ]
+        },
+        {
+          "lang": "en",
+          "payhipId": "b/lYibk",
+          "title": "Aristotelian Ethics",
+          "durationSec": 54182,
+          "durationSource": "ffprobe",
+          "album": "Aristotelian Ethics",
+          "albumArtist": "Johannes Crell",
+          "cover": "crell-ethica-en.jpg",
+          "chapterMs": [13047,359260,156016,433761,1649206,1067503,194622,311096,256907,536170,1951195,1798088,1011148,1097604,1063843,1025945,875230,740489,708656,584555,1013059,1087317,2048296,849471,1002430,1121085,1562997,1463931,1953515,1708988,1632598,817967,1754294,1774982,449937,1403850,480604,502856,858967,1058626,1458837,320725,270767,1050580,185184,259714,288485,667760,371479,523593,1018690,458416,67575,879550,78269,153894,1231463,69637,1526183,2037492,251853,140702,370589,91258,29124],
+          "fingerprints": [
+            "v1:696418860:7ae1c914bc8b48eb02c17b7a43d877872a08dabefa09e07ec5878d5991af5cf1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "crell-de-deo-attributis",
+      "rank": 13,
+      "workSlug": "crell-de-deo-attributis",
+      "author": {
+        "de": "Johannes Crell",
+        "en": "Johannes Crell"
+      },
+      "editions": [
+        {
+          "lang": "de",
+          "payhipId": "b/HfCN2",
+          "title": "Über Gott und seine Eigenschaften",
+          "durationSec": 72660,
+          "durationSource": "product-page",
+          "album": "Über Gott und seine Eigenschaften",
+          "albumArtist": "Johann Crell",
+          "cover": "crell-de-deo-attributis-de.jpg",
+          "chapterMs": [],
+          "fingerprints": []
+        },
+        {
+          "lang": "en",
+          "payhipId": "b/rynD2",
+          "title": "On God and His Attributes",
+          "durationSec": 76560,
+          "durationSource": "product-page",
+          "album": "On God and His Attributes",
+          "albumArtist": "Johann Crell",
+          "cover": "crell-de-deo-attributis-en.jpg",
+          "chapterMs": [],
+          "fingerprints": []
+        }
+      ]
+    },
+    {
+      "id": "ueber-die-ehre-christi",
+      "rank": 14,
+      "workSlug": "ueber-die-ehre-christi",
+      "author": {
+        "de": "Fausto Sozzini",
+        "en": "Faustus Socinus"
+      },
+      "editions": [
+        {
+          "lang": "de",
+          "payhipId": "b/VEo5s",
+          "title": "Über die Ehre Christi",
+          "durationSec": 23579,
+          "durationSource": "ffprobe",
+          "album": "Über die Ehre Christi",
+          "albumArtist": "Fausto Sozzini",
+          "cover": "ueber-die-ehre-christi-de.jpg",
+          "chapterMs": [15111,238871,275584,167324,565772,421335,388298,482238,370361,729900,692189,613659,907435,119384,720285,448706,730455,655967,617299,904367,601804,577094,578889,683788,643429,134022,751012,724656,153072,307719,206379,205560,236513,130211,991249,792923,117894,117068,162433,687469,129212,463960,526231,588624,400096,584556,480195,605699,97671,531195,187796,85194,30490],
+          "fingerprints": [
+            "v1:110922283:de752838405a0a8dd40a5e7e7bd4da6fac6d9ae46252230e9862c50977102bbd",
+            "v1:296764505:5e1e2eb5b1264be8682ab613df540cfbdd4de32f331dce503caebb380d9ac90a",
+            "v1:87290119:d978253331d93beb70d5a71ca9d5a3b88642284176b6a11691b291ee636fddc9",
+            "v1:99680891:e727087c89f34133acfbdcef7e5e510c1c26aaabaf3c5004b26d2f1309c3d5ab"
+          ]
+        },
+        {
+          "lang": "en",
+          "payhipId": "b/lo2Od",
+          "title": "On the Honor of Christ",
+          "durationSec": 24145,
+          "durationSource": "ffprobe",
+          "album": "On the Honor of Christ",
+          "albumArtist": "Faustus Socinus",
+          "cover": "ueber-die-ehre-christi-en.jpg",
+          "chapterMs": [16024,267159,214998,77027,177649,581199,429055,453262,792912,359005,744300,658087,602404,899955,120078,713633,455490,732439,655450,586840,965903,442505,568476,595806,675483,668639,142835,770133,695783,156231,276874,230928,209953,389417,1121184,866735,418585,397581,865348,528175,595911,397582,1085527,711921,718676,82328,29556],
+          "fingerprints": [
+            "v1:309890434:37a6bbc26cdb8c1ddafed60bfdbc2b15e464d54be834aa8b09a7901bf7393e3a"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ueber-die-natur-jesu-christi",
+      "rank": 15,
+      "workSlug": "ueber-die-natur-jesu-christi",
+      "author": {
+        "de": "Fausto Sozzini",
+        "en": "Faustus Socinus"
+      },
+      "editions": [
+        {
+          "lang": "de",
+          "payhipId": "b/l8dvh",
+          "title": "Über die Natur Jesu Christi und die Sühnung der Sünden",
+          "durationSec": 29992,
+          "durationSource": "ffprobe",
+          "album": "Über die Natur Jesu Christi und die Sühnung der Sünden",
+          "albumArtist": "Fausto Sozzini",
+          "cover": "ueber-die-natur-jesu-christi-de.jpg",
+          "chapterMs": [19471,302264,277152,786097,152640,248331,368099,172735,304061,208707,130082,192756,182177,368027,430414,190100,515913,384828,234459,299110,402508,57519,435975,235278,114774,533491,538392,224409,472328,189677,520785,302577,147795,309445,105876,361203,616927,569978,296962,347290,97821,218459,276020,178672,439028,271513,116542,507154,506622,660603,645097,84165,898707,382248,263143,238508,437873,386051,96520,101569,450814,153132,124772,689572,544268,256497,599925,667965,691932,567234,551083,534959,664552,636260,631062,626605,787362,403494,254080,276502,399861,90769,32855],
+          "fingerprints": [
+            "v1:125401467:aa1a45b9643ff965c81530b95d345b42bae4d0fdd0108ea07fcad4e760e093b8",
+            "v1:126162500:a734625aa4ffb402ca58e1d20b603014b570df3ba46d28f0cdce25d7573692c2",
+            "v1:126796780:ae77ffbee2703b6e9f643e212ff76a48f58e224f517cab70fbc7953e15e6fb83",
+            "v1:377192034:2c0764380756ad9225000d8b99da91ca82913b68d95d5f7a3f301e3e36bfc956"
+          ]
+        },
+        {
+          "lang": "en",
+          "payhipId": "b/foAz5",
+          "title": "On the Nature of Jesus Christ",
+          "durationSec": 30625,
+          "durationSource": "ffprobe",
+          "album": "On the Nature of Jesus Christ",
+          "albumArtist": "Faustus Socinus",
+          "cover": "ueber-die-natur-jesu-christi-en.jpg",
+          "chapterMs": [18625,304576,287134,807529,161329,265579,382999,178612,294552,223007,133775,195356,198102,370139,457294,188474,504831,408438,235642,303396,420173,61646,431602,260821,116264,565844,559779,159067,38792,45694,478601,192551,465559,73868,317066,158868,311339,111996,352455,632031,574965,301371,360088,103407,219783,279338,179311,453864,233428,50571,127940,1024413,681453,651814,89267,570932,317203,229887,35628,59114,64409,254340,238729,449973,391457,86974,105705,310835,81429,68863,163469,131238,702675,575960,269766,618963,704320,710005,597707,558587,517600,685418,651868,668709,578293,767540,412406,253593,266372,407207,80508,32668],
+          "fingerprints": [
+            "v1:392872189:9755d4621d1bcc3d3b992e54cee5176f697ffeca870e93d3edde457c2354a7ce"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ueber-die-autoritaet-der-heiligen-schrift",
+      "rank": 16,
+      "workSlug": "ueber-die-autoritaet-der-heiligen-schrift",
+      "author": {
+        "de": "Fausto Sozzini",
+        "en": "Faustus Socinus"
+      },
+      "editions": [
+        {
+          "lang": "de",
+          "payhipId": "b/ID0Ao",
+          "title": "Über die Autorität der Heiligen Schrift",
+          "durationSec": 12029,
+          "durationSource": "ffprobe",
+          "album": "Über die Autorität der Heiligen Schrift",
+          "albumArtist": "Fausto Sozzini",
+          "cover": "ueber-die-autoritaet-der-heiligen-schrift-de.jpg",
+          "chapterMs": [15841,223546,69175,46205,136864,591462,425115,314486,104689,853843,563707,664720,147101,714874,382179,613836,412118,150424,451317,240350,82908,162562,408725,444322,522853,321832,157728,175424,283934,44229,128687,102240,281200,260238,459173,546744,136576,269251,84670,33422],
+          "fingerprints": [
+            "v1:151540950:8b1330fb0cde42b7a92907fcd01a4b72b48cdaf823904823ba4b9a7fe0016ee2"
+          ]
+        },
+        {
+          "lang": "en",
+          "payhipId": "b/Gh5JL",
+          "title": "On the Authority of Holy Scripture",
+          "durationSec": 11947,
+          "durationSource": "ffprobe",
+          "album": "On the Authority of Holy Scripture",
+          "albumArtist": "Faustus Socinus",
+          "cover": "ueber-die-autoritaet-der-heiligen-schrift-en.jpg",
+          "chapterMs": [16349,235284,73669,50920,685069,405197,315628,105276,835291,562768,660066,833722,388746,599048,406917,148252,454196,235894,82221,125969,41629,413450,439415,491042,27739,321434,159264,176099,267506,50052,129982,101794,282994,264159,470117,561840,136139,281869,81484,28860],
+          "fingerprints": [
+            "v1:153718955:d66f447dc61f38387855a263fd3ec6ecda2dfec4a34c968fe04fa0682542b127"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ueber-die-kirche",
+      "rank": 17,
+      "workSlug": "ueber-die-kirche",
+      "author": {
+        "de": "Fausto Sozzini",
+        "en": "Faustus Socinus",
+        "pl": "Faust Socyn"
+      },
+      "editions": [
+        {
+          "lang": "de",
+          "payhipId": "b/6NjSz",
+          "title": "Über die Kirche",
+          "durationSec": 20700,
+          "durationSource": "ffprobe",
+          "album": "Über die Kirche",
+          "albumArtist": "Fausto Sozzini",
+          "cover": "ueber-die-kirche-de.jpg",
+          "chapterMs": [15990,227900,720740,473354,693362,223383,501519,102313,604310,902088,881413,630298,132800,236227,74188,361862,496248,384179,338107,404797,229850,607333,143966,478198,319769,492186,170657,80738,158878,171539,253333,147227,452000,515535,327231,156795,415776,298409,155066,271703,629699,75247,439604,263148,140473,149625,432305,478429,187984,108826,390512,368192,544201,74872,149013,274559,481142,522140,483956,134131,87410,33668],
+          "fingerprints": [
+            "v1:260410002:288b9db4120cd67420c6676d7a0b2102b2bf609614c124469a90d037397905fd"
+          ]
+        },
+        {
+          "lang": "en",
+          "payhipId": "b/d3lSo",
+          "title": "On the Church",
+          "durationSec": 20990,
+          "durationSource": "ffprobe",
+          "album": "On the Church",
+          "albumArtist": "Faustus Socinus",
+          "cover": "ueber-die-kirche-en.jpg",
+          "chapterMs": [16024,242193,703402,493589,372324,333054,238160,505480,107740,616406,899183,923144,598478,30445,78462,59430,236702,436421,485953,387793,343987,413142,235676,637017,142143,461927,322836,493292,169354,159790,75047,171213,186839,73161,554788,567477,318868,158554,48587,230461,124524,295652,140602,274235,665679,80883,441141,153234,48939,73432,145100,147163,436382,485122,205731,107760,378981,398817,539832,81590,260477,188577,782537,677809,59589,150707,84852,31859],
+          "fingerprints": [
+            "v1:270151351:df37b0998ba8d0a3a7952ef0f344cdabd94433910a0b7af6dea99887b653152b"
+          ]
+        },
+        {
+          "lang": "pl",
+          "payhipId": "b/z2AjM",
+          "title": "O Kościele",
+          "durationSec": 17788,
+          "durationSource": "ffprobe",
+          "album": "O Kościele",
+          "albumArtist": "Faust Socyn",
+          "cover": "ueber-die-kirche-pl.jpg",
+          "chapterMs": [14024,205038,587068,401594,586775,196990,432284,84175,541561,754348,757020,629919,195496,61502,317779,420010,334431,296910,356538,209032,534791,128137,418116,281928,422897,153422,204338,146849,223670,113556,394397,444235,292818,137903,345895,253688,129596,221643,625167,367021,237871,121354,132676,361298,391491,161340,91823,317225,320170,551007,135478,235470,858869,430963,112693,81042,24852],
+          "fingerprints": [
+            "v1:224614429:12621abfa43754f4334acdeaa2434f928fa94cedc6116a5708f1edee677b255f",
+            "v1:68157746:4bdcdf4809d16671905fb641104d9342b4a3151ac5ff12e5e6156b1067abd69f",
+            "v1:69526158:e8a6da1548ab38058c1a19cd67096eebbbba375593a50232f86a57fee82ee640",
+            "v1:87985747:b8e8452d32d2c0885bf3779d5f0455fb7b990188e333648f3ce938c86145514e"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ueber-die-existenz-des-eingeborenen-sohnes-gottes",
+      "rank": 18,
+      "workSlug": "ueber-die-existenz-des-eingeborenen-sohnes-gottes",
+      "author": {
+        "de": "Fausto Sozzini",
+        "en": "Faustus Socinus"
+      },
+      "editions": [
+        {
+          "lang": "de",
+          "payhipId": "b/8Nbpn",
+          "title": "Über die Existenz des eingeborenen Sohnes Gottes",
+          "durationSec": 22839,
+          "durationSource": "ffprobe",
+          "album": "Über die Existenz des eingeborenen Sohnes Gottes",
+          "albumArtist": "Fausto Sozzini",
+          "cover": "ueber-die-existenz-des-eingeborenen-sohnes-gottes-de.jpg",
+          "chapterMs": [16058,342404,320922,293919,151094,483740,344680,355701,214285,218555,562683,225580,111201,307239,449726,421450,565037,215006,304895,279393,579282,423766,502601,511834,282351,276390,447937,288328,611323,184755,84206,459902,362145,193017,378155,284867,445641,190901,188409,290961,380119,273878,257771,414014,485387,290197,335124,235415,198244,247332,326205,544994,443227,427491,331355,377807,365953,436452,393929,583163,329638,500266,428287,529193,118046,292836,89505,32335],
+          "fingerprints": [
+            "v1:286906328:a6e389e9dbf83a8e5a247a746ca7394028c528ce75b2229e6b4b48de144bbbe7"
+          ]
+        },
+        {
+          "lang": "en",
+          "payhipId": "b/OB50x",
+          "title": "On the Existence of the Only-Begotten Son of God",
+          "durationSec": 23415,
+          "durationSource": "ffprobe",
+          "album": "On the Existence of the Only-Begotten Son of God",
+          "albumArtist": "Faustus Socinus",
+          "cover": "ueber-die-existenz-des-eingeborenen-sohnes-gottes-en.jpg",
+          "chapterMs": [18997,326745,327862,311951,154058,514082,368188,378111,213486,238556,606012,226981,410834,463756,440027,580268,557737,291474,1011018,486597,495428,575254,472363,923939,183083,585421,358305,193525,389016,734334,206491,516871,395893,270128,690919,493699,295590,327151,241096,451062,342486,948141,451877,346168,792205,466121,386628,614078,303260,512419,440087,549236,120243,300895,83182,31855],
+          "fingerprints": [
+            "v1:300915145:55977c17406f2becc0eaf0086c271541ba1f2e48daf7a06cf93ae9f4ba8230b6"
+          ]
+        }
+      ]
+    }
+  ]
+}
