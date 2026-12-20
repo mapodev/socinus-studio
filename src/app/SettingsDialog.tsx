@@ -11,7 +11,7 @@ import licensingEn from '../../LICENSING.md?raw';
 import licensingDe from '../../LICENSING.de.md?raw';
 import changelog from '../../CHANGELOG.md?raw';
 import { ShortcutList } from '../panels/shortcuts/ShortcutsPanel';
-import { api, inTauri, type ContentStatus, type VersionInfo } from '../ipc/api';
+import { PRIVACY_POLICY_URL, api, inTauri, openPrivacyPolicy, type ContentStatus, type VersionInfo } from '../ipc/api';
 import { groupByLanguage } from '../core/editions';
 import { VersionOptions } from './VersionOptions';
 import { McpSettings } from './McpSettings';
@@ -243,7 +243,7 @@ export function News() {
   );
 }
 
-function About({ versions }: { versions: VersionInfo[] }) {
+export function About({ versions }: { versions: VersionInfo[] }) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const [status, setStatus] = useState<ContentStatus | null>(null);
@@ -278,6 +278,23 @@ function About({ versions }: { versions: VersionInfo[] }) {
             {FORUM_HOST}
           </a>
           <div className="set-hint">{t('forum.about.hint')}</div>
+        </dd>
+        <dt>{t('settings.about.privacy')}</dt>
+        <dd>
+          <a
+            href={PRIVACY_POLICY_URL}
+            className="set-about-link"
+            title={t('settings.about.privacyHint')}
+            data-testid="about-privacy"
+            onClick={(e) => {
+              e.preventDefault();
+              // As the forum link: a failure to open the browser is logged by the IPC layer (`ipc/invoke.ts`).
+              if (inTauri()) void openPrivacyPolicy();
+            }}
+          >
+            {PRIVACY_POLICY_URL.replace(/^https:\/\//, '').replace(/\/$/, '')}
+          </a>
+          <div className="set-hint">{t('settings.about.privacyHint')}</div>
         </dd>
       </dl>
       {status?.openData === 'pending' && <p className="set-hint">{t('content.openPending')}</p>}

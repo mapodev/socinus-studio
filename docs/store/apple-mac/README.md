@@ -29,10 +29,13 @@ hand from these files, after the owner steps in [`STORES.md`](../../STORES.md#ma
 
 ## Open before submitting
 
-- **Privacy policy link inside the app.** Guideline 5.1.1(i): apps "must include a link to their
-  privacy policy in the App Store Connect metadata field and within the app". The app has none yet
-  (the Help menu links the website and the forum). Add a Help menu item or a link in Settings that
-  opens `https://studio.socinianism.com/privacy/` before the first submission.
+- **Privacy policy link: check the page and the metadata.** Guideline 5.1.1(i): apps "must
+  include a link to their privacy policy in the App Store Connect metadata field and within the
+  app". The link inside the app is in place: Settings › About (also reached through "About
+  Socinus Studio" in the app menu) has the entry "Privacy", which opens
+  `https://studio.socinianism.com/privacy/` in the browser (`about_open_privacy`,
+  `src-tauri/src/commands/about.rs`). Left: check that the page answers
+  (`check-listing.mjs --online`) and that App Store Connect has the same URL.
 - **Privacy policy text.** It names the update check, which the store editions do not have
   ([`app-privacy.md`](app-privacy.md#owners-note-on-the-privacy-policy)).
 - **France** and the encryption declaration ([`export-compliance.md`](export-compliance.md)).

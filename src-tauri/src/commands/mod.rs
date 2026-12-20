@@ -82,6 +82,8 @@ pub mod sandbox;
 pub mod live_hotkeys;
 // 1.0.0 features
 pub mod audiobooks;
+// Privacy policy link of the About section (Apple 5.1.1(i))
+pub mod about;
 
 /// Runs a command body on the blocking pool. Tauri runs plain (sync) commands on the main thread,
 /// where a slow query, folder scan or file write freezes every window; heavy commands are `async`
@@ -602,6 +604,8 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         audiobooks::audiobook_sleep, audiobooks::audiobook_stop, audiobooks::audiobook_player_state, audiobooks::audiobook_debug,
         // Reading plans of Socinus Bible through sync, read-only (PH2, sync format §7.10)
         plans::custom_plans_app_list,
+        // Privacy policy link of the About section (Apple 5.1.1(i))
+        about::about_open_privacy,
     ]
 }
 
