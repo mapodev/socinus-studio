@@ -221,3 +221,94 @@ export const audiobooksApi = {
   deleteBookmark: (bookmarkId: string) => invoke<void>('audiobook_bookmark_delete', { bookmarkId }),
   catalog: () => invoke<AudiobookCatalogItem[]>('audiobooks_catalog'),
 };
+
+// ---- the player (plan 1.0.0 AB2) -----------------------------------------------------------------
+// One player for the whole app runs in Rust (`audiobooks::player`); every command answers with its
+// state, `audiobooks://state` repeats it to every workspace window on each change, and
+// `audiobooks://position` carries the position about 10 times a second while playing.
+
+/** The sleep timer (`player::sleep::SleepOption`). */
+export type AudiobookSleep = { kind: 'off' } | { kind: 'minutes'; minutes: number } | { kind: 'chapter-end' };
+/** Minutes the sleep timer offers (others are refused). */
+export const AUDIOBOOK_SLEEP_MINUTES: readonly number[] = [5, 10, 15, 30, 45, 60];
+/** Speeds the player plays (ADR 0011 point 7); others are rounded into this. */
+export const AUDIOBOOK_RATE = { min: 0.5, max: 3, step: 0.05 } as const;
+/** The app's skips (also the media keys'). */
+export const AUDIOBOOK_SKIP_MS = { back: 15_000, forward: 30_000 } as const;
+
+export type AudiobookPlayerStatus = 'idle' | 'paused' | 'playing' | 'finished';
+/** Why playback stopped by itself; explained by `audiobooks.err.<error>`. */
+export type AudiobookPlayerError = 'missing' | 'unreadable' | 'no-output' | 'device-lost';
+
+/** The player's state (`player::Snapshot`). */
+export interface AudiobookPlayerState {
+  id: string | null;
+  title: string | null;
+  author: string | null;
+  status: AudiobookPlayerStatus;
+  positionMs: number;
+  totalMs: number;
+  rate: number;
+  chapterIndex: number | null;
+  chapterTitle: string | null;
+  chapterStartMs: number;
+  chapterEndMs: number;
+  chapters: number;
+  sleep: AudiobookSleep;
+  sleepRemainingMs: number | null;
+  /** How far the last resume went back after a pause. */
+  rewoundMs: number;
+  error: AudiobookPlayerError | null;
+}
+
+/** The position while playing (`player::Position`). */
+export interface AudiobookPosition {
+  id: string;
+  positionMs: number;
+  chapterIndex: number | null;
+  sleepRemainingMs: number | null;
+  /** The sleep timer's fade (1 = full volume). */
+  volume: number;
+}
+
+export const AUDIOBOOK_STATE = 'audiobooks://state';
+export const AUDIOBOOK_POSITION = 'audiobooks://position';
+/** Sent to every workspace window when the player starts (payload `"audiobook"`): read-aloud stops. */
+export const AUDIO_OWNER = 'audio-owner';
+
+const ms = (v: number) => Math.max(0, Math.round(v));
+
+export const audiobookPlayerApi = {
+  /** Plays book `id` (from `atMs`, else where it was left, a little before after a pause), or the loaded book. */
+  play: (id?: string | null, atMs?: number | null) => invoke<AudiobookPlayerState>('audiobook_play', { id: id ?? null, at: atMs == null ? null : ms(atMs) }),
+  /** Pauses; read-aloud calls it when it starts. Does nothing when nothing plays. */
+  pause: () => invoke<AudiobookPlayerState>('audiobook_pause'),
+  toggle: () => invoke<AudiobookPlayerState>('audiobook_toggle'),
+  seek: (positionMs: number) => invoke<AudiobookPlayerState>('audiobook_seek', { positionMs: ms(positionMs) }),
+  skip: (deltaMs: number) => invoke<AudiobookPlayerState>('audiobook_skip', { deltaMs: Math.round(deltaMs) }),
+  chapter: (index: number) => invoke<AudiobookPlayerState>('audiobook_chapter', { index }),
+  chapterStep: (forward: boolean) => invoke<AudiobookPlayerState>('audiobook_chapter_step', { forward }),
+  rate: (rate: number) => invoke<AudiobookPlayerState>('audiobook_rate', { rate }),
+  sleep: (option: AudiobookSleep) => invoke<AudiobookPlayerState>('audiobook_sleep', { option }),
+  /** Stops and unloads the book (its position is saved). */
+  stop: () => invoke<AudiobookPlayerState>('audiobook_stop'),
+  state: () => invoke<AudiobookPlayerState>('audiobook_player_state'),
+};
+
+/** Subscribes to the player's state; resolves to the unsubscribe function. */
+export async function listenAudiobookState(cb: (s: AudiobookPlayerState) => void): Promise<() => void> {
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<AudiobookPlayerState>(AUDIOBOOK_STATE, (e) => cb(e.payload));
+}
+
+/** Subscribes to the position while playing. */
+export async function listenAudiobookPosition(cb: (p: AudiobookPosition) => void): Promise<() => void> {
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<AudiobookPosition>(AUDIOBOOK_POSITION, (e) => cb(e.payload));
+}
+
+/** Subscribes to "another player took the audio" (the audiobook player started). */
+export async function listenAudioOwner(cb: (owner: string) => void): Promise<() => void> {
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<string>(AUDIO_OWNER, (e) => cb(e.payload));
+}

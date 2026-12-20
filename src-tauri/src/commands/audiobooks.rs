@@ -1,5 +1,6 @@
 //! Audiobooks (ADR 0011, plan 1.0.0 AB1): import (pick → stage → preview → commit or discard),
-//! the library (list, details, delete), covers, bookmarks and the bundled catalogue.
+//! the library (list, details, delete), covers, bookmarks and the bundled catalogue; the player
+//! (AB2: play, pause, seek, skip, chapters, speed, sleep timer, stop, state).
 //!
 //! The UI cannot name an arbitrary file or folder: `audiobooks_stage` reads a path only if the user
 //! chose it in a dialog Rust shows or dropped it onto a workspace window in this run
@@ -15,6 +16,8 @@ use tauri_plugin_dialog::DialogExt;
 
 use crate::audiobooks::catalog::Catalog;
 use crate::audiobooks::import::{self, Choice, CommitResult, Progress, StageResult};
+use crate::audiobooks::player::sleep::SleepOption;
+use crate::audiobooks::player::{self, Player, Snapshot};
 use crate::commands::approved;
 use crate::commands::undo::{emit_change, Change};
 use crate::commands::user::blocking;
@@ -112,6 +115,11 @@ pub async fn audiobooks_commit(app: AppHandle, token: String, choices: Vec<Choic
         let emit = |p: Progress| {
             let _ = app.emit(PROGRESS_EVENT, p);
         };
+        // A book being replaced stops playing first and is not loaded until its new files are in:
+        // its position is saved on the old files and converted with them, and no decoder holds a
+        // file that goes.
+        let player = app.state::<Player>();
+        let _held = import::replace_targets(&token, &choices).iter().map(|id| player.hold(id)).collect::<Result<Vec<_>>>()?;
         let result = import::commit(&root, store, &token, &choices, &emit)?;
         if !result.added.is_empty() || !result.replaced.is_empty() {
             changed(app);
@@ -201,6 +209,10 @@ pub async fn audiobook_delete(app: AppHandle, id: String) -> Result<()> {
             return Err(UserError::NotFound);
         }
         let root = root(app)?;
+        // A book being played stops first and is not loaded again meanwhile (no decoder keeps its
+        // files open).
+        let player = app.state::<Player>();
+        let _held = player.hold(&id)?;
         store.with(|c| {
             let tx = c.transaction()?;
             db::delete_book(&tx, &id)?;
@@ -325,5 +337,130 @@ mod tests {
         for name in ["a.aax", "b.pdf", "c"] {
             assert!(!is_audiobook_file(std::path::Path::new(name)), "{name}");
         }
+    }
+}
+
+// 1.0.0 features: the player (plan 1.0.0 AB2, ADR 0011 points 6–8). Every command answers with
+// the player's state; the player itself runs on its own thread (`audiobooks::player`).
+
+async fn on_player(app: AppHandle, make: impl FnOnce(player::Reply) -> player::Cmd + Send + 'static) -> Result<Snapshot> {
+    blocking(move || app.state::<Player>().ask(&app, make)).await
+}
+
+/// Plays a book: `id` loads it (from `at`, else where it was left, a little before after a pause);
+/// without `id` the loaded book goes on (from `at`, if given).
+#[tauri::command]
+pub async fn audiobook_play(app: AppHandle, id: Option<String>, at: Option<u64>) -> Result<Snapshot> {
+    blocking(move || {
+        let player = app.state::<Player>();
+        let loaded = player.tell(player::Cmd::Snapshot)?.id;
+        match id {
+            Some(id) if loaded.as_deref() != Some(id.as_str()) => {
+                if !db::valid_id(&id) {
+                    return Err(UserError::NotFound);
+                }
+                let root = root(&app)?;
+                // The player's last saves of this book are written first.
+                player::settle();
+                player.load(&app, &id, || app.state::<UserStore>().with(|c| player::load_book(c, &root, &id)), true, at)
+            }
+            _ => {
+                if let Some(at) = at {
+                    player.ask(&app, |reply| player::Cmd::Seek(at, reply))?;
+                }
+                player.ask(&app, player::Cmd::Play)
+            }
+        }
+    })
+    .await
+}
+
+/// Pauses (also what read-aloud calls when it starts); nothing happens when nothing plays.
+#[tauri::command]
+pub async fn audiobook_pause(app: AppHandle) -> Result<Snapshot> {
+    blocking(move || app.state::<Player>().tell(player::Cmd::Pause)).await
+}
+
+#[tauri::command]
+pub async fn audiobook_toggle(app: AppHandle) -> Result<Snapshot> {
+    on_player(app, player::Cmd::Toggle).await
+}
+
+/// Jumps to a place of the loaded book (global ms).
+#[tauri::command]
+pub async fn audiobook_seek(app: AppHandle, position_ms: u64) -> Result<Snapshot> {
+    on_player(app, move |reply| player::Cmd::Seek(position_ms, reply)).await
+}
+
+/// Skips forward or back (ms; at most an hour).
+#[tauri::command]
+pub async fn audiobook_skip(app: AppHandle, delta_ms: i64) -> Result<Snapshot> {
+    on_player(app, move |reply| player::Cmd::Skip(delta_ms, reply)).await
+}
+
+/// Jumps to the start of a chapter (index in the book's chapter list).
+#[tauri::command]
+pub async fn audiobook_chapter(app: AppHandle, index: u32) -> Result<Snapshot> {
+    on_player(app, move |reply| player::Cmd::Chapter(index, reply)).await
+}
+
+/// Next chapter, or the previous one (within 3 s of a chapter's start: the one before).
+#[tauri::command]
+pub async fn audiobook_chapter_step(app: AppHandle, forward: bool) -> Result<Snapshot> {
+    on_player(app, move |reply| player::Cmd::ChapterStep(forward, reply)).await
+}
+
+/// Speed 0.5–3.0 in steps of 0.05 (rounded into that range).
+#[tauri::command]
+pub async fn audiobook_rate(app: AppHandle, rate: f64) -> Result<Snapshot> {
+    on_player(app, move |reply| player::Cmd::Rate(rate, reply)).await
+}
+
+/// Sleep timer: off, 5/10/15/30/45/60 minutes of playing, or the end of the chapter.
+#[tauri::command]
+pub async fn audiobook_sleep(app: AppHandle, option: SleepOption) -> Result<Snapshot> {
+    on_player(app, move |reply| player::Cmd::Sleep(option, reply)).await
+}
+
+/// Stops and unloads the book (its position saved).
+#[tauri::command]
+pub async fn audiobook_stop(app: AppHandle) -> Result<Snapshot> {
+    blocking(move || app.state::<Player>().tell(|reply| player::Cmd::Unload(None, reply))).await
+}
+
+/// The player's state (without starting it).
+#[tauri::command]
+pub async fn audiobook_player_state(app: AppHandle) -> Result<Snapshot> {
+    blocking(move || app.state::<Player>().tell(player::Cmd::Snapshot)).await
+}
+
+/// Debug builds: moves the player's wall clock (resume rewind tests) and reads back what the
+/// system's now-playing controls show.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerDebug {
+    pub clock_offset_ms: i64,
+    /// Plays into the silent output (`SOZZINI_AUDIO_NULL=1`): QA runs check this before playing.
+    pub null_output: bool,
+    /// Fields of the now-playing info and whether it says "playing"; none before the first book.
+    pub now_playing: Option<(usize, bool)>,
+}
+
+#[tauri::command]
+pub async fn audiobook_debug(app: AppHandle, clock_offset_ms: Option<i64>) -> Result<PlayerDebug> {
+    #[cfg(debug_assertions)]
+    {
+        blocking(move || {
+            if let Some(ms) = clock_offset_ms {
+                player::clock::set_offset(ms.clamp(-30 * 86_400_000, 30 * 86_400_000));
+            }
+            Ok(PlayerDebug { clock_offset_ms: player::clock::offset(), null_output: player::output::null_from_env().is_some(), now_playing: player::media_shown(&app) })
+        })
+        .await
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        let _ = (app, clock_offset_ms);
+        Err(UserError::Invalid("audiobook_debug: debug builds only".into()))
     }
 }

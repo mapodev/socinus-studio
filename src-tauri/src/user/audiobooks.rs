@@ -13,6 +13,7 @@ use rusqlite::{params, Connection, OptionalExtension, Row, Transaction};
 use serde::Serialize;
 
 use super::{now_ms, Result, UserError};
+use crate::audiobooks::listening::{BookInfo, Slice};
 use crate::audiobooks::Chapter;
 
 /// Schema step V26 (appended to `schema::MIGRATIONS`).
@@ -469,6 +470,75 @@ pub fn delete_bookmark(c: &Connection, id: &str) -> Result<()> {
     Ok(())
 }
 
+// 1.0.0 features: playback state and listening statistics of the player (AB2)
+
+/// The saved playback state of a book.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StateRow {
+    pub position_ms: u64,
+    pub rate: f64,
+    pub paused_at: Option<i64>,
+    pub last_played_at: Option<i64>,
+    pub updated_at: i64,
+}
+
+pub fn state_of(c: &Connection, id: &str) -> Result<Option<StateRow>> {
+    Ok(c
+        .query_row("SELECT position_ms, rate, paused_at, last_played_at, updated_at FROM audiobook_state WHERE audiobook_id = ?1", [id], |r| {
+            Ok(StateRow { position_ms: r.get::<_, i64>(0)?.max(0) as u64, rate: r.get(1)?, paused_at: r.get(2)?, last_played_at: r.get(3)?, updated_at: r.get(4)? })
+        })
+        .optional()?)
+}
+
+/// Writes the player's state of book `id` (nothing when the book is gone): the speed within the
+/// stored range, `last_played_at` kept when none is given.
+pub fn save_state(c: &Connection, id: &str, position_ms: u64, rate: f64, paused_at: Option<i64>, last_played_at: Option<i64>, now: i64) -> Result<()> {
+    let rate = if rate.is_finite() { rate.clamp(0.25, 4.0) } else { 1.0 };
+    c.execute(
+        "INSERT INTO audiobook_state (audiobook_id, position_ms, rate, paused_at, last_played_at, updated_at)
+         SELECT ?1, min(?2, a.total_ms), ?3, ?4, ?5, ?6 FROM audiobook a WHERE a.id = ?1
+         ON CONFLICT (audiobook_id) DO UPDATE SET position_ms = excluded.position_ms, rate = excluded.rate, paused_at = excluded.paused_at,
+           last_played_at = coalesce(excluded.last_played_at, audiobook_state.last_played_at), updated_at = excluded.updated_at",
+        params![id, position_ms.min(i64::MAX as u64) as i64, rate, paused_at, last_played_at, now],
+    )?;
+    Ok(())
+}
+
+/// The book was heard to its end (`at`), or is played again from the start (`None`). The
+/// statistics keep the first end of a book (the app's `MARK_FINISHED`).
+pub fn set_finished(c: &Connection, id: &str, book: &BookInfo, at: Option<i64>) -> Result<()> {
+    c.execute("UPDATE audiobook SET finished_at = ?2 WHERE id = ?1", params![id, at])?;
+    if let Some(at) = at {
+        c.execute(
+            "INSERT INTO listening_book (book_key, title, author, total_ms, finished_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?5)
+             ON CONFLICT (book_key) DO UPDATE SET finished_at = coalesce(listening_book.finished_at, excluded.finished_at), updated_at = excluded.updated_at",
+            params![book.book_key, book.title, book.author, book.total_ms.min(i64::MAX as u64) as i64, at],
+        )?;
+    }
+    Ok(())
+}
+
+/// Adds listening time per day and chapter (the app's `ADD_DAY`) and records the books it belongs
+/// to (`UPSERT_BOOK`): the statistics outlive a deleted book.
+pub fn add_listening(tx: &Transaction, slices: &[Slice], books: &[BookInfo], now: i64) -> Result<()> {
+    let mut day = tx.prepare_cached(
+        "INSERT INTO listening_day (day, book_key, chapter_idx, listened_ms, content_ms) VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT (day, book_key, chapter_idx) DO UPDATE SET listened_ms = listening_day.listened_ms + excluded.listened_ms,
+           content_ms = listening_day.content_ms + excluded.content_ms",
+    )?;
+    for s in slices.iter().filter(|s| s.listened_ms > 0 || s.content_ms > 0) {
+        day.execute(params![s.day, s.book_key, s.chapter_idx, s.listened_ms.max(0), s.content_ms.max(0)])?;
+    }
+    let mut book = tx.prepare_cached(
+        "INSERT INTO listening_book (book_key, title, author, total_ms, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT (book_key) DO UPDATE SET title = excluded.title, author = excluded.author, total_ms = excluded.total_ms, updated_at = excluded.updated_at",
+    )?;
+    for b in books {
+        book.execute(params![b.book_key, b.title, b.author, b.total_ms.min(i64::MAX as u64) as i64, now])?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -596,5 +666,53 @@ mod tests {
         assert_eq!(crate::user::schema_version(&c).unwrap(), 26);
         let n: i64 = c.query_row("SELECT count(*) FROM sqlite_master WHERE name LIKE 'audiobook%' OR name LIKE 'listening%'", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 9, "7 tables, the bookmark index and the delete trigger");
+    }
+
+    #[test]
+    fn the_player_state_is_saved_only_for_existing_books() {
+        let mut c = open_memory().unwrap();
+        let tx = c.transaction().unwrap();
+        insert_book(&tx, &book(&id(1), "k", &[(10_000, &[])])).unwrap();
+        tx.commit().unwrap();
+        save_state(&c, &id(1), 4_000, 9.0, Some(50), Some(60), 70).unwrap();
+        assert_eq!(state_of(&c, &id(1)).unwrap(), Some(StateRow { position_ms: 4_000, rate: 4.0, paused_at: Some(50), last_played_at: Some(60), updated_at: 70 }));
+        // No `last_played_at`: the earlier one stays; the position never passes the end.
+        save_state(&c, &id(1), 99_000, 1.5, None, None, 80).unwrap();
+        assert_eq!(state_of(&c, &id(1)).unwrap(), Some(StateRow { position_ms: 10_000, rate: 1.5, paused_at: None, last_played_at: Some(60), updated_at: 80 }));
+        assert_eq!(get(&c, &id(1)).unwrap().position_ms, 10_000);
+        // A deleted book gets no state back.
+        save_state(&c, &id(9), 1, 1.0, None, None, 90).unwrap();
+        assert_eq!(state_of(&c, &id(9)).unwrap(), None);
+    }
+
+    #[test]
+    fn listening_adds_up_and_keeps_the_first_end() {
+        use crate::audiobooks::listening::{BookInfo, Slice};
+        let mut c = open_memory().unwrap();
+        let tx = c.transaction().unwrap();
+        insert_book(&tx, &book(&id(1), "k", &[(10_000, &[])])).unwrap();
+        tx.commit().unwrap();
+        let info = BookInfo { book_key: "k".into(), title: "Buch".into(), author: None, total_ms: 10_000 };
+        let slice = |chapter_idx, listened_ms, content_ms| Slice { day: "2027-01-15".into(), book_key: "k".into(), chapter_idx, listened_ms, content_ms };
+        for _ in 0..2 {
+            let tx = c.transaction().unwrap();
+            add_listening(&tx, &[slice(0, 1_000, 1_500), slice(1, 200, 300), slice(2, 0, 0)], std::slice::from_ref(&info), 5).unwrap();
+            tx.commit().unwrap();
+        }
+        let rows: Vec<(u32, i64, i64)> = c.prepare("SELECT chapter_idx, listened_ms, content_ms FROM listening_day ORDER BY chapter_idx").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().map(|r| r.unwrap()).collect();
+        assert_eq!(rows, [(0, 2_000, 3_000), (1, 400, 600)]);
+        set_finished(&c, &id(1), &info, Some(100)).unwrap();
+        set_finished(&c, &id(1), &info, None).unwrap();
+        assert_eq!(get(&c, &id(1)).unwrap().finished_at, None, "played again");
+        set_finished(&c, &id(1), &info, Some(200)).unwrap();
+        assert_eq!(get(&c, &id(1)).unwrap().finished_at, Some(200));
+        let first: Option<i64> = c.query_row("SELECT finished_at FROM listening_book WHERE book_key = 'k'", [], |r| r.get(0)).unwrap();
+        assert_eq!(first, Some(100), "the statistics keep the first end");
+        // The statistics outlive the book.
+        let tx = c.transaction().unwrap();
+        delete_book(&tx, &id(1)).unwrap();
+        tx.commit().unwrap();
+        let n: i64 = c.query_row("SELECT count(*) FROM listening_day", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 2);
     }
 }

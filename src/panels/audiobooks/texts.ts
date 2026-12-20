@@ -1,7 +1,8 @@
 /**
  * UI texts of the audiobook import (DE/EN/PL, plan 1.0.0 AB1): the explanations of `[audiobook:<code>]`
  * errors (`audiobookErrorKey`), why a file or folder was not imported (`AudiobookReject`), and the
- * notes of the import preview (problems of a part set, plan, HE-AAC). The panel (AB3) adds its own.
+ * notes of the import preview (problems of a part set, plan, HE-AAC), and the player's errors (AB2:
+ * nothing loaded, a file missing or unreadable, no or a lost audio output). The panel (AB3) adds its own.
  */
 import { addTexts } from '../../app/i18n';
 
@@ -16,6 +17,12 @@ addTexts({
     'audiobooks.err.io': 'Die Hörbuchdateien ließen sich nicht lesen oder schreiben.',
     'audiobooks.err.pick': 'Bitte die Dateien noch einmal auswählen (öffnen oder auf das Fenster ziehen).',
     'audiobooks.err.exists': 'Dieses Hörbuch ist schon in der Bibliothek. Bitte „Ersetzen“ wählen.',
+    'audiobooks.err.not-loaded': 'Es ist kein Hörbuch geladen. Bitte ein Hörbuch in der Bibliothek wählen.',
+    'audiobooks.err.missing': 'Eine Datei dieses Hörbuchs fehlt. Wurde sie verschoben oder das Laufwerk getrennt?',
+    'audiobooks.err.unreadable': 'Eine Datei dieses Hörbuchs lässt sich nicht abspielen. Bitte die Dateien neu importieren.',
+    'audiobooks.err.no-output': 'Kein Audioausgang gefunden. Bitte Lautsprecher oder Kopfhörer anschließen.',
+    'audiobooks.err.device-lost': 'Der Audioausgang hat gewechselt oder wurde getrennt; die Wiedergabe ist angehalten.',
+    'audiobooks.err.busy': 'Der Hörbuch-Player ist gerade beschäftigt (etwa weil Dateien ersetzt werden). Bitte gleich noch einmal versuchen.',
     'audiobooks.reject.drm': 'Kopiergeschützt (DRM, z. B. Audible): kann nicht abgespielt werden.',
     'audiobooks.reject.unsupported': 'Dieses Audioformat wird nicht unterstützt.',
     'audiobooks.reject.truncated': 'Die Datei ist unvollständig (abgebrochener Download?).',
@@ -47,6 +54,12 @@ addTexts({
     'audiobooks.err.io': 'The audiobook files could not be read or written.',
     'audiobooks.err.pick': 'Please choose the files again (open them or drop them onto the window).',
     'audiobooks.err.exists': 'This audiobook is already in the library. Please choose “Replace”.',
+    'audiobooks.err.not-loaded': 'No audiobook is loaded. Please choose one in the library.',
+    'audiobooks.err.missing': 'A file of this audiobook is missing. Was it moved, or the drive disconnected?',
+    'audiobooks.err.unreadable': 'A file of this audiobook cannot be played. Please import the files again.',
+    'audiobooks.err.no-output': 'No audio output found. Please connect speakers or headphones.',
+    'audiobooks.err.device-lost': 'The audio output changed or was disconnected; playback is paused.',
+    'audiobooks.err.busy': 'The audiobook player is busy (for example while files are being replaced). Please try again in a moment.',
     'audiobooks.reject.drm': 'Copy-protected (DRM, e.g. Audible): cannot be played.',
     'audiobooks.reject.unsupported': 'This audio format is not supported.',
     'audiobooks.reject.truncated': 'The file is incomplete (interrupted download?).',
@@ -78,6 +91,12 @@ addTexts({
     'audiobooks.err.io': 'Nie udało się odczytać ani zapisać plików audiobooka.',
     'audiobooks.err.pick': 'Wybierz pliki ponownie (otwórz je lub przeciągnij na okno).',
     'audiobooks.err.exists': 'Ten audiobook jest już w bibliotece. Wybierz „Zastąp”.',
+    'audiobooks.err.not-loaded': 'Nie wczytano żadnego audiobooka. Wybierz audiobook w bibliotece.',
+    'audiobooks.err.missing': 'Brakuje pliku tego audiobooka. Czy został przeniesiony albo dysk odłączony?',
+    'audiobooks.err.unreadable': 'Nie można odtworzyć pliku tego audiobooka. Zaimportuj pliki ponownie.',
+    'audiobooks.err.no-output': 'Nie znaleziono wyjścia audio. Podłącz głośniki lub słuchawki.',
+    'audiobooks.err.device-lost': 'Wyjście audio zmieniło się lub zostało odłączone; odtwarzanie wstrzymano.',
+    'audiobooks.err.busy': 'Odtwarzacz audiobooków jest teraz zajęty (np. podczas zastępowania plików). Spróbuj ponownie za chwilę.',
     'audiobooks.reject.drm': 'Zabezpieczony przed kopiowaniem (DRM, np. Audible): nie da się go odtworzyć.',
     'audiobooks.reject.unsupported': 'Ten format audio nie jest obsługiwany.',
     'audiobooks.reject.truncated': 'Plik jest niekompletny (przerwane pobieranie?).',

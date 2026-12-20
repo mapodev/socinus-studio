@@ -18,6 +18,10 @@ pub mod mp4;
 pub mod probe;
 pub mod recognize;
 pub mod vorbis;
+// The player (AB2).
+pub mod listening;
+pub mod media_keys;
+pub mod player;
 
 #[cfg(test)]
 mod tests_matrix;

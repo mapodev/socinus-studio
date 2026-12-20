@@ -504,12 +504,15 @@ pub fn on_error(f: impl Fn() + Send + Sync + 'static) {
 // The `log` facade and panics
 
 /// Whether an entry is kept: this crate from `info` (`debug` in debug builds), other crates from
-/// `warn` (their `info` is noise for a bug report).
+/// `warn` (their `info` is noise for a bug report). The audio decoders only from `error`: they warn
+/// about routine recoveries (bytes before a container's marker, the MP3 bit reservoir after a
+/// seek), and the audiobook player logs its own failures.
 pub fn keeps(target: &str, level: log::Level, debug: bool) -> bool {
     let ours = target.starts_with("studio_lib") || target.starts_with("sozzini_studio") || target.starts_with("studio_pack") || target == "panic";
     let max = match (ours, debug) {
         (true, true) => log::Level::Debug,
         (true, false) => log::Level::Info,
+        (false, _) if target.starts_with("symphonia") => log::Level::Error,
         (false, _) => log::Level::Warn,
     };
     level <= max
@@ -653,6 +656,8 @@ mod tests {
         assert!(!keeps("tauri::manager", log::Level::Info, true));
         assert!(keeps("tauri::manager", log::Level::Warn, false));
         assert!(keeps("panic", log::Level::Error, false));
+        assert!(!keeps("symphonia_core::formats::probe", log::Level::Warn, true));
+        assert!(keeps("symphonia_bundle_mp3::layer3", log::Level::Error, false));
     }
 
     #[test]

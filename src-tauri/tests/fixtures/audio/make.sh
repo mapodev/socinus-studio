@@ -54,6 +54,29 @@ assert i > 0
 b[i:i + 4] = b'free'
 open(sys.argv[2], 'wb').write(bytes(b))
 PY
+# a chapter track that ends before the audio (marks to 6 s of 10 s): the player seeks only its
+# audio track (an MP4 reader asked for a time moves every track and refuses past the shorter one)
+cat > "$T/meta-short.txt" <<'META'
+;FFMETADATA1
+title=Testbuch kurze Kapitelspur
+album=Testbuch kurze Kapitelspur
+artist=Testautor
+album_artist=Testautor
+
+[CHAPTER]
+TIMEBASE=1/1000
+START=0
+END=3000
+title=Ansage
+
+[CHAPTER]
+TIMEBASE=1/1000
+START=3000
+END=6000
+title=Kapitel 1
+META
+ff -f lavfi -i "$(tone 470 16000 10)" -i "$T/meta-short.txt" -i "$T/cover.jpg" -map 0:a -map 2:v -map_metadata 1 -map_chapters 1 \
+  -c:a aac -b:a 24k -ac 1 -c:v copy -disposition:v attached_pic -movflags +faststart $BX -f ipod short-chapter-track.m4b
 # a part set (tracks 1/3 to 3/3, moov at the end) and the complete file of the same length
 for n in 1 2 3; do
   ff -f lavfi -i "$(tone $((300 + n * 100)) 16000 4)" -metadata album="Testbuch Teile" -metadata artist="Testautor" \

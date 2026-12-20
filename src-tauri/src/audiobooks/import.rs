@@ -748,6 +748,20 @@ fn commit_book(root: &Path, store: &UserStore, p: &Pending, book: &StagedBook, c
     }
 }
 
+/// The library books a commit of these choices would replace (the player lets go of them first).
+pub fn replace_targets(token: &str, choices: &[Choice]) -> Vec<String> {
+    let pending = lock();
+    let Some(p) = pending.get(token) else { return Vec::new() };
+    choices
+        .iter()
+        .filter(|c| c.action == Action::Replace)
+        .filter_map(|c| match p.books.get(c.index).map(|b| &b.plan) {
+            Some(Plan::Replace { id, .. }) => Some(id.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
 /// Commits the user's decisions on a staged import. Books are written one by one (each in its own
 /// transaction); a failing book is reported and the others go on.
 pub fn commit(root: &Path, store: &UserStore, token: &str, choices: &[Choice], emit: &dyn Fn(Progress)) -> Result<CommitResult> {

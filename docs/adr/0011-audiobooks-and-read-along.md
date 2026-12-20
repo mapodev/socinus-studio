@@ -73,7 +73,7 @@ A throwaway harness outside the repository (release build, Apple-silicon MacBook
 | CPU at 2× | < 10 % of one core | Decode, stretch and resampling 44.1 → 48 kHz together: 0.55 % of one core (600 s of content in 1.64 s). |
 | Output with `cpal` 0.18 (CoreAudio) | plays | Default device configuration 48 kHz stereo f32, callbacks of 512 frames, about 13 ms from callback to playback. Pausing stops the callbacks, so the frame counter is an exact clock. |
 | Chapters | MP4 track, `chpl`, ID3 `CHAP`, Vorbis comments | `symphonia` reads ID3v2 `CHAP` (titles and ends) and `CHAPTERnnn` comments in Ogg Vorbis and Opus. It reads no MP4 chapters, drops `CHAPTERnnn` in FLAC, and refuses Matroska files whose chapters have no `EditionUID` (ffmpeg writes none). |
-| Now playing on macOS | – | `MPNowPlayingInfoCenter` keeps title, artist, duration, elapsed time and rate; command handlers register with `MPRemoteCommandCenter`. Key presses are checked in the AB2 app. |
+| Now playing on macOS | – | `MPNowPlayingInfoCenter` keeps title, artist, duration, elapsed time and rate; command handlers register with `MPRemoteCommandCenter`. The AB2 app (debug build, silent output) reads the entry back while playing and paused and clears it when no book is loaded; the key presses themselves are the owner's check. |
 | Windows, Linux | compile, reasoning | The whole stack, including `cpal` (WASAPI, ALSA) and `souvlaki` (SMTC, MPRIS over `zbus`), type-checks for `x86_64-pc-windows-msvc` and `x86_64-unknown-linux-gnu`. It was not run on those systems. |
 
 **WebView for comparison** (WKWebView, the fallback of alternative B, same files, muted): every format above plays, HE-AAC v1/v2 with its full bandwidth (WebM Opus gave no answer). Seeking took 14–235 ms, 110 ms to 33:20 h in the 1.6 GB file; `playbackRate` 2 kept the pitch (`preservesPitch`). MP4 chapter tracks appear as a `chapters` text track (62 and 236 cues), ID3 `CHAP` does not. Alternative B would work on macOS; it is not needed.
@@ -98,7 +98,7 @@ A throwaway harness outside the repository (release build, Apple-silicon MacBook
 
 The other new transitive crates are MIT, Apache-2.0, BSD-2-Clause, Zlib or 0BSD. MPL-2.0 is a file-level copyleft that allows combination with the GNU licences (MPL-2.0 §3.3), so all of them are compatible with AGPL-3.0-or-later.
 
-Not checked by the agent: the listening test at 1.0, 1.5 and 2.5× (the agent played no audible sound on the owner's machine; the owner listens in the AB2 build, QA checklist), and output and media keys on Windows and Linux hardware.
+Not checked by the agent: the listening test at 1.0, 1.5 and 2.5× (the agent played no audible sound on the owner's machine; the owner listens once AB3's panel is in, QA checklist), and output and media keys on Windows and Linux hardware.
 
 ## Follow-ups
 

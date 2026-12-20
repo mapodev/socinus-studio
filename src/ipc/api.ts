@@ -118,3 +118,16 @@ export type {
   StagedPlan as AudiobookStagedPlan,
   StagedProblem as AudiobookStagedProblem,
 } from './audiobooks';
+export {
+  audiobookPlayerApi,
+  listenAudiobookState,
+  listenAudiobookPosition,
+  listenAudioOwner,
+  AUDIOBOOK_STATE,
+  AUDIOBOOK_POSITION,
+  AUDIO_OWNER,
+  AUDIOBOOK_RATE,
+  AUDIOBOOK_SKIP_MS,
+  AUDIOBOOK_SLEEP_MINUTES,
+} from './audiobooks';
+export type { AudiobookPlayerError, AudiobookPlayerState, AudiobookPlayerStatus, AudiobookPosition, AudiobookSleep } from './audiobooks';

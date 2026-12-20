@@ -126,6 +126,7 @@ pub fn run() {
         .manage(commands::modules::ModulesState::default())
         .manage(commands::updates::UpdateState::default())
         .manage(live::LiveState::default())
+        .manage(audiobooks::player::Player::default())
         // Camera and microphone only for the Live Studio window; every other window is refused
         // (without a handler wry grants them to any page, livestream PLAN §5/§6.3).
         .on_permission_request(|webview, kind| live::permission(webview.label(), kind))
@@ -284,6 +285,7 @@ pub(crate) fn finish_session(app: &tauri::AppHandle) {
     if let Some(live) = app.try_state::<live::LiveState>() {
         live.shutdown(live::session::STOP_WAIT + live::record::CLOSE_WAIT + std::time::Duration::from_millis(500));
     }
+    audiobooks::player::shutdown(app);
     // saves queued on the user-db lane are written before the process ends (bounded)
     if !commands::userlane::drain(commands::quitsave::LANE_WAIT) {
         log::warn!("exit: the user-db lane did not finish in time");
