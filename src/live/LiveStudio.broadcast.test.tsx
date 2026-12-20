@@ -60,10 +60,8 @@ vi.mock('./engine', () => ({
       state.events = events;
       state.engines++;
     }
-    setCamera = async () => void state.devices++;
     setMicrophone = async () => void state.devices++;
     setLowerThird = async () => void state.devices++;
-    setMirror = () => undefined;
     requestKeyFrame = () => undefined;
     startEncoding = async (outputs: { width: number }[]) => void state.calls.push(`encode ${outputs[0]!.width}`);
     stopEncoding = async () => void state.calls.push('stopEncoding');

@@ -52,10 +52,8 @@ vi.mock('./support', () => ({
 vi.mock('./engine', () => ({
   PUSH_BACKLOG_WARN: 100,
   LiveEngine: class {
-    setCamera = async () => undefined;
     setMicrophone = async () => undefined;
     setLowerThird = async () => undefined;
-    setMirror = () => undefined;
     requestKeyFrame = () => undefined;
     dispose = () => undefined;
   },

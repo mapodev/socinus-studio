@@ -1,7 +1,7 @@
 /**
  * The engine drives the compositor through protocol v2: outputs, sources and the scene go out
- * once and then only when changed; the camera picker and mirror keep working on top of the show's
- * camera source; a stream whose size differs from the canvas never starts. Package I: a take's
+ * once and then only when changed (a camera's mirror is its source's); a stream whose size
+ * differs from the canvas never starts. Package I: a take's
  * transition goes out once, the preview only when it changed, a stopped output resumes.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -85,68 +85,13 @@ describe('live engine on protocol v2', () => {
     ]);
   });
 
-  it('mirror changes the camera source only', () => {
+  it("a camera source's mirror reaches the worker from the show (cameras: sources/camera.ts)", () => {
     const { e, worker, sent } = engine();
     sent();
-    e.setMirror(true);
-    expect(sent()).toEqual([]);
-    e.setMirror(false);
+    const s = show();
+    s.sources = s.sources.map((x) => (x.kind === 'camera' ? { ...x, mirror: false } : x));
+    e.setComposition(compositionOf(s, 'landscape'));
     expect(worker.posted).toEqual([{ type: 'sources', sources: [{ id: 'camera-1', feed: 'video', mirror: false }] }]);
-  });
-
-  it('feeds the camera to the camera source and follows it to another source', async () => {
-    const { e, worker, reply, sent } = engine();
-    sent();
-    const track = { clone: () => ({ stop: () => undefined }), stop: vi.fn() };
-    Object.defineProperty(globalThis.navigator, 'mediaDevices', {
-      configurable: true,
-      value: { getUserMedia: async () => ({ getVideoTracks: () => [track], getTracks: () => [track] }) },
-    });
-    const camera = e.setCamera('');
-    await vi.waitFor(() => expect(worker.posted.map((m) => m.type)).toContain('sourceTrack'));
-    expect(worker.posted.map((m) => [m.type, m.id])).toEqual([
-      ['sourceRemove', 'camera-1'],
-      ['sources', undefined],
-      ['sourceTrack', 'camera-1'],
-    ]);
-    reply({ type: 'sourceTrack', id: 'camera-1', ok: true, error: null });
-    await camera;
-    sent();
-    const other = show();
-    other.sources = [{ id: 'camera-2', kind: 'camera', name: '', deviceId: '', mirror: false }, ...other.sources.filter((s) => s.id !== 'camera-1')];
-    other.scenes[0]!.items[0]!.sourceId = 'camera-2';
-    e.setComposition(compositionOf(other, 'landscape'));
-    expect(worker.posted.map((m) => [m.type, m.id])).toEqual([
-      ['sourceRemove', 'camera-1'],
-      ['sources', undefined],
-      ['scene', undefined],
-      ['sourceTrack', 'camera-2'],
-    ]);
-    e.dispose();
-  });
-
-  it('an unplugged camera gives its source back to the test picture and says so (QA 2026-12-19)', async () => {
-    const { e, worker, reply, sent, events } = engine();
-    sent();
-    const track = Object.assign(new EventTarget(), { clone: () => ({ stop: () => undefined }), stop: vi.fn() });
-    Object.defineProperty(globalThis.navigator, 'mediaDevices', {
-      configurable: true,
-      value: { getUserMedia: async () => ({ getVideoTracks: () => [track], getTracks: () => [track] }) },
-    });
-    const camera = e.setCamera('');
-    await vi.waitFor(() => expect(worker.posted.map((m) => m.type)).toContain('sourceTrack'));
-    reply({ type: 'sourceTrack', id: 'camera-1', ok: true, error: null });
-    await camera;
-    sent();
-    expect(e.cameraLost).toBe(false);
-    track.dispatchEvent(new Event('ended'));
-    expect(worker.posted.map((m) => [m.type, m.id])).toEqual([
-      ['sourceRemove', 'camera-1'],
-      ['sources', undefined],
-    ]);
-    expect(events.error).toHaveBeenCalledWith('[live] camera: the camera was disconnected');
-    expect(e.cameraLost).toBe(true);
-    e.dispose();
   });
 
   it("routes the worker's receipts to the feed, so a held-back picture goes when one is taken (QA 2026-12-19)", () => {

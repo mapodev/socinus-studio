@@ -20,7 +20,6 @@ describe('composition of a show', () => {
       ['camera-1', 'fill'],
       ['verse-1', 'stretch'],
     ]);
-    expect(c.camera).toBe('camera-1');
   });
 
   it('every active format is an encoded output with its own track; the primary is the first', () => {
@@ -64,12 +63,12 @@ describe('composition of a show', () => {
     expect(c.outputs).toEqual([{ format: 'square', base: { w: 1080, h: 1080 }, video: { width: 1080, height: 1080, fps: 30, kbps: 6000, codec: 'avc1.640028' }, track: 3 }]);
   });
 
-  it('without a camera or lower-third verse source, nothing is fed there', () => {
+  it('without a camera source, no video source is declared', () => {
     const s = show();
     s.sources = [{ id: 'verse-1', kind: 'verse', name: '', layout: 'fullScreen' }];
     s.scenes[0]!.items = s.scenes[0]!.items.filter((i) => i.sourceId === 'verse-1');
     const c = compositionOf(s, 'landscape');
-    expect(c.camera).toBeNull();
+    expect(c.sources).toEqual([{ id: 'verse-1', feed: 'bitmap' }]);
   });
 
   it('H.264 level fits the frame size and rate', () => {

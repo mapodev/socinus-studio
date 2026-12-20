@@ -94,10 +94,8 @@ vi.mock('./engine', () => ({
     }
     sampleRate = 48_000;
     closed = false;
-    setCamera = async () => undefined;
     setMicrophone = async () => undefined;
     setLowerThird = async () => undefined;
-    setMirror = () => undefined;
     // The show changed (the recording choice): the compositor follows it.
     setComposition = () => undefined;
     requestKeyFrame = () => undefined;

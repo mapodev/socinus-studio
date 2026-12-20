@@ -95,14 +95,10 @@ describe('live engine timeouts', () => {
   it('dispose settles a pending camera track hand-over', async () => {
     const { e } = engine();
     const track = { clone: () => ({ stop: () => undefined }), stop: () => undefined };
-    Object.defineProperty(globalThis.navigator, 'mediaDevices', {
-      configurable: true,
-      value: { getUserMedia: async () => ({ getVideoTracks: () => [track], getTracks: () => [track] }) },
-    });
-    const camera = e.setCamera('');
+    const handed = e.sourceTrack('camera-1', track as unknown as MediaStreamTrack);
     await vi.advanceTimersByTimeAsync(0);
     e.dispose();
-    await expect(camera).resolves.toBeUndefined();
+    await expect(handed).resolves.toBe(false);
   });
 
   it('frames sent to a dead worker are closed', async () => {

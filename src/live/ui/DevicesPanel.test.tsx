@@ -1,11 +1,17 @@
 // @vitest-environment happy-dom
-/** Camera panel: the camera choice ("no camera" included) and the mirror survive a reload. */
+/**
+ * Cameras panel: one block per camera source of the show, each with its own device (kept on this
+ * computer, "off" included) and its mirror (saved with the show); every camera opens at once.
+ */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LiveSettings } from '../../ipc/api';
 import { useSettings } from '../../app/store';
-import { createLiveStore, LiveStoreContext } from '../store';
-import { CAMERA_KEY, DevicesPanel } from './DevicesPanel';
+import type { LiveEngine } from '../engine';
+import type { CameraSource } from '../scene/model';
+import { CAMERAS_KEY, LEGACY_CAMERA_KEY } from '../sources/camera';
+import { createLiveStore, LiveStoreContext, type LiveStore } from '../store';
+import { DevicesPanel } from './DevicesPanel';
 
 const settings: LiveSettings = {
   config: { destinations: [], video: '720p30' },
@@ -15,18 +21,44 @@ const settings: LiveSettings = {
   movedKeys: [],
 };
 
-let cameraCalls: (string | null)[];
-let mirrorCalls: boolean[];
+let opened: (string | undefined)[];
+
+class Track extends EventTarget {
+  readonly kind = 'video';
+  readyState = 'live';
+  constructor(
+    readonly label: string,
+    readonly deviceId: string,
+  ) {
+    super();
+  }
+  getSettings() {
+    return { deviceId: this.deviceId };
+  }
+  stop() {
+    this.readyState = 'ended';
+  }
+}
 
 beforeEach(() => {
   useSettings.setState({ uiLang: 'en' });
   localStorage.clear();
-  cameraCalls = [];
-  mirrorCalls = [];
+  opened = [];
+  const devices = [
+    { kind: 'videoinput', deviceId: 'front', label: 'Front', groupId: 'g' },
+    { kind: 'videoinput', deviceId: 'usb', label: 'USB', groupId: 'h' },
+  ];
   Object.defineProperty(navigator, 'mediaDevices', {
     configurable: true,
     value: {
-      enumerateDevices: async () => [{ kind: 'videoinput', deviceId: 'cam', label: 'Cam', groupId: 'g' }],
+      enumerateDevices: async () => devices,
+      getUserMedia: async (c: MediaStreamConstraints) => {
+        const id = ((c.video as MediaTrackConstraints).deviceId as { exact?: string } | undefined)?.exact;
+        opened.push(id);
+        const d = devices.find((x) => x.deviceId === (id ?? 'front'))!;
+        const t = new Track(d.label, d.deviceId);
+        return { getVideoTracks: () => [t], getTracks: () => [t] };
+      },
       addEventListener: () => undefined,
       removeEventListener: () => undefined,
     },
@@ -34,46 +66,62 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-async function mount() {
+const two: CameraSource[] = [
+  { id: 'camera-1', kind: 'camera', name: '', deviceId: '', mirror: true },
+  { id: 'camera-2', kind: 'camera', name: 'Guest', deviceId: '', mirror: false },
+];
+
+async function mount(cameras: CameraSource[] = two): Promise<LiveStore> {
   const store = createLiveStore(settings);
-  const engine = {
-    setCamera: async (c: string | null) => void cameraCalls.push(c),
-    setMirror: (m: boolean) => void mirrorCalls.push(m),
-  };
-  store.setState({ engine: engine as never, engineGen: 1 });
+  const engine = { closed: false, sourceTrack: vi.fn(async () => true), sourcePump: vi.fn(), sourceReset: vi.fn() };
+  store.setState((s) => ({ show: { ...s.show, sources: [...s.show.sources.filter((x) => x.kind !== 'camera'), ...cameras] }, engine: engine as unknown as LiveEngine, engineGen: 1 }));
   render(
     <LiveStoreContext value={store}>
       <DevicesPanel />
     </LiveStoreContext>,
   );
-  for (let i = 0; i < 5; i++) await act(async () => undefined);
+  for (let i = 0; i < 10; i++) await act(async () => undefined);
+  return store;
 }
 
 describe('DevicesPanel', () => {
-  it('starts with the default camera, mirrored', async () => {
+  it('opens every camera source at once, each on its own device', async () => {
     await mount();
-    expect(cameraCalls).toEqual(['']);
-    expect(mirrorCalls).toEqual([true]);
+    expect(opened).toEqual(['front', 'usb']);
+    const selects = screen.getAllByRole('combobox') as HTMLSelectElement[];
+    expect(selects.map((s) => s.value)).toEqual(['auto', 'auto']);
+    expect(screen.getByText('Guest')).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Automatic (USB)' })).toBeTruthy();
   });
 
-  it('keeps "no camera" and the mirror across a reload', async () => {
-    await mount();
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'off' } });
-    fireEvent.click(screen.getByRole('checkbox'));
-    for (let i = 0; i < 3; i++) await act(async () => undefined);
-    expect(JSON.parse(localStorage.getItem(CAMERA_KEY)!)).toEqual({ camera: null, mirror: false });
+  it('keeps "off" and a device on this computer, and the mirror in the show', async () => {
+    const store = await mount();
+    const [first, second] = screen.getAllByRole('combobox') as HTMLSelectElement[];
+    fireEvent.change(first!, { target: { value: 'off' } });
+    fireEvent.change(second!, { target: { value: 'front' } });
+    fireEvent.click(screen.getAllByRole('checkbox')[1]!);
+    for (let i = 0; i < 5; i++) await act(async () => undefined);
+    expect(JSON.parse(localStorage.getItem(CAMERAS_KEY)!)).toEqual({ choices: { 'camera-1': null, 'camera-2': 'front' } });
+    expect(store.getState().show.sources.find((s) => s.id === 'camera-2')).toMatchObject({ mirror: true });
+    expect(opened.at(-1)).toBe('front');
     cleanup();
-    cameraCalls = [];
-    mirrorCalls = [];
+    opened = [];
     await mount();
-    expect(cameraCalls).toEqual([null]);
-    expect(mirrorCalls).toEqual([false]);
-    expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('off');
+    expect(opened).toEqual(['front']);
+    expect((screen.getAllByRole('combobox') as HTMLSelectElement[]).map((s) => s.value)).toEqual(['off', 'front']);
   });
 
-  it('ignores a broken saved choice', async () => {
-    localStorage.setItem(CAMERA_KEY, '{"camera":42');
+  it('takes "no camera" of the single picker before', async () => {
+    localStorage.setItem(LEGACY_CAMERA_KEY, JSON.stringify({ camera: null, mirror: true }));
     await mount();
-    expect(cameraCalls).toEqual(['']);
+    expect(opened).toEqual(['front']);
+    expect((screen.getAllByRole('combobox') as HTMLSelectElement[])[0]!.value).toBe('off');
+    expect(localStorage.getItem(LEGACY_CAMERA_KEY)).toBeNull();
+  });
+
+  it('says when the show has no camera', async () => {
+    await mount([]);
+    expect(screen.getByText(/This show has no camera source/)).toBeTruthy();
+    expect(opened).toEqual([]);
   });
 });

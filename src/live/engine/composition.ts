@@ -1,7 +1,7 @@
 /**
  * The show (`scene/model.ts`) resolved into what the compositor worker draws and encodes (pure, no
- * DOM): outputs, sources, the program scene's layers, and which sources the camera picker and the
- * verse box feed. `LiveEngine.setComposition` sends it; `PreviewPanel` derives it from the store.
+ * DOM): outputs, sources and the program scene's layers. `LiveEngine.setComposition` sends it;
+ * `PreviewPanel` derives it from the store.
  *
  * Outputs: every active canvas format is encoded (dual output, package M); the format open in the
  * canvas editor is the one the preview shows, and when it is off it is drawn for the preview only.
@@ -35,8 +35,6 @@ export interface Composition {
   sceneId: string;
   /** The program scene's layers per format id, bottom first. */
   layers: Record<string, WorkerLayer[]>;
-  /** The source the camera picker feeds (`setCamera`, `setMirror`): the show's first camera. */
-  camera: string | null;
   /** Studio mode: the preview scene's layers for the displayed format; null = off (package I). */
   preview: WorkerPreview | null;
   /**
@@ -57,7 +55,7 @@ export function displayFormat(show: LiveShow, editorFormatId: string): CanvasFor
   return show.formats.find((f) => f.id === editorFormatId) ?? show.formats[0]!;
 }
 
-/** The primary output: the first active format. The camera opens at its size. */
+/** The primary output: the first active format. Cameras open at its size (`sources/camera.ts`). */
 export function primaryVideo(show: LiveShow): VideoSettings {
   return formatVideo(activeFormats(show)[0] ?? show.formats[0]!);
 }
@@ -99,7 +97,6 @@ export function compositionOf(show: LiveShow, editorFormatId: string, take: Take
     sources: show.sources.map(workerSourceOf),
     sceneId: scene?.id ?? '',
     layers,
-    camera: show.sources.find((s) => s.kind === 'camera')?.id ?? null,
     preview: previewScene ? { sceneId: previewScene.id, layers: { [shown.id]: workerLayers(on, previewScene)[shown.id] ?? [] } } : null,
     transition: take && t && t.kind !== 'cut' && scene && take.sceneId === scene.id ? { kind: t.kind, ms: t.ms, direction: t.direction, seq: take.seq } : null,
   };

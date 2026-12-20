@@ -81,10 +81,8 @@ vi.mock('./engine', () => ({
     backlog = 0;
     droppedBatches = 0;
     pushErrors = 0;
-    setCamera = async () => undefined;
     setMicrophone = async () => undefined;
     setLowerThird = async () => undefined;
-    setMirror = () => undefined;
     requestKeyFrame = () => undefined;
     setComposition = () => undefined;
     startEncoding = async () => undefined;

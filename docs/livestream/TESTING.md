@@ -97,6 +97,7 @@ Open the Live Studio from the one box ("Open Live Studio") or from the context m
 8. **macOS 14** (if a machine is available): the Live Studio opens and streams. On macOS 13 or older the window shows the "needs macOS 14" explanation instead.
 9. **TikTok** (not an acceptance criterion, O1): Platform TikTok shows the hint that a key from LIVE Producer is needed; with such a key the stream works like a custom server.
 10. **Video files in the installed app.** Import an MP4 (H.264), a MOV and a WebM (VP8/VP9) into the media library, put each in a scene and take it to program: each plays in the preview and in a recording (in QA builds this was checked in the debug app with the embedded frontend, whose origin and CSP are those of the release build).
+11. **Several cameras (1.0.0).** With two cameras connected (e.g. the built-in one and a USB camera or an iPhone as Continuity Camera): "Templates" → "Interview (two cameras)". Both halves show a live camera, each a different one; "Cameras" in the side bar lists "Camera" and "Camera 2", each "Automatic (<device>)". Choose the other device for "Camera": the two swap. Unplug the USB camera: only its half goes to the test picture and the message line says so; plug it in again: it comes back within a few seconds. "Off" shows the test picture; the mirror box flips only that camera. Restart the app: the choices are kept. Note how long macOS takes to switch, and whether the green camera light behaves.
 
 ## Slides in portrait 9:16 (package S2)
 

@@ -1,110 +1,192 @@
 /**
- * Camera ("Sources" in the side bar): device choice, mirror and the fallback note when the camera
- * cannot reach the worker directly. Microphones and every other sound are in the audio mixer
- * (`MixerPanel.tsx`, package H). Camera choice and mirror are kept per computer (device ids are
- * local), so "no camera" survives a reload of the live window.
+ * Cameras ("Cameras" in the side bar): every camera source of the show with its device (off,
+ * automatic or a device of this computer), its mirror and what it shows right now. The captures
+ * run in `sources/camera.ts` (one per camera source, all at once); the panel makes the runner for
+ * its studio once the saved show is loaded (the default show shown while it loads never opens a
+ * camera), and the "Add source" menu gets camera sources. A camera layer's properties show the
+ * same controls. Microphones and every other sound are in the audio mixer (`MixerPanel.tsx`).
  */
-import { useCallback, useEffect, useState } from 'react';
-import { useT } from '../../app/i18n';
-import { useFail, useLive, useLiveStore } from '../store';
+import { useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react';
+import { addTexts, useT } from '../../app/i18n';
+import { inTauri } from '../../ipc/api';
+import { mediaErrorText } from '../errors';
+import type { CameraSource } from '../scene/model';
+import { newId } from '../scene/model';
+import { nextName } from '../sources/add';
+import { CameraCaptures, cameraCapturesOf, cameraSources, subscribeCameraCaptures, type CameraStatus } from '../sources/camera';
+import { useFail, useLive, useLiveStore, type LiveStore } from '../store';
+import { provideSourceKind, provideSourceProperties, type PropertiesProps } from './SourcesPanel';
+import './DevicesPanel.css';
 
-/** Device choice: `null` = off, `''` = system default, otherwise a device id. */
-type DeviceChoice = string | null;
+addTexts({
+  de: {
+    'live.cameras.title': 'Kameras',
+    'live.cameras.none': 'Diese Show hat keine Kamera-Quelle. „Quelle hinzufügen“ › Kamera legt eine an.',
+    'live.cameras.auto': 'Automatisch',
+    'live.cameras.autoNamed': 'Automatisch ({name})',
+    'live.cameras.device': 'Kamera {n}',
+    'live.cameras.gone': 'Nicht angeschlossen ({id})',
+    'live.cameras.state.opening': 'Wird geöffnet …',
+    'live.cameras.state.live': 'Läuft: {name}',
+    'live.cameras.state.waiting': 'Wartet auf die Kameraliste (erst nach der Freigabe der ersten Kamera).',
+    'live.cameras.state.none': 'Keine freie Kamera: Die Quelle zeigt das Testbild. Wähle ein Gerät.',
+    'live.cameras.state.missing': 'Die gewählte Kamera ist nicht angeschlossen: Die Quelle zeigt das Testbild.',
+    'live.cameras.state.off': 'Aus: Die Quelle zeigt das Testbild.',
+    'live.cameras.lost': 'Getrennt. Wieder angeschlossen, wird sie neu geöffnet.',
+  },
+  en: {
+    'live.cameras.title': 'Cameras',
+    'live.cameras.none': 'This show has no camera source. "Add source" › Camera adds one.',
+    'live.cameras.auto': 'Automatic',
+    'live.cameras.autoNamed': 'Automatic ({name})',
+    'live.cameras.device': 'Camera {n}',
+    'live.cameras.gone': 'Not connected ({id})',
+    'live.cameras.state.opening': 'Opening …',
+    'live.cameras.state.live': 'Running: {name}',
+    'live.cameras.state.waiting': 'Waiting for the camera list (after the first camera is allowed).',
+    'live.cameras.state.none': 'No free camera: the source shows the test picture. Choose a device.',
+    'live.cameras.state.missing': 'The chosen camera is not connected: the source shows the test picture.',
+    'live.cameras.state.off': 'Off: the source shows the test picture.',
+    'live.cameras.lost': 'Disconnected. Plugged in again, it is reopened.',
+  },
+  pl: {
+    'live.cameras.title': 'Kamery',
+    'live.cameras.none': 'Ten program nie ma źródła kamery. „Dodaj źródło” › Kamera dodaje je.',
+    'live.cameras.auto': 'Automatycznie',
+    'live.cameras.autoNamed': 'Automatycznie ({name})',
+    'live.cameras.device': 'Kamera {n}',
+    'live.cameras.gone': 'Niepodłączona ({id})',
+    'live.cameras.state.opening': 'Otwieranie …',
+    'live.cameras.state.live': 'Działa: {name}',
+    'live.cameras.state.waiting': 'Czeka na listę kamer (po zezwoleniu na pierwszą kamerę).',
+    'live.cameras.state.none': 'Brak wolnej kamery: źródło pokazuje obraz testowy. Wybierz urządzenie.',
+    'live.cameras.state.missing': 'Wybrana kamera nie jest podłączona: źródło pokazuje obraz testowy.',
+    'live.cameras.state.off': 'Wyłączona: źródło pokazuje obraz testowy.',
+    'live.cameras.lost': 'Odłączona. Po ponownym podłączeniu zostanie otwarta ponownie.',
+  },
+});
 
-export const CAMERA_KEY = 'sozzini.live.camera';
+/** The show is loaded (or persistence did not answer within this time): cameras may open. */
+const SHOW_WAIT_MS = 3000;
 
-interface CameraPrefs {
-  camera: DeviceChoice;
-  mirror: boolean;
+/** The camera runner of `store` and its status changes (null until the devices panel made it). */
+function useCameras(store: LiveStore): CameraCaptures | null {
+  const captures = useSyncExternalStore(subscribeCameraCaptures, () => cameraCapturesOf(store));
+  const subscribe = useMemo(() => captures?.subscribe ?? (() => () => undefined), [captures]);
+  useSyncExternalStore(subscribe, () => captures?.version ?? 0);
+  return captures;
 }
 
-function loadPrefs(): CameraPrefs {
-  try {
-    const v = JSON.parse(localStorage.getItem(CAMERA_KEY) ?? 'null') as Partial<CameraPrefs> | null;
-    return {
-      camera: v?.camera === null || (typeof v?.camera === 'string' && v.camera.length <= 256) ? v.camera : '',
-      mirror: typeof v?.mirror === 'boolean' ? v.mirror : true,
-    };
-  } catch {
-    return { camera: '', mirror: true };
+function statusText(st: CameraStatus, t: ReturnType<typeof useT>): string {
+  switch (st.state) {
+    case 'live':
+      return st.label ? t('live.cameras.state.live', { name: st.label }) : '';
+    case 'error':
+      return mediaErrorText(st.error, 'camera', t);
+    default:
+      return t(`live.cameras.state.${st.state}`);
   }
+}
+
+/** Device, mirror and state of one camera source. */
+export function CameraControls({ source, captures, label }: { source: CameraSource; captures: CameraCaptures; label: string }) {
+  const t = useT();
+  const id = useId();
+  const choice = captures.choiceOf(source);
+  const st = captures.statusOf(source.id);
+  const devices = captures.devices.filter((d) => d.deviceId);
+  const value = choice === null ? 'off' : choice === '' ? 'auto' : choice;
+  const autoName = choice === '' && st.state === 'live' && st.label ? st.label : '';
+  const text = statusText(st, t);
+  // Unplugged: one note (it says what happens next) instead of the state's own.
+  const lost = st.lost && (st.state === 'none' || st.state === 'missing' || st.state === 'waiting');
+  return (
+    <div className="live-camera">
+      <label className="live-field" htmlFor={id}>
+        <span>{label}</span>
+        <select id={id} value={value} onChange={(e) => captures.choose(source.id, e.target.value === 'off' ? null : e.target.value === 'auto' ? '' : e.target.value)}>
+          <option value="off">{t('live.cameraOff')}</option>
+          <option value="auto">{autoName ? t('live.cameras.autoNamed', { name: autoName }) : t('live.cameras.auto')}</option>
+          {devices.map((d, i) => (
+            <option key={d.deviceId} value={d.deviceId}>
+              {d.label || t('live.cameras.device', { n: i + 1 })}
+            </option>
+          ))}
+          {choice && !devices.some((d) => d.deviceId === choice) && devices.length > 0 ? <option value={choice}>{t('live.cameras.gone', { id: choice.slice(0, 8) })}</option> : null}
+        </select>
+      </label>
+      <label className="live-check">
+        <input type="checkbox" checked={source.mirror} onChange={(e) => captures.setMirror(source.id, e.target.checked)} />
+        <span>{t('live.mirror')}</span>
+      </label>
+      {lost ? (
+        <p className="live-note live-warn" role="status">
+          {t('live.cameras.lost')}
+        </p>
+      ) : null}
+      {text && st.state !== 'live' && !lost ? (
+        <p className={`live-note${st.state === 'error' || st.state === 'missing' || st.state === 'none' ? ' live-warn' : ''}`} role="status">
+          {text}
+        </p>
+      ) : null}
+      {st.state === 'live' && st.via === 'frames' ? <p className="live-note">{t('live.cameraFallback')}</p> : null}
+    </div>
+  );
+}
+
+/** Label of a camera source in lists: its name, else "Camera" (numbered from the second on). */
+function cameraLabel(source: CameraSource, index: number, t: ReturnType<typeof useT>): string {
+  return source.name || (index === 0 ? t('live.camera') : `${t('live.camera')} ${index + 1}`);
 }
 
 export function DevicesPanel() {
   const t = useT();
   const store = useLiveStore();
-  const { fail, deviceFail } = useFail();
-  const engineGen = useLive((s) => s.engineGen);
-  const stats = useLive((s) => s.stats);
+  const { deviceFail } = useFail();
 
-  const [cameras, setCameras] = useState<MediaDeviceInfo[]>([]);
-  const [prefs] = useState(loadPrefs);
-  const [camera, setCamera] = useState<DeviceChoice>(prefs.camera);
-  const [mirror, setMirror] = useState(prefs.mirror);
-  const [fallback, setFallback] = useState(false);
-  // Bumped when a camera that was unplugged may be back: opens it again.
-  const [cameraTry, setCameraTry] = useState(0);
-
-  const refreshDevices = useCallback(async () => {
-    const devices = await navigator.mediaDevices.enumerateDevices();
-    setCameras(devices.filter((d) => d.kind === 'videoinput'));
-  }, []);
+  // Cameras open only for the saved show, not for the default one shown while it loads.
+  const loaded = useLive((s) => s.showFile !== null);
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    if (loaded) return;
+    const timer = setTimeout(() => setWaited(true), SHOW_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [loaded]);
+  const ready = loaded || waited || !inTauri();
 
   useEffect(() => {
-    const refresh = () => {
-      void refreshDevices().catch((e: unknown) => fail(e));
-      if (store.getState().engine?.cameraLost) setCameraTry((n) => n + 1);
+    if (!ready) return;
+    const c = new CameraCaptures(store, (e) => deviceFail(e, 'camera'));
+    // The first camera of a show is mirrored (a presenter facing it), further ones not (as the templates).
+    provideSourceKind('camera', (show, tr) => ({ id: newId(), kind: 'camera', name: nextName(show, 'camera', tr('live.kind.camera')), deviceId: '', mirror: cameraSources(show).length === 0 }));
+    return () => {
+      provideSourceKind('camera', null);
+      c.dispose();
     };
-    refresh();
-    navigator.mediaDevices.addEventListener('devicechange', refresh);
-    return () => navigator.mediaDevices.removeEventListener('devicechange', refresh);
-  }, [refreshDevices, fail, store]);
+  }, [ready, store, deviceFail]);
 
-  useEffect(() => {
-    const engine = store.getState().engine;
-    if (!engine || engineGen === 0) return;
-    engine
-      .setCamera(camera)
-      .then(refreshDevices)
-      .catch((e: unknown) => deviceFail(e, 'camera'));
-  }, [camera, cameraTry, engineGen, refreshDevices, store, deviceFail]);
-
-  useEffect(() => {
-    if (engineGen > 0) store.getState().engine?.setMirror(mirror);
-  }, [mirror, engineGen, store]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(CAMERA_KEY, JSON.stringify({ camera, mirror } satisfies CameraPrefs));
-    } catch {
-      // Storage full or unavailable: the choice lasts until the window closes.
-    }
-  }, [camera, mirror]);
-
-  useEffect(() => {
-    setFallback(camera !== null && stats !== null && !stats.trackInWorker && stats.fps > 0);
-  }, [stats, camera]);
+  const captures = useCameras(store);
+  const sources = useLive((s) => s.show.sources);
+  const cameras = useMemo(() => cameraSources({ sources }), [sources]);
 
   return (
-    <section className="live-section">
-      <h2>{t('live.sources')}</h2>
-      <label className="live-field">
-        <span>{t('live.camera')}</span>
-        <select value={camera ?? 'off'} onChange={(e) => setCamera(e.target.value === 'off' ? null : e.target.value)}>
-          <option value="off">{t('live.cameraOff')}</option>
-          <option value="">{t('live.cameraDefault')}</option>
-          {cameras.filter((c) => c.deviceId).map((c) => (
-            <option key={c.deviceId} value={c.deviceId}>
-              {c.label || c.deviceId.slice(0, 8)}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="live-check">
-        <input type="checkbox" checked={mirror} onChange={(e) => setMirror(e.target.checked)} />
-        <span>{t('live.mirror')}</span>
-      </label>
-      {fallback && <p className="live-note">{t('live.cameraFallback')}</p>}
+    <section className="live-section" aria-labelledby="live-cameras-title">
+      <h2 id="live-cameras-title">{t('live.cameras.title')}</h2>
+      {cameras.length === 0 ? <p className="live-note">{t('live.cameras.none')}</p> : null}
+      {captures ? cameras.map((c, i) => <CameraControls key={c.id} source={c} captures={captures} label={cameraLabel(c, i, t)} />) : null}
     </section>
   );
 }
+
+/** Properties of a camera layer (Sources panel): the same controls. */
+function CameraProperties({ source }: PropertiesProps<CameraSource>) {
+  const t = useT();
+  const store = useLiveStore();
+  const captures = useCameras(store);
+  const sources = useLive((s) => s.show.sources);
+  if (!captures) return null;
+  const index = sources.filter((s) => s.kind === 'camera').findIndex((s) => s.id === source.id);
+  return <CameraControls source={source} captures={captures} label={cameraLabel(source, Math.max(0, index), t)} />;
+}
+
+provideSourceProperties<CameraSource>('camera', CameraProperties);

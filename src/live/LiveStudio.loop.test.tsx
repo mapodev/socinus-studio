@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /**
- * The Live Studio sets the camera, starts the audio mixer (with its default microphone) and loads
+ * The Live Studio opens the camera, starts the audio mixer (with its default microphone) and loads
  * the edition list once per engine. Re-renders
  * (new edition arrays, device lists, stats every second) must not restart the camera or refetch
  * the editions; an unstable `t`/`fail` once did exactly that in an endless loop.
@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LiveSettings } from '../ipc/api';
 import { FakeStream, FakeTrack, installFakeAudio } from './audio/testAudio';
 
-const calls = vi.hoisted(() => ({ setCamera: 0, setAudioFeed: 0, setLowerThird: 0, listVersions: 0, enumerate: 0, getUserMedia: 0 }));
+const calls = vi.hoisted(() => ({ camera: 0, sourceTrack: 0, setAudioFeed: 0, setLowerThird: 0, listVersions: 0, enumerate: 0, getUserMedia: 0 }));
 
 const settings: LiveSettings = {
   config: {
@@ -54,12 +54,16 @@ vi.mock('./support', () => ({
 vi.mock('./engine', () => ({
   PUSH_BACKLOG_WARN: 100,
   LiveEngine: class {
-    setCamera = async () => void calls.setCamera++;
+    sourceTrack = async () => {
+      calls.sourceTrack++;
+      return true;
+    };
+    sourcePump = () => undefined;
+    sourceReset = () => undefined;
     setAudioFeed = (rate: number | null) => void (rate && calls.setAudioFeed++);
     pushAudio = () => undefined;
     closed = false;
     setLowerThird = async () => void calls.setLowerThird++;
-    setMirror = () => undefined;
     requestKeyFrame = () => undefined;
     dispose = () => undefined;
   },
@@ -83,7 +87,13 @@ describe('Live Studio devices and editions', () => {
           calls.enumerate++;
           return [{ kind: 'videoinput', deviceId: 'c', label: 'Cam', groupId: 'g' }];
         },
-        getUserMedia: async () => {
+        getUserMedia: async (c: MediaStreamConstraints) => {
+          if (c.video) {
+            // The camera source (sources/camera.ts).
+            calls.camera++;
+            const video = Object.assign(new FakeTrack('Cam'), { kind: 'video', getSettings: () => ({ deviceId: 'c' }), clone: () => video });
+            return { getVideoTracks: () => [video], getTracks: () => [video] };
+          }
           calls.getUserMedia++;
           return new FakeStream([new FakeTrack()]);
         },
@@ -93,7 +103,8 @@ describe('Live Studio devices and editions', () => {
     });
     render(<LiveStudio />);
     for (let i = 0; i < 50; i++) await act(async () => undefined);
-    expect(calls.setCamera).toBe(1);
+    expect(calls.camera).toBe(1);
+    expect(calls.sourceTrack).toBeGreaterThanOrEqual(1);
     expect(contexts).toHaveLength(1);
     expect(calls.getUserMedia).toBe(1);
     expect(calls.setAudioFeed).toBe(1);

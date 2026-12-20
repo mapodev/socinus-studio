@@ -1,20 +1,20 @@
 /**
  * Window side of the Live Studio engine: owns the compositor worker, tells it what to draw (the
  * show resolved by `compositionOf`: outputs, sources, the program scene's layers, in studio mode
- * the preview and the transition of a take), captures camera and microphone (`getUserMedia`,
- * allowed only in this window by `live::permission`) and sends the worker's batches to Rust in
- * order (`liveApi.push`). Bible layers are painted by `sources/verse.ts` (package E).
+ * the preview and the transition of a take), forwards the microphone or the audio mixer's sound
+ * and sends the worker's batches to Rust in order (`liveApi.push`). Bible layers are painted by
+ * `sources/verse.ts` (package E).
  *
- * The camera picker drives the show's first camera source; it reaches the worker through
- * `sources/feed.ts` (a transferred track, or frames from a hidden `<video>` where the webview
- * cannot transfer tracks, PLAN §10).
+ * Video sources reach the worker through `sources/feed.ts` (a transferred track, or frames from a
+ * hidden `<video>` where the webview cannot transfer tracks, PLAN §10): cameras from
+ * `sources/camera.ts` (one capture per camera source), screens from `sources/screen.ts`.
  */
 import { liveApi, type LiveOutputRequest } from '../ipc/api';
 import { nowMs } from './clock';
 import { AUDIO, videoSettings } from './encode';
 import { BacklogGate } from './backlog';
 import type { Composition } from './engine/composition';
-import type { EngineStats, FromWorker, ToWorker, WorkerSource } from './engine/protocol';
+import type { EngineStats, FromWorker, ToWorker } from './engine/protocol';
 import { SourceFeed } from './sources/feed';
 import LiveWorker from './engine/worker.ts?worker';
 import captureWorkletUrl from './capture-worklet.ts?worker&url';
@@ -68,9 +68,6 @@ export class LiveEngine {
   private takeSeq: number | null = null;
   /** Answers to `resumeOutput` per format. */
   private readonly resumes = new Map<string, (r: { ok: boolean; error: string | null }) => void>();
-  private camera: MediaStream | null = null;
-  /** Mirror of the camera picker's source (`setMirror`); null = the show's own setting. */
-  private mirror: boolean | null = null;
   private readonly sizes = new Map<string, { width: number; height: number }>();
   private mic: { stream: MediaStream; ctx: AudioContext; node: AudioWorkletNode } | null = null;
   /** Sample rate of the audio mixer feeding the stream (`setAudioFeed`); null = none. */
@@ -83,8 +80,7 @@ export class LiveEngine {
   /** Why the worker died (uncaught error, failed load, undecodable message); null while it runs. */
   private dead: string | null = null;
   private resolveReady: (ok: boolean) => void = () => undefined;
-  /** Bumped by every camera/microphone switch: a `getUserMedia` answering late is stopped. */
-  private cameraGen = 0;
+  /** Bumped by every microphone switch: a `getUserMedia` answering late is stopped. */
   private micGen = 0;
   private readonly gate = new BacklogGate();
   /** Batches handed to `live_push` and not yet answered. */
@@ -96,7 +92,7 @@ export class LiveEngine {
   /**
    * Takes over `canvas` for good (`transferControlToOffscreen` works once per canvas): create one
    * engine per canvas element, and a new canvas for a new engine. `size` is the frame size and rate
-   * of the displayed output (camera resolution, lower third); `composition` what to draw from the
+   * of the displayed output (lower third); `composition` what to draw from the
    * start (`setComposition` changes it later).
    */
   constructor(
@@ -291,28 +287,18 @@ export class LiveEngine {
   // Composition
   // -----------------------------------------------------------------------------------------------
 
-  private declaredSources(c: Composition): WorkerSource[] {
-    if (this.mirror === null || c.camera === null) return c.sources;
-    const mirror = this.mirror;
-    return c.sources.map((s) => (s.id === c.camera && s.feed === 'video' ? { ...s, mirror } : s));
-  }
-
   /**
    * What the worker draws: outputs (only off air: the worker refuses a change while encoding),
-   * sources and the scene. Only what changed is sent. When the camera picker's or the verse box's
-   * source changes, the camera and the lower third move there.
+   * sources and the scene. Only what changed is sent.
    */
   setComposition(c: Composition): void {
-    const before = this.composition;
     this.composition = c;
     const outputsKey = JSON.stringify([c.outputs, c.display]);
     if (outputsKey !== this.outputsKey) {
       this.outputsKey = outputsKey;
       this.send({ type: 'canvas', outputs: c.outputs, display: c.display });
     }
-    // The camera leaves its old source before that is declared again.
-    if (before && before.camera !== c.camera && before.camera !== null && c.sources.some((s) => s.id === before.camera)) this.feed.reset(before.camera);
-    this.feed.declare(this.declaredSources(c));
+    this.feed.declare(c.sources);
     const sceneKey = JSON.stringify([c.sceneId, c.layers]);
     if (sceneKey !== this.sceneKey) {
       this.sceneKey = sceneKey;
@@ -328,8 +314,6 @@ export class LiveEngine {
       this.previewKey = previewKey;
       this.send({ type: 'preview', preview: c.preview });
     }
-    if (!before) return;
-    if (before.camera !== c.camera && c.camera !== null) void this.feedCamera(this.cameraGen);
   }
 
   /**
@@ -380,78 +364,11 @@ export class LiveEngine {
     this.resumes.clear();
   }
 
-  // -----------------------------------------------------------------------------------------------
-  // Camera
-  // -----------------------------------------------------------------------------------------------
-
-  /** Feeds the camera stream to the camera picker's source: as a track, else frame by frame. */
-  private async feedCamera(gen: number): Promise<void> {
-    const id = this.composition?.camera ?? null;
-    const track = this.camera?.getVideoTracks()[0];
-    if (id === null || !track) return;
-    const ok = await this.feed.track(id, track);
-    if (!ok && gen === this.cameraGen && !this.closed && this.composition?.camera === id && this.camera?.getVideoTracks()[0] === track) this.feed.pump(id, track);
-  }
-
-  /**
-   * Switches the camera (`null` = off, the camera source shows the test picture). A later switch
-   * or `dispose` wins over an earlier one still waiting for `getUserMedia`: its stream is stopped.
-   */
-  async setCamera(deviceId: string | null): Promise<void> {
-    const gen = ++this.cameraGen;
-    this.camera?.getTracks().forEach((t) => t.stop());
-    this.camera = null;
-    if (this.disposed) return;
-    const id = this.composition?.camera ?? null;
-    if (id !== null) this.feed.reset(id);
-    if (deviceId === null) return;
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: {
-        deviceId: deviceId ? { exact: deviceId } : undefined,
-        width: { ideal: this.size.width },
-        height: { ideal: this.size.height },
-        frameRate: { ideal: this.size.fps },
-      },
-      audio: false,
-    });
-    if (gen !== this.cameraGen || this.disposed) {
-      stream.getTracks().forEach((t) => t.stop());
-      return;
-    }
-    this.camera = stream;
-    const track = stream.getVideoTracks()[0];
-    if (!track) throw new DOMException('no video track', 'NotFoundError');
-    // Unplugged (or taken by the system): the source shows its test picture instead of the last
-    // frame for ever, and the UI says so (QA 2026-12-19). `stop()` of our own never fires this.
-    track.addEventListener?.(
-      'ended',
-      () => {
-        if (gen !== this.cameraGen || this.disposed || this.camera !== stream) return;
-        this.camera = null;
-        this.cameraLost = true;
-        const id = this.composition?.camera ?? null;
-        if (id !== null) this.feed.reset(id);
-        this.events.error('[live] camera: the camera was disconnected');
-      },
-      { once: true },
-    );
-    this.cameraLost = false;
-    await this.feedCamera(gen);
-  }
-
   /** Pending `requestAnimationFrame` of the present tokens. */
   private raf: number | null = null;
 
-  /** The camera's track ended by itself (unplugged); a new `setCamera` clears it. */
-  cameraLost = false;
-
-  setMirror(mirror: boolean): void {
-    this.mirror = mirror;
-    if (this.composition) this.feed.declare(this.declaredSources(this.composition));
-  }
-
   // -----------------------------------------------------------------------------------------------
-  // Video sources fed by their own modules (screen capture: `sources/screen.ts`)
+  // Video sources fed by their own modules (cameras: `sources/camera.ts`, screens: `sources/screen.ts`)
   // -----------------------------------------------------------------------------------------------
 
   /** Hands a clone of `track` to video source `id` (the caller keeps the original): true when the worker reads it. */
@@ -652,12 +569,9 @@ export class LiveEngine {
     this.disposed = true;
     if (this.raf !== null) cancelAnimationFrame(this.raf);
     this.raf = null;
-    this.cameraGen += 1;
     this.micGen += 1;
     this.pushing = false;
     this.feed.dispose();
-    this.camera?.getTracks().forEach((t) => t.stop());
-    this.camera = null;
     this.mic?.stream.getTracks().forEach((t) => t.stop());
     void this.mic?.ctx.close();
     this.mic = null;
