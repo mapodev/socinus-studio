@@ -1,4 +1,4 @@
-/** UI texts of the one box's feature sources (works, sections, dossiers, plans, layouts, settings pages). */
+/** UI texts of the one box's feature sources (works, sections, dossiers, plans, layouts, settings pages) and the report intent. */
 import { addTexts } from '../i18n';
 
 addTexts({
@@ -19,6 +19,7 @@ addTexts({
     'palette.settings.ai': 'Einstellungen › KI-Zugriff (MCP)',
     'palette.settings.news': 'Einstellungen › Neuigkeiten',
     'palette.settings.about': 'Einstellungen › Über',
+    'intent.report': 'Wortstudien-Bericht {w}',
   },
   en: {
     'palette.work': 'Work',
@@ -37,6 +38,7 @@ addTexts({
     'palette.settings.ai': 'Settings › AI access (MCP)',
     'palette.settings.news': 'Settings › What’s New',
     'palette.settings.about': 'Settings › About',
+    'intent.report': 'Word-study report {w}',
   },
   pl: {
     'palette.work': 'Dzieło',
@@ -55,5 +57,6 @@ addTexts({
     'palette.settings.ai': 'Ustawienia › Dostęp AI (MCP)',
     'palette.settings.news': 'Ustawienia › Co nowego',
     'palette.settings.about': 'Ustawienia › O programie',
+    'intent.report': 'Raport ze studium słowa {w}',
   },
 });

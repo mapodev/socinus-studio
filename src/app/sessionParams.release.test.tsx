@@ -147,6 +147,7 @@ const NONCE_VALUE = /^(Date\.now\(\)|performance\.now\(\)|Math\.random\(\)|crypt
 const ALLOWED_NONCES: Record<string, string> = {
   nav: 'navigation nonce: shows the given work / book / entity / document / search again; showing the same place twice is harmless',
   grammarAt: 'switches the search panel to its grammar tab; showing the tab again is harmless',
+  report: 'the palette\'s "report G26": shows the word study\'s report view of the panel\'s word (read-only, nothing exported); the panel clears it once handled and ignores a stale one',
 };
 
 /** Files that clear a parameter after use (`{ x: undefined }`), with the reason it is safe. */

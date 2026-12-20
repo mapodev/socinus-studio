@@ -1,10 +1,10 @@
 /**
  * Commands with an argument typed into the one box: "search: grace", "new slide deck from Rom 8",
- * "share John 3:16", "guide Joh 3", "note Rom 8,28", "compare Joh 1,1", "study G26",
+ * "share John 3:16", "guide Joh 3", "note Rom 8,28", "compare Joh 1,1", "study G26", "report G26",
  * "copy Röm 8,28-30; Joh 3,16". Prefixes in
  * DE, EN and PL; every language's prefixes work whatever the UI language is.
  */
-export type IntentKind = 'search' | 'deck' | 'share' | 'guide' | 'note' | 'compare' | 'study' | 'copy';
+export type IntentKind = 'search' | 'deck' | 'share' | 'guide' | 'note' | 'compare' | 'study' | 'report' | 'copy';
 
 export interface Intent {
   kind: IntentKind;
@@ -25,6 +25,7 @@ export const INTENT_PREFIXES: Readonly<Record<IntentKind, readonly string[]>> = 
   note: ['new note on', 'new note', 'note on', 'note', 'neue notiz zu', 'neue notiz', 'notiz zu', 'notiz', 'nowa notatka do', 'nowa notatka', 'notatka do', 'notatka'],
   compare: ['compare', 'vergleich', 'vergleiche', 'vergleichen', 'porownaj', 'porownanie'],
   study: ['word study', 'study', 'wortstudie', 'wortstudium', 'studium slowa'],
+  report: ['word study report', 'report', 'wortstudienbericht', 'wortstudie bericht', 'bericht', 'raport ze studium slowa', 'raport'],
   copy: ['copy bible verses', 'copy verses', 'copy', 'bibelverse kopieren', 'verse kopieren', 'kopiere', 'kopieren', 'kopiuj wersety', 'kopiuj'],
 };
 

@@ -160,6 +160,8 @@ export function buildData(form: PdfForm, uiLang: string): PdfData {
       const strong = parseStrong(form.strong);
       if (strong) data.strong = strong;
       data.passages = [];
+      // Work excerpts belong to the word-study report (CW2); this panel prints the work index only.
+      data.workQuotes = false;
       break;
     }
     case 'handout':

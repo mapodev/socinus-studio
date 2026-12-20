@@ -102,6 +102,12 @@ function currentRef(): Ref {
   return { raw: '', start: 0, end: 0, book: p.book, chapter: p.chapter, verseFrom: p.verse, verseTo: p.verseTo, canonFrom: from, canonTo: to } as Ref;
 }
 
+/** Opens the word study of a Strong number in its report view (`report`: a time stamp the panel reacts to). */
+function openReport(testament: 'OT' | 'NT', strong: number): void {
+  useLinks.getState().setWord('A', { testament, strong });
+  openPanel('wordstudy', { report: Date.now() }, { reuse: true });
+}
+
 /** Items for passages, Strong numbers and commands with an argument (fixed scores, always kept). */
 export function dynamicItems(query: string, lang: UiLang): PaletteItem[] {
   const tr = (k: string, v?: Record<string, string | number>) => translate(lang, k, v);
@@ -116,7 +122,7 @@ export function dynamicItems(query: string, lang: UiLang): PaletteItem[] {
 
   const intent = parseIntent(q);
   if (intent) {
-    const ref = intent.kind === 'search' || intent.kind === 'study' ? null : parseRef(intent.rest, lang);
+    const ref = intent.kind === 'search' || intent.kind === 'study' || intent.kind === 'report' ? null : parseRef(intent.rest, lang);
     const target = ref ?? (intent.rest ? null : currentRef());
     const label = target ? refLabel(target, lang) : '';
     switch (intent.kind) {
@@ -188,6 +194,23 @@ export function dynamicItems(query: string, lang: UiLang): PaletteItem[] {
         }
         break;
       }
+      case 'report': {
+        // The one-click word-study report (CW2): the word study opens straight in its report view.
+        const m = /^([GHgh])\s?(\d{1,5})$/.exec(intent.rest);
+        if (m) {
+          const testament = m[1]!.toUpperCase() === 'H' ? 'OT' : 'NT';
+          const strong = Number(m[2]);
+          items.push({
+            id: 'intent-report',
+            label: tr('intent.report', { w: `${m[1]!.toUpperCase()}${strong}` }),
+            hint: tr('panel.wordstudy'),
+            section: 'command',
+            fixedScore: 2000,
+            run: () => openReport(testament, strong),
+          });
+        }
+        break;
+      }
     }
   }
 
@@ -215,6 +238,7 @@ export function dynamicItems(query: string, lang: UiLang): PaletteItem[] {
     const focus = () => useLinks.getState().setWord('A', { testament, strong: number });
     items.push({ id: 'strong', label: sid, hint: tr('panel.lexicon'), section: 'go', fixedScore: 1900, run: () => { focus(); openPanel('lexicon', {}, { reuse: true }); } });
     items.push({ id: 'strong-study', label: tr('intent.study', { w: sid }), hint: tr('panel.wordstudy'), section: 'go', fixedScore: 1850, run: () => { focus(); openPanel('wordstudy', {}, { reuse: true }); } });
+    items.push({ id: 'strong-report', label: tr('intent.report', { w: sid }), hint: tr('panel.wordstudy'), section: 'go', fixedScore: 1840, run: () => openReport(testament, number) });
   }
   return items;
 }

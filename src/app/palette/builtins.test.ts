@@ -34,8 +34,8 @@ describe('one box: built-in items', () => {
   });
 
   it('offers lexicon and word study for Strong numbers', () => {
-    expect(ids('G26')).toEqual(['strong', 'strong-study']);
-    expect(ids('h430')).toEqual(['strong', 'strong-study']);
+    expect(ids('G26')).toEqual(['strong', 'strong-study', 'strong-report']);
+    expect(ids('h430')).toEqual(['strong', 'strong-study', 'strong-report']);
   });
 
   it('understands commands with arguments', () => {
@@ -47,6 +47,9 @@ describe('one box: built-in items', () => {
     expect(labels('search: grace', 'en')).toEqual(['Search: “grace”']);
     expect(labels('Stellenführer Joh 3')).toEqual(['Stellenführer zu Johannes 3']);
     expect(labels('study G26', 'en')).toEqual(['Word study G26']);
+    expect(labels('report G26', 'en')).toEqual(['Word-study report G26']);
+    expect(labels('Bericht H430')).toEqual(['Wortstudien-Bericht H430']);
+    expect(labels('raport g26', 'pl')).toEqual(['Raport ze studium słowa G26']);
     expect(ids('notiz')).toEqual(['intent-note']);
   });
 

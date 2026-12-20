@@ -34,7 +34,13 @@ const MAX_VERSE_ROWS: usize = 600;
 /// Verses on an interlinear sheet.
 const MAX_INTERLINEAR_VERSES: usize = 60;
 /// Verses in the concordance excerpt of a word study.
-const MAX_CONCORDANCE: usize = 60;
+const MAX_CONCORDANCE: usize = 50;
+/// Works and sections per work in the word study's work index (references only).
+const WORD_STUDY_WORKS: usize = 10;
+const WORD_STUDY_SECTIONS: usize = 3;
+/// D3: excerpts from the works per word study and characters per excerpt.
+const WORD_STUDY_EXCERPTS: usize = 3;
+const WORD_STUDY_EXCERPT_CHARS: u32 = 300;
 /// Automatic work quotes per passage.
 const QUOTES_PER_PASSAGE: usize = 3;
 /// Explicit work quotes per document.
@@ -1276,7 +1282,32 @@ fn word_study(cx: &mut Ctx, data: &PdfData, mode: Mode) -> Result<Value> {
     if !conc_raw.is_empty() {
         cx.use_version(&code);
     }
-    cx.gate.decide(mode)?;
+    // "Among the Socinians": the work index of the verses with this word, references only; with
+    // `workQuotes` the first section of each of the first works adds one excerpt (D3: at most 3 of
+    // at most 300 characters), granted by the export guard like every work quote.
+    let works_lang = if lang == Lang::En { "en" } else { "de" };
+    let works = crate::commands::wordstudy::word_works_in(cx.store, &s.testament, s.number, works_lang)?;
+    let mut excerpts: Vec<Quote> = Vec::new();
+    if data.work_quotes {
+        for w in works.works.iter().take(WORD_STUDY_EXCERPTS) {
+            let Some(sec) = w.sections.first() else { continue };
+            if let Some(q) = cx.store.with(Db::Library, |c| load_quote(c, w.work_id, sec.block_id, Some((0, WORD_STUDY_EXCERPT_CHARS)), false))? {
+                cx.gate.work(q.work_id, q.block_id, q.range);
+                excerpts.push(q);
+            }
+        }
+    }
+    if let Err(e) = cx.gate.decide(mode) {
+        // The excerpts are optional: when the guard refuses them (an export pause, the reading
+        // brake), the work index prints with references only and the document says it was cut.
+        if excerpts.is_empty() {
+            return Err(e);
+        }
+        excerpts.clear();
+        cx.gate.works.clear();
+        cx.gate.truncated = true;
+        cx.gate.decide(mode)?;
+    }
     let mut concordance = Vec::new();
     for (id, rows, word_ids) in conc_raw {
         let rows = cx.gate.filter(&code, rows);
@@ -1336,6 +1367,35 @@ fn word_study(cx: &mut Ctx, data: &PdfData, mode: Mode) -> Result<Value> {
         Ok(())
     })?;
 
+    let mut works_json = Vec::new();
+    for w in works.works.iter().take(WORD_STUDY_WORKS) {
+        let excerpt = excerpts.iter().find(|q| q.work_id == w.work_id).and_then(|q| {
+            let granted = cx.gate.work_range(q.work_id, q.block_id, q.range)?;
+            Some(quote_json(q, granted))
+        });
+        cx.works_used |= excerpt.is_some();
+        let sections: Vec<Value> = w
+            .sections
+            .iter()
+            .take(WORD_STUDY_SECTIONS)
+            .map(|sec| {
+                let refs: Vec<String> = sec.canon_ids.iter().map(|id| cx.books.label(*id, *id, false)).collect();
+                json!({ "title": sec.title, "refs": refs.join("; "), "count": sec.refs })
+            })
+            .collect();
+        let hidden = w.sections.len().saturating_sub(WORD_STUDY_SECTIONS) as i64 + w.more_sections;
+        works_json.push(json!({
+            "title": w.title,
+            "author": w.author,
+            "year": w.year,
+            "refs": w.refs,
+            "sections": sections,
+            "moreSections": hidden,
+            "excerpt": excerpt,
+        }));
+    }
+    let more_works = works.more_works + works.works.len().saturating_sub(WORD_STUDY_WORKS) as i64;
+
     cx.extra_sources.push("lexiconSource");
     cx.extra_sources.push("step");
     let def = entry.def.as_deref().map(|d| clip(d, 8000)).unwrap_or_default();
@@ -1356,6 +1416,7 @@ fn word_study(cx: &mut Ctx, data: &PdfData, mode: Mode) -> Result<Value> {
         "renderings": renderings,
         "forms": grammar_forms,
         "concordance": { "code": code, "lang": version_meta(cx.store, &code, cx.lang)?.lang, "items": concordance, "total": counts.1 },
+        "works": { "totalRefs": works.total_refs, "items": works_json, "more": more_works },
     }))
 }
 

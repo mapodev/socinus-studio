@@ -217,6 +217,45 @@ mod with_content {
         }
     }
 
+    /// The one-click word-study report (PLAN-1.0.0 CW2) as PDF: G26 and H430 in DE/EN/PL with the
+    /// stacked renderings, at most 50 concordance lines and the work index "among the Socinians";
+    /// at most 3 excerpts from the works of at most 300 characters (D3), every font embedded.
+    #[test]
+    fn word_study_report_renders_g26_and_h430_in_three_languages() {
+        let Some(store) = store() else { return };
+        for (testament, number) in [("NT", 26), ("OT", 430)] {
+            for (lang, works) in [("de", "Bei den Sozinianern"), ("en", "Among the Socinians"), ("pl", "U socynian")] {
+                let name = format!("wortstudie-bericht-{testament}{number}-{lang}");
+                let data = json!({ "strong": { "testament": testament, "number": number }, "workQuotes": true });
+                let options = json!({ "paper": "a4", "lang": lang });
+                let parsed: PdfData = serde_json::from_value(data.clone()).unwrap();
+                let opts: crate::pdf::PdfOptions = serde_json::from_value(options.clone()).unwrap();
+                let built = crate::pdf::data::build(&store, Template::WordStudy, &parsed, &opts, crate::pdf::Mode::Export).expect("build");
+                let body = &built["body"];
+                assert!(body["concordance"]["items"].as_array().unwrap().len() <= 50, "{name}: concordance");
+                let items = body["works"]["items"].as_array().unwrap();
+                assert!(!items.is_empty() && items.len() <= 10, "{name}: {} works", items.len());
+                let excerpts: Vec<&str> = items.iter().filter_map(|w| w["excerpt"]["text"].as_str()).collect();
+                assert!(excerpts.len() <= 3, "{name}: {} excerpts", excerpts.len());
+                for e in &excerpts {
+                    // 300 characters of the work plus the ellipses that mark cut edges.
+                    assert!(e.trim_start_matches("… ").trim_end_matches(" …").chars().count() <= 300, "{name}: excerpt too long");
+                }
+                for w in items {
+                    assert!(w["sections"].as_array().unwrap().len() <= 3, "{name}: sections");
+                }
+                let (doc, fonts) = render_with_fonts(&store, &name, Template::WordStudy, data, options);
+                let text = squeeze(&document_text(&doc));
+                // Level-2 headings print as an upper-case rubric.
+                assert!(text.contains(&squeeze(works).to_uppercase()), "{name}: no work index");
+                assert!(fonts.iter().any(|f| f.ends_with("InterText-Regular")), "{name}: {fonts:?}");
+                if testament == "OT" {
+                    assert!(fonts.iter().any(|f| f.contains("NotoSansHebrew")), "{name}: {fonts:?}");
+                }
+            }
+        }
+    }
+
     /// The Racovian NT is free since 2026-12-14: a PDF export of far more than the per-action
     /// character limit of protected text is carried out in full, without a cut notice.
     #[test]
