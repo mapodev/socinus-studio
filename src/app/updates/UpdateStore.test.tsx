@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
-// The Microsoft Store edition (Rust `update_mode` answers "store", Cargo feature `store`): the app
-// never checks for updates, and where the updater was, it says that the Store updates it.
+// The Store editions (Rust `update_mode` answers "store", Cargo feature `store`): the app never
+// checks for updates, and where the updater was, it says that the Store updates it (the Microsoft
+// Store on Windows, the Mac App Store on macOS).
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UpdateInfo, UpdateMode } from '../../ipc/updates';
@@ -22,7 +23,8 @@ vi.mock('../../ipc/windows', async (orig) => ({ ...(await orig<typeof import('..
 const { version } = await import('../../../package.json');
 const { UpdateDialog } = await import('./UpdateDialog');
 const { UpdateSettings } = await import('./UpdateSettings');
-const { checkForUpdates, loadUpdateMode, startupCheck, useUpdateDialog, useUpdateMode, useUpdatePrefs } = await import('./updates');
+const { checkForUpdates, loadUpdateMode, startupCheck, storeKey, useUpdateDialog, useUpdateMode, useUpdatePrefs } = await import('./updates');
+const { translate, UI_LANGS } = await import('../i18n');
 const { useSettings } = await import('../store');
 
 beforeEach(() => {
@@ -79,5 +81,25 @@ describe('Microsoft Store edition', () => {
     useSettings.setState({ uiLang: 'pl' });
     render(<UpdateSettings />);
     expect(screen.getByText('Przez Microsoft Store')).toBeTruthy();
+  });
+});
+
+describe('Mac App Store edition', () => {
+  it('names the store of the platform', () => {
+    expect(storeKey('store', 'macos')).toBe('updates.appStore');
+    expect(storeKey('storeLabel', 'macos')).toBe('updates.appStoreLabel');
+    expect(storeKey('storeHint', 'macos')).toBe('updates.appStoreHint');
+    expect(storeKey('storeHint', 'windows')).toBe('updates.storeHint');
+    expect(storeKey('store', 'linux')).toBe('updates.store');
+  });
+
+  it('has the App Store texts in every language', () => {
+    for (const lang of UI_LANGS) {
+      for (const key of ['store', 'storeLabel', 'storeHint'] as const) {
+        const text = translate(lang, storeKey(key, 'macos'), { version: '1.0.0' });
+        expect(text, `${lang} ${key}`).toContain('App Store');
+        expect(text).not.toContain('Microsoft');
+      }
+    }
   });
 });

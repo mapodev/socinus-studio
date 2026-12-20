@@ -24,6 +24,7 @@ import './indicatorTexts'; // `sync.state.*`
 import './sync.css';
 import { confirmPart, confirmStep } from '../confirm';
 import { PhoneConnect } from './PhoneConnect';
+import { useSandboxed } from '../sandbox';
 
 type T = ReturnType<typeof useT>;
 
@@ -86,6 +87,8 @@ function Passphrase({ value, again, onChange, onAgain, twice }: { value: string;
 /** The wizard: create or open, place, device name, encryption, preview, start. */
 function Setup({ onLinked }: { onLinked: (s: SyncStatus) => void }) {
   const t = useT();
+  // App Sandbox: an existing sync file is picked by its folder (`commands/sync.rs` pick_file).
+  const sandboxed = useSandboxed();
   const [mode, setMode] = useState<'create' | 'open' | null>(null);
   const [targets, setTargets] = useState<SyncTarget[] | null>(null);
   const [folder, setFolder] = useState<string | null>(null);
@@ -207,7 +210,7 @@ function Setup({ onLinked }: { onLinked: (s: SyncStatus) => void }) {
         })}
         <button type="button" className="sync-card sync-target" onClick={() => void pickOther()}>
           <FolderOpen size={16} aria-hidden />
-          <strong>{t(mode === 'create' ? 'sync.otherFolder' : 'sync.otherFile')}</strong>
+          <strong>{t(mode === 'create' ? 'sync.otherFolder' : sandboxed ? 'sync.otherFileFolder' : 'sync.otherFile')}</strong>
         </button>
       </div>
       {chosen && (

@@ -33,12 +33,17 @@ pub struct McpStatus {
     pub claude_desktop_config: Option<String>,
     /// That file already starts this program as `socinus-studio`.
     pub claude_desktop_installed: bool,
+    /// App Sandbox (Mac App Store edition): Claude Desktop's configuration is outside the app's
+    /// reach, so the UI shows the entry to paste instead of writing it.
+    pub sandboxed: bool,
 }
 
 fn status(app: &AppHandle) -> Result<McpStatus> {
     let s = settings::load(&data_dir(app)?);
     let bin = binary()?;
-    let config = settings::claude_desktop_config_path();
+    // In the sandbox the configuration folder is the container's, which Claude Desktop never reads.
+    let sandboxed = crate::sandbox::active();
+    let config = if sandboxed { None } else { settings::claude_desktop_config_path() };
     Ok(McpStatus {
         enabled: s.enabled,
         user_data: s.user_data,
@@ -46,6 +51,7 @@ fn status(app: &AppHandle) -> Result<McpStatus> {
         server_name: settings::SERVER_NAME,
         claude_desktop_installed: config.as_deref().is_some_and(|p| settings::claude_desktop_has(p, &bin)),
         claude_desktop_config: config.map(|p| p.to_string_lossy().into_owned()),
+        sandboxed,
     })
 }
 
@@ -73,6 +79,9 @@ pub fn mcp_clear_log(app: AppHandle) -> Result<()> {
 /// Writes the `socinus-studio` entry into Claude Desktop's configuration (the UI asks first).
 #[tauri::command]
 pub fn mcp_install_claude_desktop() -> Result<InstallResult> {
+    if crate::sandbox::active() {
+        return Err(ContentError::Other("the App Store edition cannot change Claude Desktop's configuration (the App Sandbox keeps it out of reach)".into()));
+    }
     let path = settings::claude_desktop_config_path().ok_or_else(|| ContentError::Other("no configuration directory".into()))?;
     settings::install_claude_desktop(&path, &binary()?).map_err(ContentError::Other)
 }

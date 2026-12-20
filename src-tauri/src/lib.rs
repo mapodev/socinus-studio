@@ -21,6 +21,7 @@ pub mod modules;
 pub mod user;
 pub mod pdf;
 pub mod rntedition;
+pub mod sandbox;
 pub mod sessions;
 pub mod shots;
 #[cfg(debug_assertions)]
@@ -130,14 +131,22 @@ pub fn run() {
             applog::on_error(move || {
                 let _ = handle.emit("app-log-error", ());
             });
-            let edition = if commands::updates::STORE_EDITION { ", Microsoft Store edition" } else { "" };
-            log::info!("Socinus Studio {} started ({} {}{edition})", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
+            let edition = match (commands::updates::STORE_EDITION, cfg!(target_os = "macos")) {
+                (false, _) => "",
+                (true, true) => ", Mac App Store edition",
+                (true, false) => ", Microsoft Store edition",
+            };
+            let sandboxed = if sandbox::active() { ", App Sandbox" } else { "" };
+            log::info!("Socinus Studio {} started ({} {}{edition}{sandboxed})", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
             app.manage(windows::Windows::new(app.path().app_data_dir().ok().as_deref()));
             app.manage(quick::Quick::new(app.path().app_data_dir().ok().as_deref()));
             app.manage(sync::runtime::SyncState::new(app.path().app_data_dir().ok()));
             deeplink::install(app);
             match app.path().app_data_dir() {
                 Ok(dir) => {
+                    // App Sandbox (Mac App Store edition): the folders the user picked in earlier
+                    // runs, before sync, mirror and backups touch them (`sandbox`).
+                    sandbox::restore(&dir);
                     guard::init(&dir);
                     match modules::ModuleStore::open(&dir.join("modules")) {
                         Ok(store) => modules::install(Arc::new(store)),

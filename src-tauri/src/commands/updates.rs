@@ -11,9 +11,9 @@
 //!
 //! Installs where the updater cannot replace the program (a `.deb` package) get a notice with the
 //! download page instead ([`Mode::Notice`]). Debug builds never check (`update_check` answers `None`).
-//! The Microsoft Store edition (Cargo feature `store`, [`STORE_EDITION`]) has no updater at all: the
-//! plugin is not registered, nothing is ever requested, and the UI says the Store updates it
-//! ([`Mode::Store`], `update_mode`).
+//! The Store editions (Cargo feature `store`, [`STORE_EDITION`]: the Microsoft Store MSIX and the
+//! Mac App Store build, docs/STORES.md) have no updater at all: the plugin is not registered,
+//! nothing is ever requested, and the UI says the Store updates it ([`Mode::Store`], `update_mode`).
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};

@@ -17,7 +17,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::commands::approved;
@@ -143,9 +143,11 @@ pub async fn books_create(app: AppHandle, state: State<'_, AppState>, user: Stat
     let store = modules::store()?;
     let content = state.store().ok();
     let progress = emitter(&app);
+    let source = path.clone();
     let (info, op) = tauri::async_runtime::spawn_blocking(move || personal::create(&store, &path, &meta, &modules::canon::ref_editions_opt(content.as_deref()), progress).map_err(me))
         .await
         .map_err(|e| ContentError::Other(format!("[module:io] {e}")))??;
+    remember_source(&app, &source);
     changed(&app, &user, "undo.books.create", &info.title, Some(op));
     Ok(info)
 }
@@ -176,11 +178,23 @@ pub async fn books_update(app: AppHandle, state: State<'_, AppState>, user: Stat
     let store = modules::store()?;
     let content = state.store().ok();
     let progress = emitter(&app);
+    let source = path.clone();
     let (info, op) = tauri::async_runtime::spawn_blocking(move || personal::update(&store, id, path.as_deref(), &modules::canon::ref_editions_opt(content.as_deref()), progress).map_err(me))
         .await
         .map_err(|e| ContentError::Other(format!("[module:io] {e}")))??;
+    if let Some(source) = source {
+        remember_source(&app, &source);
+    }
     changed(&app, &user, "undo.books.update", &info.title, Some(op));
     Ok(info)
+}
+
+/// App Sandbox: the book's source file stays reachable after a restart, for its shelf state and
+/// "Update from file" (`sandbox`; never reported in the UI).
+fn remember_source(app: &AppHandle, source: &std::path::Path) {
+    if let Ok(data) = app.path().app_data_dir() {
+        crate::sandbox::remember(&data, &crate::sandbox::book_key(source), source, true);
+    }
 }
 
 #[tauri::command]

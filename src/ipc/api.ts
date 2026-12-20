@@ -16,6 +16,7 @@ export * from './user';
 export * from './study';
 export * from './mcp';
 export * from './sync';
+export * from './sandbox';
 export { readerApi } from './reader';
 export { contextApi } from './context';
 export { timelineApi } from './timeline';

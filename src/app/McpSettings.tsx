@@ -33,6 +33,7 @@ addTexts({
     'mcp.claudeDesktop': 'Claude Desktop',
     'mcp.claudeDesktopHint': 'Trägt Socinus Studio in die Einstellungen von Claude Desktop ein. Danach Claude Desktop neu starten.',
     'mcp.claudeDesktopAdd': 'Zu Claude Desktop hinzufügen',
+    'mcp.claudeDesktopSandbox': 'Die Mac-App-Store-Ausgabe darf die Einstellungen anderer Programme nicht ändern. Öffne in Claude Desktop Einstellungen › Entwickler › Konfiguration bearbeiten, füge den JSON-Eintrag unten ein und starte Claude Desktop neu.',
     'mcp.claudeDesktopUpdate': 'Eintrag erneuern',
     'mcp.claudeDesktopDone': 'Eingerichtet',
     'mcp.confirmTitle': 'Eintrag „socinus-studio“ schreiben?',
@@ -82,6 +83,7 @@ addTexts({
     'mcp.claudeDesktop': 'Claude Desktop',
     'mcp.claudeDesktopHint': 'Adds Socinus Studio to Claude Desktop’s configuration. Restart Claude Desktop afterwards.',
     'mcp.claudeDesktopAdd': 'Add to Claude Desktop',
+    'mcp.claudeDesktopSandbox': 'The Mac App Store edition may not change other apps’ settings. In Claude Desktop open Settings › Developer › Edit Config, paste the JSON entry below and restart Claude Desktop.',
     'mcp.claudeDesktopUpdate': 'Update entry',
     'mcp.claudeDesktopDone': 'Set up',
     'mcp.confirmTitle': 'Write the “socinus-studio” entry?',
@@ -131,6 +133,7 @@ addTexts({
     'mcp.claudeDesktop': 'Claude Desktop',
     'mcp.claudeDesktopHint': 'Dodaje Socinus Studio do konfiguracji Claude Desktop. Następnie uruchom ponownie Claude Desktop.',
     'mcp.claudeDesktopAdd': 'Dodaj do Claude Desktop',
+    'mcp.claudeDesktopSandbox': 'Wydanie z Mac App Store nie może zmieniać ustawień innych programów. W Claude Desktop otwórz Ustawienia › Deweloper › Edytuj konfigurację, wklej poniższy wpis JSON i uruchom ponownie Claude Desktop.',
     'mcp.claudeDesktopUpdate': 'Odnów wpis',
     'mcp.claudeDesktopDone': 'Skonfigurowano',
     'mcp.confirmTitle': 'Zapisać wpis „socinus-studio”?',
@@ -340,13 +343,15 @@ export function McpSettings() {
               </span>
             )}
           </div>
-          <div className="set-hint">{t('mcp.claudeDesktopHint')}</div>
+          <div className="set-hint">{t(status?.sandboxed ? 'mcp.claudeDesktopSandbox' : 'mcp.claudeDesktopHint')}</div>
         </div>
-        <div className="set-control">
-          <button type="button" className="set-button" disabled={!status?.claudeDesktopConfig || confirming} onClick={() => setConfirming(true)}>
-            {status?.claudeDesktopInstalled ? t('mcp.claudeDesktopUpdate') : t('mcp.claudeDesktopAdd')}
-          </button>
-        </div>
+        {!status?.sandboxed && (
+          <div className="set-control">
+            <button type="button" className="set-button" disabled={!status?.claudeDesktopConfig || confirming} onClick={() => setConfirming(true)}>
+              {status?.claudeDesktopInstalled ? t('mcp.claudeDesktopUpdate') : t('mcp.claudeDesktopAdd')}
+            </button>
+          </div>
+        )}
       </div>
       {confirming && status?.claudeDesktopConfig && (
         <div ref={confirmRef} className="mcp-confirm" role="dialog" aria-label={t('mcp.confirmTitle')}>

@@ -30,6 +30,9 @@ addTexts({
     'updates.store': 'Installiert ist Socinus Studio {version} aus dem Microsoft Store. Updates kommen über den Microsoft Store, der neue Versionen selbst installiert.',
     'updates.storeLabel': 'Über den Microsoft Store',
     'updates.storeHint': 'Diese Ausgabe wird vom Microsoft Store aktualisiert. Das Programm selbst sucht nie nach Updates und sendet dafür keine Anfragen.',
+    'updates.appStore': 'Installiert ist Socinus Studio {version} aus dem Mac App Store. Updates kommen über den App Store, der neue Versionen selbst installiert.',
+    'updates.appStoreLabel': 'Über den Mac App Store',
+    'updates.appStoreHint': 'Diese Ausgabe wird vom Mac App Store aktualisiert. Das Programm selbst sucht nie nach Updates und sendet dafür keine Anfragen.',
   },
   en: {
     'updates.title': 'Update Available',
@@ -59,6 +62,9 @@ addTexts({
     'updates.store': 'You have Socinus Studio {version} from the Microsoft Store. Updates come from the Microsoft Store, which installs new versions itself.',
     'updates.storeLabel': 'Through the Microsoft Store',
     'updates.storeHint': 'This edition is updated by the Microsoft Store. The app itself never checks for updates and sends no requests for them.',
+    'updates.appStore': 'You have Socinus Studio {version} from the Mac App Store. Updates come from the App Store, which installs new versions itself.',
+    'updates.appStoreLabel': 'Through the Mac App Store',
+    'updates.appStoreHint': 'This edition is updated by the Mac App Store. The app itself never checks for updates and sends no requests for them.',
   },
   pl: {
     'updates.title': 'Dostępna nowa wersja',
@@ -88,5 +94,8 @@ addTexts({
     'updates.store': 'Zainstalowano Socinus Studio {version} z Microsoft Store. Aktualizacje dostarcza Microsoft Store, który sam instaluje nowe wersje.',
     'updates.storeLabel': 'Przez Microsoft Store',
     'updates.storeHint': 'Ta edycja jest aktualizowana przez Microsoft Store. Sam program nigdy nie sprawdza aktualizacji i nie wysyła w tym celu żadnych zapytań.',
+    'updates.appStore': 'Zainstalowano Socinus Studio {version} z Mac App Store. Aktualizacje dostarcza App Store, który sam instaluje nowe wersje.',
+    'updates.appStoreLabel': 'Przez Mac App Store',
+    'updates.appStoreHint': 'Ta edycja jest aktualizowana przez Mac App Store. Sam program nigdy nie sprawdza aktualizacji i nie wysyła w tym celu żadnych zapytań.',
   },
 });

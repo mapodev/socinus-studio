@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use serde::Serialize;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::sync::db;
@@ -183,10 +183,50 @@ pub async fn sync_pick_file(app: AppHandle) -> Result<Option<String>> {
 }
 
 fn pick_file(app: &AppHandle) -> Result<Option<String>> {
+    // App Sandbox (Mac App Store edition): a pick makes only the picked item reachable, and the
+    // sync file needs its folder (temporary file and siblings beside it, §9.2): the user picks the
+    // folder that holds the file (the UI says so, `sandbox_status`).
+    if crate::sandbox::active() {
+        return pick_file_in_folder(app);
+    }
     let Some(file) = app.dialog().file().add_filter("Socinus Sync", &["sscloud"]).blocking_pick_file() else { return Ok(None) };
     let p = file.into_path().map_err(|_| invalid("sync.err.path"))?;
     approved().lock().insert(p.clone());
     Ok(Some(p.to_string_lossy().into_owned()))
+}
+
+fn pick_file_in_folder(app: &AppHandle) -> Result<Option<String>> {
+    let Some(folder) = app.dialog().file().blocking_pick_folder() else { return Ok(None) };
+    let dir = folder.into_path().map_err(|_| invalid("sync.err.path"))?;
+    let file = sync_file_in(&dir).ok_or_else(|| invalid("sync.err.noFileInFolder"))?;
+    approved().lock().insert(dir);
+    approved().lock().insert(file.clone());
+    Ok(Some(file.to_string_lossy().into_owned()))
+}
+
+/// The sync file of a folder: `Socinus Sync.sscloud`, else the first `.sscloud` file by name
+/// (a provider may have renamed it); `None` if there is none.
+fn sync_file_in(dir: &Path) -> Option<PathBuf> {
+    let main = dir.join(runtime::FILE_NAME);
+    if main.is_file() {
+        return Some(main);
+    }
+    let mut found: Vec<PathBuf> = std::fs::read_dir(dir)
+        .ok()?
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| is_sync_file(p) && p.is_file() && !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')))
+        .collect();
+    found.sort();
+    found.into_iter().next()
+}
+
+/// App Sandbox: keeps the folder of the linked sync file reachable after a restart (`sandbox`).
+fn remember_folder(app: &AppHandle, file_or_folder: &Path, is_file: bool) {
+    let folder = if is_file { file_or_folder.parent() } else { Some(file_or_folder) };
+    if let (Some(folder), Ok(data)) = (folder, app.path().app_data_dir()) {
+        crate::sandbox::remember(&data, crate::sandbox::SYNC, folder, false);
+    }
 }
 
 /// What a file holds (devices, what joining would add or keep); reads, changes nothing.
@@ -206,7 +246,9 @@ pub async fn sync_create(app: AppHandle, folder: String, device_name: String, pa
     crate::commands::user::blocking(move || {
         let passphrase = new_set_passphrase(passphrase.as_deref(), plaintext.unwrap_or(false))?;
         let folder = allowed(&folder, Kind::Folder)?;
-        runtime::link(&app, Some(&folder), None, bounded(&device_name, 400)?, passphrase, false)
+        let status = runtime::link(&app, Some(&folder), None, bounded(&device_name, 400)?, passphrase, false)?;
+        remember_folder(&app, Path::new(&folder), false);
+        Ok(status)
     })
     .await
 }
@@ -226,14 +268,23 @@ fn new_set_passphrase(passphrase: Option<&str>, plaintext: bool) -> Result<Optio
 pub async fn sync_join(app: AppHandle, file: String, device_name: String, passphrase: Option<String>) -> Result<Status> {
     crate::commands::user::blocking(move || {
         let file = allowed(&file, Kind::File)?;
-        runtime::link(&app, None, Some(&file), bounded(&device_name, 400)?, passphrase.as_deref().map(|p| bounded(p, 1024)).transpose()?, false)
+        let status = runtime::link(&app, None, Some(&file), bounded(&device_name, 400)?, passphrase.as_deref().map(|p| bounded(p, 1024)).transpose()?, false)?;
+        remember_folder(&app, Path::new(&file), true);
+        Ok(status)
     })
     .await
 }
 
 #[tauri::command]
 pub async fn sync_unlink(app: AppHandle) -> Result<Status> {
-    crate::commands::user::blocking(move || runtime::unlink(&app)).await
+    crate::commands::user::blocking(move || {
+        let status = runtime::unlink(&app)?;
+        if let Ok(data) = app.path().app_data_dir() {
+            crate::sandbox::forget(&data, crate::sandbox::SYNC);
+        }
+        Ok(status)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -389,6 +440,25 @@ mod tests {
         let got = allowed(link.to_str().unwrap(), Kind::Folder).unwrap();
         assert_eq!(PathBuf::from(got), real.canonicalize().unwrap());
         assert!(allowed("relative/path", Kind::Folder).is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// App Sandbox: the folder pick of "Choose file…" finds the sync file in it.
+    #[test]
+    fn the_sync_file_of_a_folder_is_found() {
+        let d = std::env::temp_dir().join(format!("sscloud-in-folder-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        assert_eq!(sync_file_in(&d), None);
+        std::fs::write(d.join(".Socinus Sync.sscloud.tmp-0123456789ab"), b"").unwrap();
+        std::fs::write(d.join(".hidden.sscloud"), b"").unwrap();
+        std::fs::write(d.join("notes.txt"), b"").unwrap();
+        assert_eq!(sync_file_in(&d), None, "temporary and hidden files are no sync file");
+        std::fs::write(d.join("Socinus Sync (2).SSCLOUD"), b"").unwrap();
+        std::fs::write(d.join("B.sscloud"), b"").unwrap();
+        assert_eq!(sync_file_in(&d), Some(d.join("B.sscloud")), "first by name");
+        std::fs::write(d.join(runtime::FILE_NAME), b"").unwrap();
+        assert_eq!(sync_file_in(&d), Some(d.join(runtime::FILE_NAME)), "the usual name first");
         let _ = std::fs::remove_dir_all(&d);
     }
 

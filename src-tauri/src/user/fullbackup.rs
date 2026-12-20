@@ -495,23 +495,49 @@ pub fn write(target: &Path, src: &Sources, password: Option<&str>, kdf: KdfParam
 }
 
 /// Writes a full backup to `<target>.part` (flushed to disk) and returns that path. An existing
-/// `target` is not touched; on any error or cancel the partial file is removed.
+/// `target` is not touched; on any error or cancel the partial file is removed. In the App Sandbox
+/// the `.part` file lies in a staging folder on `target`'s volume instead of beside it
+/// ([`crate::sandbox::staging_dir`]: there a save panel opens only the chosen file itself).
 pub fn write_part(target: &Path, src: &Sources, password: Option<&str>, kdf: KdfParams, app_version: &str, progress: Progress) -> Result<PathBuf> {
-    let part = part_path(target);
+    let part = staged_part_path(target);
     if let Err(e) = write_to(&part, src, password, kdf, app_version, progress) {
-        let _ = std::fs::remove_file(&part);
+        discard(&part, target);
         return Err(e);
     }
     Ok(part)
+}
+
+/// Where [`write_part`] writes: [`part_path`], or the same name in the App Sandbox's staging folder.
+fn staged_part_path(target: &Path) -> PathBuf {
+    let part = part_path(target);
+    match (crate::sandbox::staging_dir(target), part.file_name()) {
+        (Some(dir), Some(name)) => dir.join(name),
+        _ => part,
+    }
+}
+
+/// Removes a `.part` file and, if it was staged apart from `target`, its staging folder.
+pub fn discard(part: &Path, target: &Path) {
+    let _ = std::fs::remove_file(part);
+    remove_staging(part, target);
+}
+
+fn remove_staging(part: &Path, target: &Path) {
+    if part.parent() != target.parent() {
+        if let Some(dir) = part.parent() {
+            let _ = std::fs::remove_dir(dir);
+        }
+    }
 }
 
 /// Gives a written (and verified) `.part` file its name, replacing an older file of that name in
 /// one step, and flushes the folder entry (USB sticks with FAT). Removes `part` on failure.
 pub fn commit(part: &Path, target: &Path) -> Result<u64> {
     if let Err(e) = std::fs::rename(part, target) {
-        let _ = std::fs::remove_file(part);
+        discard(part, target);
         return Err(io_err(e));
     }
+    remove_staging(part, target);
     sync_dir(target);
     Ok(std::fs::metadata(target)?.len())
 }

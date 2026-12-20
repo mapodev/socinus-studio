@@ -211,6 +211,8 @@ fn pick_mirror_folder(app: &AppHandle, lang: &str) -> Result<Option<MirrorView>>
     st.config.enabled = true;
     st.config.lang = lang_code(lang);
     mirror::save(&dir, &st)?;
+    // App Sandbox: the folder stays reachable after a restart.
+    crate::sandbox::remember(&dir, crate::sandbox::MIRROR, &folder, false);
     poke(app);
     Ok(Some(view(&st)))
 }

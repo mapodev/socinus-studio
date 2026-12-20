@@ -11,6 +11,7 @@ import { PANELS } from '../panels/registry';
 import { CommandPalette } from './CommandPalette';
 import { HintStrip } from './HintStrip';
 import { RecoveryNotice } from './RecoveryNotice';
+import { FolderAccessNotice } from './FolderAccessNotice';
 import { ModuleDrop } from '../panels/modules/ModuleDrop';
 import { RefHoverHost } from './RefHoverCard';
 import { WindowControls, useWindowState } from './WindowControls';
@@ -257,6 +258,7 @@ export function App() {
         </div>
       </header>
       <RecoveryNotice />
+      <FolderAccessNotice />
       <CrashNotice />
       <HintStrip />
       <main className="workspace" ref={workspace}>

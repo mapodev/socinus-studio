@@ -78,6 +78,7 @@ pub mod userlane;
 pub mod rntedition;
 pub mod live_bridge;
 pub mod live_record;
+pub mod sandbox;
 
 /// Runs a command body on the blocking pool. Tauri runs plain (sync) commands on the main thread,
 /// where a slow query, folder scan or file write freezes every window; heavy commands are `async`
@@ -565,6 +566,8 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         // Live → workspace state, pictures into the media library; guard counters (debug only).
         live_bridge::live_send, live_bridge::live_take_pending, live_bridge::live_publish, live_bridge::live_state,
         live_bridge::live_media_put, live_bridge::qa_guard_units,
+        // App Sandbox of the Mac App Store edition (docs/STORES.md)
+        sandbox::sandbox_status,
     ]
 }
 

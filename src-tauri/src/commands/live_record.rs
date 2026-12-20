@@ -102,7 +102,10 @@ pub async fn live_record_folder_pick(app: AppHandle, webview: Webview) -> Result
             }
         };
         let Some(folder) = picked else { return Ok(None) };
-        record::set_folder(&data_dir(&app)?, Some(&folder))?;
+        let data = data_dir(&app)?;
+        record::set_folder(&data, Some(&folder))?;
+        // App Sandbox: the folder stays reachable after a restart.
+        crate::sandbox::remember(&data, crate::sandbox::RECORDINGS, &folder, false);
         Ok(Some(info(&app)?))
     })
     .await
@@ -113,7 +116,9 @@ pub async fn live_record_folder_pick(app: AppHandle, webview: Webview) -> Result
 pub async fn live_record_folder_reset(app: AppHandle, webview: Webview) -> Result<RecordInfo> {
     require_live(&webview)?;
     crate::commands::blocking(move || {
-        record::set_folder(&data_dir(&app)?, None)?;
+        let data = data_dir(&app)?;
+        record::set_folder(&data, None)?;
+        crate::sandbox::forget(&data, crate::sandbox::RECORDINGS);
         info(&app)
     })
     .await

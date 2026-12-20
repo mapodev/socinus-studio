@@ -12,7 +12,7 @@ import { useDialogFocus } from '../focusTrap';
 import { useT } from '../i18n';
 import { Markdown } from '../Markdown';
 import { useSettings } from '../store';
-import { checkForUpdates, closeUpdate, flushPendingEdits, installUpdate, loadUpdateMode, skipVersion, startupCheck, useUpdateDialog } from './updates';
+import { checkForUpdates, closeUpdate, flushPendingEdits, installUpdate, loadUpdateMode, skipVersion, startupCheck, storeKey, useUpdateDialog } from './updates';
 import './texts';
 import './updates.css';
 
@@ -57,7 +57,7 @@ export function UpdateDialog() {
         onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), closeUpdate())}
       >
         <h2>{title}</h2>
-        {phase.kind === 'store' && <p role="status">{t('updates.store', { version: APP_VERSION })}</p>}
+        {phase.kind === 'store' && <p role="status">{t(storeKey('store'), { version: APP_VERSION })}</p>}
         {phase.kind === 'checking' && <p role="status">{t('updates.checking')}</p>}
         {phase.kind === 'current' && <p role="status">{t('updates.current', { version: APP_VERSION })}</p>}
         {phase.kind === 'error' && (

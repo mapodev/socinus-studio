@@ -12,6 +12,7 @@ files:
 | macOS Intel | `Socinus-Studio-X.Y.Z-macOS-x86_64.dmg` (the same) | `…-macOS-x86_64.app.tar.gz` + `.sig` |
 | Windows x64 | `Socinus-Studio-X.Y.Z-Windows-x64-setup.exe` (no Authenticode signature: SmartScreen warns) | the setup itself + `.sig` |
 | Microsoft Store (Windows x64) | `Socinus-Studio-X.Y.Z-Windows-x64.msix` (Store edition, unsigned: for Partner Center only, [§8](#8-microsoft-store-marcin)) | none: the Store updates it |
+| Mac App Store (universal) | not on the release: `Socinus-Studio-X.Y.Z-<build>-MacAppStore.pkg` goes to App Store Connect, once its secrets exist ([§9](#9-mac-app-store-owner)) | none: the App Store updates it |
 | Linux amd64 | `Socinus-Studio-X.Y.Z-Linux-amd64.deb`, `…-Linux-x86_64.AppImage` | the AppImage + `.sig` |
 | Linux arm64 | `Socinus-Studio-X.Y.Z-Linux-arm64.deb`, `…-Linux-aarch64.AppImage` | the AppImage + `.sig` |
 
@@ -119,6 +120,7 @@ npm run test:release updater --release vX.Y.Z --remote
 - Check that every download link answers with HTTP 200.
 - README EN/DE: update the direct download links if they name the version.
 - Microsoft Store: submit the `.msix` of the release ([§8](#8-microsoft-store-marcin)).
+- Mac App Store: submit the uploaded build in App Store Connect ([§9](#9-mac-app-store-owner)).
 
 ## 8. Microsoft Store (Marcin)
 
@@ -147,6 +149,25 @@ and the download page of studio.socinianism.com does not list it (it picks files
    description, at least one screenshot of 1366×768 or larger, logo), then **Submit to the Store**.
 5. After certification the Store updates installed copies by itself; the website installers keep their
    own updater.
+
+## 9. Mac App Store (owner)
+
+Once the App Store secrets are in the environment `release` ([`STORES.md`](STORES.md#owner-steps-in-order)),
+every run also builds the **Mac App Store edition** (`--features store`, App Sandbox,
+`scripts/release/build-appstore.sh`): job `appstore-compile` compiles the universal binary and starts
+an ad-hoc signed copy in the sandbox; job `appstore-sign` signs it with the Apple Distribution
+identity and the provisioning profile, builds the `.pkg` signed with the Mac Installer Distribution
+identity and validates it with App Store Connect. A release run (version without suffix) also
+uploads it; test versions are validated only. Without the secrets both jobs are skipped. The draft
+never waits for them, and the `.pkg` is never attached to it.
+
+1. App Store Connect › Socinus Studio › macOS › the version `X.Y.Z` (create it with "+" if needed) ›
+   **Build**: choose the build the run uploaded (the run summary names its build number; processing
+   takes some minutes after the upload).
+2. Export compliance: answered by `ITSAppUsesNonExemptEncryption` once it is set
+   ([`STORES.md`](STORES.md#export-compliance)); until then, answer the question.
+3. What's New (EN, DE, PL), then **Add for Review** › **Submit**. After approval the App Store updates
+   installed copies; the website edition keeps its own updater.
 
 ## Test builds
 

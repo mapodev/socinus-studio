@@ -48,6 +48,7 @@ draft. It starts only by hand (`workflow_dispatch`, normally through `ci-prepare
 | Linux-amd64, Linux-arm64 | `ubuntu-24.04`, `ubuntu-24.04-arm` | `build-linux.sh` in the Debian 12 container as on the Mac, natively on both architectures (so the x86_64 AppImage exists now), package check, `smoke-linux.sh` |
 | Tests (5 jobs: Windows-x64, Linux-amd64, Linux-arm64, macOS-aarch64, macOS-x86_64) | the runner of the matrix row | release tests stage `source` (repository check, tsc, vitest with the flow coverage gate, tab drag and drop in Playwright WebKit/Chromium, every Rust test in the release profile with the content package; `SOZZINI_RELEASE_NO_PRIVATE_DOCS=1`) and stage `ui` (debug build of the app, feature flows through the QA hook; Linux on the runner with WebKitGTK and Xvfb); parallel to the builds, the draft needs all five green (`docs/RELEASE.md`, "Release tests") |
 | Draft release | `ubuntu-24.04` | `ci-assemble.sh`: takes exactly the expected files of the five build jobs (any other file stops it), checks each job's `SHA256SUMS`, signs the updater packages with the minisign key, writes `SHA256SUMS` and `latest.json`, `verify-updater.mjs` against the key of the previous tag; replaces an earlier draft of the tag by a fresh one pointing at the built commit (`--prerelease` for test versions), uploads `latest.json` last, checks that it is still a draft, that name, size and SHA-256 of every asset match and that `releases/latest` is unchanged |
+| Mac App Store (3 jobs, only with the App Store secrets) | `ubuntu-24.04`, `macos-15` | `appstore-plan` (the secrets present? yes/no only; a half-set is an error) → `appstore-compile` (no Apple secret: `build-appstore.sh` phase `compile`, universal binary with `--features store`, ad-hoc sandboxed `.app`, package check, start in the App Sandbox, `smoke-appstore.sh`) → `appstore-sign` (no build code: `tauri bundle` of that binary, Apple Distribution signature with the profile's entitlements, `.pkg` signed with the Mac Installer Distribution identity, `altool --validate-app`, upload in release runs). The draft does not wait for them ([`STORES.md`](STORES.md)) |
 | Delete build artifacts | `ubuntu-24.04` | always, also after a failure: deletes the run's artifacts (compiled macOS binaries, signed and checked installers between the jobs) |
 
 **Versions.** A tag push builds exactly the tag, which must equal `package.json`. A manual run builds
@@ -66,13 +67,15 @@ and tags `v*` may use:
 | `SOZZINI_KEY_MATERIAL` | `material.generated.rs`, base64; must belong to the content build id | `ci-prepare.mjs` (each new pack) |
 | `SOZZINI_CONTENT_TOKEN` | fine-grained token, `Contents: read` on `mapodev/socinus-studio-content` only | Marcin (expires, renew yearly) |
 | `APPLE_DEVID_P12_BASE64`, `APPLE_DEVID_P12_PASSWORD` | Developer ID Application certificate with key (`~/.config/socinus-studio/devid/devid.p12`) | once (`gh secret set --env release`) |
-| `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, `APPLE_API_KEY_P8_BASE64` | App Store Connect API key for `notarytool` | once |
+| `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, `APPLE_API_KEY_P8_BASE64` | App Store Connect API key for `notarytool`, and for validating and uploading the Mac App Store package (role App Manager or Admin) | once |
+| `APPLE_APPSTORE_P12_BASE64`, `APPLE_APPSTORE_P12_PASSWORD` | one `.p12` with both App Store identities: Apple Distribution and Mac Installer Distribution, with their keys | owner, once a year ([`STORES.md`](STORES.md#owner-steps-in-order)); optional: without them the App Store jobs are skipped |
+| `APPLE_APPSTORE_PROFILE_BASE64` | Mac App Store Connect provisioning profile for `de.mapodev.socinusstudio` | owner, with the certificate |
 | `TAURI_UPDATER_KEY`, `TAURI_UPDATER_KEY_PASSWORD` | minisign updater key (`~/.config/socinus-studio/updater.key`, [`UPDATER.md`](UPDATER.md) §2) | once |
 
 The variable `SOZZINI_CONTENT_BUILD_ID` names the content package a tag push builds with.
 
 Who sees what: the build, sign, verify and tests jobs get the key material and the content token. Only the
-two sign jobs get the Apple credentials – the `.p12` only while it is imported into a temporary
+sign jobs (`sign-macos`, `appstore-sign`) get the Apple credentials – the `.p12` only while it is imported into a temporary
 keychain with a random password, the `.p8` only during the signing step – and they run no build code:
 code of a dependency runs in the compile, verify and tests jobs (starting the app), and none of
 them references an Apple secret. Only the release job gets the updater

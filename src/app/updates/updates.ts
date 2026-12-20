@@ -8,6 +8,7 @@ import { persist } from 'zustand/middleware';
 import { inTauri } from '../../ipc/api';
 import { updatesApi, type UpdateInfo, type UpdateMode } from '../../ipc/updates';
 import { currentLabel } from '../../ipc/windows';
+import { PLATFORM, type Platform } from '../platform';
 import { settleSaves } from '../autosave';
 import { useSettings } from '../store';
 import { errorTextNow } from '../userData';
@@ -21,9 +22,17 @@ interface UpdatePrefs {
 
 export const useUpdatePrefs = create<UpdatePrefs>()(persist((): UpdatePrefs => ({ lastCheck: null, skipped: null }), { name: 'sozzini.updates' }));
 
+/**
+ * Text key of a Store notice for this platform: the Store editions are the Mac App Store build on
+ * macOS and the Microsoft Store MSIX on Windows (`update_mode` answers `store` for both).
+ */
+export function storeKey(key: 'store' | 'storeLabel' | 'storeHint', platform: Platform = PLATFORM): string {
+  return `updates.${platform === 'macos' ? key.replace('store', 'appStore') : key}`;
+}
+
 export type UpdatePhase =
   | { kind: 'closed' }
-  /** The Microsoft Store edition: "Check for Updates…" says the Store updates the app. */
+  /** A Store edition: "Check for Updates…" says the Store updates the app. */
   | { kind: 'store' }
   | { kind: 'checking' }
   | { kind: 'current' }

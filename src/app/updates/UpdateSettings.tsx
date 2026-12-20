@@ -1,14 +1,14 @@
 /**
  * Settings › About › Updates: "Check for updates automatically" (default on, undoable through
- * `recordSettingsChange`), "Check Now" and the time of the last check. The Microsoft Store edition
- * shows only that the Store updates it.
+ * `recordSettingsChange`), "Check Now" and the time of the last check. The Store editions (Microsoft
+ * Store, Mac App Store) show only that the Store updates them.
  */
 import { useEffect } from 'react';
 import { inTauri } from '../../ipc/api';
 import { useT } from '../i18n';
 import { useSettings } from '../store';
 import { recordSettingsChange } from '../undo';
-import { checkForUpdates, loadUpdateMode, useUpdateMode, useUpdatePrefs } from './updates';
+import { checkForUpdates, loadUpdateMode, storeKey, useUpdateMode, useUpdatePrefs } from './updates';
 import './texts';
 
 export function UpdateSettings() {
@@ -25,8 +25,8 @@ export function UpdateSettings() {
         <div className="set-group-title">{t('updates.settings')}</div>
         <div className="set-row">
           <div className="set-row-text">
-            <div className="set-label">{t('updates.storeLabel')}</div>
-            <div className="set-hint">{t('updates.storeHint')}</div>
+            <div className="set-label">{t(storeKey('storeLabel'))}</div>
+            <div className="set-hint">{t(storeKey('storeHint'))}</div>
           </div>
         </div>
       </>

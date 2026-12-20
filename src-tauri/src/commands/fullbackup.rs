@@ -414,7 +414,7 @@ fn write_and_verify<R: Runtime>(app: &AppHandle<R>, store: &UserStore, target: &
     };
     if mode != Mode::Quit {
         if let Err(e) = fullbackup::verify(&part, password, &mut reporter(app, "verify", cancellable)) {
-            let _ = std::fs::remove_file(&part);
+            fullbackup::discard(&part, target);
             return Err(e);
         }
     }
@@ -856,6 +856,8 @@ fn backup_auto_pick_folder_blocking(app: AppHandle, directory: Option<String>) -
     st.config.enabled = true;
     st.config = st.config.cleaned();
     autobackup::save(&dir, &st)?;
+    // App Sandbox: the folder stays reachable after a restart.
+    crate::sandbox::remember(&dir, crate::sandbox::BACKUP, &folder, false);
     Ok(Some(view(&st)))
 }
 
