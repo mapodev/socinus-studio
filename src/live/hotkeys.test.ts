@@ -112,11 +112,17 @@ describe('keys', () => {
     expect(ariaKeys('Control+Digit2')).toBe('Control+2');
   });
 
-  it('starts with the panic key and a clicker’s page keys, none of them reserved', () => {
+  it('starts with the panic key and a clicker’s keys (page keys, B and "." to blank), none of them reserved', () => {
     for (const platform of ['macos', 'windows', 'linux'] as const) {
       const map = defaultMap(platform);
       expect(map.bindings.find((b) => b.action === 'panic')?.key).toBe(platform === 'macos' ? 'Super+Shift+KeyP' : 'Control+Shift+KeyP');
-      expect(map.bindings.map((b) => b.action)).toEqual(['panic', 'run-next', 'run-prev']);
+      expect(map.bindings.map((b) => b.action)).toEqual(['panic', 'run-next', 'run-prev', 'presenter-blank', 'presenter-blank']);
+      expect(map.bindings.filter((b) => b.action === 'presenter-blank').map((b) => b.key)).toEqual(['KeyB', 'Period']);
+      // Clicker keys act only while the Live Studio has the focus: bare keys never go system-wide.
+      for (const b of map.bindings.slice(1)) {
+        expect(b.global).toBe(false);
+        expect(cleanMap({ bindings: [{ ...b, global: true }] }, platform).bindings[0]!.global).toBe(false);
+      }
       for (const b of map.bindings) expect(reservedWhy(b.key, platform), b.key).toBeNull();
       expect(cleanMap(map, platform)).toEqual(map);
     }

@@ -51,6 +51,7 @@ function PrompterWindow() {
       playing={frame.playing}
       settings={frame.settings}
       clock={frame.clock}
+      live={frame.live}
       t={(key, vars) => translate(frame.lang, key, vars)}
       onCue={(i) => void emitTo(OWNER, EV_P_CUE, i)}
     />

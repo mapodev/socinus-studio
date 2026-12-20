@@ -148,7 +148,7 @@ describe('HotkeysPanel', () => {
     expect(hotkeysOf(store).getState().map.bindings.some((b) => b.key === 'PageDown')).toBe(false);
     ipc.confirm = true;
     await act(async () => void fireEvent.click(screen.getByRole('button', { name: /Defaults/ })));
-    expect(hotkeysOf(store).getState().map.bindings.map((b) => b.key)).toEqual([panicKey, 'PageDown', 'PageUp']);
+    expect(hotkeysOf(store).getState().map.bindings.map((b) => b.key)).toEqual([panicKey, 'PageDown', 'PageUp', 'KeyB', 'Period']);
     await act(async () => void fireEvent.keyDown(window, { key: 'Escape', code: 'Escape' }));
     expect(screen.queryByRole('dialog', { name: 'Hotkeys' })).toBeNull();
   });

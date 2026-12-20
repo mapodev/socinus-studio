@@ -12,7 +12,7 @@ import { prompterKey } from './model';
 import { useRun, type RunState } from './run';
 import { EV_P_CLOSED, EV_P_CUE, EV_P_FRAME, EV_P_KEY, EV_P_READY, PROMPTER_WINDOW, type PrompterFrame } from './sync';
 
-export function prompterFrame(r: Pick<RunState, 'title' | 'blocks' | 'current' | 'jump' | 'playing' | 'settings' | 'clock'>): PrompterFrame {
+export function prompterFrame(r: Pick<RunState, 'title' | 'blocks' | 'current' | 'jump' | 'playing' | 'settings' | 'clock' | 'live'>): PrompterFrame {
   return {
     lang: useSettings.getState().uiLang,
     title: r.title,
@@ -22,6 +22,7 @@ export function prompterFrame(r: Pick<RunState, 'title' | 'blocks' | 'current' |
     playing: r.playing,
     settings: r.settings,
     clock: r.clock,
+    live: r.live,
   };
 }
 
@@ -47,7 +48,7 @@ function init(): void {
   listenHere(EV_P_CLOSED, () => useRun.getState().setScreen(false)).catch(() => undefined);
   useRun.subscribe((r, prev) => {
     if (!r.screen) return;
-    if (r.screen !== prev.screen || r.blocks !== prev.blocks || r.current !== prev.current || r.jump !== prev.jump || r.playing !== prev.playing || r.settings !== prev.settings || r.clock !== prev.clock || r.title !== prev.title) {
+    if (r.screen !== prev.screen || r.blocks !== prev.blocks || r.current !== prev.current || r.jump !== prev.jump || r.playing !== prev.playing || r.settings !== prev.settings || r.clock !== prev.clock || r.title !== prev.title || r.live !== prev.live) {
       sendFrame();
     }
   });

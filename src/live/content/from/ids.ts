@@ -23,6 +23,24 @@ export const noteDocId = (id: number): string => `note:${id}`;
 /** The `group.docId` of a book-builder project. */
 export const bookDocId = (id: number): string => `book:${id}`;
 
+/** The prompter's live line (package S8): labels of the entries on air and next, and whether the stream is live. */
+export interface LiveLine {
+  onAir: string;
+  next: string;
+  live: boolean;
+}
+
+/** Workspace side: the live line of the Live Studio's state, null while it is closed. Labels only. */
+export function liveLineOf(state: LiveBridgeState | null): LiveLine | null {
+  if (!state || !Array.isArray(state.entries)) return null;
+  const label = (id: unknown) => {
+    if (typeof id !== 'string') return '';
+    const l = state.entries.find((e) => e?.id === id)?.label;
+    return typeof l === 'string' ? l : '';
+  };
+  return { onAir: label(state.onAir), next: label(state.next), live: state.phase === 'live' };
+}
+
 /**
  * Workspace side: the prompter cue matching the Live Studio's entry on air, or null (no state,
  * nothing on air, another document, an outline or recap entry, or a cue the run does not have).

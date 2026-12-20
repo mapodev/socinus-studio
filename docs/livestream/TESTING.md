@@ -164,6 +164,16 @@ In the real app (debug build with the QA hook, fresh identifier, no stream keys)
 3. "Send deck to run sheet" for a 12-slide deck with two quote slides; take through it: `qa_guard_units` rises once per quote slide, not again when taken a second time; the citation is on the slide.
 4. 9:16: portrait layout clear of the zones; with "Whole, with bars" the 16:9 slide letterboxed.
 
+## Presenter and clicker (package S8, PLAN §13.5)
+
+Automated: `npx vitest run src/live/content/presenter.test.ts` (on air, next, notes of the entry or its cue; the run clock per cue, kept over a clear, the overrun; blank and restore by the action and its default keys, of exactly what was on air (not the cued entry; an aside card; a take still waiting), a stale blank falling back to the position; the clock's group leaving the run sheet; notes in no card page, no painted call and no engine call on the take path; the live line from labels only), `src/live/hotkeys.test.ts` (B and "." as default keys, bare keys never system-wide) `src/live/ui/PresenterPanel.test.tsx` (the dock: on air, next, notes kept while blanked, the overrun, Blank turning into Restore, keys on the buttons) and `src/panels/prompter/liveLine.test.tsx` (the line with its red dot in the view and in the second-screen frame).
+
+In the real app (debug build with the QA hook, fresh identifier, no stream keys):
+1. A sermon sent to the Live Studio: the presenter dock shows on air, next, the cue's notes and the clock; past the planned time it turns carmine.
+2. With the Live Studio focused, PageDown/PageUp step through the run sheet, B blanks and restores.
+3. The prompter (panel or second screen) shows on air and next, with a red dot while live.
+4. Notes open during a local recording: none of them in the recorded frames.
+
 ## Per-format pictures (package SW, PLAN §13.11)
 
 Automated: `npx vitest run src/live/engine/worker.scene.test.ts src/live/sources/feed.test.ts src/live/sources/pictures.test.ts src/live/sources/verse.test.ts src/live/content/cardPainter.test.ts` (per-format lookup and fallback, flow control per format, painting per painted format, forgetting a format).

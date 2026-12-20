@@ -7,6 +7,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { themeVariables } from '../../theme/theme';
 import { clock as fmt } from '../sermon/timing';
+import type { LiveLine } from '../../live/content/from/ids';
 import { READING_LINE, cueAt, elapsedS, runS, scrollStep, timeStatus, type PrompterBlock, type PrompterSettings, type RunClock } from './model';
 
 export type Translate = (key: string, vars?: Record<string, string | number>) => string;
@@ -19,6 +20,8 @@ export interface PrompterViewProps {
   playing: boolean;
   settings: PrompterSettings;
   clock: RunClock;
+  /** The Live Studio's on air and next, with a red dot while live (S8); null or missing: no line. */
+  live?: LiveLine | null;
   t: Translate;
   /** The reading line entered another cue (scrolling). */
   onCue?: (index: number) => void;
@@ -29,7 +32,7 @@ export interface PrompterViewProps {
 
 const BLACK = themeVariables('black') as CSSProperties;
 
-export function PrompterView({ blocks, current, jump, playing, settings, clock, t, onCue, onEnd, className }: PrompterViewProps) {
+export function PrompterView({ blocks, current, jump, playing, settings, clock, live, t, onCue, onEnd, className }: PrompterViewProps) {
   const stage = useRef<HTMLDivElement>(null);
   const offset = useRef(0);
   const blockEls = useRef<(HTMLElement | null)[]>([]);
@@ -114,6 +117,17 @@ export function PrompterView({ blocks, current, jump, playing, settings, clock, 
           {playing ? '▶' : '❚❚'} {t('prompter.speed', { n: settings.speed })}
         </span>
       </div>
+      {live && (
+        <div className="prompter-live" aria-live="off">
+          {live.live && <span className="prompter-live-dot" role="img" aria-label={t('prompter.liveNow')} />}
+          <span className="prompter-live-item">
+            <span className="prompter-live-key">{t('prompter.liveOnAir')}</span> {live.onAir || '–'}
+          </span>
+          <span className="prompter-live-item">
+            <span className="prompter-live-key">{t('prompter.liveNext')}</span> {live.next || '–'}
+          </span>
+        </div>
+      )}
       <div className="prompter-stage" ref={stage} onScroll={onScroll} role="document" aria-label={t('prompter.stage')}>
         <div className="prompter-line" aria-hidden style={{ top: `${READING_LINE * 100}%` }} />
         <div className="prompter-text" style={{ fontSize: `${settings.fontPx}px` }}>

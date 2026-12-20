@@ -30,6 +30,7 @@ import { HaltedOutputs, TransitionPanel } from './ui/TransitionPanel';
 import { VersePanel } from './ui/VersePanel';
 import { ContentPanel } from './ui/ContentPanel';
 import './ui/SlideProperties';
+import { PresenterPanel } from './ui/PresenterPanel';
 import { VideoSources } from './ui/VideoSourcePanel';
 
 export function LiveStudio() {
@@ -97,6 +98,7 @@ function Studio({ initial }: { initial: LiveSettings }) {
           <DevicesPanel />
           <VersePanel />
           <ContentPanel />
+          <PresenterPanel />
           <FormatsPanel />
           <DestinationPanel />
           <GoLivePanel />

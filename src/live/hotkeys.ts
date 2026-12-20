@@ -388,6 +388,9 @@ export function defaultMap(platform: Platform = PLATFORM): HotkeyMap {
       { action: 'panic', key: `${modKey(platform)}+Shift+KeyP`, global: false },
       { action: 'run-next', key: 'PageDown', global: false },
       { action: 'run-prev', key: 'PageUp', global: false },
+      // Presentation clickers (S8): B and "." blank (`content/presenter.ts`).
+      { action: 'presenter-blank', key: 'KeyB', global: false },
+      { action: 'presenter-blank', key: 'Period', global: false },
     ],
   };
 }

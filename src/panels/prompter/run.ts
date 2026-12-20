@@ -8,8 +8,8 @@
  */
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { inTauri, listenHere, liveApi, LIVE_STATE, type LiveBridgeState } from '../../ipc/api';
-import { liveCueIndex, sermonDocId } from '../../live/content/from/ids';
+import { inTauri, listenHere, liveApi, liveBridgeApi, LIVE_STATE, type LiveBridgeState } from '../../ipc/api';
+import { liveCueIndex, liveLineOf, sermonDocId, type LiveLine } from '../../live/content/from/ids';
 import { translate, type UiLang } from '../../app/i18n';
 import { useSettings } from '../../app/store';
 import { shownSlides, useSlides, type SlidesState } from '../slides/store';
@@ -52,6 +52,8 @@ export interface RunState {
   screen: boolean;
   /** What moved the current cue last (null: nothing yet). */
   source: CueSource | null;
+  /** The Live Studio's on air and next for the prompter's live line (S8; not saved). */
+  live: LiveLine | null;
 
   /** Shows the run sheet of `docId` (keeps the current cue when it is still there). */
   load: (docId: number, title: string, blocks: PrompterBlock[]) => void;
@@ -81,6 +83,7 @@ export const useRun = create<RunState>()(
       cueOf: {},
       screen: false,
       source: null,
+      live: null,
 
       load: (docId, title, blocks) =>
         set((s) => {
@@ -241,7 +244,15 @@ export function initRun(): void {
   // The cue on air in the Live Studio: the prompter moves when it changes (another entry of the
   // same cue, such as its next verse, leaves the prompter where the preacher is).
   let onAir: string | null = null;
+  const setLine = (state: LiveBridgeState | null) => {
+    const line = liveLineOf(state);
+    if (JSON.stringify(line) !== JSON.stringify(useRun.getState().live)) useRun.setState({ live: line });
+  };
+  // The line the Live Studio shows already (the state is sent on changes only).
+  let heard = false;
   void listenHere<LiveBridgeState | null>(LIVE_STATE, (e) => {
+    heard = true;
+    setLine(e.payload);
     const r = useRun.getState();
     const docId = r.docId == null ? null : sermonDocId(r.docId);
     const i = docId ? liveCueIndex(e.payload, docId, r.blocks) : null;
@@ -249,5 +260,11 @@ export function initRun(): void {
     if (key === onAir) return;
     onAir = key;
     if (i != null && i !== r.current) r.goToCue(i, 'live');
-  }).catch(() => undefined);
+  })
+    // Fails open: without the state the line appears with the Live Studio's next change.
+    .then(() => liveBridgeApi.state())
+    .then((state) => {
+      if (!heard) setLine(state);
+    })
+    .catch(() => undefined);
 }

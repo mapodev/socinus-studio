@@ -1,0 +1,118 @@
+/* Presenter dock (package S8): large type and buttons for the speaker. */
+.live-presenter h2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.live-presenter-status {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 10px;
+  margin: 0;
+  font-size: 15px;
+}
+
+.live-presenter-status dt {
+  color: var(--c-text-secondary);
+  font-size: 12px;
+  align-self: center;
+}
+
+.live-presenter-status dd {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  unicode-bidi: plaintext;
+}
+
+.live-presenter-status dd.is-on {
+  color: var(--c-danger);
+  font-weight: 600;
+}
+
+.live-presenter-clock {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.live-presenter-clock > span:first-child,
+.live-presenter-group {
+  font-family: var(--font-small);
+  font-size: 12px;
+  color: var(--c-text-secondary);
+}
+
+/* The overrun in carmine (the palettes' danger colour). */
+.live-presenter-clock.is-over {
+  color: var(--c-danger);
+  font-weight: 600;
+}
+
+.live-presenter-notes {
+  font-size: 14px;
+  border-left: 3px solid var(--c-accent);
+  padding: 2px 0 2px 8px;
+}
+
+.live-presenter-notes span {
+  font-size: 12px;
+  color: var(--c-text-secondary);
+}
+
+.live-presenter-notes p {
+  margin: 2px 0 0;
+  white-space: pre-wrap;
+  max-height: 200px;
+  overflow: auto;
+  unicode-bidi: plaintext;
+}
+
+.live-presenter-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr 1fr;
+  gap: 6px;
+}
+
+.live-presenter-buttons button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 48px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--c-text);
+  background: var(--c-background);
+  border: 1px solid var(--c-separator);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.live-presenter-buttons button.is-primary {
+  color: var(--c-on-accent);
+  background: var(--c-accent);
+  border-color: var(--c-accent);
+}
+
+.live-presenter-buttons button:focus-visible {
+  outline: 2px solid var(--c-accent);
+  outline-offset: 2px;
+}
+
+/* Blanked: the button puts back what it took off. */
+.live-presenter-buttons button.is-blanked {
+  border-color: var(--c-danger);
+  color: var(--c-danger);
+}
+
+.live-presenter-caption {
+  margin: 0;
+  font-size: 12px;
+  color: var(--c-text-secondary);
+}

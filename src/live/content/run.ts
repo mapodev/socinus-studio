@@ -53,6 +53,12 @@ export interface ContentController {
   /** The entry on air, or null when nothing of the run sheet is. */
   onAirId: () => string | null;
   /**
+   * What of the content is on air or on its way (a card, an aside card too, a slide, the verse or
+   * quiz layers, a take still waiting), with its run-sheet entry (null: a verse from the Verse
+   * panel); null when nothing is (the presenter's blank, S8).
+   */
+  showing: () => { entryId: string | null } | null;
+  /**
    * Entries replaced by a re-sent document (old id → new id, before the new run sheet is set): the
    * position, the cue and the card on air follow them. The card keeps its pages until the next take.
    */
@@ -97,6 +103,8 @@ export function startContent(live: LiveStore, speech: ContentSpeech, opts: Contr
   const clearTimer = opts.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
   /** Bumped by every take: a slower, older one never puts its card on air after a newer one. */
   let seq = 0;
+  /** The card or slide take still waiting (for the guard, for the deck): its `seq` and entry. */
+  let waiting: { seq: number; entryId: string } | null = null;
   let hideTimer: unknown = null;
   let disposed = false;
   /** Pages of free entries built ahead, by entry id (with the entry they were built from). */
@@ -170,6 +178,7 @@ export function startContent(live: LiveStore, speech: ContentSpeech, opts: Contr
       return false;
     }
     const my = ++seq;
+    waiting = { seq: my, entryId: item.id };
     const show = live.getState().show;
     let pages: CardPage[];
     try {
@@ -177,6 +186,8 @@ export function startContent(live: LiveStore, speech: ContentSpeech, opts: Contr
     } catch (e) {
       if (my === seq) speech.fail(e);
       return false;
+    } finally {
+      if (waiting?.seq === my) waiting = null;
     }
     if (my !== seq || disposed) return false;
     if (pages.length === 0) return false;
@@ -225,7 +236,13 @@ export function startContent(live: LiveStore, speech: ContentSpeech, opts: Contr
     }
     const my = ++seq;
     const superseded = () => my !== seq || disposed;
-    const ok = await taker(item as never, { ...ctx(live.getState().show), live, superseded });
+    waiting = { seq: my, entryId: item.id };
+    let ok: boolean;
+    try {
+      ok = await taker(item as never, { ...ctx(live.getState().show), live, superseded });
+    } finally {
+      if (waiting?.seq === my) waiting = null;
+    }
     if (superseded()) return false;
     if (ok) {
       other = item.id;
@@ -319,6 +336,21 @@ export function startContent(live: LiveStore, speech: ContentSpeech, opts: Contr
       if (card) return card.entryId === pos ? pos : null;
       const bs = bible()?.state.getState();
       if (bs && (bs.shown || bs.quiz)) return pos;
+      return null;
+    },
+    showing() {
+      const card = state.getState().card;
+      if (card) return { entryId: card.entryId };
+      if (other) return { entryId: other };
+      // A newer take (a verse, a clear) bumped `seq`: the waiting one never goes on air.
+      if (waiting && waiting.seq === seq && !disposed) return { entryId: waiting.entryId };
+      const bs = bible()?.state.getState();
+      if (bs && (bs.shown || bs.quiz || bs.loading)) {
+        // E's layers name the run-sheet entry they show (a verse from the Verse panel has none; a
+        // passage still loading has not set its entry yet).
+        const id = (bs.shown || bs.quiz) && bs.runItem && list().some((r) => r.id === bs.runItem) ? bs.runItem : null;
+        return { entryId: id };
+      }
       return null;
     },
     follow(moved) {

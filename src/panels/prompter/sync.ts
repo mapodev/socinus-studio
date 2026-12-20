@@ -5,6 +5,7 @@
  * keys and the cue under its reading line back to the window that opened it.
  */
 import type { UiLang } from '../../app/i18n';
+import type { LiveLine } from '../../live/content/from/ids';
 import type { PrompterBlock, PrompterSettings, RunClock } from './model';
 
 export const PROMPTER_WINDOW = 'prompter';
@@ -24,4 +25,6 @@ export interface PrompterFrame {
   playing: boolean;
   settings: PrompterSettings;
   clock: RunClock;
+  /** The Live Studio's on air and next (package S8), null while it is closed. */
+  live: LiveLine | null;
 }

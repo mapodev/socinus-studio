@@ -1092,3 +1092,10 @@ What S5 built (acceptance S5 1–5; API in `SHOWS.md` "Slides on air") and where
 - **Quote slides on air only:** a slide source fetches quote text only while it is in the program, with the guard's author and work (§13.4 no. 4); a refusal is asked again when the slide comes back.
 - **Live mode** frames carry no deck id; **protected Bible slides** (module editions) and protected compare columns show the deck file's state in the Live Studio (no fetch path for them).
 
+### 13.14 S8 notes (presenter and clicker)
+
+What S8 built (acceptance S8 1–4; API in `SHOWS.md` "Presenter and clicker") and where it differs from §13.3:
+- **Blank** is a toggle (`presenter-blank`) instead of §13.3's Clear button (the content panel keeps Clear): the first press takes everything of the content off (like Clear: an aside card, a verse from the Verse panel and a take still waiting too, `ContentController.showing`); the second puts exactly that back (`blankOf` remembers it per window), and the dock's button turns into "Restore" (`aria-pressed`) meanwhile. When something else went on air and off in between, the entry at the run's position comes back. Putting back is a take: a card starts at its first page again and a recording logs its mark again; protected text comes from the window's caches (no new export). There is no black frame of its own.
+- **The run clock** is per cue (`group.docId` + `cueId`) and lives in the Live Studio window's memory; it starts when an entry of another cue goes on air and keeps running over a clear. The prompter's own run clock (A5) is unchanged.
+- **Prompter line:** labels from `live:state` only (`liveLineOf`), so nothing new crosses the bridge; the red dot follows `phase === 'live'` (not a recording).
+- **Default keys** B and "." join PageDown/PageUp in `defaultMap`; a saved hotkey map keeps its own keys (the defaults apply to a new map or after "Defaults" in the hotkey list).

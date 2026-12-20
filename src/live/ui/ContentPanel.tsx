@@ -23,6 +23,7 @@ import '../content/cards/point';
 import '../content/cards/text';
 import { followPrefs, setAutoTake, startFollow, type FollowPrefs } from '../content/follow';
 import { contentLabel } from '../content/labels';
+import { notesOf } from '../content/presenter';
 import { startPublisher } from '../content/publish';
 import { startReceiver } from '../content/receiver';
 import { startContent, type ContentController } from '../content/run';
@@ -228,15 +229,6 @@ export function ContentPanel() {
 
   if (!controller) return null;
   return <ContentDrawer controller={controller} prefs={prefs} />;
-}
-
-/** The speaker's notes of an entry: its own, else those of the first entry of its group. */
-export function notesOf(list: readonly RunItem[], item: RunItem | undefined): string {
-  if (!item) return '';
-  if (item.notes) return item.notes;
-  const g = item.group;
-  if (!g?.cueId) return '';
-  return list.find((r) => r.group?.docId === g.docId && r.group.cueId === g.cueId && r.notes)?.notes ?? '';
 }
 
 /** Sermons in the run sheet (follow and auto take apply to them), in run-sheet order. */

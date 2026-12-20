@@ -260,6 +260,12 @@ import { deckEntries } from '../../live/content/from/slides';
 await sendToLive({ type: 'items', verb: 'queue', entries: deckEntries(deck) }, true);
 ```
 
+## Presenter and clicker (package S8)
+
+- **Presenter dock** (`ui/PresenterPanel.tsx`, model `content/presenter.ts`): on air and next, the notes of the entry on air (else of its cue's first entry), the run clock of its cue (`group.docId` + `cueId`, an entry without a group on its own) against `group.plannedS`, the overrun in carmine, and big Back, Next and Blank buttons. The clock starts when an entry of another cue goes on air; a clear between two entries keeps it running. The dock is for the speaker's eyes only: notes and the clock never reach a painter or the worker (the take path builds pages from payload fields), and no source shows the dock. Do not capture the Live Studio window with a screen source (the system picker cannot hide it, O6).
+- **Clicker keys** go through L's hotkey map: PageDown and PageUp run `run-next` and `run-prev`; `presenter-blank` (default keys B and ".") takes everything of the content off (`ContentController.showing`: an aside card, a Verse-panel verse, a take still waiting) and, pressed again, puts exactly that back (`blankOf`); when something else went on air and off since, the entry at the run's position. The dock's buttons name their keys from the window's map (`title`, `aria-keyshortcuts`). Bare keys act only while the Live Studio has the focus (never while typing); system-wide keys need a modifier (`cleanMap` refuses others).
+- **Prompter live line:** the workspace turns `live:state` into `{ onAir, next, live }` labels (`from/ids.ts` `liveLineOf`); the prompter panel and the second-screen window show them above the text, with a red dot while the stream is live. The prompter already follows takes (package S4).
+
 ## Templates (package N)
 
 Ready-made shows and scenes, each laid out for 16:9 and 9:16 at once. Code: `src/live/templates/` (`frame.ts` safe-area geometry, `scenes.ts` scene templates, `shows.ts` platform setups, `own.ts` the user's own templates), UI `src/live/ui/TemplatesPanel.tsx` (side section "Templates": scene gallery, save as template), `NewShowDialog.tsx` ("New …" of the scene collection), `TemplatePreview.tsx` (drawn sketches, nothing captured).
