@@ -203,6 +203,9 @@ pub enum FailReason {
     LibraryFull,
     TooMany,
     Unreadable,
+    /// The format is taken, but the file is cut off or its structure is broken (checked on import,
+    /// so it never fails only on air).
+    Damaged,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -363,15 +366,22 @@ fn import_one(dir: &Path, index: &mut Index, path: &Path, now_ms: i64, result: &
         let _ = fs::remove_file(&tmp);
         return result.failed.push(fail(&name, FailReason::LibraryFull, Some(MAX_LIBRARY_BYTES)));
     }
+    // Checked before it is stored: a cut-off or broken file is refused here, not on air.
+    let Some((probe, thumb)) = inspect(&tmp, fmt, &dir.join(THUMB_DIR), &id) else {
+        log::info!("live: media import refused a damaged {} file", fmt.ext);
+        let _ = fs::remove_file(&tmp);
+        return result.failed.push(fail(&name, FailReason::Damaged, None));
+    };
     let target = dir.join(format!("{id}.{}", fmt.ext));
     if let Err(e) = fs::rename(&tmp, &target) {
         log::warn!("live: media import failed: {e}");
         let _ = fs::remove_file(&tmp);
+        if let Some(t) = &thumb {
+            let _ = fs::remove_file(dir.join(THUMB_DIR).join(format!("{id}.{t}")));
+        }
         return result.failed.push(fail(&name, FailReason::Unreadable, None));
     }
     crate::fileio::sync_parent_dir(&target);
-    let probe = probe(&target, fmt.kind, fmt.ext);
-    let thumb = (fmt.kind == MediaKind::Image).then(|| make_thumbnail(&target, &dir.join(THUMB_DIR), &id)).flatten();
     let item = MediaItem { id, kind: fmt.kind, format: fmt.ext.to_string(), name, bytes, width: probe.width, height: probe.height, duration_ms: probe.duration_ms, added_at: now_ms, thumb };
     index.items.push(item.clone());
     result.added.push(item);
@@ -421,14 +431,139 @@ struct Probe {
     duration_ms: Option<u64>,
 }
 
-fn probe(path: &Path, kind: MediaKind, ext: &str) -> Probe {
-    let found = match (kind, ext) {
-        (MediaKind::Image, _) => image_size(path).map(|(w, h)| Probe { width: Some(w), height: Some(h), duration_ms: None }),
-        (_, "mp4" | "mov" | "m4a") => File::open(path).and_then(|mut f| probe_mp4(&mut f)).ok(),
-        (_, "wav") => File::open(path).and_then(|mut f| probe_wav(&mut f)).ok(),
-        _ => None,
-    };
-    found.unwrap_or_default()
+/// What an import learns from a file before it is stored: its metadata and, for a picture, its
+/// thumbnail; `None` when the file is damaged. Headers and structure only, never a decode of video:
+///
+/// - **MP4, MOV, M4A**: top-level boxes back to back up to the end of the file, and a `moov` with
+///   `mvhd` and at least one `trak` (a fragmented file, `mvex`, may end in a cut-off fragment: a
+///   recording that crashed plays up to its last whole one).
+/// - **WebM**: the EBML header followed by a `Segment` that fits into the file.
+/// - **WAV**: `fmt ` (with a sample rate) and `data`.
+/// - **Pictures**: the header must give a size; PNG and JPEG must decode (that makes the
+///   thumbnail). GIF and WebP only need the header: a decode this crate cannot do may still show
+///   in the webview.
+/// - Other audio (MP3, AAC, Ogg, FLAC) is taken as sniffed.
+fn inspect(path: &Path, fmt: &Format, thumbs: &Path, id: &str) -> Option<(Probe, Option<String>)> {
+    match (fmt.kind, fmt.ext) {
+        (MediaKind::Image, ext) => {
+            let (w, h) = image_size(path)?;
+            let thumb = match make_thumbnail(path, thumbs, id) {
+                Ok(t) => Some(t),
+                Err(e) if matches!(ext, "png" | "jpg") && !matches!(e, image::ImageError::Unsupported(_)) => {
+                    log::info!("live: {ext} picture does not decode: {e}");
+                    return None;
+                }
+                Err(e) => {
+                    log::warn!("live: no thumbnail for a media item: {e}");
+                    None
+                }
+            };
+            Some((Probe { width: Some(w), height: Some(h), duration_ms: None }, thumb))
+        }
+        (_, "mp4" | "mov" | "m4a") => {
+            let mut f = File::open(path).ok()?;
+            mp4_intact(&mut f).ok()?.then_some(())?;
+            Some((probe_mp4(&mut f).unwrap_or_default(), None))
+        }
+        (_, "webm") => {
+            let mut f = File::open(path).ok()?;
+            webm_intact(&mut f).ok()?.then_some((Probe::default(), None))
+        }
+        (_, "wav") => {
+            let p = File::open(path).and_then(|mut f| probe_wav(&mut f)).ok()?;
+            p.duration_ms.is_some().then_some((p, None))
+        }
+        _ => Some((Probe::default(), None)),
+    }
+}
+
+/// Most top-level boxes walked when checking an MP4 (a fragmented recording has two per 2 s).
+const MAX_TOP_BOXES: usize = 1 << 20;
+
+/// See [`inspect`]: whether an ISO BMFF file is whole.
+fn mp4_intact(f: &mut (impl Read + Seek)) -> io::Result<bool> {
+    let len = f.seek(SeekFrom::End(0))?;
+    let mut pos = 0u64;
+    let mut moov = None;
+    let mut cut = false;
+    for _ in 0..MAX_TOP_BOXES {
+        if pos >= len {
+            break;
+        }
+        let mut h = [0u8; 16];
+        let n = read_at(f, pos, &mut h)?;
+        if n < 8 {
+            cut = true;
+            break;
+        }
+        let typ = [h[4], h[5], h[6], h[7]];
+        if !typ.iter().all(|b| b.is_ascii_graphic() || *b == b' ') {
+            return Ok(false);
+        }
+        let (size, header) = match be32(&h, 0) {
+            Some(0) => (len - pos, 8),
+            Some(1) if n >= 16 => (be64(&h, 8).unwrap_or(0), 16),
+            Some(1) => {
+                cut = true;
+                break;
+            }
+            Some(s) => (u64::from(s), 8),
+            None => return Ok(false),
+        };
+        if size < header {
+            return Ok(false);
+        }
+        if pos.saturating_add(size) > len {
+            cut = true;
+            break;
+        }
+        if &typ == b"moov" && moov.is_none() {
+            moov = Some((pos + header, pos + size));
+        }
+        pos += size;
+    }
+    let Some((start, end)) = moov else { return Ok(false) };
+    let inner = mp4_boxes(f, start, end)?;
+    let has = |t: &[u8; 4]| inner.iter().any(|b| &b.0 == t);
+    if !has(b"mvhd") || !has(b"trak") {
+        return Ok(false);
+    }
+    Ok(!cut || has(b"mvex"))
+}
+
+/// An EBML variable-length integer at the start of `b`: (value, length); `None` for an invalid one.
+/// `unknown` is set for the reserved "unknown size" value (all value bits 1).
+fn ebml_vint(b: &[u8]) -> Option<(u64, usize, bool)> {
+    let first = *b.first()?;
+    let len = first.leading_zeros() as usize + 1;
+    if len > 8 || b.len() < len {
+        return None;
+    }
+    let mut v = u64::from(first) & (0xFF >> len);
+    for byte in &b[1..len] {
+        v = (v << 8) | u64::from(*byte);
+    }
+    let unknown = v == (1u64 << (7 * len)) - 1;
+    Some((v, len, unknown))
+}
+
+/// See [`inspect`]: an EBML header, then a `Segment` that does not claim more than the file holds.
+fn webm_intact(f: &mut (impl Read + Seek)) -> io::Result<bool> {
+    let len = f.seek(SeekFrom::End(0))?;
+    let mut b = [0u8; 64];
+    let n = read_at(f, 0, &mut b)?;
+    let b = &b[..n];
+    if !b.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
+        return Ok(false);
+    }
+    let Some((size, l, false)) = ebml_vint(&b[4..]) else { return Ok(false) };
+    let segment = 4 + l as u64 + size;
+    let mut s = [0u8; 12];
+    if segment >= len || read_at(f, segment, &mut s)? < 5 || s[..4] != [0x18, 0x53, 0x80, 0x67] {
+        return Ok(false);
+    }
+    let Some((size, l, unknown)) = ebml_vint(&s[4..]) else { return Ok(false) };
+    Ok(unknown || segment + 4 + l as u64 + size <= len)
 }
 
 fn swaps_sides(o: image::metadata::Orientation) -> bool {
@@ -446,10 +581,11 @@ fn image_size(path: &Path) -> Option<(u32, u32)> {
 }
 
 /// A thumbnail (longest side `THUMB_SIDE`, EXIF rotation applied): JPEG, or PNG when the picture
-/// has transparency. `None` when the picture cannot be decoded here (the webview may still show it).
-fn make_thumbnail(path: &Path, thumbs: &Path, id: &str) -> Option<String> {
+/// has transparency. An error when the picture cannot be decoded here ([`inspect`] decides whether
+/// that makes it damaged).
+fn make_thumbnail(path: &Path, thumbs: &Path, id: &str) -> image::ImageResult<String> {
     use image::ImageDecoder;
-    let made = (|| -> image::ImageResult<String> {
+    (|| -> image::ImageResult<String> {
         let mut decoder = image::ImageReader::open(path)?.with_guessed_format()?.into_decoder()?;
         let orientation = decoder.orientation()?;
         let mut img = image::DynamicImage::from_decoder(decoder)?;
@@ -466,8 +602,7 @@ fn make_thumbnail(path: &Path, thumbs: &Path, id: &str) -> Option<String> {
         fs::create_dir_all(thumbs)?;
         crate::fileio::write_atomic(&thumbs.join(format!("{id}.{ext}")), &out)?;
         Ok(ext.to_string())
-    })();
-    made.map_err(|e| log::warn!("live: no thumbnail for a media item: {e}")).ok()
+    })()
 }
 
 /// Boxes of an ISO BMFF (MP4/MOV) range: (type, content start, content end).
@@ -830,24 +965,133 @@ mod tests {
         }
     }
 
+    /// [`inspect`] of `bytes` as a file of format `ext`: metadata, or `None` when damaged.
+    fn inspected(bytes: &[u8], ext: &str) -> Option<Probe> {
+        let dir = temp_dir(&format!("probe-{ext}-{}", rand::random::<u32>()));
+        let p = dir.join("x");
+        fs::write(&p, bytes).unwrap();
+        let r = inspect(&p, format(ext).unwrap(), &dir.join(THUMB_DIR), "x").map(|(probe, _)| probe);
+        let _ = fs::remove_dir_all(&dir);
+        r
+    }
+
     #[test]
     fn reads_duration_and_display_size_of_mp4_and_wav() {
-        let probe = |bytes: Vec<u8>, ext: &str, kind: MediaKind| {
-            let dir = temp_dir(&format!("probe-{ext}"));
-            let p = dir.join(format!("x.{ext}"));
-            fs::write(&p, bytes).unwrap();
-            let r = super::probe(&p, kind, ext);
-            let _ = fs::remove_dir_all(&dir);
-            r
-        };
-        let landscape = probe(mp4(b"isom", 1920, 1080, 0x10000, 0), "mp4", MediaKind::Video);
+        let landscape = inspected(&mp4(b"isom", 1920, 1080, 0x10000, 0), "mp4").unwrap();
         assert_eq!(landscape, Probe { width: Some(1920), height: Some(1080), duration_ms: Some(5000) });
         // A phone video: stored 1920×1080, turned by 90° for display.
-        let portrait = probe(mp4(b"qt  ", 1920, 1080, 0, 0x10000), "mov", MediaKind::Video);
+        let portrait = inspected(&mp4(b"qt  ", 1920, 1080, 0, 0x10000), "mov").unwrap();
         assert_eq!((portrait.width, portrait.height), (Some(1080), Some(1920)));
-        assert_eq!(probe(wav(2), "wav", MediaKind::Audio).duration_ms, Some(2000));
-        assert_eq!(probe(b"garbage".to_vec(), "mp4", MediaKind::Video), Probe::default());
-        assert_eq!(probe(png(64, 32, 1), "png", MediaKind::Image), Probe { width: Some(64), height: Some(32), duration_ms: None });
+        assert_eq!(inspected(&wav(2), "wav").unwrap().duration_ms, Some(2000));
+        assert_eq!(inspected(&png(64, 32, 1), "png").unwrap(), Probe { width: Some(64), height: Some(32), duration_ms: None });
+    }
+
+    /// EBML element: id bytes, a 1-byte size and the body (bodies under 127 bytes).
+    fn ebml(id: &[u8], body: &[u8]) -> Vec<u8> {
+        let mut out = id.to_vec();
+        out.push(0x80 | body.len() as u8);
+        out.extend_from_slice(body);
+        out
+    }
+
+    fn webm(segment: &[u8]) -> Vec<u8> {
+        let mut out = ebml(&[0x1A, 0x45, 0xDF, 0xA3], &ebml(&[0x42, 0x82], b"webm"));
+        out.extend(ebml(&[0x18, 0x53, 0x80, 0x67], segment));
+        out
+    }
+
+    /// A broken file is refused on import (`FailReason::Damaged`), before it is stored; intact
+    /// files of every checked format pass (QA 2026-12-19: a broken video was taken and failed on air).
+    #[test]
+    fn damaged_files_are_refused_on_import() {
+        let good = mp4(b"isom", 1280, 720, 0x10000, 0);
+        // moov at the end, cut off: no moov.
+        let cut = &good[..good.len() - 10];
+        // ftyp, then noise.
+        let mut noise = good[..20].to_vec();
+        noise.extend((0..400u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8));
+        // moov without a track.
+        let mut mvhd = vec![0u8; 100];
+        mvhd[12..16].copy_from_slice(&600u32.to_be_bytes());
+        let mut no_track = mp4_box(b"ftyp", b"isom\0\0\x02\0");
+        no_track.extend(mp4_box(b"moov", &mp4_box(b"mvhd", &mvhd)));
+        // moov first (fast start), mdat cut off: the samples it points to are missing.
+        let moov_at = good.windows(4).position(|w| w == b"moov").unwrap() - 4;
+        let mut fast = good[..16].to_vec();
+        fast.extend_from_slice(&good[moov_at..]);
+        let mut fast_cut = fast.clone();
+        fast_cut.extend(mp4_box(b"mdat", &[7u8; 64]));
+        let full_fast = fast_cut.clone();
+        fast_cut.truncate(fast_cut.len() - 20);
+        // A fragmented recording cut in its last fragment (a crash) still plays up to there.
+        let mut frag_moov = mp4_box(b"mvhd", &mvhd);
+        frag_moov.extend(mp4_box(b"trak", &mp4_box(b"tkhd", &[0u8; 84])));
+        frag_moov.extend(mp4_box(b"mvex", &mp4_box(b"trex", &[0u8; 24])));
+        let mut fragmented = mp4_box(b"ftyp", b"isom\0\0\x02\0");
+        fragmented.extend(mp4_box(b"moov", &frag_moov));
+        fragmented.extend(mp4_box(b"moof", &[0u8; 16]));
+        fragmented.extend(mp4_box(b"mdat", &[1u8; 64]));
+        fragmented.truncate(fragmented.len() - 30);
+        let mut wav_no_data = wav(1);
+        wav_no_data.truncate(36);
+        let png_cut = {
+            let p = png(64, 64, 3);
+            p[..p.len() / 2].to_vec()
+        };
+        let jpg = {
+            let mut out = Vec::new();
+            let img = image::RgbImage::from_fn(64, 64, |x, y| image::Rgb([(x * 4) as u8, (y * 4) as u8, 90]));
+            image::DynamicImage::ImageRgb8(img).write_to(&mut io::Cursor::new(&mut out), image::ImageFormat::Jpeg).unwrap();
+            out
+        };
+        let webm_good = webm(&ebml(&[0x15, 0x49, 0xA9, 0x66], &[0u8; 8]));
+        let mut webm_cut = webm_good.clone();
+        webm_cut.truncate(webm_good.len() - 4);
+        let mut webm_live = ebml(&[0x1A, 0x45, 0xDF, 0xA3], &ebml(&[0x42, 0x82], b"webm"));
+        // A live recording: the segment's size is "unknown".
+        webm_live.extend_from_slice(&[0x18, 0x53, 0x80, 0x67, 0xFF]);
+        webm_live.extend_from_slice(&[0u8; 32]);
+        let mut gif_odd = b"GIF89a\x10\0\x10\0\0\0\0".to_vec();
+        gif_odd.extend_from_slice(b"not really frames");
+        let cases: &[(&str, &[u8], bool)] = &[
+            ("mp4", &good, true),
+            ("mp4", cut, false),
+            ("mp4", &noise, false),
+            ("mp4", &no_track, false),
+            ("mp4", &full_fast, true),
+            ("mp4", &fast_cut, false),
+            ("mp4", &fragmented, true),
+            ("wav", &wav(1), true),
+            ("wav", &wav_no_data, false),
+            ("png", &png(64, 64, 3), true),
+            ("png", &png_cut, false),
+            ("jpg", &jpg, true),
+            ("jpg", &jpg[..40], false),
+            ("webm", &webm_good, true),
+            ("webm", &webm_cut, false),
+            ("webm", &webm_live, true),
+            ("webm", b"\x1a\x45\xdf\xa3\x84webm", false),
+            // GIF and WebP need only their header here.
+            ("gif", &gif_odd, true),
+            ("gif", b"GIF89a", false),
+        ];
+        for (i, (ext, bytes, ok)) in cases.iter().enumerate() {
+            assert_eq!(inspected(bytes, ext).is_some(), *ok, "case {i} ({ext})");
+        }
+        // Through the import: refused with its reason, nothing stored.
+        let src = temp_dir("damaged-src");
+        let dir = temp_dir("damaged-lib");
+        fs::write(src.join("broken.mp4"), &noise).unwrap();
+        fs::write(src.join("half.png"), &png_cut).unwrap();
+        fs::write(src.join("fine.mp4"), &good).unwrap();
+        let r = import(&dir, &[src.join("broken.mp4"), src.join("half.png"), src.join("fine.mp4")], 1).unwrap();
+        assert_eq!(r.failed, vec![fail("broken.mp4", FailReason::Damaged, None), fail("half.png", FailReason::Damaged, None)]);
+        assert_eq!(r.added.len(), 1);
+        let names: Vec<String> = fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        assert_eq!(names.iter().filter(|n| n.ends_with(".mp4") || n.ends_with(".png") || n.ends_with(".tmp")).count(), 1, "{names:?}");
+        assert!(!dir.join(THUMB_DIR).exists() || fs::read_dir(dir.join(THUMB_DIR)).unwrap().count() == 0);
+        let _ = fs::remove_dir_all(&src);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

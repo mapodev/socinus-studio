@@ -9,6 +9,7 @@
 //! - [`permission`]: only the Live Studio window may use camera and microphone (W0).
 //! - [`record`]: recording of the program to fragmented MP4 ([`fmp4`]), with or without a stream
 //!   (`docs/livestream/RECORDING.md`).
+//! - [`exit`]: closing the window and quitting the app while a session runs.
 
 pub mod amf0;
 pub mod config;
@@ -21,6 +22,7 @@ pub mod show;
 pub mod bridge;
 pub mod fmp4;
 pub mod record;
+pub mod exit;
 
 #[cfg(test)]
 mod ffmpeg_tests;
@@ -178,6 +180,10 @@ pub struct LiveState {
     stopping: Mutex<Vec<std::thread::JoinHandle<()>>>,
     /// The user confirmed closing the Live Studio while on air: the next close goes through.
     pub close_confirmed: std::sync::atomic::AtomicBool,
+    /// The page's answers to close requests while on air; a hung page is closed by Rust ([`exit`]).
+    pub close_watch: exit::CloseWatch,
+    /// The exit held while the window hands over its last encoded seconds ([`exit`]).
+    pub quit: exit::QuitHold,
 }
 
 /// A reserved start ([`LiveState::begin_start`]). Dropped without [`StartGuard::finish`] (an

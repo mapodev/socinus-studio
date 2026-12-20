@@ -117,7 +117,7 @@ In the real app (debug build with the QA hook, fresh identifier, no stream keys)
 
 ## Recording (package K, `RECORDING.md`)
 
-Automated: `cargo test --lib -- live::fmp4 live::record live::session commands::live_record`, `cargo test --lib live::ffmpeg_tests -- --ignored --nocapture` (fMP4 through `ffprobe`/`ffmpeg`, crash copy) and `npx vitest run src/live/record.test.ts src/live/LiveStudio.record.test.tsx src/live/broadcast.test.ts` (an output stopped while recording).
+Automated: `cargo test --lib -- live::fmp4 live::record live::session live::exit commands::live_record`, `npx vitest run src/live/ui/SessionPanel.test.tsx` (close and quit hand over the last batches), `cargo test --lib live::ffmpeg_tests -- --ignored --nocapture` (fMP4 through `ffprobe`/`ffmpeg`, crash copy) and `npx vitest run src/live/record.test.ts src/live/LiveStudio.record.test.tsx src/live/broadcast.test.ts` (an output stopped while recording).
 
 In the real app (debug build with the QA hook; test picture "No camera (test picture)"; no stream keys of other builds, a fresh app identifier):
 1. **Record only, 2 min.** "Start recording" off air: the panel shows REC, the time, size, free space and time left; "Recording only, not on air". Stop: the file is in `~/Movies/Socinus Studio` (or the folder set through `live-record-folder.txt`). `ffprobe` shows h264 at the format's size and rate, AAC 48 kHz stereo, about 120 s; QuickTime plays it with picture and sound.
@@ -128,3 +128,6 @@ In the real app (debug build with the QA hook; test picture "No camera (test pic
 6. **10 minutes.** Frame time steady, no dropped frames or fragments; the file's frame count matches 10 min at the format's rate.
 7. **Studio mode.** Studio mode on, an empty scene in the preview, the test picture in the program: the recording shows the test picture, never the preview. "Transition": from then on the file shows the new program (with the fade).
 8. **Sound.** A test tone (1 kHz, −18 dBFS) in the audio mixer instead of the microphone: `ffmpeg -af volumedetect` shows about −18 dB peak, the AAC frames follow each other at 21.3 ms without gaps.
+9. **Close and quit while live and recording.** Live to a local `ffmpeg -listen 1` server and recording, with a clock on screen: close the window and confirm; again, then quit the app (Cmd+Q). Each time the received FLV and the recorded file end within about a second of the moment of the close or quit (compare their last frame's clock with the log line), and both play to the end.
+10. **Hung window.** While live, run a busy loop in the Live Studio (QA hook `@live`, `for(;;){}`) and close the window: within about 8 s the log says the page did not answer, the window closes, the session stops and the files are complete.
+11. **Damaged media.** Import a cut-off MP4 (`head -c 300000 good.mp4`) and one whose header is followed by noise (`(head -c 32 good.mp4; head -c 200000 /dev/urandom) > noise.mp4`): both are refused with "damaged or incomplete"; the library stays unchanged.

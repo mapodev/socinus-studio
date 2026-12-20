@@ -55,6 +55,23 @@ export async function closeRecording(store: LiveStore, sp: Speech): Promise<void
   store.setState({ recording: null });
 }
 
+/**
+ * The window closes or the app quits while a session runs: the encoders stop (bounded,
+ * `WORKER_REPLY_MS`) and every batch still on its way is handed to Rust first, so the stream and
+ * the recording end with the last seconds encoded instead of losing them (QA 2026-12-19). Rust
+ * stops the session afterwards (`live_close`, or on exit). A failure is only logged: the window
+ * goes away anyway.
+ */
+export async function flushForExit(store: LiveStore): Promise<void> {
+  const { engine, phase } = store.getState();
+  if (!engine || !encoding(phase)) return;
+  try {
+    await engine.stopEncoding();
+  } catch (e) {
+    console.warn('[live] flush before closing:', e);
+  }
+}
+
 /** A recording runs (or starts) and goes on when the stream ends. */
 function keepsRecording(state: LiveState): boolean {
   return state.recording !== null && state.recording.step !== 'stopping';

@@ -1,14 +1,15 @@
 /**
  * Session log of a broadcast (A4) and the window's close request: run-sheet cues become time marks
  * while on air; after Stop the outputs dialog of the saved session opens; closing the window while
- * on air asks first and saves the session. Unmounted while on air (a render error replaced the
+ * on air asks first, hands the last encoded seconds to Rust and saves the session; quitting the
+ * app hands them over too. Unmounted while on air (a render error replaced the
  * studio), nothing feeds or confirms the stream any more, so it ends here and the window can close.
  */
 import { useEffect, useRef } from 'react';
 import { confirmStep } from '../../app/confirm';
-import { listenHere, liveApi, liveRecordApi, LIVE_CLOSE_REQUESTED, LIVE_RUN_CUE, type LiveRunCue } from '../../ipc/api';
+import { listenHere, liveApi, liveRecordApi, LIVE_CLOSE_REQUESTED, LIVE_QUIT_REQUESTED, LIVE_RUN_CUE, type LiveRunCue } from '../../ipc/api';
 import { SessionDialog } from '../../panels/preachinglog/SessionDialog';
-import { finishSession } from '../broadcast';
+import { finishSession, flushForExit } from '../broadcast';
 import { listenerSet, useFail, useLive, useLiveStore, useSpeech } from '../store';
 
 export function SessionPanel() {
@@ -21,6 +22,8 @@ export function SessionPanel() {
   const asking = useRef(false);
   useEffect(() => {
     const closeRequested = async () => {
+      // Answered at once, before asking: a page that does not answer is closed by Rust as hung.
+      void liveApi.closeAck().catch(() => undefined);
       if (asking.current) return;
       asking.current = true;
       try {
@@ -28,6 +31,8 @@ export function SessionPanel() {
         // Recording off air (package K): closing stops the recording (its files are closed).
         const recordingOnly = store.getState().phase === 'recording';
         if (await confirmStep(t(recordingOnly ? 'live.record.closeConfirm' : 'live.closeConfirm'), t('live.closeConfirmOk'))) {
+          // The last encoded seconds reach the stream and the file before Rust stops the session.
+          await flushForExit(store);
           // The window goes away: the session is saved without its dialog (the preaching log has it).
           await finishSession(store, speech.current, false);
           await liveApi.close();
@@ -44,6 +49,12 @@ export function SessionPanel() {
       if (typeof e.payload?.label === 'string') store.getState().recorder?.mark(Date.now(), { label: e.payload.label });
     }).then(listeners.keep, fail);
     void listenHere(LIVE_CLOSE_REQUESTED, () => void closeRequested()).then(listeners.keep, fail);
+    // The app quits while a session runs: Rust holds the exit until the last batches are handed over.
+    void listenHere(LIVE_QUIT_REQUESTED, () => {
+      void flushForExit(store)
+        .then(() => liveApi.quitReady())
+        .catch(() => undefined);
+    }).then(listeners.keep, fail);
     return listeners.dispose;
   }, [store, speech, fail]);
 

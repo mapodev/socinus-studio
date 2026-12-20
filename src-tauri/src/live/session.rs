@@ -966,11 +966,15 @@ impl Connection {
     }
 }
 
+/// How long an ending destination still sends what is queued before it unpublishes (within
+/// [`STOP_WAIT`]).
+const DRAIN_WAIT: Duration = Duration::from_millis(1500);
+
 fn pump(dest: &Dest, p: &mut Publisher, conn: &mut Connection) -> Result<(), LiveError> {
     let mut last_poll = Instant::now();
     loop {
         if dest.stop.load(Ordering::SeqCst) {
-            return Ok(());
+            return drain(dest, p, conn);
         }
         if let Some(pkt) = dest.queue.pop(Duration::from_millis(50)) {
             conn.send(dest, p, &pkt)?;
@@ -980,6 +984,17 @@ fn pump(dest: &Dest, p: &mut Publisher, conn: &mut Connection) -> Result<(), Liv
             last_poll = Instant::now();
         }
     }
+}
+
+/// The destination ends: what already reached its queue still goes out, at most [`DRAIN_WAIT`],
+/// so a stream ends with its last frames instead of losing the ones still queued (QA 2026-12-19).
+fn drain(dest: &Dest, p: &mut Publisher, conn: &mut Connection) -> Result<(), LiveError> {
+    let until = Instant::now() + DRAIN_WAIT;
+    while Instant::now() < until {
+        let Some(pkt) = dest.queue.pop(Duration::ZERO) else { break };
+        conn.send(dest, p, &pkt)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1110,9 +1125,9 @@ mod tests {
             assert!(Instant::now() < until);
             std::thread::sleep(Duration::from_millis(10));
         }
-        // `stop` ends the pump without draining the queue: wait until every packet was taken
-        // (a taken packet is sent before the pump looks at the stop flag), not a fixed time. The
-        // server's ping may still be unread then: `Publisher::close` reads it before unpublishing.
+        // Wait until every packet was taken before counting (not a fixed time; `stop` would send
+        // the rest too, `stop_sends_what_is_queued_before_unpublishing`). The server's ping may
+        // still be unread then: `Publisher::close` reads it before unpublishing.
         while !session.dests[0].queue.state.lock().items.is_empty() {
             assert!(Instant::now() < until, "the queue was not sent");
             std::thread::sleep(Duration::from_millis(10));
@@ -1136,6 +1151,36 @@ mod tests {
             (MSG_VIDEO, 33, vec![0x27, 0x01]),
         ]);
         assert_eq!(&seen.media[3].payload[2..], &[0x11, 0x90], "WebKit's ES_Descriptor became the bare AudioSpecificConfig");
+        let names: Vec<&str> = seen.commands.iter().map(|c| c[0].as_str().unwrap()).collect();
+        assert_eq!(names.last(), Some(&"deleteStream"));
+    }
+
+    /// A stop right after the last push still sends every frame that reached the queue before the
+    /// stream is deleted (QA 2026-12-19: closing while live lost the end of the stream).
+    #[test]
+    fn stop_sends_what_is_queued_before_unpublishing() {
+        let (port, server) = mock_server(Mode::Accept);
+        let target = Target::new(&format!("rtmp://127.0.0.1:{port}/live"), "drain-key").unwrap();
+        let mut session = Session::start(&[landscape()], vec![DestinationSpec { id: "yt".into(), output: OutputFormat::Landscape, target }], Hooks::network(Box::new(|| {}))).unwrap();
+        let until = Instant::now() + scaled(Duration::from_secs(5));
+        while session.status().destinations[0].state != DestState::Live {
+            assert!(Instant::now() < until, "destination did not go live");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let t0 = 5_000_000i64;
+        let mut b = Vec::new();
+        entry(&mut b, TRACK_VIDEO_LANDSCAPE, FLAG_CONFIG, t0, &AVCC);
+        entry(&mut b, TRACK_VIDEO_LANDSCAPE, FLAG_KEY, t0, &[0, 0, 0, 2, 0x65, 0x88]);
+        // Two seconds of frames: within the queue's bound (`MAX_QUEUE_MS`), so none is dropped.
+        for n in 1..60i64 {
+            entry(&mut b, TRACK_VIDEO_LANDSCAPE, 0, t0 + n * 33_333, &[0, 0, 0, 2, 0x41, n as u8]);
+        }
+        session.push_batch(&b).unwrap();
+        // Stopped at once: the frames are queued, most not sent yet.
+        session.stop();
+        let seen = server.join().unwrap();
+        let frames = seen.media.iter().filter(|m| m.type_id == MSG_VIDEO && m.payload.get(1) == Some(&0x01)).count();
+        assert_eq!(frames, 60, "every queued frame reached the server");
         let names: Vec<&str> = seen.commands.iter().map(|c| c[0].as_str().unwrap()).collect();
         assert_eq!(names.last(), Some(&"deleteStream"));
     }

@@ -85,7 +85,10 @@ pub async fn live_open(app: AppHandle, state: State<'_, LiveState>, cue: Option<
             let state = handle.state::<LiveState>();
             if state.is_active() && !state.close_confirmed.load(Ordering::SeqCst) && !crate::windows::is_quitting(&handle) {
                 api.prevent_close();
+                log::info!("live: close held while a session runs; asking the Live Studio");
                 let _ = handle.emit_to(WINDOW_LABEL, EV_CLOSE_REQUESTED, ());
+                // A page that does not answer is hung: Rust closes it after a bound.
+                crate::live::exit::watch_close(&handle);
             }
         }
         WindowEvent::Destroyed => {
@@ -469,6 +472,24 @@ pub async fn live_close(webview: Webview, state: State<'_, LiveState>) -> Result
         .await?;
     }
     webview.window().close().map_err(|e| other(e.to_string()))
+}
+
+/// The page got `live:close-requested` (it answers at once, before it asks the user): it is not
+/// hung, so the close waits for the user's choice (`live::exit`).
+#[tauri::command]
+pub fn live_close_ack(webview: Webview, state: State<'_, LiveState>) -> Result<()> {
+    require_live(&webview)?;
+    state.close_watch.ack();
+    Ok(())
+}
+
+/// The window flushed its encoders and handed over its last batches after `live:quit-requested`:
+/// the held quit goes on (`live::exit`).
+#[tauri::command]
+pub fn live_quit_ready(webview: Webview, state: State<'_, LiveState>) -> Result<()> {
+    require_live(&webview)?;
+    state.quit.ready();
+    Ok(())
 }
 
 /// Health of the running session (`None` when not live). Async, so off the main thread: it

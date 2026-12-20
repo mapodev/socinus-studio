@@ -250,7 +250,9 @@ pub fn run() {
             // after that round, so it holds the last edits too. A restart cannot be held (Tauri
             // ignores `prevent_exit` then; `update_restart` runs the round first).
             let restart = code == Some(tauri::RESTART_EXIT_CODE);
-            if !windows::on_exit_requested(app, code) || (!restart && (commands::quitsave::hold_exit(app, code) || commands::fullbackup::on_quit_requested(app))) {
+            // Last, once quitting is decided: a Live Studio session hands over its last encoded
+            // seconds (`live::exit`).
+            if !windows::on_exit_requested(app, code) || (!restart && (commands::quitsave::hold_exit(app, code) || commands::fullbackup::on_quit_requested(app) || live::exit::hold_exit(app, code))) {
                 api.prevent_exit();
             }
         }

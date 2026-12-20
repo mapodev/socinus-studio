@@ -60,7 +60,8 @@ The recorder takes the encoded H.264 and AAC chunks the session receives in `liv
 - **Stopping the recording.** The files close. Off air, the encoders stop first (their last packets still go into the file), then the session ends. On air, the stream goes on.
 - **Failures.**
   - The engine fails: stream and recording both end, and the files are closed.
-  - The window closes: the session stops and closes the files. While recording off air, the close confirmation names the recording.
+  - The window closes: the close confirmation asks first (it names the recording while recording off air). Then the encoders stop and every batch still on its way reaches Rust before the session stops and closes the files, so the stream and the file end with the last seconds encoded (`flushForExit`; each destination still sends what is queued, at most 1.5 s). A page that does not answer the close request within 8 s is hung: Rust stops the session (files closed) and closes the window itself (`live/exit.rs`).
+  - The app quits: after the windows' quit round, a running session holds the exit until the window has flushed the same way (`live:quit-requested` → `live_quit_ready`), at most 7 s; then the app exits and stops the session as before. A restart is never held.
 
 ## Pause
 

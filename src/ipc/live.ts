@@ -115,8 +115,13 @@ export const LIVE_CUE = 'live:cue';
 export const LIVE_QUIZ = 'live:quiz';
 /** Event to the Live Studio: a destination (re)connected and waits for a key frame. */
 export const LIVE_KEYFRAME = 'live:keyframe';
-/** Event to the Live Studio: the user wants to close it while on air (confirm, then `close`). */
+/**
+ * Event to the Live Studio: the user wants to close it while on air. Answer at once with
+ * `closeAck` (else Rust takes the page for hung and closes it), then confirm, flush and `close`.
+ */
 export const LIVE_CLOSE_REQUESTED = 'live:close-requested';
+/** Event to the Live Studio: the app quits while a session runs; flush the encoders, then `quitReady`. */
+export const LIVE_QUIT_REQUESTED = 'live:quit-requested';
 /** Event to the Live Studio: the run sheet moved to a cue (`LiveRunCue`); logged while on air. */
 export const LIVE_RUN_CUE = 'live:run-cue';
 /** Label of the Live Studio window (`live::WINDOW_LABEL`). */
@@ -173,7 +178,7 @@ export interface LiveMediaLibrary {
   maxItems: number;
 }
 
-export type LiveMediaFailure = 'unsupported' | 'tooLarge' | 'libraryFull' | 'tooMany' | 'unreadable';
+export type LiveMediaFailure = 'unsupported' | 'tooLarge' | 'libraryFull' | 'tooMany' | 'unreadable' | 'damaged';
 
 export interface LiveMediaImport {
   added: LiveMediaItem[];
@@ -217,6 +222,10 @@ export const liveApi = {
   stop: () => invoke<void>('live_stop'),
   /** Stops the stream (bounded) and closes the Live Studio without asking again. */
   close: () => invoke<void>('live_close'),
+  /** Answers `LIVE_CLOSE_REQUESTED` at once: the page is alive, the close waits for the user. */
+  closeAck: () => invoke<void>('live_close_ack'),
+  /** After `LIVE_QUIT_REQUESTED`: the last batches are handed over, the app may quit. */
+  quitReady: () => invoke<void>('live_quit_ready'),
   status: () => invoke<LiveSessionStatus | null>('live_status'),
   /** Tells an open Live Studio the run sheet's current cue (nothing happens when it is closed). */
   runCue: (label: string) => emitToWindow(LIVE_WINDOW, LIVE_RUN_CUE, { label } satisfies LiveRunCue),

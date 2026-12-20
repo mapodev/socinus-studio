@@ -717,6 +717,19 @@ export class ForeignFramesError extends Error {
 }
 
 /**
+ * The error of a `<video>` that cannot play its file, as a `[live]` code the message line explains
+ * (`errors.ts`): `MediaError` codes 2 (network: the file could not be read), 3 (decode: damaged) and
+ * 4 (source not supported: format or codec); the webview's own message goes to the console only, so
+ * the line never shows a bare "media error 4".
+ */
+export function mediaError(code: number | undefined, message?: string): Error {
+  if (message) console.warn(`video: ${message}`);
+  if (code === 3) return new Error('[live] media damaged');
+  if (code === 4) return new Error('[live] media unsupported');
+  return new Error('[live] media read');
+}
+
+/**
  * A `<video>` of the media library (CORS through `livemedia:`, so its frames can be drawn).
  * `whole`: read the file into a `blob:` URL first (WebM, see the top of this file).
  */
@@ -732,7 +745,7 @@ export function videoElementDriver(url: string, whole = false): MediaDriver {
     ['seeked', () => events.emit('seeked')],
     ['ended', () => events.emit('ended')],
     ['timeupdate', () => events.emit('time')],
-    ['error', () => events.emit('error', new Error(v.error?.message || `media error ${v.error?.code ?? ''}`.trim()))],
+    ['error', () => events.emit('error', mediaError(v.error?.code, v.error?.message))],
   ];
   for (const [name, fn] of handlers) v.addEventListener(name, fn);
   let blobUrl: string | null = null;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { translate } from '../app/i18n';
 import { liveErrorKey, liveErrorText, mediaErrorText } from './errors';
+import { mediaError } from './sources/video';
 
 describe('live error texts', () => {
   it('maps every LiveError category of the Rust side', () => {
@@ -32,6 +33,11 @@ describe('live error texts', () => {
     expect(liveErrorKey('[live] compositor: GL context lost')?.key).toBe('live.err.compositor');
     expect(liveErrorKey('[live] engine timeout: stop')?.key).toBe('live.err.engineTimeout');
     expect(liveErrorKey('[live] push: not live')?.key).toBe('live.err.push');
+    // A video that cannot play its file says why in words, never "media error 4" (QA 2026-12-19).
+    expect(liveErrorText(mediaError(4, 'x'), (k, v) => translate('de', k, v))).toBe('Dieses Format oder dieser Codec wird hier nicht abgespielt (am sichersten: MP4 mit H.264).');
+    expect(liveErrorText(mediaError(3), (k, v) => translate('en', k, v))).toBe('The file is damaged and cannot be played.');
+    expect(liveErrorText(mediaError(2), (k, v) => translate('pl', k, v))).toBe('Nie udało się odczytać pliku.');
+    expect(liveErrorText(mediaError(undefined), (k, v) => translate('en', k, v))).not.toMatch(/media error|\(/);
     const pl = liveErrorText('[live] video encoder: GPU process lost', (k, v) => translate('pl', k, v));
     expect(pl).toBe('Koder wideo przestał działać. (GPU process lost)');
   });
