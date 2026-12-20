@@ -17,7 +17,7 @@ OBS-like program control in the Live Studio: a **preview** scene that is edited 
 
 - **Quick mode** (studio mode off, the default; old shows have no `studio` field and stay in it): a click on a scene puts it on program at once, with the show's transition (a cut unless the user chose a fade or a slide). The canvas editor edits the scene on air.
 - **Studio mode** (`studio.on`): the canvas editor, the layers list and adding sources work on the **preview** scene (`editedScene`); the program stays on air untouched. A click on a scene cues it in the preview; a new or duplicated scene is cued there too. **"Transition"** (between the two views) takes the preview to program with the transition; the scene that was on air then stands in the preview (OBS swaps them). Turning studio mode on puts the program into the preview; turning it off keeps `previewSceneId` for the next time.
-- **Panic** (`studio.panicSceneId`): the button "Panic: <scene>" or **Cmd+Shift+P** (Ctrl+Shift+P on Windows/Linux; anywhere in the window, also while typing) cuts to the safe scene at once, whatever the transition, in both modes; the preview stays. "Create a 'Be right back' scene" adds a scene with a dark gradient and a centred line of text, laid out in every format (one undo step), and makes it the panic scene. Package L may move the key into its hotkey map.
+- **Panic** (`studio.panicSceneId`): the button "Panic: <scene>" or its hotkey (default **Cmd+Shift+P**, Ctrl+Shift+P on Windows/Linux; anywhere in the window, also while typing; rebindable, see "Hotkeys") cuts to the safe scene at once, whatever the transition, in both modes; the preview stays. "Create a 'Be right back' scene" adds a scene with a dark gradient and a centred line of text, laid out in every format (one undo step), and makes it the panic scene.
 - Program changes (switch, take, panic, mode, transition) are not undo steps; scene edits are. Undoing a step that took away the preview or panic scene cues the program instead, or clears the panic scene.
 
 ## Saved with the show
@@ -73,11 +73,23 @@ Frame time (worker, ms per frame at 30 fps, budget 33.3; preview, program view a
 
 Dropped frames: 2 per output over one fade with the screen scene, none in the others; 17 of about 4,600 over the whole run. The screen scene's higher steady time is its track's frame upload (package G), not the transition.
 
+## Hotkeys (package L)
+
+Every program action can have up to two keys, like OBS's hotkey settings. Code: `src/live/hotkeys.ts` (actions, key map, conflicts, runner), `src/live/ui/HotkeysPanel.tsx` (side section "Hotkeys" with the editing sheet), Rust `src-tauri/src/live/hotkeys.rs` and the command `live_hotkeys_set` (`commands/live_hotkeys.rs`, Live window only).
+
+- **Actions**: Transition (studio mode) and Cut, studio mode on/off, panic, next/previous scene and scenes 1–9 by position (cued in studio mode, on program otherwise), go live / end stream, start/stop/pause recording, mute channels 1–8 of the mixer (by position), run sheet next/previous/take/clear (S3's controller, `contentControllerOf`), verse box show/hide and next/previous verse (E's Bible layers). Packages add their own with `registerHotkeyAction` (S8: the presenter and its clicker keys); the panel lists them in their group.
+- **Defaults**: panic Cmd+Shift+P (Ctrl+Shift+P), run sheet next/previous PageDown/PageUp. Everything else starts unbound.
+- **Recording a key**: click the key (or "+") and press the combination; Escape cancels. A key belongs to one action: binding it elsewhere moves it and the panel says from where. Refused, with the reason: Tab, Escape, copy/paste/cut/select all/undo/redo, close/quit/minimise/hide and app switching, and on macOS every shortcut of the app menu. Allowed with a warning: bare keys that lists, buttons and the canvas editor also use (arrows, Space, Enter, Delete, Backspace, F2, Home, End).
+- **In the window** (the default): keys work while the Live Studio has the focus and no dialog is open. In a text field only keys with Cmd or Ctrl run an action (bare and Alt keys type); Space and Enter on a focused button press the button; a key a list or the editor already handled does nothing more; key repeat never fires an action twice.
+- **System-wide** (globe toggle per key): registered with the OS through `tauri-plugin-global-shortcut` and works while another app is in front. Only keys with Cmd/Win, Ctrl or Alt, at most 32; the quick-lookup shortcut is refused. When the OS refuses one (taken by another app), it still works in the window and the panel says so. The registration belongs to the Live window: closing it unregisters all of them; screenshot mode turns them off like the quick lookup.
+- **Saved** app-wide in the Live window's `localStorage` (`sozzini.live.hotkeys`), not per show: scene and channel keys go by position. A stored map is cleaned on load (unknown key forms, reserved keys and duplicates dropped; unknown action ids kept for packages that register later). "Reset" restores the defaults.
+- Failures of an action (e.g. "go live" without a ready destination) go to the message line like a button's.
+
 ## Open points for later packages
 
 - **SW** (per-format bitmaps): the preview region is drawn for the displayed format, transitions per output format; per-format pictures must be chosen by the format of the region being drawn (`drawLayers` gets the region, `drawTransition` the format).
 - **K** (recording): record the program, i.e. the primary output's region (never the preview region, which is not an output); record-only mode can reuse the halted-output flow if its encoder stops.
-- **L** (hotkeys): "Transition" (`transitionToProgram`), scene keys (`selectScene` cues in studio mode, `takeScene` puts on program), panic (`panic`; today a fixed Cmd/Ctrl+Shift+P in `TransitionPanel`, to move into L's conflict-checked map).
+- **L** (hotkeys): done, see "Hotkeys" below.
 - **N** (templates): "be right back" exists as `addPanicScene`; templates can set `studio.panicSceneId` and a default transition.
 - **O** (video filters): filters applied in `drawLayer` apply to transitions and the preview as well. The fade binds its own framebuffer (`renderTo`); filter passes with their own framebuffers must restore the bound target (`Compositor.target` uses the bound target's height for the viewport).
 - **P** (layout): the views (`.live-views`: preview, "Transition", program) and the "Transitions" dock belong in P's dock layout; the stats dock can show `stats.transition`.

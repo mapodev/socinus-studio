@@ -90,8 +90,16 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(navlock::plugin())
         .plugin(tauri_plugin_opener::init())
-        // Quick lookup hotkey (FEATURES N44); shortcuts are registered from `quick::init`.
-        .plugin(tauri_plugin_global_shortcut::Builder::new().with_handler(|app, shortcut, event| quick::on_shortcut(app, shortcut, event.state)).build());
+        // Quick lookup hotkey (FEATURES N44); shortcuts are registered from `quick::init`. The
+        // Live Studio's global hotkeys (package L) are registered from its window (`live::hotkeys`).
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, shortcut, event| {
+                    quick::on_shortcut(app, shortcut, event.state);
+                    live::hotkeys::on_shortcut(app, shortcut, event.state);
+                })
+                .build(),
+        );
     // Updates from the GitHub releases, driven only by `commands::updates` (no web view access).
     // The Microsoft Store edition has no updater: the Store installs new versions.
     #[cfg(not(feature = "store"))]

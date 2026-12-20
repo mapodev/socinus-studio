@@ -14,6 +14,7 @@ import { DestinationPanel } from './ui/DestinationPanel';
 import { DevicesPanel } from './ui/DevicesPanel';
 import { FormatsPanel } from './ui/FormatsPanel';
 import { GoLivePanel } from './ui/GoLivePanel';
+import { HotkeysPanel } from './ui/HotkeysPanel';
 import { LayersPanel } from './ui/LayersPanel';
 import { LibraryPanel } from './ui/LibraryPanel';
 import { MixerPanel } from './ui/MixerPanel';
@@ -99,6 +100,7 @@ function Studio({ initial }: { initial: LiveSettings }) {
           <GoLivePanel />
           <RecordPanel />
           <LibraryPanel />
+          <HotkeysPanel />
           <ScreenProbePanel />
         </aside>
         <SessionPanel />

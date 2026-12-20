@@ -34,6 +34,8 @@ export const SETTINGS_KEYS: readonly string[] = [
   'sozzini.forumCard',
   'sozzini.bookmarks.sort',
   'sozzini.readingProgress',
+  // Live Studio: hotkeys (package L).
+  'sozzini.live.hotkeys',
 ];
 /**
  * App keys that never travel (update check state, the one-time report and forum hints, the first

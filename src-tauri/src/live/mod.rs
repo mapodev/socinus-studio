@@ -23,6 +23,7 @@ pub mod bridge;
 pub mod fmp4;
 pub mod record;
 pub mod exit;
+pub mod hotkeys;
 
 #[cfg(test)]
 mod ffmpeg_tests;

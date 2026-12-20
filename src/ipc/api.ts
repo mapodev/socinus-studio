@@ -95,3 +95,4 @@ export type {
 export type { CiteWorkQuote, ErrataContext, CiteAnchor } from './cite';
 export * from './liveBridge';
 export * from './liveRecord';
+export * from './liveHotkeys';

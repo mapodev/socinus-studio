@@ -69,13 +69,16 @@ export function takeScene(store: LiveStore, sceneId: string, transition?: Transi
   return true;
 }
 
-/** Studio mode: takes the preview to program with the transition; the scene that was on air comes into the preview. */
-export function transitionToProgram(store: LiveStore): boolean {
+/**
+ * Studio mode: takes the preview to program with the show's transition (or `transition`, e.g. a
+ * cut by hotkey); the scene that was on air comes into the preview.
+ */
+export function transitionToProgram(store: LiveStore, transition?: Transition): boolean {
   const s = store.getState();
   const studio = studioOf(s.show);
   if (!studio.on || studio.previewSceneId === s.show.programSceneId) return false;
   const next = setStudio(setProgramScene(s.show, studio.previewSceneId), { previewSceneId: s.show.programSceneId });
-  commitTake(store, next, studio.transition, leftScene(s));
+  commitTake(store, next, transition ?? studio.transition, leftScene(s));
   return true;
 }
 

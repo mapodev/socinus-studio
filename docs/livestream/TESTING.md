@@ -47,11 +47,24 @@ By hand, with the two local servers of "Dual output" above (both formats on air)
 2. Studio mode on: the left view (blue frame) is the preview, the right one (red frame) the program. A click on a scene cues it in the preview; edit it there (move, add a source): both received streams keep showing the program unchanged. "Transition" with Cut, Fade 1000 ms and Slide 1000 ms: the program changes with that transition in both received files (extract frames around the change: `ffmpeg -ss <t> -i /tmp/live-wide.flv -vf fps=10 /tmp/f-%03d.png`); the scenes swap.
 3. A video in the preview stands still on its first frame; after "Transition" it plays from its in point.
 4. A screen capture keeps its picture (no new picker, no restart) through several transitions.
-5. Panic: "Create a 'Be right back' scene", then Cmd+Shift+P (Ctrl+Shift+P): the program cuts to it at once; the preview stays.
+5. Panic: "Create a 'Be right back' scene", then the panic hotkey (default Cmd+Shift+P, Ctrl+Shift+P): the program cuts to it at once; the preview stays.
 6. The frame time next to "Transition" (average of the frames that drew a transition) stays near the usual frame time; the stream drops no frames during transitions (format lines in "Output formats").
 7. Second output failing (debug build, QA hook: `store.getState().engine.qaFailOutput('portrait')` twice in the Live Studio): the first time it is rebuilt ("The encoder was restarted"), the second time only 9:16 stops, the 16:9 stream goes on, the 9:16 destination is turned off (its server sees the publisher go) and the line under the preview offers "Resume"; after "Resume" the 9:16 server receives again from a key frame.
 
 Last run 2026-12-19 (debug build, driven through the QA hook): all seven as described; what the received files showed and the frame times are in `STUDIO.md` "Real app".
+
+## Hotkeys (package L, `STUDIO.md` "Hotkeys")
+
+Automated: `npx vitest run src/live/hotkeys.test.ts src/live/ui/HotkeysPanel.test.tsx src/live/ui/TransitionPanel.test.tsx` (every action, key forms, reserved and shared keys, moving a key, two keys per action, cleaning a stored map, keys in text fields and on buttons, repeat, dialogs, system-wide registration answers, the panel) and `cargo test --lib -- live::hotkeys commands::` (checks of system-wide keys, allow-list of `live_hotkeys_set`).
+
+By hand:
+1. "Hotkeys" → "Edit …": every action is listed by group; bind Scene 2 to `2`, Next scene to Cmd+Alt+F9 (Ctrl+Alt+F9). Binding `2` to another action moves it and says from where; Cmd+C, Tab, Esc and (macOS) Cmd+, are refused with the reason; an arrow key is allowed with the warning.
+2. Close the sheet: `2` puts scene 2 on program (cues it in studio mode); in the name field of the scene collection `2` types a 2 and does nothing else.
+3. The globe of Cmd+Alt+F9: switch to another app and press it: the Live Studio takes the next scene. A key another app holds says so and still works in the window. Closing the Live Studio frees the key (another app can take it).
+4. Go live / end, record, mute channel 1, run sheet PageDown/PageUp, verse box keys: each does what its button does; failures show in the message line.
+5. Reopen the Live Studio: the keys are back; "Reset" restores the defaults.
+
+Last run 2026-12-20 (debug build, QA hook): 1 (recording, globe), 2 and the panic key in the window; the system-wide registration was accepted by the OS. Pressing it from another app (3) and 4 are open for the owner.
 
 ## Owner's hand tests (a signed dev or release build on the Mac)
 

@@ -24,7 +24,9 @@ const { createLiveStore, LiveStoreContext } = await import('../store');
 const { useSettings } = await import('../../app/store');
 const { addScene } = await import('../scene/edit');
 const { studioOf } = await import('../scene/model');
-const { HaltedOutputs, isPanicKey, transitionLabel, TransitionPanel } = await import('./TransitionPanel');
+const { HaltedOutputs, transitionLabel, TransitionPanel } = await import('./TransitionPanel');
+const { startHotkeys } = await import('../hotkeys');
+const { PLATFORM } = await import('../../app/platform');
 
 function settings(): LiveSettings {
   return {
@@ -60,16 +62,6 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('transition helpers', () => {
-  it('knows the panic key on the Mac and elsewhere', () => {
-    const key = (patch: Partial<KeyboardEvent>) => ({ key: 'P', code: 'KeyP', metaKey: false, ctrlKey: false, shiftKey: true, altKey: false, ...patch });
-    expect(isPanicKey(key({ metaKey: true }), true)).toBe(true);
-    expect(isPanicKey(key({ ctrlKey: true }), true)).toBe(false);
-    expect(isPanicKey(key({ ctrlKey: true }), false)).toBe(true);
-    expect(isPanicKey(key({ ctrlKey: true, shiftKey: false }), false)).toBe(false);
-    expect(isPanicKey(key({ ctrlKey: true, altKey: true }), false)).toBe(false);
-    expect(isPanicKey(key({ metaKey: true, key: 'b', code: 'KeyB' }), true)).toBe(false);
-  });
-
   it('labels a transition with its kind, direction and length', () => {
     const t = (k: string) => ({ 'live.studio.kind.cut': 'Cut', 'live.studio.kind.fade': 'Fade', 'live.studio.kind.slide': 'Slide' })[k] ?? k;
     expect(transitionLabel({ kind: 'cut', ms: 300, direction: 'left' }, t)).toBe('Cut');
@@ -106,11 +98,23 @@ describe('transitions dock', () => {
     await click(panicButton());
     expect(store.getState().show.programSceneId).toBe(id);
     expect((panicButton() as HTMLButtonElement).disabled).toBe(true);
-    // Another scene on air; the key cuts back.
+    // Another scene on air; the panic hotkey (package L, the window's map) cuts back, and the
+    // button shows it.
+    const runner = startHotkeys(store, { current: { t: (k: string) => k, uiLang: 'en' } }, {
+      storage: null,
+      setGlobal: async () => [],
+      listenGlobal: async () => () => undefined,
+      target: window,
+      platform: PLATFORM,
+      modalOpen: () => false,
+    });
     store.setState((s) => ({ show: { ...s.show, programSceneId: 'talk' } }));
-    const mac = /Mac/i.test(navigator.platform || navigator.userAgent);
+    const mac = PLATFORM === 'macos';
+    expect(panicButton().querySelector('kbd')?.textContent).toBe(mac ? '⇧⌘P' : 'Ctrl+Shift+P');
+    expect(panicButton().getAttribute('aria-keyshortcuts')).toBe(mac ? 'Meta+Shift+P' : 'Control+Shift+P');
     await act(async () => void fireEvent.keyDown(window, { key: 'p', code: 'KeyP', metaKey: mac, ctrlKey: !mac, shiftKey: true }));
     expect(store.getState().show.programSceneId).toBe(id);
+    runner.dispose();
   });
 
   it('the panic scene can be chosen from the scenes', async () => {

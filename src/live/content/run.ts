@@ -70,6 +70,13 @@ export interface ControllerOptions {
   clearTimer?: (h: unknown) => void;
 }
 
+const controllers = new WeakMap<LiveStore, ContentController>();
+
+/** The content controller running in a Live Studio window (its hotkeys drive it, package L); null without one. */
+export function contentControllerOf(live: LiveStore): ContentController | null {
+  return controllers.get(live) ?? null;
+}
+
 export function startContent(live: LiveStore, speech: ContentSpeech, opts: ControllerOptions = {}): ContentController {
   const state = contentStateOf(live);
   const quotes = opts.quotes ?? quoteCache();
@@ -309,6 +316,10 @@ export function startContent(live: LiveStore, speech: ContentSpeech, opts: Contr
   };
 
   const withdraw = provideContentTake(live, take);
+  controllers.set(live, controller);
+  offs.push(() => {
+    if (controllers.get(live) === controller) controllers.delete(live);
+  });
 
   // A verse or a quiz card going on air takes the card off.
   let watched: BibleLayers | null = null;

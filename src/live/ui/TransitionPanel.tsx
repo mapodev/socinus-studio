@@ -1,7 +1,7 @@
 /**
  * Studio mode and transitions of the Live Studio (1.0.0 package I, `studio.ts`): the dock panel
  * "Transitions" (studio mode on/off, cut/fade/slide with its length and direction, the panic scene
- * and its button and key) and the line under the preview that lists outputs stopped while live with
+ * and its button and hotkey) and the line under the preview that lists outputs stopped while live with
  * "Resume" (`HaltedOutputs`). The big "Transition" button sits between preview and program
  * (`PreviewPanel`).
  */
@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Siren, TriangleAlert } from 'lucide-react';
 import { addTexts, useT } from '../../app/i18n';
 import { resumeOutput } from '../broadcast';
+import { ariaKeys, keyLabel, useHotkey } from '../hotkeys';
 import { MAX_TRANSITION_MS, MIN_TRANSITION_MS, SLIDE_DIRECTIONS, studioOf, TRANSITION_KINDS, type SlideDirection, type Transition } from '../scene/model';
 import { useLive, useLiveStore, useSpeech } from '../store';
 import { addPanicScene, panic, patchStudio, setStudioMode } from '../studio';
@@ -117,17 +118,6 @@ addTexts({
 
 type T = (key: string, vars?: Record<string, string | number>) => string;
 
-const mac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || navigator.userAgent);
-
-/** The panic key: Cmd+Shift+P on the Mac, Ctrl+Shift+P elsewhere (not taken by the app menu). */
-export const PANIC_KEY = mac ? '⌘⇧P' : 'Ctrl+Shift+P';
-
-/** Whether a key event is the panic key. */
-export function isPanicKey(e: Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'>, onMac = mac): boolean {
-  const mod = onMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
-  return mod && e.shiftKey && !e.altKey && (e.code === 'KeyP' || e.key.toLowerCase() === 'p');
-}
-
 /** "Fade · 300 ms", "Slide ← · 500 ms", "Cut". */
 export function transitionLabel(tr: Transition, t: T): string {
   const kind = t(`live.studio.kind.${tr.kind}`);
@@ -149,16 +139,8 @@ export function TransitionPanel() {
   // The length field keeps what is typed until it is left or confirmed.
   const [msText, setMsText] = useState<string | null>(null);
 
-  // The panic key works anywhere in the window (also while typing: it types nothing).
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!isPanicKey(e)) return;
-      e.preventDefault();
-      panic(store);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [store]);
+  // The panic key is the hotkey map's (package L, `HotkeysPanel`; ⌘⇧P / Ctrl+Shift+P at first).
+  const panicKey = useHotkey(store, 'panic');
 
   const setTransition = (patch: Partial<Transition>) => patchStudio(store, { transition: { ...tr, ...patch } });
   const commitMs = () => {
@@ -238,13 +220,13 @@ export function TransitionPanel() {
           type="button"
           className="live-panic"
           disabled={!panicScene || panicScene.id === show.programSceneId}
-          title={panicScene ? t('live.studio.panicKey', { key: PANIC_KEY }) : t('live.studio.panicNeedsScene')}
-          aria-keyshortcuts={mac ? 'Meta+Shift+P' : 'Control+Shift+P'}
+          title={panicScene ? (panicKey ? t('live.studio.panicKey', { key: keyLabel(panicKey) }) : undefined) : t('live.studio.panicNeedsScene')}
+          aria-keyshortcuts={panicKey ? ariaKeys(panicKey) : undefined}
           onClick={() => panic(store)}
         >
           <Siren size={14} />
           <span>{t('live.studio.panic', { scene: panicScene ? sceneLabel(panicScene, show, t) : '—' })}</span>
-          <kbd>{PANIC_KEY}</kbd>
+          {panicKey ? <kbd>{keyLabel(panicKey)}</kbd> : null}
         </button>
       </div>
     </section>

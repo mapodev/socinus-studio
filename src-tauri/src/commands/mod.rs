@@ -79,6 +79,7 @@ pub mod rntedition;
 pub mod live_bridge;
 pub mod live_record;
 pub mod sandbox;
+pub mod live_hotkeys;
 
 /// Runs a command body on the blocking pool. Tauri runs plain (sync) commands on the main thread,
 /// where a slow query, folder scan or file write freezes every window; heavy commands are `async`
@@ -186,6 +187,8 @@ pub const WINDOW_COMMANDS: &[(&str, &[&str])] = &[
             // (else it counts as hung) and its last batches handed over before the app quits.
             "live_close_ack",
             "live_quit_ready",
+            // Global hotkeys (package L): registered for the window, unregistered when it closes.
+            "live_hotkeys_set",
         ],
     ),
 ];
@@ -397,6 +400,7 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         live_record::live_record_reveal,
         live::live_close_ack,
         live::live_quit_ready,
+        live_hotkeys::live_hotkeys_set,
         slides::slides_export_target,
         slides::slides_export_write,
         slides::slides_export_pdf,
@@ -648,7 +652,7 @@ mod tests {
     /// stream data or touch stream keys (workspace windows only open it and send verses).
     #[test]
     fn live_window_has_its_own_allowlist() {
-        for c in ["live_take_cue", "live_settings", "live_settings_set", "live_key_set", "live_key_delete", "live_start", "live_push", "live_stop", "live_status", "live_quote", "live_close", "list_versions", "get_chapter", "confirm_dialog", "log_write", "preaching_save", "preaching_update", "preaching_verse_list", "preaching_earlier", "live_show_list", "live_show_load", "live_show_save", "live_show_rename", "live_show_delete", "live_media_list", "live_media_import", "live_media_delete", "live_record_info", "live_record_folder_pick", "live_record_folder_reset", "live_record_start", "live_record_stop", "live_record_pause", "live_record_status", "live_record_reveal", "live_close_ack", "live_quit_ready"] {
+        for c in ["live_take_cue", "live_settings", "live_settings_set", "live_key_set", "live_key_delete", "live_start", "live_push", "live_stop", "live_status", "live_quote", "live_close", "list_versions", "get_chapter", "confirm_dialog", "log_write", "preaching_save", "preaching_update", "preaching_verse_list", "preaching_earlier", "live_show_list", "live_show_load", "live_show_save", "live_show_rename", "live_show_delete", "live_media_list", "live_media_import", "live_media_delete", "live_record_info", "live_record_folder_pick", "live_record_folder_reset", "live_record_start", "live_record_stop", "live_record_pause", "live_record_status", "live_record_reveal", "live_close_ack", "live_quit_ready", "live_hotkeys_set"] {
             assert!(command_allowed("live", c), "{c}");
         }
         // The session log: its own save/edit/list commands only; no listing, reading or deleting
