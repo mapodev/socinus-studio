@@ -203,7 +203,8 @@ App Store Connect asks for every build whether the app uses encryption, unless t
 streaming and downloads. The key is deliberately not set: the owner answers the questionnaire for
 the first build (the content protection is copy protection; backup and sync encryption protects the
 user's own data) and then adds the key with the answer to `src-tauri/Info.plist`, so later builds
-skip the question.
+skip the question. The answers, and the France decision they depend on, are in
+[`store/apple-mac/export-compliance.md`](store/apple-mac/export-compliance.md).
 
 ### Licence
 
@@ -259,12 +260,12 @@ These are identity and account steps; nothing in the repository does them.
 4. **App Store Connect app entry** (Apps › + › New App): platform macOS, name "Socinus Studio",
    primary language English (U.S.) or German, the bundle ID above, SKU e.g. `socinus-studio-mac`, full
    access. Then App Information (category Education, secondary Reference; content rights: the app
-   contains no third-party content it lacks rights for), Pricing (free), App Privacy (Data Not
-   Collected: Studio has no telemetry, no account and no analytics; privacy policy
-   https://studio.socinianism.com/privacy/), and the **age rating questionnaire** (all answers "None"
-   / "No"; no unrestricted web access, no user-generated content shown to others in the app; result
-   4+). Store listing per language (EN, DE, PL): description, keywords, support URL
-   https://studio.socinianism.com/, screenshots 2880×1800 or 1440×900 (16:10).
+   contains no third-party content it lacks rights for), Pricing (free), App Privacy, the **age
+   rating questionnaire** and the store listing per language (EN, DE, PL) with screenshots
+   (2880 × 1800): every text, answer and image is prepared in [`store/apple-mac/`](store/apple-mac/)
+   (App Privacy "Data Not Collected", age rating 4+). Before the first submission the app needs a
+   link to the privacy policy inside the app (Guideline 5.1.1(i);
+   [`store/apple-mac/README.md`](store/apple-mac/README.md#open-before-submitting)).
 5. **GitHub secrets** (environment `release`):
    ```sh
    base64 -i appstore.p12 | gh secret set APPLE_APPSTORE_P12_BASE64 --env release
@@ -275,9 +276,9 @@ These are identity and account steps; nothing in the repository does them.
    `APPLE_API_ISSUER`, `APPLE_API_KEY_P8_BASE64`); its role must allow uploads (App Manager or Admin).
 6. **First build**: the next release run (tag `vX.Y.Z`) builds, validates and uploads the `.pkg`.
    In App Store Connect choose the build for the version, answer the export compliance question
-   ([Export compliance](#export-compliance)), add review notes (no login; the Live Studio streams
-   to the user's own YouTube/RTMP account and needs camera and microphone only there; the content
-   is the app's own library), and **Submit for Review**.
+   ([`store/apple-mac/export-compliance.md`](store/apple-mac/export-compliance.md)), add the App
+   Review information ([`store/apple-mac/review-notes.md`](store/apple-mac/review-notes.md)), and
+   **Submit for Review**.
 
 Until step 5 is done the store jobs are skipped and every release is built as before.
 

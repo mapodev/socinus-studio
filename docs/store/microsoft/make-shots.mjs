@@ -10,6 +10,10 @@
  *
  * Shot 01 of a language creates its demo documents and shot 08 deletes them, so 05 and 07 need 01.
  *
+ * `--script <shots.json>` and `--to <folder>` run another store script the same way (the Mac App
+ * Store images, `docs/store/apple-mac/make-shots.mjs`); its Live Studio shots are the ones named
+ * `<lang>-NN-live-studio.png`.
+ *
  * macOS only, with the content packages (`SOZZINI_CONTENT_DIR`), like `npm run shots`.
  *
  * The Live Studio shots need things the screenshot script cannot do from the main window, done
@@ -35,8 +39,10 @@ import { acquireLock } from '../../../scripts/applock.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../..');
 const args = process.argv.slice(2);
-const onlyAt = args.indexOf('--only');
-const only = onlyAt >= 0 ? args[onlyAt + 1] : '';
+const arg = (name, fallback) => (args.indexOf(name) >= 0 ? args[args.indexOf(name) + 1] : fallback);
+const only = arg('--only', '');
+const script = resolve(arg('--script', join(here, 'shots.json')));
+const screenshots = resolve(arg('--to', join(here, 'screenshots')));
 
 const IDENTIFIER = 'de.mapodev.socinusstudio.shots';
 const work = mkdtempSync(join(tmpdir(), 'socinus-store-shots-'));
@@ -131,7 +137,7 @@ function prepare() {
 
 const release = process.env.SOZZINI_APP_LOCK ? await acquireLock(process.env.SOZZINI_APP_LOCK, { onWait: (d) => console.log(`make-shots: waiting for the app lock ${d} …`) }) : () => {};
 const code = await new Promise((done) => {
-  const child = spawn(process.execPath, [join(root, 'scripts/shots.mjs'), '--script', join(here, 'shots.json'), '--out', out, ...(only ? ['--only', only] : [])], {
+  const child = spawn(process.execPath, [join(root, 'scripts/shots.mjs'), '--script', script, '--out', out, ...(only ? ['--only', only] : [])], {
     cwd: root,
     stdio: ['ignore', 'pipe', 'inherit'],
     env: { ...process.env, TMPDIR: homes, SOZZINI_QA_DIR: qa },
@@ -153,8 +159,8 @@ const code = await new Promise((done) => {
         setTimeout(() => cue(l), 5000);
       }
       // Each language starts the Live Studio with an empty "Recently shown" list (same origin as main).
-      if (/^\[shots\] → [a-z]{2}-06-live-studio\.png$/.test(line)) qaEval(`localStorage.removeItem('socinus.live.recentVerses');`);
-      if (/^\[shots\] [a-z]{2}-06-live-studio\.png: \d+×\d+/.test(line)) qaEval(`window.__TAURI_INTERNALS__.invoke('live_close');`, 'live');
+      if (/^\[shots\] → [a-z]{2}-\d\d-live-studio\.png$/.test(line)) qaEval(`localStorage.removeItem('socinus.live.recentVerses');`);
+      if (/^\[shots\] [a-z]{2}-\d\d-live-studio\.png: \d+×\d+/.test(line)) qaEval(`window.__TAURI_INTERNALS__.invoke('live_close');`, 'live');
     }
   });
   child.on('exit', (c) => done(c ?? 1));
@@ -165,7 +171,7 @@ release();
 for (const name of existsSync(out) ? readdirSync(out) : []) {
   const m = /^([a-z]{2})-(.+\.png)$/.exec(name);
   if (!m) continue;
-  const dir = join(here, 'screenshots', m[1]);
+  const dir = join(screenshots, m[1]);
   mkdirSync(dir, { recursive: true });
   renameSync(join(out, name), join(dir, m[2]));
 }
