@@ -46,9 +46,21 @@ Sozzini Studio besteht aus drei Teilen mit verschiedenen Rechten:
   - Orville J. Nave, Nave's Topical Bible (1896/1903), SWORD-Modul von CrossWire: gemeinfrei;
   - AT-Zitate im NT: H. B. Swete, An Introduction to the Old Testament in Greek (1900), S. 382–386, von Hand abgeschrieben, und C. H. Toy, Quotations in the New Testament (1884), über den Text des Internet Archive: gemeinfrei.
 - Liste des Modul-Katalogs (`src-tauri/src/modules/catalog/snapshot.json`, seit 0.4.0, ADR 0007): Titel, Beschreibungen und Rechtehinweise frei lizenzierter Module aus den öffentlichen Verzeichnissen von CrossWire (`mods.d`) und eBible.org (`translations.csv`); jeder Eintrag nennt die Lizenz seines Moduls. Geladene Module sind eigene Importe der Nutzer unter ihren eigenen Lizenzen, angezeigt im Modul-Manager und unter „Über“.
+- Bildnisse in Personen & Geschichte (`public/history/`): Stiche aus dem Rijksmuseum Amsterdam, freigegeben unter der Public Domain Mark 1.0; Technik, Datum und Objektnummer stehen unter jedem Bildnis.
+- Bedeutungssuche (`semantic.szdb`): Wortteile und statische Vektoren des Model2Vec-Modells `minishlab/potion-multilingual-128M` des Minish Lab (Stephan Tulkens, Thomas van Dongen), destilliert aus BAAI/bge-m3, **MIT-Lizenz** (Vermerk und Lizenztext unten) (huggingface.co/minishlab/potion-multilingual-128M); Änderungen: Wortteile, die in den Texten seltener als fünfmal vorkommen, weggelassen (einzelne Zeichen bleiben), Vektoren auf 128 Dimensionen reduziert (PCA) und auf 8 Bit quantisiert.
 - Deutsche und polnische Glossen und Definitionen, Wortzuordnungen, Statistiken und Indizes sind eigene Arbeit und bleiben in den verschlüsselten Paketen (`bible.szdb`, `studio.szdb`), getrennt von den offenen Daten.
 - Schriften Inter, Noto Sans Hebrew und Atkinson Hyperlegible Next: SIL Open Font License 1.1 (`public/fonts/OFL-*.txt`).
 - PDF-Schriften (nur Typst-Export, `src-tauri/src/pdf/fonts/OFL-*.txt`): Atkinson Hyperlegible Next als TTF und Libertinus Serif, SIL Open Font License 1.1.
 - `src/core/bibleref/` und `src/theme/colors.ts`: aus dem Projekt Socinus Bible desselben Rechteinhabers übernommen.
 - Rauschunterdrückung im Audio-Mixer des Live-Studios: RNNoise (Xiph.Org/Mozilla/Jean-Marc Valin, BSD 3-Clause) als WebAssembly-Build von `@jitsi/rnnoise-wasm` (Apache 2.0), in der App enthalten; Hinweise in [`src/live/audio/RNNOISE-LICENSE.txt`](src/live/audio/RNNOISE-LICENSE.txt).
 - Abhängigkeiten (npm, Cargo): jeweils eigene Lizenzen; Liste erzeugt `scripts/licenses.mjs` vor jeder Veröffentlichung.
+
+### MIT-Lizenz des Modells der Bedeutungssuche
+
+Copyright (c) 2024 Thomas van Dongen (Lizenzdatei des Model2Vec-Projekts, github.com/MinishLab/model2vec; die Modellkarte nennt keinen anderen Inhaber; Lizenztext im englischen Original)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
