@@ -13,6 +13,10 @@
  *   source no scene uses, or a new file, closes the element.
  * - **Cued** (studio mode, package I): a video of the preview scene opens and stands paused on its
  *   first frame (or where it stopped, without "restart"); it starts when the scene goes to program.
+ * - **Pre-roll** (quick mode too): up to `PREROLL_SOURCES` videos of scenes that are not on air are
+ *   cued the same way, the scenes after the program scene first, so a cut to them shows their
+ *   picture at once instead of the other layers on black for the first ~200 ms (QA 2026-12-19). An
+ *   element stays open once opened (as after its first time on air).
  * - **Part and end**: from `inS` to `outS` (null = the end of the file); looped (a whole file loops
  *   natively, a part by seeking back), or at its end the last frame stays (`hold`) or fades out
  *   (`hide`).
@@ -20,8 +24,11 @@
  *   element is routed into the program mix there with the source's mute and volume.
  * - **Runtime controls**: play, pause and restart (`VideoSources.command`), not saved with the show.
  * - **WebM**: WebKit plays WebM from `livemedia:` but marks its frames as foreign despite CORS (a
- *   drawn frame taints the canvas). A WebM file up to `MAX_WEBM_BYTES` is therefore read whole into
- *   a `blob:` URL; a larger one is refused with a hint to convert it to MP4.
+ *   drawn frame taints the canvas). A WebM file up to `MAX_WEBM_BYTES` is therefore read whole and
+ *   played through Media Source Extensions (data the page appends is its own in every origin); a
+ *   `blob:` URL is the fallback where MSE cannot take the file, but its frames are foreign too in the
+ *   app's own origin `tauri://localhost` (only a dev server's `http://localhost` origin draws them;
+ *   QA 2026-12-20). A larger file is refused with a hint to convert it to MP4.
  */
 import { liveMediaUrl, type LiveMediaItem } from '../../ipc/api';
 import { activeFormats, isDrawn, layoutFor, type LiveShow, type VideoSource } from '../scene/model';
@@ -39,10 +46,59 @@ export const HIDE_FADE_MS = 300;
 export const WATCHDOG_MS = 250;
 /** Media times this close (seconds) count as the same position. */
 export const EPS = 0.02;
+/** Most videos of scenes off air that are opened ahead of their first take (pre-roll, `videoEnvs`). */
+export const PREROLL_SOURCES = 4;
 /** Largest WebM file played (read whole into memory, see above). */
 export const MAX_WEBM_BYTES = 256 * 1024 * 1024;
 
 /** A WebM file too large to be read into memory: convert it to MP4. */
+/** The head of a WebM file searched for its codecs (the Tracks element comes before the clusters). */
+export const WEBM_HEAD_BYTES = 1024 * 1024;
+/** A WebM file goes into its Media Source in parts of this size. */
+const MSE_PART_BYTES = 8 * 1024 * 1024;
+
+/**
+ * The Media Source type of a WebM file from its head (the tracks' `CodecID`s), e.g.
+ * `video/webm; codecs="vp9,opus"`; null without a VP8/VP9 video track (AV1 needs a full codec
+ * string that the head does not give; such files take the `blob:` path).
+ */
+export function webmType(head: Uint8Array): string | null {
+  let text = '';
+  for (let i = 0; i < head.length; i++) text += String.fromCharCode(head[i]!);
+  const video = text.includes('V_VP9') ? 'vp9' : text.includes('V_VP8') ? 'vp8' : null;
+  if (!video) return null;
+  const audio = text.includes('A_OPUS') ? 'opus' : text.includes('A_VORBIS') ? 'vorbis' : null;
+  return `video/webm; codecs="${audio ? `${video},${audio}` : video}"`;
+}
+
+/** Appends a whole file to a Media Source on `v`; resolves with the object URL once all is in. */
+async function playThroughMediaSource(v: HTMLVideoElement, buf: ArrayBuffer, type: string, signal: AbortSignal): Promise<string> {
+  const ms = new MediaSource();
+  const url = URL.createObjectURL(ms);
+  try {
+    v.src = url;
+    await new Promise<void>((resolve, reject) => {
+      ms.addEventListener('sourceopen', () => resolve(), { once: true });
+      signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true });
+    });
+    const sb = ms.addSourceBuffer(type);
+    // In parts: one append of a large file can exceed what the webview takes at once.
+    for (let at = 0; at < buf.byteLength; at += MSE_PART_BYTES) {
+      if (signal.aborted) throw new DOMException('aborted', 'AbortError');
+      await new Promise<void>((resolve, reject) => {
+        sb.addEventListener('updateend', () => resolve(), { once: true });
+        sb.addEventListener('error', () => reject(new Error('MSE append failed')), { once: true });
+        sb.appendBuffer(buf.slice(at, Math.min(buf.byteLength, at + MSE_PART_BYTES)));
+      });
+    }
+    ms.endOfStream();
+    return url;
+  } catch (e) {
+    URL.revokeObjectURL(url);
+    throw e;
+  }
+}
+
 export function webmTooLarge(item: Pick<LiveMediaItem, 'format' | 'bytes'>): boolean {
   return item.format === 'webm' && item.bytes > MAX_WEBM_BYTES;
 }
@@ -59,7 +115,7 @@ export function isPlayable(item: LiveMediaItem, gif: boolean): boolean {
 export interface VideoEnv {
   /** Drawn in the program scene on some active output: plays (else paused). */
   onAir: boolean;
-  /** In the preview scene of studio mode (not on air): opened, paused at its first frame. */
+  /** In the preview scene of studio mode, or pre-rolled (not on air): opened, paused at its first frame. */
   cued?: boolean;
   /** Highest frame rate of the active outputs: frames are sent at most this often. */
   fps: number;
@@ -91,12 +147,25 @@ export function videoEnvs(show: LiveShow, media: ReadonlyMap<string, LiveMediaIt
   for (const id of running) drawnIn(id, onAir);
   const cued = new Set<string>();
   drawnIn(cuedSceneId(show), cued);
+  // Pre-roll: videos of the scenes after the program scene (wrapping), up to PREROLL_SOURCES.
+  const videos = new Set(show.sources.filter((s) => s.kind === 'video').map((s) => s.id));
+  const at = show.scenes.findIndex((s) => s.id === show.programSceneId);
+  const ahead = [...show.scenes.slice(at + 1), ...show.scenes.slice(0, Math.max(0, at))];
+  const preroll = new Set<string>();
+  for (const scene of ahead) {
+    const drawn = new Set<string>();
+    drawnIn(scene.id, drawn);
+    for (const id of drawn) {
+      if (preroll.size >= PREROLL_SOURCES) break;
+      if (videos.has(id) && !onAir.has(id) && !cued.has(id)) preroll.add(id);
+    }
+  }
   const used = new Set(show.scenes.flatMap((s) => s.items.map((i) => i.sourceId)));
   for (const source of show.sources) {
     if (source.kind !== 'video' || !used.has(source.id)) continue;
     const item = source.mediaId ? media.get(source.mediaId) : undefined;
     const env: VideoEnv = { onAir: onAir.has(source.id), fps, maxSide, media: item && isPlayable(item, gif) ? item : null };
-    if (!env.onAir && cued.has(source.id)) env.cued = true;
+    if (!env.onAir && (cued.has(source.id) || preroll.has(source.id))) env.cued = true;
     out.set(source.id, env);
   }
   return out;
@@ -126,7 +195,8 @@ export function frameSize(width: number, height: number, maxSide: number): Size 
 // ---------------------------------------------------------------------------------------------
 // Media drivers: what plays a file (a `<video>`, the GIF decoder, or a fake in tests).
 
-export type DriverEvent = 'loaded' | 'seeked' | 'ended' | 'time' | 'error';
+/** `loaded`: length and size known; `data`: the current frame can be drawn (it may come after `seeked`). */
+export type DriverEvent = 'loaded' | 'seeked' | 'data' | 'ended' | 'time' | 'error';
 
 export interface MediaDriver {
   /** Picture size; 0 until known. */
@@ -400,6 +470,13 @@ export class VideoPlayer {
       // The picture follows a seek also while paused (and is ready before the scene comes back).
       if (!(this.ended && this.source?.end === 'hide')) this.send();
       this.changed();
+    });
+    // WebKit lands the first seek of a file while only its metadata is there (no frame yet), and
+    // a paused element gets no frame callbacks: the frame goes out once it is decoded, so a cued
+    // video has its picture in the compositor before the cut (QA 2026-12-20: else ~0.6 s on black).
+    d.on('data', () => {
+      if (this.driver !== d || this.seeking || this.shown) return;
+      if (!(this.ended && this.source?.end === 'hide')) this.send();
     });
     d.on('ended', () => {
       if (this.driver === d) this.atEnd();
@@ -743,20 +820,31 @@ export function videoElementDriver(url: string, whole = false): MediaDriver {
   const handlers: [string, () => void][] = [
     ['loadedmetadata', () => events.emit('loaded')],
     ['seeked', () => events.emit('seeked')],
+    ['loadeddata', () => events.emit('data')],
     ['ended', () => events.emit('ended')],
     ['timeupdate', () => events.emit('time')],
     ['error', () => events.emit('error', mediaError(v.error?.code, v.error?.message))],
   ];
   for (const [name, fn] of handlers) v.addEventListener(name, fn);
-  let blobUrl: string | null = null;
+  let objectUrl: string | null = null;
   const abort = new AbortController();
   if (whole) {
     fetch(url, { signal: abort.signal })
-      .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((blob) => {
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then(async (buf) => {
         if (abort.signal.aborted) return;
-        blobUrl = URL.createObjectURL(blob);
-        v.src = blobUrl;
+        const type = webmType(new Uint8Array(buf, 0, Math.min(buf.byteLength, WEBM_HEAD_BYTES)));
+        if (type && typeof MediaSource === 'function' && MediaSource.isTypeSupported(type)) {
+          try {
+            objectUrl = await playThroughMediaSource(v, buf, type, abort.signal);
+            return;
+          } catch (e) {
+            if (abort.signal.aborted) return;
+            console.warn(`video: Media Source refused the WebM file (${String(e)}), reading it as a blob`);
+          }
+        }
+        objectUrl = URL.createObjectURL(new Blob([buf], { type: 'video/webm' }));
+        v.src = objectUrl;
       })
       .catch((e: unknown) => {
         if (!abort.signal.aborted) events.emit('error', e);
@@ -833,7 +921,7 @@ export function videoElementDriver(url: string, whole = false): MediaDriver {
       v.pause();
       v.removeAttribute('src');
       v.load();
-      if (blobUrl) URL.revokeObjectURL(blobUrl);
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
     },
   };
 }

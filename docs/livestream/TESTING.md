@@ -96,6 +96,7 @@ Open the Live Studio from the one box ("Open Live Studio") or from the context m
 7. **Encoder failure.** Not reproducible on purpose; if the encoder fails while live, the Studio rebuilds it once ("The encoder was restarted…") and on a second failure ends the broadcast with "The encoder failed…" — the button must show "Go live" again, never stay on "End stream" with a frozen picture.
 8. **macOS 14** (if a machine is available): the Live Studio opens and streams. On macOS 13 or older the window shows the "needs macOS 14" explanation instead.
 9. **TikTok** (not an acceptance criterion, O1): Platform TikTok shows the hint that a key from LIVE Producer is needed; with such a key the stream works like a custom server.
+10. **Video files in the installed app.** Import an MP4 (H.264), a MOV and a WebM (VP8/VP9) into the media library, put each in a scene and take it to program: each plays in the preview and in a recording (in QA builds this was checked in the debug app with the embedded frontend, whose origin and CSP are those of the release build).
 
 ## Slides in portrait 9:16 (package S2)
 

@@ -716,9 +716,23 @@ fn probe_wav(f: &mut (impl Read + Seek)) -> io::Result<Probe> {
 // ---------------------------------------------------------------------------------------------
 // The `livemedia:` protocol.
 
-/// Origins of the app's own pages (macOS/Linux, Windows; the Vite dev server in debug builds).
-fn app_origin(origin: &str) -> bool {
-    matches!(origin, "tauri://localhost" | "http://tauri.localhost" | "https://tauri.localhost") || (cfg!(debug_assertions) && origin == "http://localhost:1420")
+/// Origins of the app's own pages (macOS/Linux, Windows) and, in debug builds, the origin of the dev
+/// server the build loads its pages from (`dev`, from `build.devUrl` as `navlock` checks it). The
+/// dev server is not always `localhost:1420`: QA builds override `devUrl` with another port, and
+/// a fixed port there left every CORS read of the protocol without an allowed origin (videos
+/// failed with media error 4, `fetch` of pictures with a network error; QA 2026-12-20).
+fn app_origin(origin: &str, dev: Option<&str>) -> bool {
+    matches!(origin, "tauri://localhost" | "http://tauri.localhost" | "https://tauri.localhost") || (cfg!(debug_assertions) && dev.is_some_and(|d| d == origin))
+}
+
+/// Origin (`scheme://host:port`) of the dev server the debug build loads from; none in release builds.
+fn dev_origin<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<String> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    let url = app.config().build.dev_url.as_ref()?;
+    let origin = url.origin();
+    origin.is_tuple().then(|| origin.ascii_serialization())
 }
 
 /// The first range of a `Range: bytes=…` header within a file of `len` bytes (inclusive ends).
@@ -755,10 +769,11 @@ fn resolve(dir: &Path, path: &str) -> Option<(PathBuf, &'static str)> {
 
 /// One answer of the `livemedia:` protocol. `from_live`: the request comes from the Live Studio
 /// window (every other window gets 403). Ranges are answered with at most `MAX_CHUNK` bytes.
-pub fn serve(dir: Option<&Path>, from_live: bool, method: &tauri::http::Method, path: &str, range: Option<&str>, origin: Option<&str>) -> Response<Vec<u8>> {
+/// `dev`: the dev server's origin in debug builds ([`app_origin`]).
+pub fn serve(dir: Option<&Path>, from_live: bool, method: &tauri::http::Method, path: &str, range: Option<&str>, origin: Option<&str>, dev: Option<&str>) -> Response<Vec<u8>> {
     use tauri::http::Method;
     let mut res = Response::builder().header(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
-    if let Some(o) = origin.filter(|o| app_origin(o)) {
+    if let Some(o) = origin.filter(|o| app_origin(o, dev)) {
         res = res
             .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, o)
             .header(header::VARY, "Origin")
@@ -807,10 +822,11 @@ pub fn protocol<R: tauri::Runtime>(ctx: tauri::UriSchemeContext<'_, R>, request:
     use tauri::Manager;
     let from_live = ctx.webview_label() == super::WINDOW_LABEL;
     let dir = ctx.app_handle().path().app_data_dir().ok().map(|d| d.join(DIR_NAME));
+    let dev = dev_origin(ctx.app_handle());
     tauri::async_runtime::spawn_blocking(move || {
         let text = |name: header::HeaderName| request.headers().get(name).and_then(|v| v.to_str().ok()).map(str::to_string);
         let (range, origin) = (text(header::RANGE), text(header::ORIGIN));
-        responder.respond(serve(dir.as_deref(), from_live, request.method(), request.uri().path(), range.as_deref(), origin.as_deref()));
+        responder.respond(serve(dir.as_deref(), from_live, request.method(), request.uri().path(), range.as_deref(), origin.as_deref(), dev.as_deref()));
     });
 }
 
@@ -1178,7 +1194,7 @@ mod tests {
         let dir = temp_dir("serve-lib");
         fs::write(src.join("p.png"), png(100, 50, 3)).unwrap();
         let item = import(&dir, &[src.join("p.png")], 1).unwrap().added.remove(0);
-        let get = |from_live: bool, path: &str, range: Option<&str>| serve(Some(&dir), from_live, &Method::GET, path, range, Some("tauri://localhost"));
+        let get = |from_live: bool, path: &str, range: Option<&str>| serve(Some(&dir), from_live, &Method::GET, path, range, Some("tauri://localhost"), None);
         let whole = get(true, &format!("/{}", item.id), None);
         assert_eq!(whole.status(), StatusCode::OK);
         assert_eq!(whole.headers()[header::CONTENT_TYPE], "image/png");
@@ -1197,14 +1213,58 @@ mod tests {
         for path in ["/index.json", "/../index.json", "/thumbs", &format!("/{}.png", item.id), &format!("/{}", "f".repeat(64)), "/"] {
             assert_eq!(get(true, path, None).status(), StatusCode::NOT_FOUND, "{path}");
         }
-        assert_eq!(serve(Some(&dir), true, &Method::POST, &format!("/{}", item.id), None, None).status(), StatusCode::METHOD_NOT_ALLOWED);
-        let head = serve(Some(&dir), true, &Method::HEAD, &format!("/{}", item.id), None, None);
+        assert_eq!(serve(Some(&dir), true, &Method::POST, &format!("/{}", item.id), None, None, None).status(), StatusCode::METHOD_NOT_ALLOWED);
+        let head = serve(Some(&dir), true, &Method::HEAD, &format!("/{}", item.id), None, None, None);
         assert!(head.status() == StatusCode::OK && head.body().is_empty());
-        let foreign = serve(Some(&dir), true, &Method::GET, &format!("/{}", item.id), None, Some("https://example.com"));
+        let foreign = serve(Some(&dir), true, &Method::GET, &format!("/{}", item.id), None, Some("https://example.com"), None);
         assert!(foreign.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none());
-        assert_eq!(serve(Some(&dir), true, &Method::OPTIONS, "/x", None, Some("tauri://localhost")).status(), StatusCode::NO_CONTENT);
+        assert_eq!(serve(Some(&dir), true, &Method::OPTIONS, "/x", None, Some("tauri://localhost"), None).status(), StatusCode::NO_CONTENT);
         let _ = fs::remove_dir_all(&src);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// QA 2026-12-20: a debug build whose dev server is not on port 1420 (QA builds override
+    /// `devUrl`) got no `Access-Control-Allow-Origin`, so `<video crossorigin>` failed with media
+    /// error 4. Every app origin and the configured dev server get CORS on a video range request,
+    /// with what WebKit's media loader needs (206, type, ranges); nothing else does.
+    #[test]
+    fn video_ranges_carry_cors_for_the_app_and_its_dev_server() {
+        let dir = temp_dir("serve-cors");
+        let id = "c".repeat(64);
+        fs::write(dir.join(format!("{id}.mp4")), mp4(b"isom", 16, 16, 0x10000, 0)).unwrap();
+        let get = |origin: &str, dev: Option<&str>| serve(Some(&dir), true, &Method::GET, &format!("/{id}"), Some("bytes=0-1"), Some(origin), dev);
+        for (origin, dev) in [("tauri://localhost", None), ("http://tauri.localhost", None), ("https://tauri.localhost", None), ("http://localhost:5191", Some("http://localhost:5191")), ("http://localhost:1420", Some("http://localhost:1420"))] {
+            let r = get(origin, dev);
+            assert_eq!(r.status(), StatusCode::PARTIAL_CONTENT, "{origin}");
+            assert_eq!(r.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], origin, "{origin}");
+            assert_eq!(r.headers()[header::CONTENT_TYPE], "video/mp4");
+            assert_eq!(r.headers()[header::ACCEPT_RANGES], "bytes");
+            assert_eq!(r.headers()[header::CONTENT_LENGTH], "2");
+            assert!(r.headers()[header::CONTENT_RANGE].to_str().unwrap().starts_with("bytes 0-1/"));
+        }
+        // No fixed dev port any more, and a dev server only as configured.
+        for (origin, dev) in [("http://localhost:1420", None), ("http://localhost:5191", Some("http://localhost:1420")), ("https://example.com", Some("http://localhost:1420")), ("null", None)] {
+            assert!(get(origin, dev).headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none(), "{origin} with {dev:?}");
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// QA 2026-12-20: WebM plays from a `blob:` URL (its frames are foreign through `livemedia:`,
+    /// `sources/video.ts`), which `media-src` refused in every build with an embedded frontend
+    /// (release included): media error 4. Release and dev CSP allow the library's videos both ways.
+    #[test]
+    fn the_csp_lets_library_videos_play_from_livemedia_and_blob() {
+        let conf: serde_json::Value = serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+        for key in ["csp", "devCsp"] {
+            let csp = conf["app"]["security"][key].as_str().unwrap();
+            let directive = |name: &str| csp.split(';').map(str::trim).find(|d| d.starts_with(&format!("{name} "))).unwrap_or_else(|| panic!("{name} missing in {key}")).to_string();
+            let media = directive("media-src");
+            for source in ["'self'", "blob:", "livemedia:", "http://livemedia.localhost"] {
+                assert!(media.split(' ').any(|s| s == source), "{source} missing in {key} {media}");
+            }
+            let connect = directive("connect-src");
+            assert!(connect.contains("livemedia:") && connect.contains("http://livemedia.localhost"), "{key} {connect}");
+        }
     }
 
     #[test]
@@ -1214,10 +1274,10 @@ mod tests {
         let path = dir.join(format!("{id}.mp4"));
         fs::write(&path, mp4(b"isom", 16, 16, 0x10000, 0)).unwrap();
         File::options().write(true).open(&path).unwrap().set_len(MAX_WHOLE + 10).unwrap();
-        let whole = serve(Some(&dir), true, &Method::GET, &format!("/{id}"), None, None);
+        let whole = serve(Some(&dir), true, &Method::GET, &format!("/{id}"), None, None, None);
         assert_eq!(whole.status(), StatusCode::PARTIAL_CONTENT);
         assert_eq!(whole.body().len() as u64, MAX_CHUNK);
-        let open = serve(Some(&dir), true, &Method::GET, &format!("/{id}"), Some("bytes=100-"), None);
+        let open = serve(Some(&dir), true, &Method::GET, &format!("/{id}"), Some("bytes=100-"), None, None);
         assert_eq!(open.headers()[header::CONTENT_RANGE], format!("bytes 100-{}/{}", 100 + MAX_CHUNK - 1, MAX_WHOLE + 10));
         let _ = fs::remove_dir_all(&dir);
     }

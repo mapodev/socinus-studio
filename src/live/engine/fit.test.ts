@@ -75,6 +75,52 @@ describe('layer quads in GL coordinates', () => {
     }
   });
 
+  it('a picture never reaches outside its box: fill crops, fit letterboxes, in 16:9 and 9:16 (QA 2026-12-20)', () => {
+    // Boxes as the templates use them (full, a half, picture-in-picture), pictures wider and taller than them.
+    const canvases = [
+      { w: 1920, h: 1080 },
+      { w: 1080, h: 1920 },
+    ];
+    const boxes = [
+      { x: 0, y: 0, w: 1, h: 1 },
+      { x: 0, y: 0.5, w: 1, h: 0.5 },
+      { x: 0.6, y: 0.62, w: 0.31, h: 0.2 },
+    ];
+    const pictures = [
+      { w: 1280, h: 720 },
+      { w: 720, h: 1280 },
+      { w: 640, h: 480 },
+    ];
+    for (const c of canvases) {
+      for (const b of boxes) {
+        for (const p of pictures) {
+          for (const fit of ['fill', 'fit', 'stretch'] as FitMode[]) {
+            for (const crop of [NO_CROP, { l: 0.1, t: 0, r: 0, b: 0.2 }]) {
+              expect(layerQuad(q, layer({ ...b, fit, crop }), c.w, c.h, p.w, p.h, false)).toBe(true);
+              const corners = [at(0, 0, c.w, c.h), at(1, 0, c.w, c.h), at(0, 1, c.w, c.h), at(1, 1, c.w, c.h)];
+              for (const k of corners) {
+                expect(k.x).toBeGreaterThanOrEqual(b.x * c.w - 1e-3);
+                expect(k.x).toBeLessThanOrEqual((b.x + b.w) * c.w + 1e-3);
+                expect(k.y).toBeGreaterThanOrEqual(b.y * c.h - 1e-3);
+                expect(k.y).toBeLessThanOrEqual((b.y + b.h) * c.h + 1e-3);
+              }
+              // Fill and stretch cover the box exactly; the texture part shown stays inside the picture.
+              if (fit !== 'fit') {
+                close(corners[0]!, { x: b.x * c.w, y: b.y * c.h });
+                close(corners[3]!, { x: (b.x + b.w) * c.w, y: (b.y + b.h) * c.h });
+              }
+              const t = uv();
+              for (const v of [t.u0, t.u1, t.v0, t.v1]) {
+                expect(v).toBeGreaterThanOrEqual(-1e-6);
+                expect(v).toBeLessThanOrEqual(1 + 1e-6);
+              }
+            }
+          }
+        }
+      }
+    }
+  });
+
   it('a stretched rotated layer has the corners of the editor box', () => {
     const t = layer({ x: 0.25, y: 0.25, w: 0.5, h: 0.25, rotation: 90 });
     layerQuad(q, t, 1280, 720, 0, 0, false);

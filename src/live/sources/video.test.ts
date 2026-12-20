@@ -16,6 +16,7 @@ import {
   loopsNatively,
   MAX_WEBM_BYTES,
   partOf,
+  PREROLL_SOURCES,
   provideVideoAudio,
   startVideoSources,
   VideoPlayer,
@@ -23,6 +24,7 @@ import {
   videoEnvs,
   WATCHDOG_MS,
   webmTooLarge,
+  webmType,
   type DriverEvent,
   type MediaDriver,
   type VideoDeps,
@@ -210,6 +212,22 @@ afterEach(() => provideVideoAudio(null));
 
 // ---------------------------------------------------------------------------------------------
 
+describe('WebM through Media Source', () => {
+  const head = (...ids: string[]) => new TextEncoder().encode(`\x1aE\xdf\xa3webm...${ids.map((id) => `\x86${String.fromCharCode(id.length + 0x80)}${id}`).join('..')}`);
+
+  it('names the codecs of the tracks, so the file can go into a Media Source (QA 2026-12-20)', () => {
+    expect(webmType(head('V_VP9', 'A_OPUS'))).toBe('video/webm; codecs="vp9,opus"');
+    expect(webmType(head('V_VP8', 'A_VORBIS'))).toBe('video/webm; codecs="vp8,vorbis"');
+    expect(webmType(head('V_VP9'))).toBe('video/webm; codecs="vp9"');
+  });
+
+  it('leaves AV1 and files without a known video track to the blob path', () => {
+    expect(webmType(head('V_AV1', 'A_OPUS'))).toBeNull();
+    expect(webmType(head('A_OPUS'))).toBeNull();
+    expect(webmType(new Uint8Array(0))).toBeNull();
+  });
+});
+
 describe('video rules', () => {
   it('plays videos, and GIFs only where they animate', () => {
     expect(isPlayable(clip('a'), false)).toBe(true);
@@ -265,7 +283,6 @@ describe('video surroundings', () => {
   it('studio mode: cued in the preview scene, on air while its scene goes out (package I)', () => {
     const show = showWith([video('on'), video('other')], [{ id: 'i1', sourceId: 'on' }], [{ id: 'i3', sourceId: 'other' }]);
     expect(videoEnvs(show, new Map(), false).get('other')).toMatchObject({ onAir: false });
-    expect(videoEnvs(show, new Map(), false).get('other')!.cued).toBeUndefined();
     expect(videoEnvs(show, new Map(), false, { sceneId: 'scene-2', until: 0 }).get('other')!.onAir).toBe(true);
     const studio: LiveShow = { ...show, studio: { on: true, previewSceneId: 'scene-2', transition: { kind: 'cut', ms: 300, direction: 'left' }, panicSceneId: null } };
     expect(videoEnvs(studio, new Map(), false).get('other')).toMatchObject({ onAir: false, cued: true });
@@ -273,6 +290,29 @@ describe('video surroundings', () => {
     const both: LiveShow = { ...studio, studio: { ...studio.studio!, previewSceneId: 'scene-1' } };
     expect(videoEnvs(both, new Map(), false).get('on')).toMatchObject({ onAir: true });
     expect(videoEnvs(both, new Map(), false).get('on')!.cued).toBeUndefined();
+  });
+
+  it('pre-rolls videos of scenes off air in quick mode too, the next scenes first and bounded (QA 2026-12-19)', () => {
+    // Without it, the first cut to a video scene showed its other layers on black for ~200 ms.
+    const show = showWith([video('on'), video('other')], [{ id: 'i1', sourceId: 'on' }], [{ id: 'i3', sourceId: 'other' }]);
+    expect(videoEnvs(show, new Map(), false).get('other')).toMatchObject({ onAir: false, cued: true });
+    expect(videoEnvs(show, new Map(), false).get('on')!.cued).toBeUndefined();
+    // Seven scenes with one video each, the program in the middle: the four after it (wrapping).
+    const base = showWith([], []);
+    const ids = ['v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7'];
+    const many: LiveShow = {
+      ...base,
+      sources: [...base.sources, ...ids.map((id) => video(id))],
+      scenes: ids.map((id, n) => ({ id: `s${n + 1}`, name: '', items: [{ id: `i-${id}`, sourceId: id, name: '', visible: true, locked: false, opacity: 1, layouts: { landscape: layout() } }] })),
+      programSceneId: 's4',
+    };
+    const envs = videoEnvs(many, new Map(), false);
+    expect(ids.filter((id) => envs.get(id)!.cued)).toEqual(['v1', 'v5', 'v6', 'v7']);
+    expect(ids.filter((id) => envs.get(id)!.cued).length).toBe(PREROLL_SOURCES);
+    // A video hidden in every active format is not pre-rolled.
+    const hidden = showWith([video('on'), video('h')], [{ id: 'i1', sourceId: 'on' }], [{ id: 'i3', sourceId: 'h' }]);
+    hidden.scenes[1]!.items[0]!.layouts.landscape = layout({ hidden: true });
+    expect(videoEnvs(hidden, new Map(), false).get('h')!.cued).toBeUndefined();
   });
 
   it('is not on air when hidden in every active format', () => {
@@ -467,6 +507,25 @@ describe('video player', () => {
     expect(d.paused).toBe(false);
     expect(d.seeks).toEqual([2]);
     expect(h.drivers).toHaveLength(1);
+  });
+
+  it('cued: a seek that lands before the first frame is decoded still gets that frame out before the cut (QA 2026-12-20)', () => {
+    // WebKit: loadedmetadata, the seek lands with metadata only (readyState 1), loadeddata 17 ms
+    // later; a paused element gets no frame callbacks, so without `data` the cut showed ~0.6 s of black.
+    const h = harness();
+    h.player.update(video('v'), env({ onAir: false, cued: true }));
+    const d = h.last();
+    d.load();
+    d.ready = false;
+    d.land();
+    expect(h.sent).toEqual([]);
+    d.ready = true;
+    d.emit('data');
+    expect(h.sent.map((s) => s.tag)).toEqual(['clip-1@0']);
+    // Once only: a later `data` (after a seek or a stall) sends nothing more while paused.
+    d.emit('data');
+    expect(h.sent).toHaveLength(1);
+    expect(d.paused).toBe(true);
   });
 
   it('pauses off air and is ready at its in point when the scene comes back (restart on)', () => {
@@ -675,16 +734,20 @@ describe('video runner', () => {
     const { store, sent, engine, drivers, runner } = setup(showWith([video('a'), video('b', { mediaId: 'clip-2' })], [{ id: 'i1', sourceId: 'a' }], [{ id: 'i2', sourceId: 'b' }]));
     store.setState({ engine: engine as unknown as LiveEngine });
     await flush();
-    expect(drivers).toHaveLength(1);
+    // b, in the other scene, is pre-rolled: open and paused on its first frame (in the engine already).
+    expect(drivers).toHaveLength(2);
     drivers[0]!.load();
     drivers[0]!.land();
-    expect(sent.map((s) => s.id)).toEqual(['a']);
+    drivers[1]!.load();
+    drivers[1]!.land();
+    expect(sent.map((s) => s.id)).toEqual(['a', 'b']);
     expect(runner.status('a').state).toBe('playing');
-    expect(runner.status('b').state).toBe('waiting');
-    // The other scene goes on air: a pauses (and is ready at its start), b opens.
+    expect(runner.status('b').state).toBe('paused');
+    // The other scene goes on air: a pauses (and is ready at its start), b plays at once.
     store.setState((s) => ({ show: { ...s.show, programSceneId: 'scene-2' } }));
     await flush();
     expect(drivers[0]!.paused).toBe(true);
+    expect(drivers[1]!.paused).toBe(false);
     expect(drivers).toHaveLength(2);
     // A source no scene uses any more is closed.
     store.setState((s) => ({ show: { ...s.show, scenes: s.show.scenes.map((sc) => ({ ...sc, items: sc.items.filter((i) => i.sourceId !== 'a') })) } }));

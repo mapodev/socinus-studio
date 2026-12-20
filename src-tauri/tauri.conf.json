@@ -27,8 +27,8 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' data: blob: livemedia: http://livemedia.localhost; media-src 'self' livemedia: http://livemedia.localhost; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' ipc: http://ipc.localhost livemedia: http://livemedia.localhost; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'",
-      "devCsp": "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: livemedia: http://livemedia.localhost; media-src 'self' livemedia: http://livemedia.localhost; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost ws://localhost:1420 http://localhost:1420 livemedia: http://livemedia.localhost"
+      "csp": "default-src 'self'; img-src 'self' data: blob: livemedia: http://livemedia.localhost; media-src 'self' blob: livemedia: http://livemedia.localhost; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' ipc: http://ipc.localhost livemedia: http://livemedia.localhost; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'",
+      "devCsp": "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: livemedia: http://livemedia.localhost; media-src 'self' blob: livemedia: http://livemedia.localhost; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost ws://localhost:1420 http://localhost:1420 livemedia: http://livemedia.localhost"
     }
   },
   "plugins": {
