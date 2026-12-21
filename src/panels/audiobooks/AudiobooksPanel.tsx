@@ -50,7 +50,7 @@ export function AudiobooksPanel(props: PanelProps) {
   const [section, setSection] = useState<BookSection>(() => asSection(p.tab) ?? 'chapters');
   const [focusChapter, setFocusChapter] = useState<number | null>(() => (typeof p.chapter === 'number' ? p.chapter : null));
   const [order, setOrder] = useState<ShelfOrder>(() => asOrder(p.order));
-  const [importPaths, setImportPaths] = useState<string[] | null>(null);
+  const [importReq, setImportReq] = useState<{ paths: string[]; open: boolean } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsBtn = useRef<HTMLButtonElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -83,10 +83,10 @@ export function AudiobooksPanel(props: PanelProps) {
   // Files chosen in a dialog or dropped on the window wait here until no import is open.
   const request = useAudioImport((s) => s.request);
   useEffect(() => {
-    if (!request || importPaths) return;
+    if (!request || importReq) return;
     const r = takeAudioImport();
-    if (r) setImportPaths(r.paths);
-  }, [request, importPaths]);
+    if (r) setImportReq({ paths: r.paths, open: r.open === true });
+  }, [request, importReq]);
 
   // The list follows the library and the player (a book started, paused or stopped saved its place).
   const playerKey = useAudio((s) => `${s.player?.id ?? ''}|${s.player?.status ?? ''}`);
@@ -196,7 +196,7 @@ export function AudiobooksPanel(props: PanelProps) {
         </div>
       </div>
       {settingsOpen && <SettingsPopover anchor={settingsBtn} books={books} onClose={closeSettings} />}
-      {importPaths && <ImportDialog paths={importPaths} onClose={() => setImportPaths(null)} onOpenBook={openBook} />}
+      {importReq && <ImportDialog paths={importReq.paths} openWhenDone={importReq.open} onClose={() => setImportReq(null)} onOpenBook={openBook} />}
     </div>
   );
 }

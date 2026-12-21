@@ -26,6 +26,9 @@ pub mod player;
 pub mod backup;
 pub mod stats;
 pub mod sync;
+// Shop links and the Downloads watch (AB5).
+pub mod shop;
+pub mod watch;
 
 #[cfg(test)]
 mod tests_matrix;

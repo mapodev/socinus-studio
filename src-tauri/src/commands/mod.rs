@@ -603,6 +603,9 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         audiobooks::audiobook_play, audiobooks::audiobook_pause, audiobooks::audiobook_toggle, audiobooks::audiobook_seek,
         audiobooks::audiobook_skip, audiobooks::audiobook_chapter, audiobooks::audiobook_chapter_step, audiobooks::audiobook_rate,
         audiobooks::audiobook_sleep, audiobooks::audiobook_stop, audiobooks::audiobook_player_state, audiobooks::audiobook_debug,
+        // Audiobook shop links and the Downloads watch (AB5)
+        audiobooks::audiobooks_shop, audiobooks::audiobooks_shop_open, audiobooks::audiobooks_watch_state,
+        audiobooks::audiobooks_watch_set, audiobooks::audiobooks_watch_offer, audiobooks::audiobooks_watch_take,
         // Reading plans of Socinus Bible through sync, read-only (PH2, sync format §7.10)
         plans::custom_plans_app_list,
         // Privacy policy link of the About section (Apple 5.1.1(i))

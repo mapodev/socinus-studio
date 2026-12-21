@@ -382,3 +382,43 @@ export async function listenAudiobookProgress(cb: (p: AudiobookProgress) => void
   const { listen } = await import('@tauri-apps/api/event');
   return listen<AudiobookProgress>(AUDIOBOOK_PROGRESS, (e) => cb(e.payload));
 }
+
+// ---- shop links and the Downloads watch (plan 1.0.0 AB5) --------------------------------------------
+
+/** How this build points to the shop (Rust decides per build, `audiobooks::shop`): `link` opens the
+ * shop and the product pages in the browser; `hint` (Mac App Store edition) shows a sentence only. */
+export type AudiobookShopMode = 'link' | 'hint';
+
+/** The Downloads watch (`audiobooks::watch`). */
+export interface AudiobookWatchState {
+  enabled: boolean;
+  /** A watcher runs now. */
+  running: boolean;
+  /** The Downloads folder can be read here (not in the App Sandbox). */
+  available: boolean;
+  /** The panel offered the watch once already. */
+  offered: boolean;
+}
+
+/** An audiobook that appeared in the Downloads folder (approved for the import). */
+export interface AudiobookFound {
+  path: string;
+  name: string;
+  catalogId: string | null;
+  title: string | null;
+  author: string | null;
+}
+
+/** Event to one window: found audiobooks wait (`audiobookShopApi.takeFound`). */
+export const AUDIOBOOK_FOUND = 'audiobooks://found';
+
+export const audiobookShopApi = {
+  mode: () => invoke<AudiobookShopMode>('audiobooks_shop'),
+  /** The shop, or the product page of a catalogue edition (by its id; Rust builds the address). */
+  open: (edition?: string | null) => invoke<void>('audiobooks_shop_open', { edition: edition ?? null }),
+  watchState: () => invoke<AudiobookWatchState>('audiobooks_watch_state'),
+  setWatch: (enabled: boolean) => invoke<AudiobookWatchState>('audiobooks_watch_set', { enabled }),
+  /** True once, after the first import: offer the watch now. */
+  offerWatch: () => invoke<boolean>('audiobooks_watch_offer'),
+  takeFound: () => invoke<AudiobookFound[]>('audiobooks_watch_take'),
+};

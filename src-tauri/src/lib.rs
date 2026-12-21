@@ -153,6 +153,8 @@ pub fn run() {
             app.manage(quick::Quick::new(app.path().app_data_dir().ok().as_deref()));
             app.manage(sync::runtime::SyncState::new(app.path().app_data_dir().ok()));
             deeplink::install(app);
+            // 1.0.0 features: the audiobooks' Downloads watch, started only when turned on (AB5).
+            audiobooks::watch::install(app.handle());
             match app.path().app_data_dir() {
                 Ok(dir) => {
                     // App Sandbox (Mac App Store edition): the folders the user picked in earlier

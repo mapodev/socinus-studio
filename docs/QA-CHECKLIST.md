@@ -150,3 +150,15 @@ A real phone with Socinus Bible (audiobooks, sync format 1.3) and Studio linked 
 - [ ] Speed: Studio at 2.5× syncs; the phone plays its nearest speed and does not write a different speed back (Studio still shows 2.5× after the next sync).
 - [ ] Statistics: 10 min at 2× on the phone shows 10 min heard and 20 min of the book in Studio; the day, month, year and total views, the streak and the milestones agree with the app.
 - [ ] Backup: a Socinus Bible backup with audiobooks restores the places (converted to the held cut), bookmarks (waiting ones placed when the book is imported later) and the listening days; a Studio full backup restored on the phone brings them back there.
+
+## Audiobooks from outside (shop, Downloads watch, "Open with")
+
+Installed builds only (a debug build must not register itself as a handler). The release flow `scripts/release/flows/audiobookshop.mjs` covers the shop links, a second launch with an `.m4b` and the watch with a throw-away Downloads folder; these are the checks it cannot make.
+
+- [ ] Website build (and Microsoft Store build): the catalogue tab shows "Shop" and "View in the shop" on editions not in the library; both open the default browser at payhip.com (the shop, the edition's page), never a price or "buy" in the app.
+- [ ] Mac App Store build: the catalogue shows only "Audiobooks of Socinianism – more at socinianism.com" (DE/PL as well), no shop button, no links; editions not held say "Not in your library". The settings popover says the Downloads watch is not available in this edition.
+- [ ] Finder (website build): right-click an `.m4b` › Open With › Socinus Studio, with Studio closed and with it open: the import preview asks, "Import" adds the book and opens it; the same file again opens the book at once. Double-clicking an `.m4b` still opens Books/Music (Studio is never the default; an `.mp3` never lists Studio).
+- [ ] Windows (NSIS and MSIX): Explorer › Open with › Socinus Studio for an `.m4b` works the same; with the app running the file reaches the open window. MSIX never becomes the default by installing.
+- [ ] Linux (deb/AppImage): `xdg-open` and the file manager's "Open With" list Studio for `.m4b` (`audio/x-m4b`); the same preview and import.
+- [ ] Downloads watch: after the first import Studio offers once to watch the Downloads folder; turning it on asks macOS for access to Downloads (once). Download an audiobook from the shop (M4B, and the MP3 ZIP): within about 10 s after the download finishes the notice asks to import it; nothing is imported without the click; a partial download (`.crdownload`, `.download`) is not announced; music files and other ZIPs are never announced. With the window in the background the notice appears when it is brought to the front.
+- [ ] Settings popover › Downloads folder: the switch turns the watch off at once (the pulsing "Watching" goes away); it stays off after a restart, and on if it was on.

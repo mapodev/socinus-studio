@@ -3,7 +3,8 @@
  * The audiobooks panel (plan 1.0.0 AB3): shelf with "continue listening", a book's page with
  * chapters, bookmarks and details, deleting, the import preview from a drop to the summary, the
  * catalogue and the statistics — in English, with the empty shelf in German and Polish. AB4: the
- * offer to continue at another device's newer place, and the listening time.
+ * offer to continue at another device's newer place, and the listening time. AB5: the shop links of
+ * a website build, opened files that open their book, the Downloads watch's setting and offer.
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -30,6 +31,7 @@ const books = vi.hoisted(() => ({
   listeningStats: vi.fn(),
 }));
 const player = vi.hoisted(() => ({ play: vi.fn(), toggle: vi.fn(), state: vi.fn(), pause: vi.fn() }));
+const shop = vi.hoisted(() => ({ mode: vi.fn(), open: vi.fn(), watchState: vi.fn(), setWatch: vi.fn(), offerWatch: vi.fn(), takeFound: vi.fn() }));
 vi.mock('../../ipc/api', async (orig) => {
   const real = await orig<typeof import('../../ipc/api')>();
   const off = () => Promise.resolve(() => undefined);
@@ -38,6 +40,7 @@ vi.mock('../../ipc/api', async (orig) => {
     inTauri: () => true,
     audiobooksApi: { ...real.audiobooksApi, ...books },
     audiobookPlayerApi: { ...real.audiobookPlayerApi, ...player },
+    audiobookShopApi: { ...real.audiobookShopApi, ...shop },
     listenAudiobookState: off,
     listenAudiobookPosition: off,
     listenAudioOwner: off,
@@ -137,12 +140,20 @@ const listening: ListeningStats = {
 };
 const offer: AudiobookOffer = { audiobookId: 'b1', positionMs: 700_000, chapterIndex: 1, chapterTitle: 'Of the Holy Scripture', chapterOffsetMs: 100_000, rate: 1.5, updatedAt: Date.now() - 60_000, device: 'iPhone' };
 
+const watchOff = { enabled: false, running: false, available: true, offered: false };
+
 function props(params: Record<string, unknown> = {}) {
   return { params, api: { id: 'ab', title: 'Audiobooks', updateParameters: vi.fn(), isVisible: true, onDidVisibilityChange: () => ({ dispose() {} }) } } as unknown as PanelProps;
 }
 
 beforeEach(() => {
-  for (const f of [...Object.values(books), ...Object.values(player)]) f.mockReset();
+  for (const f of [...Object.values(books), ...Object.values(player), ...Object.values(shop)]) f.mockReset();
+  shop.mode.mockResolvedValue('link');
+  shop.open.mockResolvedValue(undefined);
+  shop.watchState.mockResolvedValue(watchOff);
+  shop.setWatch.mockImplementation((enabled: boolean) => Promise.resolve({ ...watchOff, enabled, running: enabled, offered: true }));
+  shop.offerWatch.mockResolvedValue(false);
+  shop.takeFound.mockResolvedValue([]);
   books.list.mockResolvedValue([racovian, church]);
   books.get.mockImplementation((id: string) => Promise.resolve(detail(id === 'b1' ? racovian : church)));
   books.catalog.mockResolvedValue(catalog);
@@ -323,6 +334,98 @@ describe('import', () => {
     render(<AudiobooksPanel {...props()} />);
     act(() => requestAudioImport(['/m/racovian.m4b']));
     expect(await screen.findByText(/The preview has expired/)).toBeTruthy();
+  });
+
+  it('opens the book after importing a file the OS opened with the app (AB5)', async () => {
+    books.stage.mockResolvedValue({ ...stage, rejected: [] });
+    books.commit.mockResolvedValue({ added: ['b1'], replaced: [], skipped: 0, failed: [] });
+    render(<AudiobooksPanel {...props()} />);
+    act(() => requestAudioImport(['/m/racovian.m4b'], { open: true }));
+    const dialog = await screen.findByRole('dialog', { name: 'Import audiobooks' });
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Import' }));
+    expect(await screen.findByRole('heading', { name: 'Racovian Catechism' })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(books.discard).not.toHaveBeenCalled();
+  });
+
+  it('just opens a book the library already holds (AB5)', async () => {
+    const known = { ...stage.books[0]!, plan: { kind: 'duplicate' as const, id: 'b1', title: 'Racovian Catechism' } };
+    books.stage.mockResolvedValue({ ...stage, books: [known], rejected: [] });
+    render(<AudiobooksPanel {...props()} />);
+    act(() => requestAudioImport(['/m/racovian.m4b'], { open: true }));
+    expect(await screen.findByRole('heading', { name: 'Racovian Catechism' })).toBeTruthy();
+    await waitFor(() => expect(books.discard).toHaveBeenCalledWith('tok'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(books.commit).not.toHaveBeenCalled();
+  });
+
+  it('offers the Downloads watch once after an import (AB5)', async () => {
+    books.stage.mockResolvedValue(stage);
+    books.commit.mockResolvedValue({ added: ['new1'], replaced: [], skipped: 0, failed: [] });
+    shop.offerWatch.mockResolvedValue(true);
+    render(<AudiobooksPanel {...props()} />);
+    act(() => requestAudioImport(['/m/racovian.m4b']));
+    const dialog = await screen.findByRole('dialog', { name: 'Import audiobooks' });
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Import' }));
+    await waitFor(() => expect(useUi.getState().notice?.text).toBe('Watch the Downloads folder for new audiobooks? Studio asks before every import.'));
+    act(() => useUi.getState().notice!.action!.run());
+    await waitFor(() => expect(shop.setWatch).toHaveBeenCalledWith(true));
+    await waitFor(() => expect(useUi.getState().notice?.text).toBe('Studio now watches the Downloads folder.'));
+  });
+});
+
+describe('shop links of a website build (AB5)', () => {
+  it('opens the shop and the product page of an edition not in the library', async () => {
+    render(<AudiobooksPanel {...props({ view: 'catalogue' })} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open the Socinianism shop in the browser' }));
+    expect(shop.open).toHaveBeenCalledWith(null);
+    fireEvent.click(screen.getByRole('button', { name: 'View Rakower Katechismus (German) in the shop, opens the browser' }));
+    expect(shop.open).toHaveBeenLastCalledWith('rakower-katechismus:de');
+    // The edition in the library opens there; no shop link and no hint line.
+    expect(screen.queryByRole('button', { name: /Racovian Catechism \(English\) in the shop/ })).toBeNull();
+    expect(screen.queryByText('Audiobooks of Socinianism – more at socinianism.com')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/€|\$|buy/i);
+  });
+
+  it('says why a link was refused', async () => {
+    shop.open.mockRejectedValue('[audiobook:shop] this edition shows no shop links');
+    render(<AudiobooksPanel {...props({ view: 'catalogue' })} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open the Socinianism shop in the browser' }));
+    await waitFor(() => expect(useUi.getState().notice?.text).toBe('This edition of the app does not point to the shop.'));
+  });
+});
+
+describe('the Downloads watch in the settings (AB5)', () => {
+  // The popover is positioned after layout (hidden until then in this DOM): found by its label.
+  const watchSwitch = () =>
+    waitFor(() => {
+      const sw = screen.getAllByRole('switch', { hidden: true }).find((e) => e.getAttribute('aria-label') === 'Watch for new audiobooks');
+      if (!sw) throw new Error('no watch switch');
+      return sw;
+    });
+
+  it('turns the watch on and off and shows when it runs', async () => {
+    render(<AudiobooksPanel {...props()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Audiobook settings' }));
+    const sw = await watchSwitch();
+    expect(sw.getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByText(/reads only their tags and asks before importing/)).toBeTruthy();
+    fireEvent.click(sw);
+    await waitFor(() => expect(shop.setWatch).toHaveBeenCalledWith(true));
+    expect(await screen.findByText('Watching')).toBeTruthy();
+    expect(sw.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(sw);
+    await waitFor(() => expect(shop.setWatch).toHaveBeenLastCalledWith(false));
+    await waitFor(() => expect(screen.queryByText('Watching')).toBeNull());
+  });
+
+  it('cannot be turned on where the Downloads folder cannot be read', async () => {
+    shop.watchState.mockResolvedValue({ ...watchOff, available: false });
+    render(<AudiobooksPanel {...props()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Audiobook settings' }));
+    const sw = await watchSwitch();
+    expect((sw as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('The Downloads folder cannot be read on this computer.')).toBeTruthy();
   });
 });
 

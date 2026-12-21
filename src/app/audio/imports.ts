@@ -33,6 +33,9 @@ export interface ImportRequest {
   paths: string[];
   /** Distinguishes two requests with the same paths. */
   seq: number;
+  /** Opens the book when the import added or replaced exactly one, or when it is already in the
+   * library ("Open with" and the Downloads watch, AB5). */
+  open?: boolean;
 }
 
 let seq = 0;
@@ -40,10 +43,10 @@ let seq = 0;
 export const useAudioImport = create<{ request: ImportRequest | null }>()(() => ({ request: null }));
 
 /** Hands `paths` to the audiobooks panel (opened, or brought to the front). */
-export function requestAudioImport(paths: string[]): void {
+export function requestAudioImport(paths: string[], options: { open?: boolean } = {}): void {
   if (paths.length === 0) return;
   seq += 1;
-  useAudioImport.setState({ request: { paths, seq } });
+  useAudioImport.setState({ request: { paths, seq, ...(options.open ? { open: true } : {}) } });
   openAudiobooks();
 }
 

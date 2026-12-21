@@ -371,6 +371,18 @@ button.ab-edition:focus-visible { outline: 2px solid var(--c-accent); outline-of
 .ab-edition-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ab-edition-dur { color: var(--c-text-secondary); font-variant-numeric: tabular-nums; }
 .ab-edition-owned { display: inline-flex; align-items: center; gap: 3px; color: var(--c-accent); font-weight: 600; font-size: 11.5px; }
+/* Shop (AB5): "Shop" and each edition's product page where the build links; the hint line only in
+   the Mac App Store edition (no link, no price). */
+.ab-shop-hint { margin: -4px 0 14px; padding: 2px 0 2px 10px; border-left: 2px solid var(--c-accent); font-family: var(--font-small); font-size: 12.5px; color: var(--c-text-secondary); animation: ab-fade-up 320ms var(--ab-ease) both; }
+.ab-shop { margin-left: auto; }
+.ab-shop-out { opacity: 0.55; transition: transform 220ms var(--ab-spring), opacity 160ms ease; }
+.ab-shop:hover .ab-shop-out, .ab-shop:focus-visible .ab-shop-out { opacity: 1; transform: translate(2px, -2px); }
+span.ab-edition.is-available:has(.ab-edition-state) { grid-template-columns: 28px 1fr auto auto; }
+.ab-edition-shop { display: inline-flex; align-items: center; gap: 2px; color: var(--c-text-secondary); font-weight: 600; font-size: 11.5px; transition: color 160ms ease; }
+.ab-edition-shop svg { transition: transform 220ms var(--ab-spring); }
+button.ab-edition.is-available:hover .ab-edition-shop, button.ab-edition.is-available:focus-visible .ab-edition-shop { color: var(--c-accent); }
+button.ab-edition.is-available:hover .ab-edition-shop svg, button.ab-edition.is-available:focus-visible .ab-edition-shop svg { transform: translate(2px, -2px); }
+.ab-edition-state { color: var(--c-text-secondary); font-size: 11px; }
 
 /* ---- statistics ---------------------------------------------------------------------------- */
 
@@ -512,6 +524,17 @@ button.ab-edition:focus-visible { outline: 2px solid var(--c-accent); outline-of
 .ab-radio small { font-family: var(--font-small); font-size: 11.5px; line-height: 1.4; color: var(--c-text-secondary); }
 .ab-pop-usage { clear: both; display: flex; align-items: center; gap: 7px; margin: 10px 0 0; padding: 8px 10px; border-radius: 9px; background: var(--c-surface); font-family: var(--font-small); font-size: 12px; font-variant-numeric: tabular-nums; }
 .ab-pop-usage > svg { flex: none; color: var(--c-text-secondary); }
+/* The Downloads watch (AB5): a switch, and a breathing dot while the watcher runs. */
+.ab-watch { clear: both; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 9px; padding: 4px 2px; }
+.ab-watch-icon { color: var(--c-text-secondary); }
+.ab-watch-label { display: grid; gap: 2px; font-size: 13px; font-weight: 600; }
+.ab-watch-on { display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-small); font-size: 11px; font-weight: 500; color: var(--c-accent); animation: ab-fade-up 260ms var(--ab-ease) both; }
+.ab-watch-on i { position: relative; width: 7px; height: 7px; border-radius: 50%; background: var(--c-accent); }
+.ab-watch-on i::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: var(--c-accent); animation: ab-watch-pulse 1.8s ease-out infinite; }
+@keyframes ab-watch-pulse {
+  from { opacity: 0.55; transform: scale(1); }
+  to { opacity: 0; transform: scale(2.6); }
+}
 
 /* ---- import dialog ------------------------------------------------------------------------- */
 
@@ -614,4 +637,6 @@ button.ab-edition:focus-visible { outline: 2px solid var(--c-accent); outline-of
   .ab-eq.is-playing i { animation: none; height: 70%; }
   .ab-working-bar.is-indeterminate > span { animation: none; width: 100%; opacity: 0.5; }
   .ab-cover img, .ab-progress > span, .ab-card-art, .ab-card-cover, .ab-card-play, .ab-ch-go, .ab-ch-bar::after, .ab-work, .ab-btn, .ab-chip, .ab-back svg, .ab-continue-play, .ab-staged-row { transition: none; }
+  .ab-shop-hint, .ab-watch-on, .ab-watch-on i::after { animation: none; }
+  .ab-shop-out, .ab-edition-shop, .ab-edition-shop svg { transition: none; }
 }

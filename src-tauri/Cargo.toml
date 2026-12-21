@@ -117,6 +117,9 @@ rubato = "5"
 # saving rules; already in the tree through rmcp and serde_with (`time` cannot read the local
 # offset in a process with threads, `chrono` is unmaintained).
 jiff = "1"
+# The opt-in Downloads watch of the audiobooks (AB5): FSEvents on macOS, ReadDirectoryChangesW on
+# Windows, inotify on Linux (CC0-1.0).
+notify = "9"
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 # 1.0.0 features: now playing and media keys of the audiobook player on Windows (SMTC) and Linux

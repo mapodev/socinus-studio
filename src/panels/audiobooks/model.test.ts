@@ -1,6 +1,6 @@
 /** Plain logic of the audiobooks panel (plan 1.0.0 AB3). */
 import { describe, expect, it } from 'vitest';
-import type { AudiobookCatalogItem, AudiobookChapter, AudiobookItem, AudiobookStage, AudiobookStagedBook } from '../../ipc/api';
+import type { AudiobookCatalogItem, AudiobookChapter, AudiobookCommit, AudiobookItem, AudiobookStage, AudiobookStagedBook } from '../../ipc/api';
 import {
   bookState,
   bookStorage,
@@ -12,6 +12,8 @@ import {
   defaultChoices,
   filterBooks,
   importBytes,
+  importedBook,
+  knownBook,
   libraryStats,
   sortBooks,
   sortedBookmarks,
@@ -183,5 +185,28 @@ describe('bookmarks and import', () => {
     expect(importBytes(stage, choices)).toBe(130);
     expect(importBytes(stage, [{ ...choices[0]!, delivery: 1 }, choices[1]!, choices[2]!])).toBe(100);
     expect(importBytes(stage, [{ ...choices[0]!, keepInPlace: true }, choices[1]!, choices[2]!])).toBe(30);
+  });
+});
+
+describe('opened files (AB5)', () => {
+  const book = (plan: AudiobookStagedBook['plan']) => ({ index: 0, plan }) as AudiobookStagedBook;
+  const stage = (books: AudiobookStagedBook[], rejected = 0) => ({ token: 't', books, rejected: Array.from({ length: rejected }, () => ({ name: 'x', reason: 'drm' })), ignored: 0 }) as AudiobookStage;
+  const result = (added: string[], replaced: string[] = [], failed = 0): AudiobookCommit => ({ added, replaced, skipped: 0, failed: Array.from({ length: failed }, () => ({ title: 'x', error: 'e' })) });
+
+  it('opens a book the library holds instead of importing it again', () => {
+    expect(knownBook(stage([book({ kind: 'duplicate', id: 'b1', title: 'A' })]))).toBe('b1');
+    expect(knownBook(stage([book({ kind: 'add' })]))).toBeNull();
+    expect(knownBook(stage([book({ kind: 'replace', id: 'b1', title: 'A' })]))).toBeNull();
+    expect(knownBook(stage([book({ kind: 'duplicate', id: 'b1', title: 'A' }), book({ kind: 'add' })]))).toBeNull();
+    expect(knownBook(stage([book({ kind: 'duplicate', id: 'b1', title: 'A' })], 1)), 'a refused file is worth the preview').toBeNull();
+    expect(knownBook(stage([]))).toBeNull();
+  });
+
+  it('opens the one book an import added or replaced', () => {
+    expect(importedBook(result(['n1']))).toBe('n1');
+    expect(importedBook(result([], ['b1']))).toBe('b1');
+    expect(importedBook(result(['n1', 'n2']))).toBeNull();
+    expect(importedBook(result(['n1'], [], 1))).toBeNull();
+    expect(importedBook(result([]))).toBeNull();
   });
 });

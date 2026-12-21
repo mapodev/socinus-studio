@@ -1,13 +1,19 @@
 /**
  * The catalogue tab of the audiobooks panel (plan 1.0.0 AB3): the audiobooks published for the
  * library's works, by work, each edition with its language and length; an edition in the library
- * opens there. The shop links, "watch for new editions" and "open with" follow with AB5.
+ * opens there.
+ *
+ * Shop (AB5, §2.5): where this build links (`useShopMode` → `link`), "Shop" opens the shop and an
+ * edition not in the library its product page, both in the system browser; the Mac App Store edition
+ * (`hint`) shows only the sentence about socinianism.com, without link, price or "buy", and marks
+ * such editions as not in the library.
  */
 import { useMemo, useState, type CSSProperties } from 'react';
-import { Check, Search } from 'lucide-react';
+import { ArrowUpRight, Check, Search, Store } from 'lucide-react';
 import { useT } from '../../app/i18n';
 import { useSettings } from '../../app/store';
 import { formatDuration, languageName } from '../../app/audio/format';
+import { openShop, useShopMode } from '../../app/audio/shop';
 import { catalogCoverUrl, type AudiobookCatalogItem, type AudiobookItem } from '../../ipc/api';
 import { CATALOG_LANGS, catalogWorks } from './model';
 import { Cover } from './ui';
@@ -22,6 +28,7 @@ interface CatalogueProps {
 export function Catalogue({ catalog, books, onOpenBook }: CatalogueProps) {
   const t = useT();
   const lang = useSettings((s) => s.uiLang);
+  const shop = useShopMode();
   const [filter, setFilter] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const works = useMemo(() => catalogWorks(catalog ?? [], lang, { lang: filter, query }), [catalog, lang, filter, query]);
@@ -35,6 +42,7 @@ export function Catalogue({ catalog, books, onOpenBook }: CatalogueProps) {
   return (
     <div className="ab-catalogue">
       <p className="ab-intro">{t('audiobooks.cat.intro')}</p>
+      {shop === 'hint' && <p className="ab-shop-hint">{t('audiobooks.shop.hint')}</p>}
       <div className="ab-shelf-bar">
         <label className="ab-search">
           <Search size={14} aria-hidden />
@@ -50,6 +58,13 @@ export function Catalogue({ catalog, books, onOpenBook }: CatalogueProps) {
             </button>
           ))}
         </div>
+        {shop === 'link' && (
+          <button type="button" className="ab-btn ab-shop" onClick={() => void openShop()} aria-label={t('audiobooks.shop.openA11y')} title={t('audiobooks.shop.openA11y')}>
+            <Store size={15} aria-hidden />
+            {t('audiobooks.shop.open')}
+            <ArrowUpRight size={13} aria-hidden className="ab-shop-out" />
+          </button>
+        )}
       </div>
       {works.length === 0 ? (
         <p className="ab-none">{t('audiobooks.cat.none')}</p>
@@ -75,11 +90,27 @@ export function Catalogue({ catalog, books, onOpenBook }: CatalogueProps) {
                               <Check size={12} aria-hidden /> {t('audiobooks.cat.owned')}
                             </span>
                           </button>
-                        ) : (
-                          <span className="ab-edition">
+                        ) : shop === 'link' ? (
+                          <button
+                            type="button"
+                            className="ab-edition is-available"
+                            onClick={() => void openShop(e.id)}
+                            aria-label={t('audiobooks.shop.editionA11y', { title: e.title, language: languageName(e.lang, lang) })}
+                            title={t('audiobooks.shop.editionA11y', { title: e.title, language: languageName(e.lang, lang) })}
+                          >
                             <span className="ab-edition-lang">{e.lang.toUpperCase()}</span>
                             <span className="ab-edition-title">{e.title}</span>
                             <span className="ab-edition-dur">{formatDuration(e.durationSec * 1000, lang)}</span>
+                            <span className="ab-edition-shop">
+                              {t('audiobooks.shop.edition')} <ArrowUpRight size={12} aria-hidden />
+                            </span>
+                          </button>
+                        ) : (
+                          <span className="ab-edition is-available">
+                            <span className="ab-edition-lang">{e.lang.toUpperCase()}</span>
+                            <span className="ab-edition-title">{e.title}</span>
+                            <span className="ab-edition-dur">{formatDuration(e.durationSec * 1000, lang)}</span>
+                            {shop === 'hint' && <span className="ab-edition-state">{t('audiobooks.shop.available')}</span>}
                           </span>
                         )}
                       </li>

@@ -8,10 +8,13 @@
  * opens links in a loop cannot load works, dossiers or Racovian NT chapters and drain the read
  * budgets. Rust lets at most one link per second through and coalesces bursts; of what a window
  * takes at once, only the newest link is offered.
+ *
+ * Audiobook files the OS opened with the app (`.m4b`, "Open with", plan 1.0.0 AB5) go to the
+ * audiobook import: its preview asks before anything is imported, and the book opens afterwards.
  */
 import { formatDeepLink, isDeepLink, parseDeepLink, type DeepLink } from '../core/deeplink';
 import { fromCanonId, kjvVerseCount } from '../core/bibleref';
-import { api, DEEPLINK_OPEN, inTauri, linksApi, listenHere } from '../ipc/api';
+import { api, DEEPLINK_OPEN, inTauri, linksApi, listenHere, type Incoming } from '../ipc/api';
 import { dossierById } from '../panels/slides/dossiers';
 
 import { addTexts, translate } from './i18n';
@@ -167,11 +170,20 @@ export async function offerLink(text: string): Promise<void> {
   useUi.getState().showNotice({ text: tr('link.confirm', { link: shortLink(text) }), action: { label: tr('link.open'), run: () => void openLinkText(text) } });
 }
 
+/** The audiobook files of a batch from the OS: one import for all (part files make one book). */
+export function audiobookPaths(items: readonly Incoming[]): string[] {
+  return [...new Set(items.flatMap((i) => (i.kind === 'audiobook' ? [i.path] : [])))];
+}
+
 async function drainInbox(): Promise<void> {
   const items = await linksApi.take();
   for (const item of items) {
     if (item.kind === 'pack') usePack.getState().openImport(item.path);
   }
+  const audiobooks = audiobookPaths(items);
+  // Loaded when needed: the audio import brings the player's store, which this module (imported by
+  // the panels' context menus) should not pull in.
+  if (audiobooks.length > 0) void import('./audio/imports').then((m) => m.requestAudioImport(audiobooks, { open: true }));
   // Only the newest link of a batch is offered (one notice at a time anyway).
   const last = items.filter((i) => i.kind === 'link').at(-1);
   if (last?.kind === 'link') await offerLink(last.url);

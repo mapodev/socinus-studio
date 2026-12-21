@@ -137,3 +137,4 @@ export {
 } from './audiobooks';
 export type { AudiobookPlayerError, AudiobookPlayerState, AudiobookPlayerStatus, AudiobookPosition, AudiobookSleep } from './audiobooks';
 export { listenAudiobookProgress } from './audiobooks';
+export { audiobookShopApi, AUDIOBOOK_FOUND, type AudiobookShopMode, type AudiobookWatchState, type AudiobookFound } from './audiobooks';

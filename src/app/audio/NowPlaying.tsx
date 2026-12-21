@@ -5,7 +5,8 @@
  * in Rust and does not depend on this control or any panel.
  *
  * Mounted once per workspace window (App's top bar): it also connects the window to the player (state,
- * position, the cross-window audio owner) and claims audiobook drops.
+ * position, the cross-window audio owner), claims audiobook drops and asks about the audiobooks the
+ * Downloads watch found (AB5).
  */
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type CSSProperties, type RefObject } from 'react';
 import { BookOpen, Bookmark, ChevronDown, Headphones, Minus, Moon, Pause, Play, Plus, RotateCcw, RotateCw, SkipBack, SkipForward, Square } from 'lucide-react';
@@ -21,6 +22,7 @@ import { formatClock, formatRate, fraction, remainingAt } from './format';
 import { startAudioDrops } from './imports';
 import { libraryList, useCoverSrc } from './library';
 import { addBookmarkHere, audioErrorText, connectAudio, fineRate, openAudiobooks, player, RATE_PRESETS, useAudio, useAudioPrefs, useLivePosition } from './store';
+import { startDownloadsWatch } from './watch';
 import './nowPlaying.css';
 import './texts';
 
@@ -28,9 +30,11 @@ export function NowPlaying() {
   useEffect(() => {
     const off = connectAudio();
     const offDrops = startAudioDrops();
+    const offWatch = startDownloadsWatch();
     return () => {
       off();
       offDrops();
+      offWatch();
     };
   }, []);
   const p = useAudio((s) => s.player);

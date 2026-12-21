@@ -149,6 +149,12 @@ and the download page of studio.socinianism.com does not list it (it picks files
    description, at least one screenshot of 1366×768 or larger, logo), then **Submit to the Store**.
 5. After certification the Store updates installed copies by itself; the website installers keep their
    own updater.
+6. Audiobooks (plan 1.0.0 AB5): this edition links to the shop and to the product pages in the system
+   browser, like the website builds (Store Policies 10.8.1 allow it for non-game apps; no prices in the
+   app). Say so in the submission's notes for certification: "The app opens the publisher's audiobook
+   shop (payhip.com) in the browser; it sells and processes nothing itself." The package registers
+   "Open with" for `.m4b` (`AppxManifest.xml`, kept equal to `bundle.fileAssociations`); Windows never
+   makes it the default by itself.
 
 ## 9. Mac App Store (owner)
 
@@ -168,6 +174,20 @@ never waits for them, and the `.pkg` is never attached to it.
    ([`STORES.md`](STORES.md#export-compliance)); until then, answer the question.
 3. What's New (EN, DE, PL), then **Add for Review** › **Submit**. After approval the App Store updates
    installed copies; the website edition keeps its own updater.
+
+Audiobooks in this edition (plan 1.0.0 AB5, App Review Guidelines 3.1.1(a), 3.1.3):
+- The catalogue shows only the sentence "Audiobooks of Socinianism – more at socinianism.com": no shop
+  link, no product links, no prices, no "buy" (`audiobooks::shop`, unit-tested for the `store` feature
+  on macOS). The store metadata (description, screenshots, What's New) must not mention the shop
+  either; importing audiobooks bought elsewhere is the reader-app case of 3.1.3(a).
+- **Entitlement note for packaging:** the Downloads watch reads the Downloads folder, which the App
+  Sandbox closes unless `com.apple.security.files.downloads.read-only` is granted. The entitlements
+  file does not request it ([`STORES.md`](STORES.md#entitlements)), so the watch shows as unavailable
+  in this edition and audiobooks come in by import, drag and drop or "Open with". To offer the watch
+  here, add that key (read-only is enough: the import copies the files into the container) to
+  `src-tauri/Entitlements.appstore.plist`, justify it in the entitlement table ("the opt-in watch for
+  newly downloaded audiobooks; only their tags are read, nothing is imported without a click"), and
+  check the toast in the ad-hoc sandbox build ([`STORES.md`](STORES.md#local-sandbox-test)).
 
 ## Test builds
 

@@ -3,6 +3,10 @@
  * files are read in (`audiobooks_stage`, with progress), the preview shows every book that was
  * found (cover, recognition, delivery, problems, what happens to it) and what was left out and
  * why; "Import" commits the choices, "Cancel" discards the preview. Nothing is written before.
+ *
+ * Files the OS opened with the app or the Downloads watch found (AB5, `openWhenDone`) go on to their
+ * book: after an import of exactly one book it opens, and a file already in the library opens its
+ * book without an import. After the first successful import the Downloads watch is offered once.
  */
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
@@ -14,6 +18,7 @@ import { useSettings } from '../../app/store';
 import { formatBytes, formatDuration, languageName } from '../../app/audio/format';
 import { invalidateLibrary } from '../../app/audio/library';
 import { audioErrorText, useAudioPrefs } from '../../app/audio/store';
+import { offerWatchOnce } from '../../app/audio/watch';
 import {
   audiobooksApi,
   catalogCoverUrl,
@@ -25,7 +30,7 @@ import {
   type AudiobookStage,
   type AudiobookStagedBook,
 } from '../../ipc/api';
-import { defaultChoices, importBytes } from './model';
+import { defaultChoices, importBytes, importedBook, knownBook } from './model';
 import { Cover } from './ui';
 import './panelTexts';
 
@@ -33,12 +38,14 @@ type Phase = { kind: 'reading' } | { kind: 'preview'; stage: AudiobookStage } | 
 
 interface ImportDialogProps {
   paths: string[];
+  /** Open the book afterwards ("Open with", the Downloads watch). */
+  openWhenDone?: boolean;
   onClose: () => void;
   /** Shows a book of the library (after the import). */
   onOpenBook: (id: string) => void;
 }
 
-export function ImportDialog({ paths, onClose, onOpenBook }: ImportDialogProps) {
+export function ImportDialog({ paths, openWhenDone = false, onClose, onOpenBook }: ImportDialogProps) {
   const t = useT();
   const lang = useSettings((s) => s.uiLang);
   const keepDefault = useAudioPrefs((s) => s.keepInPlace);
@@ -67,6 +74,12 @@ export function ImportDialog({ paths, onClose, onOpenBook }: ImportDialogProps) 
           return;
         }
         token.current = stage.token;
+        const known = openWhenDone ? knownBook(stage) : null;
+        if (known) {
+          onOpenBook(known);
+          onClose();
+          return;
+        }
         setChoices(defaultChoices(stage, keepDefault && !sandboxed));
         setPhase({ kind: 'preview', stage });
       })
@@ -96,6 +109,13 @@ export function ImportDialog({ paths, onClose, onOpenBook }: ImportDialogProps) 
       const result = await audiobooksApi.commit(stage.token, choices);
       token.current = null;
       invalidateLibrary();
+      if (result.added.length > 0) void offerWatchOnce();
+      const book = openWhenDone ? importedBook(result) : null;
+      if (book) {
+        onOpenBook(book);
+        onClose();
+        return;
+      }
       setPhase({ kind: 'done', stage, result });
     } catch (e) {
       setCommitError(audioErrorText(e));

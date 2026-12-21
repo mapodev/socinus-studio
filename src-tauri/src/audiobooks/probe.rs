@@ -171,7 +171,10 @@ pub fn codecs() -> &'static CodecRegistry {
 /// Opens a file with symphonia (tags and pictures bounded by the import limits).
 pub fn open_reader(path: &Path, container: Container) -> Result<Box<dyn FormatReader>, SymError> {
     let file = File::open(path).map_err(SymError::IoError)?;
-    let mss = MediaSourceStream::new(Box::new(file), Default::default());
+    reader_of(MediaSourceStream::new(Box::new(file), Default::default()), container)
+}
+
+fn reader_of(mss: MediaSourceStream<'static>, container: Container) -> Result<Box<dyn FormatReader>, SymError> {
     let mut hint = Hint::new();
     hint.with_extension(match container {
         Container::Mp4 => "m4a",
@@ -523,6 +526,24 @@ pub fn probe_path(path: &Path) -> Result<Probed, Reject> {
         Sniffed::Unsupported => Err(Reject::Unsupported),
         Sniffed::Zip | Sniffed::Image | Sniffed::Other => Err(Reject::NotAudio),
     }
+}
+
+/// Only the tags of the first bytes of an audio file (the Downloads watch, AB5, reads a file of a
+/// ZIP this way): nothing is decoded and no duration counted. `None` when the bytes are no audio
+/// file this reader knows, or are cut before its tags end.
+pub fn tags_in(bytes: Vec<u8>) -> Option<Tags> {
+    let id3 = vorbis::id3v2_size(&bytes) as usize;
+    let after = (id3 > 0).then(|| bytes.get(id3..).unwrap_or(&[]));
+    let Sniffed::Audio(container) = sniff(&bytes, after) else { return None };
+    if container == Container::Mp4 {
+        return mp4::parse(&mut mp4::MemSource(bytes)).ok().map(|info| info.tags);
+    }
+    if id3 > bytes.len() {
+        return None;
+    }
+    let mut reader = reader_of(MediaSourceStream::new(Box::new(std::io::Cursor::new(bytes)), Default::default()), container).ok()?;
+    let revisions = metadata_revisions(reader.as_mut());
+    Some(tags_of(&revisions.iter().collect::<Vec<_>>()))
 }
 
 /// The cover bytes of a probed file (JPEG or PNG, at most the cover limit).

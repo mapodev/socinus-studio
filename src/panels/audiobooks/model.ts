@@ -8,6 +8,7 @@ import type {
   AudiobookCatalogItem,
   AudiobookChapter,
   AudiobookChoice,
+  AudiobookCommit,
   AudiobookDetail,
   AudiobookItem,
   AudiobookStage,
@@ -215,4 +216,19 @@ export function importBytes(stage: AudiobookStage, choices: readonly AudiobookCh
     n += b?.deliveries[c.delivery ?? 0]?.sizeBytes ?? 0;
   }
   return n;
+}
+
+// ---- opened files (plan 1.0.0 AB5) -------------------------------------------------------------------
+
+/** The one book of a preview that the library holds already: "Open with" or the Downloads watch
+ * just opens it (nothing to import). */
+export function knownBook(stage: AudiobookStage): string | null {
+  const [book, ...more] = stage.books;
+  return book && more.length === 0 && stage.rejected.length === 0 && book.plan.kind === 'duplicate' ? book.plan.id : null;
+}
+
+/** The book an import of opened files shows afterwards: the only one it added or replaced. */
+export function importedBook(result: AudiobookCommit): string | null {
+  const done = [...result.added, ...result.replaced];
+  return done.length === 1 && result.failed.length === 0 ? (done[0] ?? null) : null;
 }

@@ -35,6 +35,9 @@ vi.mock('../../ipc/api', async (orig) => {
     listenAudiobookPosition: off,
     listenAudioOwner: off,
     listenUserDataChanged: off,
+    // The Downloads watch's announcements (AB5): none here.
+    listenHere: off,
+    audiobookShopApi: { ...real.audiobookShopApi, takeFound: () => Promise.resolve([]) },
   };
 });
 const workspace = vi.hoisted(() => ({ openPanel: vi.fn() }));

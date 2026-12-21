@@ -286,6 +286,10 @@ export class App {
 
   env() {
     const env = { ...process.env, HOME: this.home, SOZZINI_QA_DIR: this.qa, SOZZINI_BUDGET: '1', SOZZINI_CONTENT_DIR: this.content };
+    // Never the user's browser or Downloads folder: shop links are only logged, the audiobook
+    // watch watches the throw-away home's Downloads (plan 1.0.0 AB5, flows/audiobookshop.mjs).
+    env.SOZZINI_NO_BROWSER = '1';
+    env.SOZZINI_WATCH_DIR = join(this.home, 'Downloads');
     // Linux resolves the data folders through XDG_* first (GitHub's runners set some of them).
     for (const k of ['XDG_DATA_HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME', 'SOZZINI_DATA_DIR', 'SOZZINI_SHOTS']) delete env[k];
     if (process.platform === 'linux') env.WEBKIT_DISABLE_COMPOSITING_MODE = '1';

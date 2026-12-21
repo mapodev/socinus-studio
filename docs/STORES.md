@@ -58,6 +58,9 @@ uploaded fails at the upload (same build number); start a new run instead.
 Not requested, on purpose: `network.server` (nothing listens), `files.downloads.*` and other folder
 entitlements (every other place is picked by the user), any `temporary-exception`, Apple Events, and
 the JIT or library-validation exceptions (WebKit's JavaScript JIT runs in WebKit's own processes).
+Without `files.downloads.read-only` the opt-in Downloads watch of the audiobooks (plan 1.0.0 AB5)
+reports itself unavailable in this edition; how to add it is noted in
+[`RELEASING.md`](RELEASING.md#9-mac-app-store-owner).
 Screen capture (`getDisplayMedia` in the Live Studio) needs no entitlement: macOS asks for the
 Screen & System Audio Recording permission (`NSScreenCaptureUsageDescription`) and shows its own
 picker.

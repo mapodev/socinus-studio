@@ -1,10 +1,11 @@
 /**
  * Settings of the audiobooks panel (plan 1.0.0 AB3): how far the skip buttons and keys jump, and
  * whether imported files are copied into the app's folder or stay where they are (not offered in
- * the sandboxed store build, which may only keep copies), with what the books take on disk.
+ * the sandboxed store build, which may only keep copies), with what the books take on disk. AB5:
+ * the Downloads watch (off until turned on; unavailable where the folder cannot be read).
  */
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { HardDrive } from 'lucide-react';
+import { FolderDown, HardDrive } from 'lucide-react';
 import { Floating, insideAny } from '../../app/floating';
 import { useDialogFocus } from '../../app/focusTrap';
 import { plural, useT } from '../../app/i18n';
@@ -12,6 +13,7 @@ import { useSandboxed } from '../../app/sandbox';
 import { useSettings } from '../../app/store';
 import { formatBytes } from '../../app/audio/format';
 import { setAudioPrefs, SKIP_BACK_CHOICES, SKIP_FORWARD_CHOICES, useAudioPrefs } from '../../app/audio/store';
+import { useDownloadsWatch } from '../../app/audio/watch';
 import { audiobooksApi, inTauri, type AudiobookItem } from '../../ipc/api';
 import { bookStorage, type BookStorage } from './model';
 import './panelTexts';
@@ -57,6 +59,7 @@ export function SettingsPopover({ anchor, books, onClose }: SettingsPopoverProps
   const prefs = useAudioPrefs();
   const sandboxed = useSandboxed();
   const storage = useStorage(books);
+  const [watch, setWatch] = useDownloadsWatch();
   const box = useRef<HTMLDivElement>(null);
   useDialogFocus(box, true, { onClose, modal: false });
   useEffect(() => {
@@ -122,6 +125,34 @@ export function SettingsPopover({ anchor, books, onClose }: SettingsPopoverProps
           </span>
         </p>
       </fieldset>
+      {watch && (
+        <fieldset className="ab-pop-sec">
+          <legend>{t('audiobooks.set.watch')}</legend>
+          <div className="ab-watch">
+            <FolderDown size={16} aria-hidden className="ab-watch-icon" />
+            <span className="ab-watch-label">
+              {t('audiobooks.set.watchLabel')}
+              {watch.running && (
+                <span className="ab-watch-on">
+                  <i aria-hidden /> {t('audiobooks.set.watchOn')}
+                </span>
+              )}
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={watch.enabled}
+              aria-label={t('audiobooks.set.watchLabel')}
+              disabled={!watch.available && !watch.enabled}
+              className={`set-switch${watch.enabled ? ' on' : ''}`}
+              onClick={() => setWatch(!watch.enabled)}
+            >
+              <span />
+            </button>
+          </div>
+          <p className="ab-pop-note">{watch.available ? t('audiobooks.set.watchHint') : sandboxed ? t('audiobooks.set.watchSandbox') : t('audiobooks.set.watchNone')}</p>
+        </fieldset>
+      )}
     </Floating>
   );
 }

@@ -513,3 +513,46 @@ pub async fn audiobook_debug(app: AppHandle, clock_offset_ms: Option<i64>) -> Re
         Err(UserError::Invalid("audiobook_debug: debug builds only".into()))
     }
 }
+
+// 1.0.0 features: the shop links and the Downloads watch (plan 1.0.0 AB5).
+
+/// How this build points to the shop: `link` (website builds, Microsoft Store) or `hint` (Mac App
+/// Store edition: the plain sentence only).
+#[tauri::command]
+pub fn audiobooks_shop() -> crate::audiobooks::shop::ShopMode {
+    crate::audiobooks::shop::MODE
+}
+
+/// Opens the shop (`edition` = none) or the product page of a catalogue edition in the system
+/// browser. The address comes from the bundled catalogue; hint-only builds refuse.
+#[tauri::command]
+pub async fn audiobooks_shop_open(app: AppHandle, edition: Option<String>) -> Result<()> {
+    blocking(move || crate::audiobooks::shop::open(&app, edition.as_deref()).map_err(UserError::Invalid)).await
+}
+
+/// The Downloads watch: on, running, possible here, offered.
+#[tauri::command]
+pub async fn audiobooks_watch_state(app: AppHandle) -> Result<crate::audiobooks::watch::WatchState> {
+    blocking(move || Ok(app.state::<crate::audiobooks::watch::Watch>().state())).await
+}
+
+/// Turns the Downloads watch on or off; off stops the watcher at once.
+#[tauri::command]
+pub async fn audiobooks_watch_set(app: AppHandle, enabled: bool) -> Result<crate::audiobooks::watch::WatchState> {
+    blocking(move || app.state::<crate::audiobooks::watch::Watch>().set(&app, enabled).map_err(UserError::Invalid)).await
+}
+
+/// True once (after the first import): the watch may be offered now.
+#[tauri::command]
+pub async fn audiobooks_watch_offer(app: AppHandle) -> Result<bool> {
+    blocking(move || Ok(app.state::<crate::audiobooks::watch::Watch>().offer())).await
+}
+
+/// Takes the audiobooks the watch found (only workspace windows).
+#[tauri::command]
+pub fn audiobooks_watch_take(webview: tauri::Webview, app: AppHandle) -> Vec<crate::audiobooks::watch::Found> {
+    if !crate::windows::is_workspace_label(webview.label()) {
+        return Vec::new();
+    }
+    app.state::<crate::audiobooks::watch::Watch>().take()
+}

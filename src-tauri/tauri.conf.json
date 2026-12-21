@@ -71,6 +71,15 @@
           "identifier": "de.mapodev.socinusstudio.sstudy",
           "conformsTo": ["public.json"]
         }
+      },
+      {
+        "ext": ["m4b"],
+        "contentTypes": ["com.apple.protected-mpeg-4-audio-b"],
+        "name": "MPEG-4 Audiobook",
+        "description": "Audiobook",
+        "role": "Viewer",
+        "rank": "Alternate",
+        "mimeType": "audio/x-m4b"
       }
     ],
     "shortDescription": "Bible and Socinian works study",

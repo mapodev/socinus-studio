@@ -54,6 +54,16 @@
             </uap:SupportedFileTypes>
           </uap3:FileTypeAssociation>
         </uap3:Extension>
+        <!-- Audiobooks: "Open with" for .m4b only (tauri.conf.json bundle.fileAssociations); a
+             packaged app never becomes the default by installing, Windows asks the user. -->
+        <uap3:Extension Category="windows.fileTypeAssociation">
+          <uap3:FileTypeAssociation Name="m4b" Parameters="&quot;%1&quot;">
+            <uap:DisplayName>MPEG-4 Audiobook</uap:DisplayName>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.m4b</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap3:FileTypeAssociation>
+        </uap3:Extension>
         <!-- socinus-studio.exe on the PATH: starts the packaged program with its arguments (the MCP
              switch for MCP clients) and environment (scripts/release/smoke-msix.ps1). -->
         <uap3:Extension Category="windows.appExecutionAlias" Executable="sozzini-studio.exe" EntryPoint="Windows.FullTrustApplication">

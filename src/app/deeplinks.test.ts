@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { offerLink, openLinkText, opensWithoutConfirm, passageOf } from './deeplinks';
+import { audiobookPaths, offerLink, openLinkText, opensWithoutConfirm, passageOf } from './deeplinks';
 import { useLinks, useSettings } from './store';
 import { useUi } from './ui';
 
@@ -76,5 +76,20 @@ describe('links from the OS (inbox)', () => {
     await offerLink('socinusstudio://nonsense');
     expect(useUi.getState().notice).toMatchObject({ error: true });
     expect(useUi.getState().notice?.action).toBeUndefined();
+  });
+});
+
+describe('audiobooks opened with the app (AB5)', () => {
+  it('imports every audiobook of a batch at once, each file once', () => {
+    expect(
+      audiobookPaths([
+        { kind: 'link', url: 'socinusstudio://ref/John.3.16' },
+        { kind: 'audiobook', path: '/a/teil-1.m4b' },
+        { kind: 'pack', path: '/a/Kurs.sstudy' },
+        { kind: 'audiobook', path: '/a/teil-2.m4b' },
+        { kind: 'audiobook', path: '/a/teil-1.m4b' },
+      ]),
+    ).toEqual(['/a/teil-1.m4b', '/a/teil-2.m4b']);
+    expect(audiobookPaths([{ kind: 'pack', path: '/a/Kurs.sstudy' }])).toEqual([]);
   });
 });
