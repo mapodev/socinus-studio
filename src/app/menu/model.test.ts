@@ -32,7 +32,7 @@ function flat(nodes: RNode[]): RNode[] {
 
 describe('menu model', () => {
   it('has the menus of a full desktop application', () => {
-    expect(MENUS.map((m) => m.id)).toEqual(['app', 'file', 'edit', 'view', 'go', 'bible', 'study', 'tools', 'library', 'window', 'help']);
+    expect(MENUS.map((m) => m.id)).toEqual(['app', 'file', 'edit', 'view', 'go', 'bible', 'study', 'tools', 'library', 'playback', 'window', 'help']);
     expect(allEntries().length).toBeGreaterThan(120);
   });
 
@@ -133,7 +133,7 @@ describe('resolved menus', () => {
     const mac = resolveMenus('mac', 'en', env());
     const win = resolveMenus('other', 'de', env());
     expect(mac[0]!.id).toBe('app');
-    expect(win.map((m) => m.label)).toEqual(['Datei', 'Bearbeiten', 'Ansicht', 'Gehe zu', 'Bibel', 'Studium', 'Werkzeuge', 'Bibliothek', 'Fenster', 'Hilfe']);
+    expect(win.map((m) => m.label)).toEqual(['Datei', 'Bearbeiten', 'Ansicht', 'Gehe zu', 'Bibel', 'Studium', 'Werkzeuge', 'Bibliothek', 'Wiedergabe', 'Fenster', 'Hilfe']);
     const winIds = flat(win.flatMap((m) => m.items)).flatMap((n) => (n.kind === 'sep' ? [] : [n.id]));
     expect(winIds).toContain('exit');
     expect(winIds).toContain('tools-settings');

@@ -18,6 +18,7 @@ export const ALL_PANELS = [
   'study', 'sermon', 'entity', 'explore', 'answer', 'echoes', 'shortcuts', 'plans', 'topics', 'persons', 'dossier', 'drill', 'rebuttal',
   'witnesses', 'timeline', 'constructions', 'refaudit', 'bookmarks', 'prayer', 'highlights', 'history', 'memory', 'bookbuilder',
   'log', 'atlas', 'synopsis', 'topical', 'quotes', 'preachinglog', 'trainer', 'prompter', 'quiz', 'progress',
+  'audiobooks',
 ];
 
 /** Panels without a flow of their own yet (warning of the coverage gate). */

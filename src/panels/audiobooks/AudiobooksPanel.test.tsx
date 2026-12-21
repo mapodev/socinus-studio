@@ -1,0 +1,304 @@
+// @vitest-environment happy-dom
+/**
+ * The audiobooks panel (plan 1.0.0 AB3): shelf with "continue listening", a book's page with
+ * chapters, bookmarks and details, deleting, the import preview from a drop to the summary, the
+ * catalogue and the statistics — in English, with the empty shelf in German and Polish.
+ */
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AudiobookCatalogItem, AudiobookDetail, AudiobookItem, AudiobookStage } from '../../ipc/api';
+import type { PanelProps } from '../registry';
+
+const books = vi.hoisted(() => ({
+  list: vi.fn(),
+  get: vi.fn(),
+  catalog: vi.fn(),
+  cover: vi.fn(),
+  addBookmark: vi.fn(),
+  setBookmarkNote: vi.fn(),
+  deleteBookmark: vi.fn(),
+  remove: vi.fn(),
+  stage: vi.fn(),
+  stagedCover: vi.fn(),
+  commit: vi.fn(),
+  discard: vi.fn(),
+  pickFiles: vi.fn(),
+  pickFolder: vi.fn(),
+}));
+const player = vi.hoisted(() => ({ play: vi.fn(), toggle: vi.fn(), state: vi.fn(), pause: vi.fn() }));
+vi.mock('../../ipc/api', async (orig) => {
+  const real = await orig<typeof import('../../ipc/api')>();
+  const off = () => Promise.resolve(() => undefined);
+  return {
+    ...real,
+    inTauri: () => true,
+    audiobooksApi: { ...real.audiobooksApi, ...books },
+    audiobookPlayerApi: { ...real.audiobookPlayerApi, ...player },
+    listenAudiobookState: off,
+    listenAudiobookPosition: off,
+    listenAudioOwner: off,
+    listenAudiobookProgress: off,
+    listenUserDataChanged: off,
+  };
+});
+const confirm = vi.hoisted(() => ({ confirmStep: vi.fn() }));
+vi.mock('../../app/confirm', async (orig) => ({ ...(await orig<typeof import('../../app/confirm')>()), confirmStep: confirm.confirmStep }));
+
+const { AudiobooksPanel } = await import('./AudiobooksPanel');
+const { useSettings } = await import('../../app/store');
+const { useUi } = await import('../../app/ui');
+const { requestAudioImport } = await import('../../app/audio/imports');
+const { invalidateLibrary } = await import('../../app/audio/library');
+const { useAudio } = await import('../../app/audio/store');
+
+function item(over: Partial<AudiobookItem> = {}): AudiobookItem {
+  return {
+    id: 'b1',
+    bookKey: 'k1',
+    deliveryKey: 'd1',
+    catalogId: 'rakower-katechismus:en',
+    workSlug: 'rakower-katechismus',
+    lang: 'en',
+    title: 'Racovian Catechism',
+    author: 'Valentin Schmalz',
+    totalMs: 3_600_000,
+    delivery: 'complete',
+    chapterSource: 'chpl',
+    cover: null,
+    createdAt: 1,
+    updatedAt: 1,
+    finishedAt: null,
+    positionMs: 900_000,
+    rate: 1,
+    lastPlayedAt: Date.now() - 1000,
+    parts: 1,
+    chapters: 3,
+    missing: false,
+    ...over,
+  } as AudiobookItem;
+}
+
+const racovian = item();
+const church = item({ id: 'b2', bookKey: 'k2', catalogId: null, workSlug: null, title: 'On the Church', author: 'Fausto Sozzini', positionMs: 0, lastPlayedAt: null, createdAt: 2 });
+
+function detail(b: AudiobookItem, over: Partial<AudiobookDetail> = {}): AudiobookDetail {
+  return {
+    ...b,
+    parts: [{ partNo: 1, fileFp: 'fp', durationMs: b.totalMs, sizeBytes: 52_000_000, fileName: 'racovian.m4b', stored: true, container: 'mp4', codec: 'aac', missing: false }],
+    chapters: [
+      { partNo: 1, idx: 0, startMs: 0, endMs: 600_000, globalStartMs: 0, title: 'Preface' },
+      { partNo: 1, idx: 1, startMs: 600_000, endMs: 1_800_000, globalStartMs: 600_000, title: 'Of the Holy Scripture' },
+      { partNo: 1, idx: 2, startMs: 1_800_000, endMs: 3_600_000, globalStartMs: 1_800_000, title: 'Of the Way of Salvation' },
+    ],
+    bookmarks: [{ id: 'm1', audiobookId: b.id, positionMs: 700_000, note: 'Sola scriptura', createdAt: 5 }],
+    ...over,
+  } as AudiobookDetail;
+}
+
+const catalog: AudiobookCatalogItem[] = [
+  { id: 'rakower-katechismus:de', workId: 'rakower-katechismus', rank: 1, workSlug: 'rakower-katechismus', lang: 'de', title: 'Rakower Katechismus', author: 'Valentin Schmalz', durationSec: 33_840, payhipId: 'b/a', cover: 'rakower-katechismus-de.jpg', owned: null },
+  { id: 'rakower-katechismus:en', workId: 'rakower-katechismus', rank: 1, workSlug: 'rakower-katechismus', lang: 'en', title: 'Racovian Catechism', author: 'Valentin Schmalz', durationSec: 30_000, payhipId: 'b/b', cover: 'rakower-katechismus-en.jpg', owned: 'b1' },
+] as AudiobookCatalogItem[];
+
+function props(params: Record<string, unknown> = {}) {
+  return { params, api: { id: 'ab', title: 'Audiobooks', updateParameters: vi.fn(), isVisible: true, onDidVisibilityChange: () => ({ dispose() {} }) } } as unknown as PanelProps;
+}
+
+beforeEach(() => {
+  for (const f of [...Object.values(books), ...Object.values(player)]) f.mockReset();
+  books.list.mockResolvedValue([racovian, church]);
+  books.get.mockImplementation((id: string) => Promise.resolve(detail(id === 'b1' ? racovian : church)));
+  books.catalog.mockResolvedValue(catalog);
+  books.cover.mockResolvedValue(new ArrayBuffer(0));
+  books.discard.mockResolvedValue(undefined);
+  player.state.mockResolvedValue({ id: null, status: 'idle' });
+  confirm.confirmStep.mockReset();
+  useAudio.setState({ player: null, clock: null });
+  useUi.setState({ notice: null } as never);
+  useSettings.setState({ uiLang: 'en' });
+  invalidateLibrary();
+});
+afterEach(cleanup);
+
+describe('shelf', () => {
+  it('offers the book played last to go on with, and every book as a card', async () => {
+    render(<AudiobooksPanel {...props()} />);
+    const go = await screen.findByRole('region', { name: 'Continue listening' });
+    expect(within(go).getByText('Racovian Catechism')).toBeTruthy();
+    expect(within(go).getByRole('progressbar', { name: '25% heard' })).toBeTruthy();
+    expect(screen.getByText('2 audiobooks')).toBeTruthy();
+    expect(screen.getByText('New')).toBeTruthy();
+    player.play.mockResolvedValue({ id: 'b1', status: 'playing' });
+    fireEvent.click(within(go).getByRole('button', { name: /Resume/ }));
+    await waitFor(() => expect(player.play).toHaveBeenCalledWith('b1', undefined));
+  });
+
+  it('filters by title or author and says when nothing matches', async () => {
+    render(<AudiobooksPanel {...props()} />);
+    const search = await screen.findByRole('searchbox', { name: 'Search title or author' });
+    fireEvent.change(search, { target: { value: 'sozzini' } });
+    expect(screen.getByText('1 audiobook')).toBeTruthy();
+    fireEvent.change(search, { target: { value: 'nothing like it' } });
+    expect(screen.getByText('Nothing found for “nothing like it”.')).toBeTruthy();
+  });
+
+  it('explains the import on an empty shelf, in German and Polish', async () => {
+    books.list.mockResolvedValue([]);
+    useSettings.setState({ uiLang: 'de' });
+    const { unmount } = render(<AudiobooksPanel {...props()} />);
+    expect(await screen.findByText('Noch keine Hörbücher')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /Hörbuchdateien importieren/ }).length).toBeGreaterThan(0);
+    unmount();
+    useSettings.setState({ uiLang: 'pl' });
+    render(<AudiobooksPanel {...props()} />);
+    expect(await screen.findByText('Brak audiobooków')).toBeTruthy();
+  });
+});
+
+describe('shelf with a loaded book', () => {
+  it('says "Finished" on the card of a book the player has played to its end', async () => {
+    // The player's answer to the panel's first state query: b2 played to its end, not yet stored as finished.
+    player.state.mockResolvedValue({ id: 'b2', title: church.title, author: church.author, status: 'finished', positionMs: church.totalMs, totalMs: church.totalMs, rate: 1, chapterIndex: 2, chapterTitle: '', chapterStartMs: 0, chapterEndMs: church.totalMs, chapters: 3, sleep: { kind: 'off' }, sleepRemainingMs: null, rewoundMs: null, error: null });
+    render(<AudiobooksPanel {...props()} />);
+    await waitFor(() => expect(useAudio.getState().player?.status).toBe('finished'));
+    const card = (await screen.findAllByText('On the Church')).map((e) => e.closest('li')).find(Boolean)!;
+    expect(within(card).getByText('Finished')).toBeTruthy();
+  });
+});
+
+describe('book page', () => {
+  it('lists the chapters with the current one, and plays from a chapter', async () => {
+    render(<AudiobooksPanel {...props({ bookId: 'b1', nav: 1 })} />);
+    expect(await screen.findByRole('heading', { name: 'Racovian Catechism' })).toBeTruthy();
+    const current = screen.getByRole('button', { name: 'Play chapter 2: Of the Holy Scripture' });
+    expect(current.getAttribute('aria-current')).toBe('true');
+    player.play.mockResolvedValue({ id: 'b1', status: 'playing' });
+    fireEvent.click(screen.getByRole('button', { name: 'Play chapter 3: Of the Way of Salvation' }));
+    await waitFor(() => expect(player.play).toHaveBeenCalledWith('b1', 1_800_000));
+  });
+
+  it('edits a bookmark’s note and deletes it with undo', async () => {
+    books.setBookmarkNote.mockResolvedValue({});
+    books.deleteBookmark.mockResolvedValue(undefined);
+    books.addBookmark.mockResolvedValue({ id: 'm2' });
+    render(<AudiobooksPanel {...props({ bookId: 'b1', tab: 'bookmarks', nav: 1 })} />);
+    const note = await screen.findByRole('textbox', { name: 'Bookmark note' });
+    expect((note as HTMLTextAreaElement).value).toBe('Sola scriptura');
+    fireEvent.change(note, { target: { value: 'Scripture alone' } });
+    fireEvent.blur(note);
+    await waitFor(() => expect(books.setBookmarkNote).toHaveBeenCalledWith('m1', 'Scripture alone'));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete bookmark' }));
+    await waitFor(() => expect(books.deleteBookmark).toHaveBeenCalledWith('m1'));
+    const notice = useUi.getState().notice!;
+    expect(notice.text).toBe('Bookmark deleted.');
+    notice.action!.run();
+    // With the note as shown, even before the book's details have reloaded after the save.
+    expect(books.addBookmark).toHaveBeenCalledWith('b1', 700_000, 'Scripture alone');
+  });
+
+  it('shows the details of the files, says missing files and deletes only after asking', async () => {
+    books.get.mockResolvedValue(detail(racovian, { parts: [{ partNo: 1, fileFp: 'fp', durationMs: 1, sizeBytes: 52_000_000, fileName: 'racovian.m4b', stored: false, container: 'mp4', codec: 'aac', missing: true }] }));
+    books.remove.mockResolvedValue(undefined);
+    render(<AudiobooksPanel {...props({ bookId: 'b1', tab: 'details', nav: 1 })} />);
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(screen.getByText(/Files of this audiobook are missing/)).toBeTruthy();
+    expect(screen.getByText('racovian.m4b')).toBeTruthy();
+    expect(screen.getByText('in its original place')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Resume' }) as HTMLButtonElement).disabled).toBe(true);
+
+    confirm.confirmStep.mockResolvedValue(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete audiobook' }));
+    await waitFor(() => expect(confirm.confirmStep).toHaveBeenCalled());
+    expect(books.remove).not.toHaveBeenCalled();
+    confirm.confirmStep.mockResolvedValue(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete audiobook' }));
+    await waitFor(() => expect(books.remove).toHaveBeenCalledWith('b1'));
+    expect(await screen.findByRole('searchbox', { name: 'Search title or author' })).toBeTruthy();
+  });
+});
+
+describe('import', () => {
+  const stage: AudiobookStage = {
+    token: 'tok',
+    books: [
+      {
+        index: 0,
+        title: 'Racovian Catechism',
+        author: 'Valentin Schmalz',
+        lang: 'en',
+        catalogId: 'rakower-katechismus:en',
+        workSlug: 'rakower-katechismus',
+        recognizedBy: 'tags',
+        bookKey: 'k9',
+        deliveries: [{ kind: 'complete', names: ['racovian.m4b'], totalMs: 3_600_000, sizeBytes: 52_000_000, chapters: 3, chapterSource: 'chpl', containers: ['mp4'], codecs: ['aac'], deliveryKey: 'd9', matchesCatalog: true }],
+        problems: [{ kind: 'gap', missing: [3, 4] }],
+        plan: { kind: 'add' },
+        cover: 'catalog',
+        catalogCover: 'rakower-katechismus-en.jpg',
+        heAac: true,
+        canKeepInPlace: true,
+      },
+    ],
+    rejected: [{ name: 'audible.aax', reason: 'drm' }],
+    ignored: 2,
+  } as AudiobookStage;
+
+  it('previews dropped files and imports the chosen books', async () => {
+    books.stage.mockResolvedValue(stage);
+    books.commit.mockResolvedValue({ added: ['new1'], replaced: [], skipped: 0, failed: [] });
+    render(<AudiobooksPanel {...props()} />);
+    await screen.findByRole('region', { name: 'Continue listening' });
+    act(() => requestAudioImport(['/m/racovian.m4b', '/m/audible.aax']));
+    const dialog = await screen.findByRole('dialog', { name: 'Import audiobooks' });
+    expect(await within(dialog).findByText('Recognized')).toBeTruthy();
+    expect(within(dialog).getByText('New')).toBeTruthy();
+    expect(within(dialog).getByText('Parts are missing: 3, 4')).toBeTruthy();
+    expect(within(dialog).getByText(/HE-AAC/)).toBeTruthy();
+    const why = within(dialog).getByRole('button', { name: '1 file not imported' });
+    expect(why.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(why);
+    expect(within(dialog).getByText('Copy-protected (DRM, e.g. Audible): cannot be played.')).toBeTruthy();
+    expect(within(dialog).getByText(/1 audiobook chosen · copies 52 MB/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Import' }));
+    await waitFor(() => expect(books.commit).toHaveBeenCalledWith('tok', [{ index: 0, action: 'add', delivery: 0, keepInPlace: false }]));
+    expect(await within(dialog).findByText('1 audiobook added.')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(books.discard).not.toHaveBeenCalled();
+  });
+
+  it('discards the preview when cancelled', async () => {
+    books.stage.mockResolvedValue(stage);
+    render(<AudiobooksPanel {...props()} />);
+    act(() => requestAudioImport(['/m/racovian.m4b']));
+    const dialog = await screen.findByRole('dialog', { name: 'Import audiobooks' });
+    await within(dialog).findByText('Recognized');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(books.discard).toHaveBeenCalledWith('tok'));
+    expect(books.commit).not.toHaveBeenCalled();
+  });
+
+  it('says why reading the files failed', async () => {
+    books.stage.mockRejectedValue('[audiobook:expired] gone');
+    render(<AudiobooksPanel {...props()} />);
+    act(() => requestAudioImport(['/m/racovian.m4b']));
+    expect(await screen.findByText(/The preview has expired/)).toBeTruthy();
+  });
+});
+
+describe('catalogue and statistics', () => {
+  it('lists the editions by work and opens an edition of the library', async () => {
+    render(<AudiobooksPanel {...props({ view: 'catalogue' })} />);
+    const owned = await screen.findByRole('button', { name: /In your library/ });
+    expect(screen.getByText('Rakower Katechismus')).toBeTruthy();
+    fireEvent.click(owned);
+    expect(await screen.findByRole('heading', { name: 'Racovian Catechism' })).toBeTruthy();
+  });
+
+  it('shows the library’s numbers and the books in progress', async () => {
+    render(<AudiobooksPanel {...props({ view: 'stats' })} />);
+    expect(await screen.findByRole('img', { name: '13% of the library heard' })).toBeTruthy();
+    expect(screen.getByText('In progress', { selector: 'h3' })).toBeTruthy();
+    expect(screen.getByText('2 h')).toBeTruthy();
+  });
+});

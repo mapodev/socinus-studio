@@ -244,7 +244,7 @@ export interface UserDataChange {
 }
 
 /** Areas announced by the `user-data-changed` event. */
-export type UserDataArea = 'highlights' | 'notes' | 'documents' | 'tags' | 'collections' | 'bookmarks' | 'history' | 'plans' | 'drill' | 'modules' | 'prayer' | 'memory' | 'searches' | 'books' | 'preaching' | 'topicpaths' | 'illustrations' | 'trainer' | 'quizzes' | 'crosslinks' | 'reading' | 'all';
+export type UserDataArea = 'highlights' | 'notes' | 'documents' | 'tags' | 'collections' | 'bookmarks' | 'history' | 'plans' | 'drill' | 'modules' | 'prayer' | 'memory' | 'searches' | 'books' | 'preaching' | 'topicpaths' | 'illustrations' | 'trainer' | 'quizzes' | 'crosslinks' | 'reading' | 'audiobooks' | 'all';
 
 /** State of `user.db`; `recovery` is set when the start found it damaged and repaired it. */
 export interface UserStatus {

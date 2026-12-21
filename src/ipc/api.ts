@@ -131,3 +131,4 @@ export {
   AUDIOBOOK_SLEEP_MINUTES,
 } from './audiobooks';
 export type { AudiobookPlayerError, AudiobookPlayerState, AudiobookPlayerStatus, AudiobookPosition, AudiobookSleep } from './audiobooks';
+export { listenAudiobookProgress } from './audiobooks';

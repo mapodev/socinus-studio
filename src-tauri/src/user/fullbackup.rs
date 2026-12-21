@@ -267,6 +267,8 @@ pub const SETTINGS_KEYS: &[&str] = &[
     // Live Studio: hotkeys (package L) and own templates (package N).
     "sozzini.live.hotkeys",
     "sozzini.live.templates",
+    // Audiobooks (AB3): skip lengths and how imports keep their files.
+    "sozzini.audiobooks",
 ];
 
 /// Local storage keys that may be saved and restored (the allow-list above).

@@ -122,3 +122,19 @@ In a reader panel, the split button in the toolbar (two columns icon) opens the 
 - [ ] A settings page ("Einstellungen Lesen" opens Settings › Reading), a saved layout by its name, and a menu-only command in a reader ("Nächstes Kapitel" with ⇧⌘→ shown) run like their menu entries.
 - [ ] Commands whose menu entry is disabled do not show (Undo with nothing to undo, chapter navigation without a reader).
 - [ ] Help › Keyboard Shortcuts (⌘/): every menu shortcut plus "Other shortcuts" (reading ruler), "No conflicts", the filter narrows the list; "Print…" opens the overview as PDF, "Save as PDF…" writes it.
+
+## Audiobooks
+
+Library › Audiobooks opens the panel; Playback in the menu bar holds the player's commands. Use your own audiobook files (an M4B with chapters, an MP3 set, a ZIP from the shop).
+
+- [ ] Drop an M4B (or a folder or ZIP onto the open panel): the import preview shows cover, title, author, length and chapters; a catalogue edition says "Recognized"; a DRM file (Audible `.aax`) is listed under "not imported". "Import" copies the files (or keeps them in place when Settings › storage says so) and the summary opens the book.
+- [ ] Book page: the hero shows the cover softly blurred behind; "Resume" continues where you left off (a few seconds earlier after a long pause); a click on a chapter plays from its start and the playing chapter is marked and kept in view.
+- [ ] "Now playing" appears in the top bar: play/pause, the skip buttons (15 s / 30 s by default, the seconds shown on them), the chapter title and time left; its popover scrubs within the chapter, steps chapters, sets the speed (chips and fine steps of 0.05×) and the sleep timer (minutes or end of chapter, the countdown shown); "Open book" and "Stop" work.
+- [ ] Playback menu: Play/Pause (⌃⌘P on macOS, F8 on Windows/Linux), Skip Back/Forward (⌃⌘← / ⌃⌘→, F7/F9), chapters (⌃⌘⇧← / →, ⇧F7/⇧F9) also while typing in a note; speed and sleep timer submenus; Add Bookmark shows a notice with "Show".
+- [ ] Bookmarks: the note is saved when leaving the field (⌘↩ / Ctrl+Enter leaves it, Esc reverts it); the time plays from there; deleting offers "Undo".
+- [ ] Settings popover (gear): skip lengths change the buttons and menu commands at once; the system media keys stay at 15/30 s; storage choice copy/keep in place (not in the Mac App Store build); used space is shown.
+- [ ] Catalogue tab: all editions by work and language, owned ones open the book. Statistics tab: tiles, the ring of the library heard, books in progress and finished.
+- [ ] ⌘K: a book by title or author opens it; a chapter title ("Über die Kirche") plays from that chapter.
+- [ ] Read-aloud in a reader while a book plays pauses the book; playing a book stops read-aloud — also across two workspace windows.
+- [ ] Media keys / headphone buttons, AirPods removal (pauses), and Control Center show the book and chapter (Windows: media overlay; Linux: MPRIS).
+- [ ] Light, cream, dark and black themes: covers, progress bars and the pill are legible; with "Reduce motion" the equalizer, the fades and the ring animation stand still.

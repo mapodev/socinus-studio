@@ -58,6 +58,7 @@ import { OPEN_DATA_PANELS } from './openData';
 import { ReportHint } from './log/ReportHint';
 import { ForumHint } from './forum/ForumHint';
 import { SyncIndicator } from './sync/SyncIndicator';
+import { NowPlaying } from './audio/NowPlaying';
 import { CrashHost } from './crash/CrashReportDialog';
 import { CrashNotice } from './crash/CrashNotice';
 import { pinDockViews } from './dockScroll';
@@ -75,6 +76,8 @@ installMenuActions();
 const GLOBAL_IN_INPUTS = new Set([
   'zoom-in', 'zoom-out', 'zoom-reset', 'close-all', 'palette', 'settings', 'new-note', 'new-deck', 'search', 'shortcuts', 'home', 'close-panel', 'context-rail',
   'find-everywhere', 'find-in-panel', 'goto-passage', 'fullscreen', 'next-panel', 'prev-panel', 'print', 'ask', 'notes', 'new-window',
+  // audiobook transport (function keys type nothing): notes can be taken while listening
+  'audiobook-play-pause', 'audiobook-skip-back', 'audiobook-skip-forward', 'audiobook-prev-chapter', 'audiobook-next-chapter',
 ]);
 
 /** Settings (⌘,) load on first open: their code (MCP, sync, backup, licences) is not part of the start chunk. */
@@ -248,6 +251,7 @@ export function App() {
           <kbd>{formatKeys('mod+k')}</kbd>
         </button>
         <div className="topbar-actions">
+          <NowPlaying />
           <UndoButtons />
           <SyncIndicator />
           <ThemeSwitch />

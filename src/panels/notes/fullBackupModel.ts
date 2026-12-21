@@ -37,6 +37,8 @@ export const SETTINGS_KEYS: readonly string[] = [
   // Live Studio: hotkeys (package L) and own templates (package N).
   'sozzini.live.hotkeys',
   'sozzini.live.templates',
+  // Audiobooks (AB3): skip lengths and how imports keep their files.
+  'sozzini.audiobooks',
 ];
 /**
  * App keys that never travel (update check state, the one-time report and forum hints, the first

@@ -20,6 +20,7 @@ import { api, inTauri, openAppLink, userApi, windowsApi } from '../../ipc/api';
 import { PANELS } from '../../panels/registry';
 import { editBookmark, installBookmarkActions } from '../../panels/bookmarks/ctxItems';
 import { installTopicPathActions } from '../../panels/topics/ctxItems';
+import { installAudiobookActions } from '../../panels/audiobooks/actions';
 import { loadSlidesStore, presentFrom } from '../../panels/slides/lazy';
 import { runReadAloud } from '../../panels/reader/ReadAloud';
 import { usePack } from '../studypack/store';
@@ -250,6 +251,7 @@ export function installMenuActions(): void {
   menuAction('add-bookmark', addBookmark, { keywords: 'bookmark lesezeichen zakładka favourite' });
   installBookmarkActions(); // all-bookmarks, all-visited
   installTopicPathActions(); // topicpath-add-here (palette)
+  installAudiobookActions(); // Playback menu, F7–F9, Library › Import Audiobooks (AB3)
 
   // Bible
   menuAction('open-reader', () => openPanel('reader', {}), { keywords: 'new bible panel bibel neues fenster' });

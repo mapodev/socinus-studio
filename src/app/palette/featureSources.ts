@@ -1,7 +1,7 @@
 /**
  * Feature sources of the one box (PLAN-1.0.0 §4.2 PT1): works and their sections, dispute
- * dossiers, topic paths, reading plans, persons and places. Each module loads on the first query
- * that reaches it, so its data (topic paths, persons) stays out of the start chunk
+ * dossiers, topic paths, reading plans, persons and places, audiobooks and their chapters (AB3).
+ * Each module loads on the first query that reaches it, so its data (topic paths, persons) stays out of the start chunk
  * (`startChunk.lint.test.ts`), and its items are there from that first query on.
  */
 import { registerPaletteSource, type PaletteItem, type PaletteSource } from './sources';
@@ -29,6 +29,7 @@ export const FEATURE_SOURCES: readonly PaletteSource[] = [
   lazySource(() => import('../../panels/topics/palette')),
   lazySource(() => import('../../panels/plans/palette')),
   lazySource(() => import('../../panels/persons/palette')),
+  lazySource(() => import('../../panels/audiobooks/palette')),
 ];
 
 for (const source of FEATURE_SOURCES) registerPaletteSource(source);

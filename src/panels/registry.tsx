@@ -53,6 +53,7 @@ import './memory/ctxItems'; // memory verses: texts + verse context menu item
 import './bookbuilder/ctxItems'; // texts + menu "Add to Book…" (V030 F17)
 import './log/texts'; // Log panel, report hint, panel error notice (V031 P1/P2)
 import './openviews/ctxItems'; // atlas, synopsis, topics, OT quotes: texts + verse context menu (V040 F7–F10)
+import '../app/audio/texts'; // audiobooks (AB3): panel title, playback actions, palette hints
 
 import { lazyPanel } from './lazyPanel';
 
@@ -102,6 +103,7 @@ const AtlasPanel = lazyPanel(() => import('./atlas/AtlasPanel').then((m) => ({ d
 const SynopsisPanel = lazyPanel(() => import('./synopsis/SynopsisPanel').then((m) => ({ default: m.SynopsisPanel })));
 const TopicalPanel = lazyPanel(() => import('./topical/TopicalPanel').then((m) => ({ default: m.TopicalPanel })));
 const QuotesPanel = lazyPanel(() => import('./quotes/QuotesPanel').then((m) => ({ default: m.QuotesPanel })));
+const AudiobooksPanel = lazyPanel(() => import('./audiobooks/AudiobooksPanel').then((m) => ({ default: m.AudiobooksPanel })));
 
 /** Gemeinsame Parameter aller Panels. */
 export interface PanelParams {
@@ -174,6 +176,7 @@ export const PANELS: PanelDef[] = [
   { id: 'synopsis', titleKey: 'panel.synopsis', component: SynopsisPanel, icon: 'Columns3', linkable: true },
   { id: 'topical', titleKey: 'panel.topical', component: TopicalPanel, icon: 'Tags', linkable: true },
   { id: 'quotes', titleKey: 'panel.quotes', component: QuotesPanel, icon: 'Quote', linkable: true },
+  { id: 'audiobooks', titleKey: 'panel.audiobooks', component: AudiobooksPanel, icon: 'Headphones', linkable: false },
 ];
 
 export function panelDef(id: string): PanelDef | undefined {

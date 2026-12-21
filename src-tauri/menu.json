@@ -2130,6 +2130,251 @@
       "Moje książki i moduły"
      ],
      "requires": true
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "item",
+     "id": "library-audiobooks",
+     "label": [
+      "Hörbücher",
+      "Audiobooks",
+      "Audiobooki"
+     ],
+     "requires": true
+    },
+    {
+     "kind": "item",
+     "id": "audiobooks-import",
+     "label": [
+      "Hörbücher importieren …",
+      "Import Audiobooks…",
+      "Importuj audiobooki…"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "playback",
+   "label": [
+    "Wi&edergabe",
+    "&Playback",
+    "O&dtwarzanie"
+   ],
+   "items": [
+    {
+     "kind": "item",
+     "id": "audiobook-play-pause",
+     "label": [
+      "Abspielen/Anhalten",
+      "Play/Pause",
+      "Odtwórz/wstrzymaj"
+     ],
+     "accel": "Ctrl+CmdOrCtrl+P"
+    },
+    {
+     "kind": "item",
+     "id": "audiobook-skip-back",
+     "label": [
+      "Zurückspulen",
+      "Skip Back",
+      "Przewiń do tyłu"
+     ],
+     "accel": "Ctrl+CmdOrCtrl+Left"
+    },
+    {
+     "kind": "item",
+     "id": "audiobook-skip-forward",
+     "label": [
+      "Vorspulen",
+      "Skip Forward",
+      "Przewiń do przodu"
+     ],
+     "accel": "Ctrl+CmdOrCtrl+Right"
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "item",
+     "id": "audiobook-prev-chapter",
+     "label": [
+      "Vorheriges Kapitel",
+      "Previous Chapter",
+      "Poprzedni rozdział"
+     ],
+     "accel": "Ctrl+CmdOrCtrl+Shift+Left"
+    },
+    {
+     "kind": "item",
+     "id": "audiobook-next-chapter",
+     "label": [
+      "Nächstes Kapitel",
+      "Next Chapter",
+      "Następny rozdział"
+     ],
+     "accel": "Ctrl+CmdOrCtrl+Shift+Right"
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "submenu",
+     "id": "audiobook-speed",
+     "label": [
+      "Geschwindigkeit",
+      "Speed",
+      "Prędkość"
+     ],
+     "items": [
+      {
+       "kind": "item",
+       "id": "audiobook-faster",
+       "label": [
+        "Schneller",
+        "Faster",
+        "Szybciej"
+       ]
+      },
+      {
+       "kind": "item",
+       "id": "audiobook-slower",
+       "label": [
+        "Langsamer",
+        "Slower",
+        "Wolniej"
+       ]
+      },
+      {
+       "kind": "item",
+       "id": "audiobook-normal-speed",
+       "label": [
+        "Normale Geschwindigkeit",
+        "Normal Speed",
+        "Normalna prędkość"
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "submenu",
+     "id": "audiobook-sleep",
+     "label": [
+      "Schlaftimer",
+      "Sleep Timer",
+      "Wyłącznik czasowy"
+     ],
+     "items": [
+      {
+       "kind": "item",
+       "id": "audiobook-sleep-off",
+       "label": [
+        "Aus",
+        "Off",
+        "Wyłączony"
+       ]
+      },
+      {
+       "kind": "sep"
+      },
+      {
+       "kind": "item",
+       "id": "audiobook-sleep-5",
+       "label": [
+        "5 Minuten",
+        "5 Minutes",
+        "5 minut"
+       ]
+      },
+      {
+       "kind": "item",
+       "id": "audiobook-sleep-10",
+       "label": [
+        "10 Minuten",
+        "10 Minutes",
+        "10 minut"
+       ]
+      },
+      {
+       "kind": "item",
+       "id": "audiobook-sleep-15",
+       "label": [
+        "15 Minuten",
+        "15 Minutes",
+        "15 minut"
+       ]
+      },
+      {
+       "kind": "item",
+       "id": "audiobook-sleep-30",
+       "label": [
+        "30 Minuten",
+        "30 Minutes",
+        "30 minut"
+       ]
+      },
+      {
+       "kind": "item",
+       "id": "audiobook-sleep-45",
+       "label": [
+        "45 Minuten",
+        "45 Minutes",
+        "45 minut"
+       ]
+      },
+      {
+       "kind": "item",
+       "id": "audiobook-sleep-60",
+       "label": [
+        "60 Minuten",
+        "60 Minutes",
+        "60 minut"
+       ]
+      },
+      {
+       "kind": "sep"
+      },
+      {
+       "kind": "item",
+       "id": "audiobook-sleep-chapter",
+       "label": [
+        "Am Kapitelende",
+        "End of Chapter",
+        "Na końcu rozdziału"
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "item",
+     "id": "audiobook-bookmark",
+     "label": [
+      "Lesezeichen setzen",
+      "Add Bookmark",
+      "Dodaj zakładkę"
+     ]
+    },
+    {
+     "kind": "item",
+     "id": "audiobook-show",
+     "label": [
+      "Laufendes Hörbuch anzeigen",
+      "Show Playing Audiobook",
+      "Pokaż odtwarzany audiobook"
+     ]
+    },
+    {
+     "kind": "item",
+     "id": "audiobook-stop",
+     "label": [
+      "Wiedergabe beenden",
+      "Stop Playback",
+      "Zakończ odtwarzanie"
+     ]
     }
    ]
   },

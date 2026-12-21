@@ -312,3 +312,9 @@ export async function listenAudioOwner(cb: (owner: string) => void): Promise<() 
   const { listen } = await import('@tauri-apps/api/event');
   return listen<string>(AUDIO_OWNER, (e) => cb(e.payload));
 }
+
+/** Subscribes to the progress of a stage or commit (AB3's import dialog). */
+export async function listenAudiobookProgress(cb: (p: AudiobookProgress) => void): Promise<() => void> {
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<AudiobookProgress>(AUDIOBOOK_PROGRESS, (e) => cb(e.payload));
+}

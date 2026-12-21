@@ -603,7 +603,7 @@ mod tests {
     #[test]
     fn model_parses_with_the_expected_menus() {
         let ids: Vec<&str> = model().menus.iter().map(|m| m.id.as_str()).collect();
-        assert_eq!(ids, ["app", "file", "edit", "view", "go", "bible", "study", "tools", "library", "window", "help"]);
+        assert_eq!(ids, ["app", "file", "edit", "view", "go", "bible", "study", "tools", "library", "playback", "window", "help"]);
         assert!(all().len() > 120, "a rich menu: {}", all().len());
     }
 
