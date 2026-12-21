@@ -320,6 +320,14 @@ impl UserStore {
                     Ok(n) => log::info!("user data: {n} kept backup entries adopted after the update"),
                     Err(e) => log::warn!("user data: kept backup entries not adopted: {e}"),
                 }
+                // Audiobook places of this device that its synced records lack (the first start
+                // with sync format 1.3, an interrupted save): written without a capture, so they
+                // keep the time of the place (AB4, `audiobooks::sync::publish_missing`).
+                match crate::audiobooks::sync::publish_missing(&c) {
+                    Ok(0) => {}
+                    Ok(n) => log::info!("user data: {n} audiobook places written for sync"),
+                    Err(e) => log::warn!("user data: audiobook places not written for sync: {e}"),
+                }
                 if check == safety::Check::Deferred {
                     safety::check_in_background(path);
                 }

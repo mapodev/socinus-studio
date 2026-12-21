@@ -204,6 +204,12 @@ export interface BackupCounts {
   chains?: number;
   /** Readings of the reading progress (A2). */
   reading?: number;
+  /** Audiobook places (AB4). */
+  audiobooks?: number;
+  /** Audiobook bookmarks (AB4). */
+  audiobookBookmarks?: number;
+  /** Rows of listening statistics, per day, book and chapter (AB4). */
+  listening?: number;
 }
 
 /** What a Socinus Bible backup brings that cannot be placed (per reason) or has no counterpart. */

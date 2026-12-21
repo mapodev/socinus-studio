@@ -1,0 +1,131 @@
+{
+  "vector": "scenario-clamp-no-echo-studio",
+  "kind": "scenario",
+  "spec": "§7.2",
+  "description": "Rule 5 of §7.2 between Studio (plays 0.5 … 3.0) and the phone (plays 0.75 … 2.0), plan 1.0.0 acceptance 15. Studio A plays at 2.5× and writes ratePct 250; the phone B plays at 2.0 but keeps 250 in its row and writes only positionMs and updatedAt when it saves. Studio follows the phone's newer place and writes its own next place, again without the speed (its row still says 250 and it still plays 2.5). The speed 250 survives every step; neither device echoes the other.",
+  "devices": {
+    "A": {
+      "deviceId": "aaaaaaaaaaaaaaaa",
+      "app": "studio"
+    },
+    "B": {
+      "deviceId": "bbbbbbbbbbbbbbbb",
+      "app": "bible"
+    }
+  },
+  "steps": [
+    {
+      "op": "link",
+      "dev": "A",
+      "syncId": "57575757575757575757575757575757",
+      "at": 1796774460000
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "audiobookState",
+      "id": "audiobookState:309b2717d086ec71a663964bbcae7ed4",
+      "fields": {
+        "bookKey": "catalog:ueber-die-kirche:de",
+        "catalogId": "ueber-die-kirche:de",
+        "title": "Über die Kirche",
+        "totalMs": 20700403,
+        "positionMs": 3600000,
+        "ratePct": 250,
+        "updatedAt": 1796774490000
+      }
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796774520000,
+      "mode": {
+        "create": true
+      }
+    },
+    {
+      "op": "link",
+      "dev": "B",
+      "syncId": "57575757575757575757575757575757",
+      "at": 1796774580000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774640000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796774650000,
+      "expectWrite": false
+    },
+    {
+      "op": "put",
+      "dev": "B",
+      "entity": "audiobookState",
+      "id": "audiobookState:309b2717d086ec71a663964bbcae7ed4",
+      "fields": {
+        "positionMs": 4200000,
+        "updatedAt": 1796775300000
+      },
+      "at": 1796775300000
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796775360000,
+      "expectWrite": true
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796775420000
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796775430000,
+      "expectWrite": false
+    },
+    {
+      "op": "put",
+      "dev": "A",
+      "entity": "audiobookState",
+      "id": "audiobookState:309b2717d086ec71a663964bbcae7ed4",
+      "fields": {
+        "positionMs": 4500000,
+        "updatedAt": 1796775600000
+      },
+      "at": 1796775600000
+    },
+    {
+      "op": "sync",
+      "dev": "A",
+      "at": 1796775660000,
+      "expectWrite": true
+    },
+    {
+      "op": "sync",
+      "dev": "B",
+      "at": 1796775720000
+    },
+    {
+      "op": "quiesce",
+      "at": 1796775800000
+    }
+  ],
+  "expect": {
+    "converged": true,
+    "stateHash": "cf7e96926f91117e9eab6afb37bb31a08c3e87298a6295f6e57efa94b45141d0",
+    "live": {
+      "audiobookState": {
+        "audiobookState:309b2717d086ec71a663964bbcae7ed4": {
+          "ratePct": 250,
+          "positionMs": 4500000,
+          "updatedAt": 1796775600000
+        }
+      }
+    }
+  }
+}

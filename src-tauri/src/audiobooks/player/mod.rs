@@ -281,6 +281,12 @@ pub fn load_book(c: &Connection, root: &Path, id: &str) -> Result<Book> {
         updated_at: state.as_ref().map_or(row.updated_at, |s| s.updated_at),
         finished: row.finished_at.is_some(),
     };
+    // A newer place of another device (a synced record it can convert, AB4): the book resumes
+    // there, without the rewind after a pause (ADR 0011 point 5).
+    let saved = match crate::audiobooks::sync::newer(c, &row, crate::audiobooks::sync::local_time(c, &row)?)? {
+        Some(n) => Saved { position_ms: n.position_ms.min(start), rate: n.rate, paused_at: None, updated_at: n.updated_at, ..saved },
+        None => saved,
+    };
     Ok(Book { id: id.to_string(), book_key: row.book_key, title: row.title, author: row.author, total_ms: start, parts, chapters, index_map, saved })
 }
 
@@ -319,6 +325,11 @@ impl Host for AppHost {
         userlane::run(move || {
             if let Err(e) = with_store(&app, |c| db::save_state(c, &id, s.position_ms, s.rate, s.paused_at, s.last_played_at, s.at)) {
                 log::warn!("audiobook position not saved: {e}");
+                return;
+            }
+            // the other devices' records of the book (sync format §7.11)
+            if let Err(e) = with_store(&app, |c| crate::audiobooks::sync::publish(c, &id)) {
+                log::warn!("audiobook position not written for sync: {e}");
             }
         });
     }
@@ -340,7 +351,7 @@ impl Host for AppHost {
 
     fn finished(&self, id: &str, book: &BookInfo, at: Option<i64>) {
         let (app, id, book) = (self.app.clone(), id.to_string(), book.clone());
-        userlane::run(move || match with_store(&app, |c| db::set_finished(c, &id, &book, at)) {
+        userlane::run(move || match with_store(&app, |c| db::set_finished(c, &id, &book, at).and_then(|_| crate::audiobooks::sync::publish(c, &id).map(|_| ()))) {
             Ok(()) => emit_change(&app, &Change::area("audiobooks")),
             Err(e) => log::warn!("audiobook end not saved: {e}"),
         });

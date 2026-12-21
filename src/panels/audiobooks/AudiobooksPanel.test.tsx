@@ -2,11 +2,12 @@
 /**
  * The audiobooks panel (plan 1.0.0 AB3): shelf with "continue listening", a book's page with
  * chapters, bookmarks and details, deleting, the import preview from a drop to the summary, the
- * catalogue and the statistics — in English, with the empty shelf in German and Polish.
+ * catalogue and the statistics — in English, with the empty shelf in German and Polish. AB4: the
+ * offer to continue at another device's newer place, and the listening time.
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AudiobookCatalogItem, AudiobookDetail, AudiobookItem, AudiobookStage } from '../../ipc/api';
+import type { AudiobookCatalogItem, AudiobookDetail, AudiobookItem, AudiobookOffer, AudiobookStage, ListeningStats } from '../../ipc/api';
 import type { PanelProps } from '../registry';
 
 const books = vi.hoisted(() => ({
@@ -24,6 +25,9 @@ const books = vi.hoisted(() => ({
   discard: vi.fn(),
   pickFiles: vi.fn(),
   pickFolder: vi.fn(),
+  offers: vi.fn(),
+  declineOffer: vi.fn(),
+  listeningStats: vi.fn(),
 }));
 const player = vi.hoisted(() => ({ play: vi.fn(), toggle: vi.fn(), state: vi.fn(), pause: vi.fn() }));
 vi.mock('../../ipc/api', async (orig) => {
@@ -100,6 +104,39 @@ const catalog: AudiobookCatalogItem[] = [
   { id: 'rakower-katechismus:en', workId: 'rakower-katechismus', rank: 1, workSlug: 'rakower-katechismus', lang: 'en', title: 'Racovian Catechism', author: 'Valentin Schmalz', durationSec: 30_000, payhipId: 'b/b', cover: 'rakower-katechismus-en.jpg', owned: 'b1' },
 ] as AudiobookCatalogItem[];
 
+const summary = (listenedMs: number, contentMs: number, days: number) => ({ listenedMs, contentMs, elapsedDays: 7, averageMs: Math.round(listenedMs / 7), listeningDays: days });
+const noListening: ListeningStats = {
+  today: '2026-12-21',
+  todayMs: 0,
+  firstDay: null,
+  overall: summary(0, 0, 0),
+  streaks: { current: 0, longest: 0 },
+  milestones: { reached: [], next: 1 },
+  finishedBooks: 0,
+  range: { from: '2026-12-15', to: '2026-12-21' },
+  bars: [],
+  summary: summary(0, 0, 0),
+  books: [],
+};
+const week = ['2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19', '2026-12-20', '2026-12-21'];
+const listening: ListeningStats = {
+  ...noListening,
+  todayMs: 600_000,
+  firstDay: '2026-11-02',
+  overall: summary(18_000_000, 30_000_000, 12),
+  streaks: { current: 3, longest: 9 },
+  milestones: { reached: [1], next: 5 },
+  finishedBooks: 1,
+  bars: week.map((key, i) => ({ key, listenedMs: [0, 1_200_000, 0, 0, 2_400_000, 1_800_000, 600_000][i]! })),
+  // 10 min at 2x: 10 min heard, 20 min of the book (the app's rule)
+  summary: summary(6_000_000, 9_000_000, 4),
+  books: [
+    { bookKey: 'catalog:rakower-katechismus:en', title: 'Racovian Catechism', author: 'Valentin Schmalz', listenedMs: 4_800_000, percent: 25, finished: false, audiobookId: 'b1' },
+    { bookKey: 'sha256:aa', title: 'A book from the phone', author: 'Someone', listenedMs: 1_200_000, percent: null, finished: false, audiobookId: null },
+  ],
+};
+const offer: AudiobookOffer = { audiobookId: 'b1', positionMs: 700_000, chapterIndex: 1, chapterTitle: 'Of the Holy Scripture', chapterOffsetMs: 100_000, rate: 1.5, updatedAt: Date.now() - 60_000, device: 'iPhone' };
+
 function props(params: Record<string, unknown> = {}) {
   return { params, api: { id: 'ab', title: 'Audiobooks', updateParameters: vi.fn(), isVisible: true, onDidVisibilityChange: () => ({ dispose() {} }) } } as unknown as PanelProps;
 }
@@ -111,6 +148,9 @@ beforeEach(() => {
   books.catalog.mockResolvedValue(catalog);
   books.cover.mockResolvedValue(new ArrayBuffer(0));
   books.discard.mockResolvedValue(undefined);
+  books.offers.mockResolvedValue([]);
+  books.declineOffer.mockResolvedValue(undefined);
+  books.listeningStats.mockResolvedValue(noListening);
   player.state.mockResolvedValue({ id: null, status: 'idle' });
   confirm.confirmStep.mockReset();
   useAudio.setState({ player: null, clock: null });
@@ -300,5 +340,68 @@ describe('catalogue and statistics', () => {
     expect(await screen.findByRole('img', { name: '13% of the library heard' })).toBeTruthy();
     expect(screen.getByText('In progress', { selector: 'h3' })).toBeTruthy();
     expect(screen.getByText('2 h')).toBeTruthy();
+  });
+});
+
+describe('another device and the listening time (AB4)', () => {
+  it('offers the phone’s newer place on the shelf: continue there or stay here', async () => {
+    books.offers.mockResolvedValue([offer]);
+    player.play.mockResolvedValue({ id: 'b1', status: 'playing' });
+    render(<AudiobooksPanel {...props()} />);
+    const card = await screen.findByRole('region', { name: 'A newer place from another device' });
+    expect(within(card).getByText(/Continued on iPhone/)).toBeTruthy();
+    expect(within(card).getByText(/Continue at chapter 2, 1:40/)).toBeTruthy();
+    expect(within(card).getByText(/Of the Holy Scripture/)).toBeTruthy();
+    fireEvent.click(within(card).getByRole('button', { name: 'Stay here' }));
+    await waitFor(() => expect(books.declineOffer).toHaveBeenCalledWith('b1', offer.updatedAt));
+    fireEvent.click(within(card).getByRole('button', { name: /Continue there/ }));
+    await waitFor(() => expect(player.play).toHaveBeenCalledWith('b1', 700_000));
+    // playing here: the offer goes (this device's place is about to be the newest)
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'A newer place from another device' })).toBeNull());
+  });
+
+  it('shows the offer on the book’s page, not while the book plays here', async () => {
+    books.offers.mockResolvedValue([offer]);
+    render(<AudiobooksPanel {...props({ bookId: 'b1' })} />);
+    expect(await screen.findByRole('region', { name: 'A newer place from another device' })).toBeTruthy();
+    cleanup();
+    player.state.mockResolvedValue({ id: 'b1', status: 'playing' });
+    useAudio.setState({ player: { id: 'b1', status: 'playing' } as never });
+    render(<AudiobooksPanel {...props({ bookId: 'b1' })} />);
+    await screen.findByRole('heading', { name: 'Racovian Catechism' });
+    await act(async () => undefined);
+    expect(screen.queryByRole('region', { name: 'A newer place from another device' })).toBeNull();
+  });
+
+  it('shows the listening time above the library and asks for months and years', async () => {
+    books.listeningStats.mockResolvedValue(listening);
+    render(<AudiobooksPanel {...props({ view: 'stats' })} />);
+    const sec = await screen.findByRole('region', { name: 'Listening time' });
+    expect(within(sec).getByText('Heard in the last 7 days')).toBeTruthy();
+    expect(within(sec).getByText('1 h 40 min')).toBeTruthy();
+    expect(within(sec).getByText(/2 h 30 min of the book/)).toBeTruthy();
+    expect(within(sec).getByText(/4 listening days/)).toBeTruthy();
+    expect(within(sec).getByText('Today 10 min')).toBeTruthy();
+    expect(within(sec).getAllByRole('listitem', { name: /: / })).toHaveLength(7);
+    expect(within(sec).getByRole('listitem', { name: 'Saturday, December 19: 40 min' })).toBeTruthy();
+    expect(within(sec).getByText('days in a row')).toBeTruthy();
+    expect(within(sec).getByText(/next goal 5 h/)).toBeTruthy();
+    expect(within(sec).getByText('A book from the phone')).toBeTruthy();
+    expect(books.listeningStats).toHaveBeenLastCalledWith({ period: 'days', count: 7 });
+
+    fireEvent.click(within(sec).getByRole('tab', { name: 'Month' }));
+    await waitFor(() => expect(books.listeningStats).toHaveBeenLastCalledWith({ period: 'month', year: 2026, month: 12 }));
+    const later = await within(sec).findByRole('button', { name: 'Later' });
+    expect((later as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(within(sec).getByRole('button', { name: 'Earlier' }));
+    await waitFor(() => expect(books.listeningStats).toHaveBeenLastCalledWith({ period: 'month', year: 2026, month: 11 }));
+    fireEvent.click(within(sec).getByRole('tab', { name: 'Year' }));
+    await waitFor(() => expect(books.listeningStats).toHaveBeenLastCalledWith({ period: 'year', year: 2026 }));
+    expect(screen.getByRole('img', { name: '13% of the library heard' })).toBeTruthy();
+  });
+
+  it('says when nothing was heard yet', async () => {
+    render(<AudiobooksPanel {...props({ view: 'stats' })} />);
+    expect(await screen.findByText(/No listening time yet/)).toBeTruthy();
   });
 });

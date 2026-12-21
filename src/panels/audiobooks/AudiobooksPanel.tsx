@@ -22,6 +22,7 @@ import type { PanelProps } from '../registry';
 import { BOOK_SECTIONS, BookPage, type BookSection } from './BookPage';
 import { Catalogue } from './Catalogue';
 import { ImportDialog } from './ImportDialog';
+import { visibleOffers } from './Offer';
 import { SHELF_ORDERS, type ShelfOrder } from './model';
 import { SettingsPopover } from './SettingsPopover';
 import { Shelf } from './Shelf';
@@ -91,6 +92,10 @@ export function AudiobooksPanel(props: PanelProps) {
   const playerKey = useAudio((s) => `${s.player?.id ?? ''}|${s.player?.status ?? ''}`);
   const list = useUserData(() => (inTauri() ? audiobooksApi.list() : Promise.resolve([])), ['audiobooks'], [playerKey], { delayMs: LIST_DELAY_MS, visible });
   const detail = useUserData(() => (bookId && inTauri() ? audiobooksApi.get(bookId) : Promise.resolve(null)), ['audiobooks'], [bookId, playerKey], { visible });
+  // Newer places of other devices (AB4): after a sync cycle (area "all") and with the player.
+  const offerList = useUserData(() => (inTauri() ? audiobooksApi.offers() : Promise.resolve([])), ['audiobooks'], [playerKey], { delayMs: LIST_DELAY_MS, visible });
+  const playingId = useAudio((s) => (s.player?.status === 'playing' ? s.player.id : null));
+  const offers = visibleOffers(offerList.data ?? [], playingId);
   const [catalog, setCatalog] = useState<AudiobookCatalogItem[] | null>(null);
   useEffect(() => {
     if (view !== 'catalogue' || catalog) return;
@@ -170,7 +175,7 @@ export function AudiobooksPanel(props: PanelProps) {
           ) : view === 'library' ? (
             bookId ? (
               detail.data && detail.data.id === bookId ? (
-                <BookPage detail={detail.data} catalog={catalog ?? []} section={section} onSection={setSection} focusChapter={focusChapter} nav={nav} onBack={back} />
+                <BookPage detail={detail.data} catalog={catalog ?? []} offer={offers.find((o) => o.audiobookId === bookId) ?? null} section={section} onSection={setSection} focusChapter={focusChapter} nav={nav} onBack={back} />
               ) : detail.error != null && !missingBook ? (
                 <p className="ab-error" role="alert">
                   {errorText(detail.error, t)}
@@ -179,7 +184,7 @@ export function AudiobooksPanel(props: PanelProps) {
                 <p className="ab-none">{t('audiobooks.loading')}</p>
               )
             ) : list.data ? (
-              <Shelf books={books} order={order} onOrder={setOrder} onOpen={openBook} />
+              <Shelf books={books} offers={offers} order={order} onOrder={setOrder} onOpen={openBook} />
             ) : (
               <p className="ab-none">{t('audiobooks.loading')}</p>
             )

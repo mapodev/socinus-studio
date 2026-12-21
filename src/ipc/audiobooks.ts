@@ -220,7 +220,71 @@ export const audiobooksApi = {
   setBookmarkNote: (bookmarkId: string, note: string | null) => invoke<AudiobookBookmark>('audiobook_bookmark_note', { bookmarkId, note }),
   deleteBookmark: (bookmarkId: string) => invoke<void>('audiobook_bookmark_delete', { bookmarkId }),
   catalog: () => invoke<AudiobookCatalogItem[]>('audiobooks_catalog'),
+  listeningStats: (view: ListeningView) => invoke<ListeningStats>('audiobooks_listening_stats', { view }),
+  offers: () => invoke<AudiobookOffer[]>('audiobook_offers'),
+  declineOffer: (id: string, updatedAt: number) => invoke<void>('audiobook_offer_decline', { id, updatedAt }),
 };
+
+// ---- other devices and statistics (plan 1.0.0 AB4) ---------------------------------------------------
+
+/** A newer place of another device ("continue at chapter 12, 3:10 (from iPhone)", `audiobooks::sync::Offer`). */
+export interface AudiobookOffer {
+  audiobookId: string;
+  /** On the delivery held here (what `audiobook_play` takes as `at`). */
+  positionMs: number;
+  /** Index in the book's chapter list (0-based). */
+  chapterIndex: number;
+  chapterTitle: string;
+  chapterOffsetMs: number;
+  rate: number;
+  updatedAt: number;
+  /** The other device's name, when the sync knows it. */
+  device: string | null;
+}
+
+/** The period of the listening statistics (`audiobooks::stats::View`). */
+export type ListeningView =
+  | { period: 'days'; count: number }
+  | { period: 'month'; year: number; month: number }
+  | { period: 'year'; year: number }
+  | { period: 'total' };
+
+export interface ListeningSummary {
+  listenedMs: number;
+  contentMs: number;
+  /** Calendar days of the period begun up to today. */
+  elapsedDays: number;
+  averageMs: number;
+  listeningDays: number;
+}
+
+export interface ListeningBookTotal {
+  bookKey: string;
+  title: string;
+  author: string | null;
+  listenedMs: number;
+  /** Whole percent; null for a book no longer held and not finished. */
+  percent: number | null;
+  finished: boolean;
+  audiobookId: string | null;
+}
+
+/** Everything the listening statistics show for one period (`audiobooks::stats::Stats`). */
+export interface ListeningStats {
+  today: string;
+  todayMs: number;
+  firstDay: string | null;
+  overall: ListeningSummary;
+  streaks: { current: number; longest: number };
+  /** Hours: the milestones reached and the next one. */
+  milestones: { reached: number[]; next: number | null };
+  finishedBooks: number;
+  range: { from: string; to: string };
+  /** One bar per day (`YYYY-MM-DD`) or per month of a year (`YYYY-MM`). */
+  bars: { key: string; listenedMs: number }[];
+  summary: ListeningSummary;
+  books: ListeningBookTotal[];
+}
 
 // ---- the player (plan 1.0.0 AB2) -----------------------------------------------------------------
 // One player for the whole app runs in Rust (`audiobooks::player`); every command answers with its

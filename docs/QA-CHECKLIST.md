@@ -138,3 +138,15 @@ Library › Audiobooks opens the panel; Playback in the menu bar holds the playe
 - [ ] Read-aloud in a reader while a book plays pauses the book; playing a book stops read-aloud — also across two workspace windows.
 - [ ] Media keys / headphone buttons, AirPods removal (pauses), and Control Center show the book and chapter (Windows: media overlay; Linux: MPRIS).
 - [ ] Light, cream, dark and black themes: covers, progress bars and the pill are legible; with "Reduce motion" the equalizer, the fades and the ring animation stand still.
+
+## Audiobooks with the phone (sync and statistics)
+
+A real phone with Socinus Bible (audiobooks, sync format 1.3) and Studio linked to the same sync file. The release flow `audiobooksync` covers the same paths with a synthetic phone; these checks need the real device.
+
+- [ ] *Über die Kirche*: the phone plays the complete M4B to chapter 12, 3:10 and syncs; Studio, holding the MP3 ZIP, offers "Continue at chapter 12, 3:10" on the shelf and on the book page; "Continue there" plays within a second of that sentence. "Stay here" keeps Studio's place; a later place of the phone is offered again.
+- [ ] Reverse: Studio plays on and syncs; the phone resumes at the same sentence. Bookmarks set on either side appear on both, with their notes.
+- [ ] *Über die heilige Dreieinigkeit*: the phone plays the parts download, Studio holds the MP3 ZIPs (or the reverse): chapter and offset stay the same both ways.
+- [ ] A phone record of another cut (`catalog:<id>@<seconds>`, e.g. an older delivery): Studio resumes from it when it is the newest and writes its own place back to it, converted.
+- [ ] Speed: Studio at 2.5× syncs; the phone plays its nearest speed and does not write a different speed back (Studio still shows 2.5× after the next sync).
+- [ ] Statistics: 10 min at 2× on the phone shows 10 min heard and 20 min of the book in Studio; the day, month, year and total views, the streak and the milestones agree with the app.
+- [ ] Backup: a Socinus Bible backup with audiobooks restores the places (converted to the held cut), bookmarks (waiting ones placed when the book is imported later) and the listening days; a Studio full backup restored on the phone brings them back there.

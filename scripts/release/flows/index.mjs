@@ -44,5 +44,6 @@ export const FLOW_FILES = [
   'apologetics.mjs',
   'visual.mjs',
   'audiobooks.mjs',
+  'audiobooksync.mjs',
   'session.mjs',
 ];

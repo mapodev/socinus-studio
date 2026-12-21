@@ -211,6 +211,7 @@ pub const MIGRATIONS: &[&[&str]] = &[
     // 1.0.0 features
     super::audiobooks::MIGRATION,    // V26 audiobook library and listening statistics (AB1; app FORMAT.md steps 8 and 11)
     super::custom_plans::app::MIGRATION, // V27 reading plans of Socinus Bible, synced read-only (PH2, sync format §7.10)
+    crate::audiobooks::sync::MIGRATION, // V28 audiobook positions of every device (AB4, sync format §7.11)
 ];
 
 /// Current schema version.

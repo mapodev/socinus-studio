@@ -1,14 +1,15 @@
 /**
- * The statistics tab of the audiobooks panel (plan 1.0.0 AB3): what the library holds and how far
- * it is heard (from the books' positions), the books being listened to with their progress, and
- * the books finished last. The listening time by day and week follows with AB4 (from the
- * `listening` table), as a section of its own above these.
+ * The statistics tab of the audiobooks panel (plan 1.0.0 AB3): the listening time by day, month
+ * and year (AB4, `Listening`, the app's rules and the days synced from the phone) above what the
+ * library holds and how far it is heard (from the books' positions), the books being listened to
+ * with their progress, and the books finished last.
  */
 import { useMemo, type CSSProperties } from 'react';
 import { plural, useT } from '../../app/i18n';
 import { useSettings } from '../../app/store';
 import { formatDuration, fraction, whenPlayed } from '../../app/audio/format';
 import type { AudiobookItem } from '../../ipc/api';
+import { Listening } from './Listening';
 import { bookState, libraryStats } from './model';
 import { Cover, Progress } from './ui';
 import './panelTexts';
@@ -26,7 +27,6 @@ export function Statistics({ books, onOpenBook }: StatisticsProps) {
   const finished = useMemo(() => books.filter((b) => b.finishedAt != null).sort((a, b) => (b.finishedAt ?? 0) - (a.finishedAt ?? 0)).slice(0, 8), [books]);
   const share = fraction(s.heardMs, s.totalMs);
 
-  if (books.length === 0) return <p className="ab-none">{t('audiobooks.stats.empty')}</p>;
   const tiles: { key: string; value: string; label: string }[] = [
     { key: 'books', value: String(s.books), label: t(plural('audiobooks.stats.books', s.books, lang)) },
     { key: 'total', value: formatDuration(s.totalMs, lang), label: t('audiobooks.stats.total') },
@@ -37,17 +37,23 @@ export function Statistics({ books, onOpenBook }: StatisticsProps) {
   ];
   return (
     <div className="ab-stats">
-      <section className="ab-stats-head" aria-label={t('audiobooks.stats.library')}>
-        <Ring value={share} label={t('audiobooks.stats.share', { pct: Math.round(share * 100) })} caption={t('audiobooks.stats.ring')} />
-        <ul className="ab-tiles">
-          {tiles.map((x, i) => (
-            <li key={x.key} className="ab-tile" style={{ '--i': i } as CSSProperties}>
-              <span className="ab-tile-value">{x.value}</span>
-              <span className="ab-tile-label">{x.label}</span>
-            </li>
-          ))}
-        </ul>
-      </section>
+      <Listening onOpenBook={onOpenBook} />
+      <h3 className="ab-h3">{t('audiobooks.stats.library')}</h3>
+      {books.length === 0 ? (
+        <p className="ab-none">{t('audiobooks.stats.empty')}</p>
+      ) : (
+        <section className="ab-stats-head" aria-label={t('audiobooks.stats.library')}>
+          <Ring value={share} label={t('audiobooks.stats.share', { pct: Math.round(share * 100) })} caption={t('audiobooks.stats.ring')} />
+          <ul className="ab-tiles">
+            {tiles.map((x, i) => (
+              <li key={x.key} className="ab-tile" style={{ '--i': i } as CSSProperties}>
+                <span className="ab-tile-value">{x.value}</span>
+                <span className="ab-tile-label">{x.label}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {listening.length > 0 && (
         <section className="ab-stats-sec">

@@ -1,7 +1,8 @@
 /**
- * The page of one audiobook (plan 1.0.0 AB3): cover, title, progress and the main button; chapters
- * with their progress (a click plays from there), bookmarks with notes, and the details of its files.
- * Missing files are said with a way to import them again; deleting asks first.
+ * The page of one audiobook (plan 1.0.0 AB3): cover, title, progress and the main button; a newer
+ * place of another device to continue at (AB4); chapters with their progress (a click plays from
+ * there), bookmarks with notes, and the details of its files. Missing files are said with a way to
+ * import them again; deleting asks first.
  */
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { ArrowLeft, BookmarkPlus, Check, FileUp, Pause, Play, RotateCcw, Trash2, TriangleAlert, X } from 'lucide-react';
@@ -14,8 +15,9 @@ import { formatBytes, formatClock, formatDuration, formatRate, fraction, languag
 import { pickAudiobookFiles } from '../../app/audio/imports';
 import { useCoverSrc } from '../../app/audio/library';
 import { audioErrorText, livePosition, player, useAudio, useLivePosition } from '../../app/audio/store';
-import { AUDIOBOOK_NOTE_MAX, audiobooksApi, type AudiobookBookmark, type AudiobookCatalogItem, type AudiobookDetail } from '../../ipc/api';
+import { AUDIOBOOK_NOTE_MAX, audiobooksApi, type AudiobookBookmark, type AudiobookCatalogItem, type AudiobookDetail, type AudiobookOffer } from '../../ipc/api';
 import { bookState, bookStorage, chapterAt, chapterHeard, chapterSpans, sortedBookmarks, type ChapterSpan } from './model';
+import { OfferCard } from './Offer';
 import { Cover, Equalizer, Progress, Tabs } from './ui';
 import './panelTexts';
 
@@ -25,6 +27,8 @@ export const BOOK_SECTIONS: readonly BookSection[] = ['chapters', 'bookmarks', '
 interface BookPageProps {
   detail: AudiobookDetail;
   catalog: AudiobookCatalogItem[];
+  /** A newer place of another device (AB4). */
+  offer: AudiobookOffer | null;
   section: BookSection;
   onSection: (s: BookSection) => void;
   /** Chapter to show (scrolled into view once per `nav`). */
@@ -35,7 +39,7 @@ interface BookPageProps {
 
 const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
 
-export function BookPage({ detail: d, catalog, section, onSection, focusChapter, nav, onBack }: BookPageProps) {
+export function BookPage({ detail: d, catalog, offer, section, onSection, focusChapter, nav, onBack }: BookPageProps) {
   const t = useT();
   const lang = useSettings((s) => s.uiLang);
   const cover = useCoverSrc(d);
@@ -137,6 +141,7 @@ export function BookPage({ detail: d, catalog, section, onSection, focusChapter,
         </div>
       </header>
 
+      {offer && !missing && <OfferCard key={offer.updatedAt} offer={offer} />}
       {missing && (
         <div className="ab-banner" role="alert">
           <TriangleAlert size={16} aria-hidden />

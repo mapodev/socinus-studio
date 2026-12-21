@@ -367,6 +367,11 @@ function AutoBackup({ plan }: { plan: BackupPlan }) {
 
 // ---- restore -----------------------------------------------------------------------------------
 
+/** Audiobook places, bookmarks and listening time entries of a backup (AB4). */
+function audiobookCount(c: { audiobooks?: number; audiobookBookmarks?: number; listening?: number }): number {
+  return (c.audiobooks ?? 0) + (c.audiobookBookmarks ?? 0) + (c.listening ?? 0);
+}
+
 function PreviewList({ p }: { p: BackupPreview }) {
   const t = useT();
   const lang = useLang();
@@ -380,6 +385,7 @@ function PreviewList({ p }: { p: BackupPreview }) {
         {t(p.kind === 'socinusBible' ? 'backup.mobileContents' : 'backup.contents', { ...c })}
         {(c.memory ?? 0) > 0 && ` · ${t('memory.backupCount', { n: c.memory ?? 0 })}`}
       </p>
+      {audiobookCount(c) > 0 && <p className="small">{t('fullBackup.audiobooks', { audiobooks: c.audiobooks ?? 0, audiobookBookmarks: c.audiobookBookmarks ?? 0, listening: c.listening ?? 0 })}</p>}
       {p.kind === 'full' && (
         <ul className="small muted">
           {p.settings > 0 && <li>{t('fullBackup.settingsCount', { n: p.settings })}</li>}
@@ -559,6 +565,9 @@ export function Restore({ report }: { report?: (r: NonNullable<BackupPreview['re
           {(done.counts.booksSkipped ?? 0) > 0 && <p className="muted">{t('book.backupSkipped', { n: done.counts.booksSkipped ?? 0 })}</p>}
           {(done.counts.kept ?? 0) > 0 && <p className="muted backup-kept">{t('backup.kept', { n: done.counts.kept ?? 0 })}</p>}
           {(done.counts.memory ?? 0) > 0 && <p className="muted">{t('memory.backupCount', { n: done.counts.memory ?? 0 })}</p>}
+          {audiobookCount(done.counts) > 0 && (
+            <p className="muted">{t('fullBackup.audiobooks', { audiobooks: done.counts.audiobooks ?? 0, audiobookBookmarks: done.counts.audiobookBookmarks ?? 0, listening: done.counts.listening ?? 0 })}</p>
+          )}
         </div>
       )}
       {message && <p className="small">{message}</p>}

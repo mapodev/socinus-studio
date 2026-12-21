@@ -1,7 +1,8 @@
 /**
- * The shelf of the audiobooks panel (plan 1.0.0 AB3): "continue listening" with the book last played,
- * then every book as a card with its cover, progress and when it was last played; search and order.
- * Without books: what can be imported and how.
+ * The shelf of the audiobooks panel (plan 1.0.0 AB3): the newer places of other devices (AB4,
+ * "continue at chapter 12, 3:10"), "continue listening" with the book last played, then every book
+ * as a card with its cover, progress and when it was last played; search and order. Without books:
+ * what can be imported and how.
  */
 import { useMemo, useState, type CSSProperties } from 'react';
 import { FolderOpen, Headphones, Pause, Play, Search, TriangleAlert, Upload } from 'lucide-react';
@@ -10,19 +11,22 @@ import { useSettings } from '../../app/store';
 import { formatClock, fraction, remainingAt, whenPlayed } from '../../app/audio/format';
 import { pickAudiobookFiles, pickAudiobookFolder } from '../../app/audio/imports';
 import { player, useAudio, useLivePosition } from '../../app/audio/store';
-import type { AudiobookItem } from '../../ipc/api';
+import type { AudiobookItem, AudiobookOffer } from '../../ipc/api';
+import { OfferCard } from './Offer';
 import { bookState, continueBook, filterBooks, SHELF_ORDERS, sortBooks, type ShelfOrder } from './model';
 import { Cover, Equalizer, Progress } from './ui';
 import './panelTexts';
 
 interface ShelfProps {
   books: AudiobookItem[];
+  /** Newer places of other devices (AB4), already without the book playing. */
+  offers: AudiobookOffer[];
   order: ShelfOrder;
   onOrder: (o: ShelfOrder) => void;
   onOpen: (id: string) => void;
 }
 
-export function Shelf({ books, order, onOrder, onOpen }: ShelfProps) {
+export function Shelf({ books, offers, order, onOrder, onOpen }: ShelfProps) {
   const t = useT();
   const lang = useSettings((s) => s.uiLang);
   const [query, setQuery] = useState('');
@@ -32,6 +36,11 @@ export function Shelf({ books, order, onOrder, onOpen }: ShelfProps) {
   if (books.length === 0) return <EmptyShelf />;
   return (
     <div className="ab-shelf">
+      {!query &&
+        offers.map((o, i) => {
+          const book = books.find((b) => b.id === o.audiobookId);
+          return book ? <OfferCard key={`${o.audiobookId}:${o.updatedAt}`} offer={o} book={book} index={i} onOpenBook={onOpen} /> : null;
+        })}
       {next && !query && <ContinueCard book={next} onOpen={onOpen} />}
       <div className="ab-shelf-bar">
         <label className="ab-search">

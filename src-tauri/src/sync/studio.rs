@@ -132,6 +132,19 @@ pub const SPECS: &[Spec] = &[
     // here, so never captured), see `read_plan` / `write_plan`.
     Spec { entity: "customPlan", table: "custom_plan", key: LocalKey::Cols(&["id"]), derived: true, anchor: false,
         cols: &[("name", &["name"]), ("spec_json", &["studioSpec", "readings"]), ("created_at", &["createdAt"])] },
+    // 1.0.0 (§7.11, format 1.3): audiobooks. The `audiobookState` records are kept as they are in
+    // `audiobook_sync` (Studio writes its own state into them, `audiobooks::sync`); bookmarks are
+    // rows of the books held, their positions converted between the record's cut and the delivery
+    // held; the listening statistics are their tables' rows.
+    Spec { entity: "audiobookState", table: "audiobook_sync", key: LocalKey::Cols(&["book_key"]), derived: true, anchor: false,
+        cols: &[("catalog_id", &["catalogId"]), ("title", &["title"]), ("author", &["author"]), ("lang", &["lang"]), ("work_slug", &["workSlug"]),
+            ("total_ms", &["totalMs"]), ("position_ms", &["positionMs"]), ("rate_pct", &["ratePct"]), ("finished_at", &["finishedAt"]), ("updated_at", &["updatedAt"])] },
+    Spec { entity: "audiobookBookmark", table: "audiobook_bookmark", key: LocalKey::Cols(&["id"]), derived: true, anchor: false,
+        cols: &[("audiobook_id", &["bookKey", "positionMs"]), ("position_ms", &["positionMs"]), ("note", &["note"]), ("created_at", &["createdAt"])] },
+    Spec { entity: "listeningDay", table: "listening_day", key: LocalKey::Cols(&["day", "chapter_idx", "book_key"]), derived: true, anchor: false,
+        cols: &[("listened_ms", &["listenedMs"]), ("content_ms", &["contentMs"])] },
+    Spec { entity: "listeningBook", table: "listening_book", key: LocalKey::Cols(&["book_key"]), derived: true, anchor: false,
+        cols: &[("title", &["title"]), ("author", &["author"]), ("total_ms", &["totalMs"]), ("finished_at", &["finishedAt"])] },
 ];
 
 /// Entities whose record sums up several rows of their table (reading progress, §7.8): the rows
@@ -297,6 +310,17 @@ pub fn derived_of(ctx: &Ctx<'_>, entity: &str, lkey: &str) -> rusqlite::Result<O
         "planDay" => Some(format!("planDay:{}:{}", parts[0], parts.get(1).unwrap_or(&""))),
         "drillCard" => Some(format!("drillCard:{lkey}")),
         "customPlan" => Some(format!("customPlan:{lkey}")),
+        "audiobookState" => ids::derived_id("audiobookState", &[json!(lkey)]).ok(),
+        "listeningBook" => ids::derived_id("listeningBook", &[json!(lkey)]).ok(),
+        // a bookmark's id is its uid (32 hex digits, `user::audiobooks::new_id`)
+        "audiobookBookmark" => super::hlc::is_hex(lkey, 32).then(|| lkey.to_string()),
+        "listeningDay" => {
+            let mut it = lkey.splitn(3, '|');
+            match (it.next(), it.next().and_then(|x| x.parse::<u64>().ok()), it.next()) {
+                (Some(day), Some(chapter), Some(book)) => ids::derived_id("listeningDay", &[json!(day), json!(book), json!(chapter)]).ok(),
+                _ => None,
+            }
+        }
         "readChapter" => match (parts[0].parse::<i64>(), parts.get(1).and_then(|x| x.parse::<i64>().ok())) {
             (Ok(b), Some(ch)) => Some(format!("readChapter:{}", b * 1_000_000 + ch * 1000)),
             _ => None,
@@ -693,6 +717,41 @@ pub fn read(ctx: &Ctx<'_>, entity: &str, lkey: &str) -> rusqlite::Result<Option<
             ]))
         })?,
         "readChapter" | "readSection" => read_readings(ctx, s, entity, lkey)?,
+        "audiobookState" => crate::audiobooks::sync::get(c, lkey).map_err(user_err)?.map(|r| {
+            let opt = |v: Option<String>| v.map_or(Value::Null, Value::from);
+            obj(vec![
+                ("bookKey", r.book_key.into()),
+                ("catalogId", opt(r.catalog_id)),
+                ("title", r.title.into()),
+                ("author", opt(r.author)),
+                ("lang", opt(r.lang)),
+                ("workSlug", opt(r.work_slug)),
+                ("totalMs", r.total_ms.into()),
+                ("positionMs", r.position_ms.into()),
+                ("ratePct", r.rate_pct.into()),
+                ("finishedAt", r.finished_at.map_or(Value::Null, Value::from)),
+                ("updatedAt", r.updated_at.into()),
+            ])
+        }),
+        "audiobookBookmark" => read_audiobook_bookmark(c, lkey)?,
+        "listeningDay" => one("SELECT day, book_key, chapter_idx, listened_ms, content_ms FROM listening_day", &|r| {
+            Ok(obj(vec![
+                ("day", r.get::<_, String>(0)?.into()),
+                ("bookKey", r.get::<_, String>(1)?.into()),
+                ("chapter", r.get::<_, i64>(2)?.into()),
+                ("listenedMs", r.get::<_, i64>(3)?.into()),
+                ("contentMs", r.get::<_, i64>(4)?.into()),
+            ]))
+        })?,
+        "listeningBook" => one("SELECT book_key, title, author, total_ms, finished_at FROM listening_book", &|r| {
+            Ok(obj(vec![
+                ("bookKey", r.get::<_, String>(0)?.into()),
+                ("title", r.get::<_, String>(1)?.into()),
+                ("author", r.get::<_, Option<String>>(2)?.map_or(Value::Null, Value::from)),
+                ("totalMs", r.get::<_, i64>(3)?.into()),
+                ("finishedAt", r.get::<_, Option<i64>>(4)?.map_or(Value::Null, Value::from)),
+            ]))
+        })?,
         _ => None,
     };
     if let Some(r) = row.as_mut() {
@@ -812,6 +871,87 @@ fn write_plan(c: &Connection, id: &str, f: &Row, now: i64) -> R<String> {
         _ => return pend("plan origin"),
     }
     Ok(plan_id.to_string())
+}
+
+fn user_err(e: crate::user::UserError) -> rusqlite::Error {
+    match e {
+        crate::user::UserError::Sql(e) => e,
+        other => rusqlite::Error::ToSqlConversionFailure(Box::new(other)),
+    }
+}
+
+fn user_pend(e: crate::user::UserError) -> Pend {
+    Pend(e.to_string())
+}
+
+/// An audiobook bookmark (§7.11) as the record of reference has it: the book's reference key and
+/// the position on that cut. A bookmark of a book no longer held is no row.
+fn read_audiobook_bookmark(c: &Connection, id: &str) -> rusqlite::Result<Option<Row>> {
+    use crate::user::{audiobooks, UserError};
+    let row: Option<(String, i64, Option<String>, i64)> = c
+        .query_row("SELECT audiobook_id, position_ms, note, created_at FROM audiobook_bookmark WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        .optional()?;
+    let Some((book, position, note, created_at)) = row else { return Ok(None) };
+    let b = match audiobooks::get(c, &book) {
+        Ok(b) => b,
+        Err(UserError::NotFound) => return Ok(None),
+        Err(e) => return Err(user_err(e)),
+    };
+    let (key, position) = crate::audiobooks::sync::to_reference(c, &b, position.max(0) as u64).map_err(user_err)?;
+    Ok(Some(obj(vec![("bookKey", key.into()), ("positionMs", position.into()), ("note", note.map_or(Value::Null, Value::from)), ("createdAt", created_at.into())])))
+}
+
+/// An `audiobookState` record (§7.11), kept as it is (also for books this device does not hold).
+fn write_audiobook_state(c: &Connection, id: &str, f: &Row) -> R<String> {
+    let key = s(f, "bookKey")?;
+    if ids::derived_id("audiobookState", &[json!(key)]).ok().as_deref() != Some(id) {
+        return pend("audiobook id");
+    }
+    let opt = |k: &str| f.get(k).and_then(Value::as_str).map(str::to_string);
+    let n = |k: &str| f.get(k).and_then(Value::as_u64).unwrap_or(0);
+    let r = crate::audiobooks::sync::Record {
+        book_key: key.to_string(),
+        catalog_id: opt("catalogId"),
+        title: s(f, "title")?.to_string(),
+        author: opt("author"),
+        lang: opt("lang"),
+        work_slug: opt("workSlug"),
+        total_ms: n("totalMs"),
+        position_ms: n("positionMs"),
+        rate_pct: f.get("ratePct").and_then(Value::as_u64).unwrap_or(100).clamp(25, 400) as u32,
+        finished_at: f.get("finishedAt").and_then(Value::as_i64),
+        updated_at: f.get("updatedAt").and_then(Value::as_i64).unwrap_or(0),
+    };
+    crate::audiobooks::sync::put(c, &r).map_err(user_pend)?;
+    Ok(key.to_string())
+}
+
+/// An audiobook bookmark (§7.11) placed on the book held, its position converted from the record's
+/// cut; pending while the book is not held, its cut unknown or the book's bookmarks full.
+fn write_audiobook_bookmark(c: &Connection, id: &str, f: &Row) -> R<String> {
+    use crate::audiobooks::sync as ab;
+    use crate::user::audiobooks::{valid_id, MAX_BOOKMARKS};
+    if !valid_id(id) {
+        return pend("bookmark id");
+    }
+    let key = s(f, "bookKey")?;
+    let b = ab::book_for_key(c, key).map_err(user_pend)?.ok_or_else(|| Pend("audiobook not held".into()))?;
+    let position = ab::to_held(c, &b, key, f.get("positionMs").and_then(Value::as_u64).unwrap_or(0)).map_err(user_pend)?.ok_or_else(|| Pend("cut unknown".into()))?;
+    let note = f.get("note").and_then(Value::as_str);
+    let created_at = i(f, "createdAt")?;
+    let exists: bool = c.query_row("SELECT EXISTS (SELECT 1 FROM audiobook_bookmark WHERE id = ?1)", [id], |r| r.get(0))?;
+    if exists {
+        c.execute("UPDATE audiobook_bookmark SET audiobook_id = ?2, position_ms = ?3, note = ?4, created_at = ?5 WHERE id = ?1", params![id, b.id, position as i64, note, created_at])?;
+    } else {
+        if c.query_row("SELECT count(*) FROM audiobook_bookmark WHERE audiobook_id = ?1", [&b.id], |r| r.get::<_, i64>(0))? >= MAX_BOOKMARKS {
+            return pend("bookmarks full");
+        }
+        c.execute(
+            "INSERT INTO audiobook_bookmark (id, audiobook_id, position_ms, note, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![id, b.id, position as i64, note, created_at],
+        )?;
+    }
+    Ok(id.to_string())
 }
 
 /// Every local key of a table (linking, §8.2).
@@ -1144,6 +1284,39 @@ pub fn write(ctx: &Ctx<'_>, entity: &str, id: &str, lkey: Option<&str>, f: &Row)
         }
         "readChapter" | "readSection" => write_readings(ctx, entity, f)?,
         "customPlan" => write_plan(c, id, f, now)?,
+        "audiobookState" => write_audiobook_state(c, id, f)?,
+        "audiobookBookmark" => write_audiobook_bookmark(c, id, f)?,
+        // the larger value per day, book and chapter (`max`, §7.11)
+        "listeningDay" => {
+            let (day, book, chapter) = (s(f, "day")?, s(f, "bookKey")?, i(f, "chapter")?);
+            if ids::derived_id("listeningDay", &[json!(day), json!(book), json!(chapter)]).ok().as_deref() != Some(id) {
+                return pend("listening id");
+            }
+            let n = |k: &str| f.get(k).and_then(Value::as_i64).unwrap_or(0).max(0);
+            c.execute(
+                "INSERT INTO listening_day (day, book_key, chapter_idx, listened_ms, content_ms) VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT (day, book_key, chapter_idx) DO UPDATE SET listened_ms = max(listening_day.listened_ms, excluded.listened_ms),
+                   content_ms = max(listening_day.content_ms, excluded.content_ms)",
+                params![day, book, chapter, n("listenedMs"), n("contentMs")],
+            )?;
+            format!("{day}|{chapter}|{book}")
+        }
+        // the first end of a book is kept (`min`, §7.11)
+        "listeningBook" => {
+            let book = s(f, "bookKey")?;
+            if ids::derived_id("listeningBook", &[json!(book)]).ok().as_deref() != Some(id) {
+                return pend("listening id");
+            }
+            c.execute(
+                "INSERT INTO listening_book (book_key, title, author, total_ms, finished_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT (book_key) DO UPDATE SET title = excluded.title, author = excluded.author, total_ms = excluded.total_ms,
+                   finished_at = CASE WHEN listening_book.finished_at IS NULL THEN excluded.finished_at
+                                      WHEN excluded.finished_at IS NULL THEN listening_book.finished_at
+                                      ELSE min(listening_book.finished_at, excluded.finished_at) END",
+                params![book, s(f, "title")?, f.get("author").and_then(Value::as_str), f.get("totalMs").and_then(Value::as_i64).unwrap_or(0).max(0), f.get("finishedAt").and_then(Value::as_i64), now],
+            )?;
+            book.to_string()
+        }
         other => return pend(&format!("{other} is not projected")),
     };
     Ok(key)

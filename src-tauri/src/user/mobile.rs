@@ -44,8 +44,6 @@ pub const MAX_FORMAT_VERSION: i64 = 3;
 /// Lists Studio has no counterpart for (reported, not imported).
 const IGNORED_KEYS: &[&str] = &[
     "positions",
-    "audiobooks",
-    "listening",
     "strongFavorites",
     "readingPlaces",
     "customPlans",
@@ -352,6 +350,21 @@ pub fn convert(bytes: &[u8], resolver: &dyn Resolver) -> Result<(BackupData, Rep
             }
         }
         data.reading = Some(reading);
+    }
+    // Audiobooks and listening statistics (format 3, optional keys): Studio's backup has the same
+    // shape (`audiobooks::backup`); an entry it cannot read is skipped.
+    if let Some(list) = root.get("audiobooks").and_then(Value::as_array) {
+        let mut books = Vec::new();
+        for e in list {
+            match crate::audiobooks::backup::parse_entry(e) {
+                Some(_) => books.push(e.clone()),
+                None => cv.report.skip("invalidEntry"),
+            }
+        }
+        data.audiobooks = Some(books);
+    }
+    if let Some(listening) = root.get("listening").filter(|v| v.is_object()) {
+        data.listening = Some(listening.clone());
     }
     for key in IGNORED_KEYS {
         let n = root.get(*key).and_then(Value::as_array).map_or(0, Vec::len);

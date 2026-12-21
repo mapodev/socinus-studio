@@ -58,6 +58,7 @@ pub const LIST_KINDS: &[&str] = &[
     "crossLinks",
     "chains",
     "reading",
+    "audiobooks",
 ];
 /// The trainer: one object.
 pub const TRAINER: &str = "trainer";

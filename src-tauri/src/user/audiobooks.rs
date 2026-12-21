@@ -191,7 +191,8 @@ pub fn insert_book(tx: &Transaction, b: &NewBook) -> Result<()> {
 }
 
 /// Replaces the delivery of book `b.id` (its parts, chapters, keys and total) and sets the position
-/// converted to the new delivery; bookmarks are moved by `bookmark_map`. Returns the old parts (the
+/// converted to the new delivery (the same place: its time stays, so it never beats a newer place of
+/// another device, AB4); bookmarks are moved by `bookmark_map`. Returns the old parts (the
 /// caller deletes their stored files after the commit).
 pub fn replace_delivery(tx: &Transaction, b: &NewBook, position_ms: u64, bookmark_map: &dyn Fn(u64) -> u64) -> Result<Vec<PartRow>> {
     check_book(b)?;
@@ -211,7 +212,7 @@ pub fn replace_delivery(tx: &Transaction, b: &NewBook, position_ms: u64, bookmar
     let total = b.total_ms();
     tx.execute(
         "INSERT INTO audiobook_state (audiobook_id, position_ms, rate, updated_at) VALUES (?1, ?2, 1.0, ?3)
-         ON CONFLICT (audiobook_id) DO UPDATE SET position_ms = excluded.position_ms, updated_at = excluded.updated_at",
+         ON CONFLICT (audiobook_id) DO UPDATE SET position_ms = excluded.position_ms",
         params![b.id, position_ms.min(total) as i64, now],
     )?;
     let marks: Vec<(String, i64)> = tx.prepare("SELECT id, position_ms FROM audiobook_bookmark WHERE audiobook_id = ?1")?.query_map([&b.id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
@@ -665,7 +666,7 @@ mod tests {
         crate::user::migrate(&mut c).unwrap();
         assert_eq!(crate::user::schema_version(&c).unwrap(), current_version());
         let n: i64 = c.query_row("SELECT count(*) FROM sqlite_master WHERE name LIKE 'audiobook%' OR name LIKE 'listening%'", [], |r| r.get(0)).unwrap();
-        assert_eq!(n, 9, "7 tables, the bookmark index and the delete trigger");
+        assert_eq!(n, 9 + 5, "7 tables, the bookmark index and the delete trigger; V28: the sync records, the cut tables, the waiting bookmarks and the declined offers with their delete trigger");
     }
 
     #[test]

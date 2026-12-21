@@ -258,6 +258,14 @@ const handlers = {
       pin(c, 'expect', got, at);
     }
   },
+  timeline(v, w) {
+    for (const [i, c] of v.cases.entries()) {
+      const at = `${w}#${i} ${c.name ?? c.op}`;
+      const got = c.op === 'convert' ? R.convertPosition(c.positionMs, c.from, c.to) : c.op === 'trim' ? R.trimCut(c.catalogue, c.seconds) : undefined;
+      ok(got !== undefined, at, `unknown op ${c.op}`);
+      ok(JSON.stringify(got) === JSON.stringify(c.expect), at, `expected ${JSON.stringify(c.expect)}, got ${JSON.stringify(got)}`);
+    }
+  },
   scenario(v, w) {
     runScenario(v, w);
   },

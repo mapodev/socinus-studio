@@ -1,6 +1,7 @@
 //! Audiobooks (ADR 0011, plan 1.0.0 AB1): import (pick → stage → preview → commit or discard),
 //! the library (list, details, delete), covers, bookmarks and the bundled catalogue; the player
-//! (AB2: play, pause, seek, skip, chapters, speed, sleep timer, stop, state).
+//! (AB2: play, pause, seek, skip, chapters, speed, sleep timer, stop, state); the listening
+//! statistics and the places of other devices (AB4: offers to continue there).
 //!
 //! The UI cannot name an arbitrary file or folder: `audiobooks_stage` reads a path only if the user
 //! chose it in a dialog Rust shows or dropped it onto a workspace window in this run
@@ -15,6 +16,9 @@ use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::audiobooks::catalog::Catalog;
+use crate::audiobooks::listening::{Calendar, LocalCalendar};
+use crate::audiobooks::stats::{self, Stats, View};
+use crate::audiobooks::sync::{self, Offer};
 use crate::audiobooks::import::{self, Choice, CommitResult, Progress, StageResult};
 use crate::audiobooks::player::sleep::SleepOption;
 use crate::audiobooks::player::{self, Player, Snapshot};
@@ -121,6 +125,19 @@ pub async fn audiobooks_commit(app: AppHandle, token: String, choices: Vec<Choic
         let player = app.state::<Player>();
         let _held = import::replace_targets(&token, &choices).iter().map(|id| player.hold(id)).collect::<Result<Vec<_>>>()?;
         let result = import::commit(&root, store, &token, &choices, &emit)?;
+        // AB4: the chapter table of each imported cut is kept (positions of that cut still convert
+        // after a replace); bookmarks of a book deleted here before come back from the sync, and
+        // those of a restored backup that waited for the book are placed
+        for id in result.added.iter().chain(&result.replaced) {
+            let r = store.with(|c| {
+                crate::audiobooks::sync::remember_cut(c, id)?;
+                crate::audiobooks::sync::reattach(c, id)?;
+                crate::audiobooks::backup::place_pending(c, id)
+            });
+            if let Err(e) = r {
+                log::warn!("audiobook {id}: sync data not updated after the import: {e}");
+            }
+        }
         if !result.added.is_empty() || !result.replaced.is_empty() {
             changed(app);
         }
@@ -215,7 +232,11 @@ pub async fn audiobook_delete(app: AppHandle, id: String) -> Result<()> {
         let _held = player.hold(&id)?;
         store.with(|c| {
             let tx = c.transaction()?;
+            // the book leaves this device only: its synced bookmarks stay on the others (and come
+            // back with the book, `audiobooks::sync::reattach`), so the delete is not captured
+            crate::sync::db::set_applying(&tx, true)?;
             db::delete_book(&tx, &id)?;
+            crate::sync::db::set_applying(&tx, false)?;
             tx.commit()?;
             Ok(())
         })?;
@@ -271,6 +292,34 @@ pub async fn audiobook_bookmark_note(app: AppHandle, bookmark_id: String, note: 
 pub async fn audiobook_bookmark_delete(app: AppHandle, bookmark_id: String) -> Result<()> {
     on_store(app, move |app, store| {
         store.with(|c| db::delete_bookmark(c, &bookmark_id))?;
+        changed(app);
+        Ok(())
+    })
+    .await
+}
+
+/// Listening statistics of a period by the app's rules (AB4, `audiobooks::stats`); today is the
+/// local calendar day.
+#[tauri::command]
+pub async fn audiobooks_listening_stats(app: AppHandle, view: View) -> Result<Stats> {
+    on_store(app, move |_, store| {
+        let today = LocalCalendar.day_key(crate::user::now_ms());
+        store.with(|c| stats::stats(c, view, &today))
+    })
+    .await
+}
+
+/// Newer places of other devices, at most one per book ("continue at chapter 12, 3:10").
+#[tauri::command]
+pub async fn audiobook_offers(app: AppHandle) -> Result<Vec<Offer>> {
+    on_store(app, move |_, store| store.with(|c| sync::offers(c))).await
+}
+
+/// "Stay here": the offer for book `id` (its `updatedAt`) is declined; a newer place is offered again.
+#[tauri::command]
+pub async fn audiobook_offer_decline(app: AppHandle, id: String, updated_at: i64) -> Result<()> {
+    on_store(app, move |app, store| {
+        store.with(|c| sync::decline(c, &id, updated_at))?;
         changed(app);
         Ok(())
     })

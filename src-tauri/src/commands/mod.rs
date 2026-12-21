@@ -597,7 +597,8 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         audiobooks::audiobooks_staged_cover, audiobooks::audiobooks_commit, audiobooks::audiobooks_discard,
         audiobooks::audiobooks_list, audiobooks::audiobook_get, audiobooks::audiobook_delete, audiobooks::audiobook_cover,
         audiobooks::audiobook_bookmarks, audiobooks::audiobook_bookmark_add, audiobooks::audiobook_bookmark_note,
-        audiobooks::audiobook_bookmark_delete, audiobooks::audiobooks_catalog,
+        audiobooks::audiobook_bookmark_delete, audiobooks::audiobooks_catalog, audiobooks::audiobooks_listening_stats,
+        audiobooks::audiobook_offers, audiobooks::audiobook_offer_decline,
         // Audiobook player (AB2)
         audiobooks::audiobook_play, audiobooks::audiobook_pause, audiobooks::audiobook_toggle, audiobooks::audiobook_seek,
         audiobooks::audiobook_skip, audiobooks::audiobook_chapter, audiobooks::audiobook_chapter_step, audiobooks::audiobook_rate,

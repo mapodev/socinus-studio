@@ -22,6 +22,10 @@ pub mod vorbis;
 pub mod listening;
 pub mod media_keys;
 pub mod player;
+// Sync, backups and statistics (AB4).
+pub mod backup;
+pub mod stats;
+pub mod sync;
 
 #[cfg(test)]
 mod tests_matrix;
