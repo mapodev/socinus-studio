@@ -113,6 +113,23 @@ In a reader panel, the split button in the toolbar (two columns icon) opens the 
 - [ ] Pane menu (⋯): interlinear mode in a companion pane, maximise and show all panes, rotate, close. "Close split view" returns to the plain reader at the same place.
 - [ ] Quit and restart: the arrangement, editions, coupling and a decoupled pane's chapter come back.
 
+## Split view: integration (keys, menus, find, context menu, commentary)
+
+Open a reader with three panes (View › Split View › 3 Side by Side; LUT1912, KJV, NES1904) at John 3.
+
+- [ ] View › Split View lists Split Right (⌥⌘\\ / Ctrl+Alt+\\), Split Down (⇧⌥⌘\\), the five presets, Next/Previous Pane (⌥⌘] ⌥⌘[ on macOS, F6 / ⇧F6 elsewhere), Couple or Decouple Pane (⌥⌘L / Ctrl+Alt+L), Synchronise All Panes, Maximise or Restore Pane, Rotate Split, Close Pane, Close Split View; each also runs from the one box (⌘K, "split", "pane", "geteilte Ansicht").
+- [ ] Next Pane moves the keyboard focus from pane to pane (the active pane's bar shows an accent line); arrow keys and Page Down then scroll that pane only. The commands act on the active pane (close, maximise, couple).
+- [ ] Hover a word in the main pane with corresponding-word highlighting on: the same lemma lights up in the KJV and NES1904 panes (and back from a pane to the main pane and the other panes).
+- [ ] ⌘F / Ctrl+F in a companion pane opens a find bar inside that pane; Enter jumps through its matches and the pane leads (the others follow). In the main pane the reader's own bar opens.
+- [ ] Right-click a verse or word in a companion pane: the menu is about that pane's edition (copy, highlight, cross references, study); it adds "Coupled to the other panes" (checked), "Synchronise this pane", "Maximise pane" / "Show all panes" and "Close pane"; no "Parallel" entry. Shift+F10 or the context-menu key opens it at the focused verse.
+- [ ] A highlight made in the main pane shows in a companion pane at the same verse (same edition or a highlight for all editions); own cross references and chain places show their marks there too.
+- [ ] Visual filters (Greek NT / Hebrew OT presets) and grammar filters of the panel colour the NES1904 pane's current chapter as in the reader.
+- [ ] With a commentary module imported (Library › Modules): its title is in each pane's edition list under "Commentaries". Coupled, the pane shows the comment on the verse at the leader's top and brings it to its top (accent bar); where the module has none it says "No comment on this verse". Decoupled, ‹ › move it chapter by chapter on its own.
+- [ ] VoiceOver: each pane reads "Pane 2 of 3, KJV, coupled"; the main pane reads "Main pane, Pane 1 of 3, …"; the chain button, the menu entry and ⌥⌘L announce "Pane 2 decoupled" / "Pane 2 coupled"; Synchronise All Panes announces "All panes synchronised".
+- [ ] Reduced motion (System Settings › Accessibility › Display): new panes, the chain button and the commentary focus appear without animation.
+- [ ] With the screen unlocked and the window in front, `node scripts/release/ui-flows.mjs src-tauri/target/debug/sozzini-studio --only split-view` (QA build) prints frame interval p95 ≤ 16.7 ms and follower lag ≤ 1 frame for 3 panes (row, column) and 6 panes (mixed), and checks the minimum-size flip (a locked screen gives the hidden window no animation frames and no resize callbacks, so these are skipped there).
+- [ ] KJV Joel 2 next to WLC (side by side): scroll KJV to 2:30 and let go; the WLC pane shows 3:3 at its top (its window moves on to chapter 3). RP2018 Romans 14 next to KJV: at 14:24–26 (the doxology) the KJV pane holds at 14:23.
+
 ## Command palette (⌘K / Ctrl+K)
 
 - [ ] Works by title in each of their languages ("Über die Kirche", "On the Church", "O Kościele") and by the Latin original title of Sozzini's works ("De Ecclesia", `src/panels/library/originalTitles.ts`); Enter opens the work.

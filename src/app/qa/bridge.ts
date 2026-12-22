@@ -19,6 +19,7 @@ import { getDockApi, openPanel } from '../workspaceApi';
 import { PANELS, type PanelParams } from '../../panels/registry';
 import { resetWordHover } from '../../panels/reader/hover';
 import { escBlockers } from '../appearance/focusMode';
+import { setHtmlMenus } from '../contextmenu/open';
 
 export interface QaPanel {
   id: string;
@@ -77,6 +78,8 @@ export interface QaBridge {
   noticeAction(): boolean;
   palette(): { open: boolean; query: string };
   settingsTab(): string | null;
+  /** Context menus as the HTML menu instead of the native one (a native menu would block the window). */
+  htmlMenus(on: boolean): void;
 }
 
 export function installQaBridge(): QaBridge {
@@ -133,6 +136,7 @@ export function installQaBridge(): QaBridge {
     },
     palette: () => ({ ...useUi.getState().palette }),
     settingsTab: () => useUi.getState().settings,
+    htmlMenus: (on) => setHtmlMenus(on),
   };
   (window as unknown as { __sozziniQa?: QaBridge }).__sozziniQa = bridge;
   return bridge;

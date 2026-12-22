@@ -6,26 +6,43 @@
  * from the leader) or by the pane itself (scroll, own navigation). Words show their Strong tooltip,
  * notes their popover; a click on a word sets the link group's word like the reader does.
  *
+ * Integration with the reader (plan 1.0.0 PC3), each for the pane's own edition and chapters:
+ * corresponding-word highlighting both ways (`usePaneSympathetic`, hovers published as
+ * `paneHoverSource`), the reader's context menu (`paneTarget`, with the pane's entries), its own
+ * "find on page" bar (`usePaneFind`), the user's highlights and own-link marks, and the visual and
+ * grammar filters on its current chapter (like the reader, which filters its current chapter only).
+ *
  * The scroll element is handed to `register` so the split view can attach it to the coupler.
  */
-import { memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { api, type BookInfo } from '../../../ipc/api';
-import type { ChapterData, VerseNote } from '../../../ipc/reader';
+import { api, inTauri, userApi, type BookInfo, type Highlight } from '../../../ipc/api';
+import type { ChapterData, ReaderVerse, VerseNote } from '../../../ipc/reader';
 import { useLinks, useSettings, type LinkGroup, type Passage } from '../../../app/store';
 import { useT } from '../../../app/i18n';
-import { errorText } from '../../../app/userData';
+import { errorText, useUserData } from '../../../app/userData';
 import { openPanel } from '../../../app/workspaceApi';
+import { anchorPoint, detectTarget } from '../../../app/contextmenu/detect';
+import { isContextMenuKey, openContextMenu } from '../../../app/contextmenu/open';
+import type { ReaderHost } from '../../../app/contextmenu/types';
+import { useOwnAt } from '../../../app/crosslinks/OwnLinks';
+import { marksByVerse } from '../../../app/crosslinks/model';
 import { hebrewDisplay, isHebrew } from '../../../core/originalText';
 import { ContinuousChapter, type NeighbourCallbacks } from '../ContinuousChapter';
 import { NotePopover, TooltipHost, anchorOf, type Anchor, type TooltipControl } from '../Popovers';
 import { bookLong } from '../PassagePicker';
 import { SECTION_ATTR, useContinuous } from '../useContinuous';
 import { refKey } from '../continuous';
+import { clickWord, hoverWord, leaveWord, reliableLemmas, type HoverWord } from '../hover';
+import { chapterLookups, paneHoverSource, usePaneSympathetic } from '../useSympathetic';
+import { useVfReader } from '../visualFilters/useVfReader';
+import { useGrammarFilters } from '../grammarFilters';
 import type { ChapterRef } from '../navigate';
+import { buildLookups, type WordEntry } from '../words';
 import { InterlinearSection } from './InterlinearSection';
-import { NO_HIGHLIGHTS } from './model';
+import { paneKeyboardHit, paneTarget, type PaneSection } from './paneTarget';
 import type { PaneMode } from './state';
+import { usePaneFind } from './usePaneFind';
 
 /** A pane's own navigation target. */
 export interface PaneJump {
@@ -46,6 +63,8 @@ export interface CompanionPaneProps {
   /** A jump (a new `seq` each time): once that chapter is drawn the pane scrolls to the verse or its top. */
   jump: PaneJump | null;
   group: LinkGroup | null;
+  /** The panel's grammar filters (`params.grammarFilters`), applied to the pane's chapter too. */
+  grammarFilters: unknown;
   /** The chapter at the pane's reading line changed by scrolling. */
   onCenter: (id: string, ref: ChapterRef) => void;
   /** Its books (for names and navigation), reported to the split view. */
@@ -54,24 +73,35 @@ export interface CompanionPaneProps {
   register: (id: string, el: HTMLDivElement | null) => void;
   /** A reference in a note: the panel moves there. */
   go: (p: Passage) => void;
+  /** The context-menu host of this pane (`canon`: the verse the menu is about, if any). */
+  ctxHost: (id: string, canon: number | null) => ReaderHost;
+  /** Raised by the split view when ⌘F should open this pane's find bar. */
+  findTick: number;
   ariaLabel: string;
 }
 
 const FALLBACK: ChapterRef = { book: 1, chapter: 1 };
+const NO_HIGHLIGHTS: readonly Highlight[] = [];
+const noSave = () => undefined;
+/** Lookups while no chapter is drawn. */
+const NO_LOOKUPS = buildLookups([], []);
 
-export const CompanionPane = memo(function CompanionPane({ id, panelId, source, mode, lang, center, jump, group, onCenter, onBooks, register, go, ariaLabel }: CompanionPaneProps) {
+export const CompanionPane = memo(function CompanionPane(props: CompanionPaneProps) {
+  const { id, panelId, source, mode, lang, center, jump, group, grammarFilters, onCenter, onBooks, register, go, ctxHost, findTick, ariaLabel } = props;
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const fontSize = useSettings((s) => s.fontSize);
   const versePerLine = useSettings((s) => s.versePerLine);
   const hebrewAccents = useSettings((s) => s.hebrewAccents);
   const hebrewVowels = useSettings((s) => s.hebrewVowels);
+  const showHighlights = useSettings((s) => s.showHighlights);
   const setWord = useLinks((s) => s.setWord);
   const [books, setBooks] = useState<BookInfo[]>([]);
   const [error, setError] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const tooltip = useRef<TooltipControl | null>(null);
   const [note, setNote] = useState<{ anchor: Anchor; note: VerseNote } | null>(null);
+  const hoverSource = paneHoverSource(panelId, id);
 
   const loadError = useEffectEvent((e: unknown) => setError(errorText(e, t)));
   const reportBooks = useEffectEvent((b: BookInfo[]) => onBooks(id, b));
@@ -142,25 +172,59 @@ export const CompanionPane = memo(function CompanionPane({ id, panelId, source, 
       plainHebrew ? d : { ...d, verses: d.verses.map((v) => ({ ...v, text: hebrewDisplay(v.text, { accents: hebrewAccents, vowels: hebrewVowels }) })) },
     [plainHebrew, hebrewAccents, hebrewVowels],
   );
+  const centerShown = useMemo(() => (centerData ? asShown(centerData) : null), [centerData, asShown]);
+
+  // Visual and grammar filters on the pane's current chapter (the reader filters its current chapter only).
+  const centerLookups = useMemo(() => (centerShown ? chapterLookups(centerShown) : NO_LOOKUPS), [centerShown]);
+  const vf = useVfReader({ data: centerShown, mode, version: source, lang, book: center?.book ?? 0, lookups: centerLookups });
+  const gf = useGrammarFilters({ raw: grammarFilters, save: noSave, data: centerShown, vfData: vf.data, mode, version: source, lang, book: center?.book ?? 0, chapter: center?.chapter ?? 0, lookups: centerLookups });
+  const centerDrawn = mode === 'read' ? (gf.data ?? centerShown) : centerShown;
+
   const sections = useMemo(() => {
-    const out: { ref: ChapterRef; data: ChapterData }[] = [];
+    const out: PaneSection[] = [];
     if (cont.before) out.push({ ref: cont.before.ref, data: asShown(cont.before.data) });
-    if (center && centerData) out.push({ ref: center, data: asShown(centerData) });
+    if (center && centerDrawn) out.push({ ref: center, data: centerDrawn });
     if (cont.after) out.push({ ref: cont.after.ref, data: asShown(cont.after.data) });
     return out;
-  }, [cont.before, cont.after, center, centerData, asShown]);
+  }, [cont.before, cont.after, center, centerDrawn, asShown]);
 
-  const latest = useRef({ group, setWord, source, go });
-  latest.current = { group, setWord, source, go };
+  // The user's highlights over the pane's chapter window (canon ids, so the main pane shows the same marks).
+  const base = center ? center.book * 1_000_000 + center.chapter * 1000 : 0;
+  const stored = useUserData(() => (inTauri() && base > 0 ? userApi.highlightsBible(base - 1000, base + 1999, null) : Promise.resolve(NO_HIGHLIGHTS as Highlight[])), ['highlights'], [base]);
+  const highlights = useMemo(
+    () => (showHighlights ? (stored.data ?? NO_HIGHLIGHTS).filter((h) => h.anchor.type === 'bible' && (h.anchor.version == null || h.anchor.version === source)) : NO_HIGHLIGHTS),
+    [stored.data, showHighlights, source],
+  );
+  // Own cross references and chain places of the current chapter (A1), as in the reader.
+  const ownAt = useOwnAt(base, base + 999, mode === 'read' && base > 0);
+  const own = useMemo(() => marksByVerse(centerDrawn?.verses ?? [], ownAt.links.links, ownAt.hits), [centerDrawn, ownAt.links, ownAt.hits]);
+
+  usePaneSympathetic({ scrollRef, source: hoverSource, sections, versePerLine });
+
+  const latest = useRef({ group, setWord, source, go, hoverSource });
+  latest.current = { group, setWord, source, go, hoverSource };
+  const hoverOf = (row: ReaderVerse, entries: WordEntry[]): HoverWord | null => {
+    const words = reliableLemmas(entries);
+    return words.length > 0 ? { source: latest.current.hoverSource, version: latest.current.source, canonIds: row.canonIds, words } : null;
+  };
+  const hoverRef = useRef(hoverOf);
+  hoverRef.current = hoverOf;
   const callbacks = useMemo<NeighbourCallbacks>(
     () => ({
       onVerse: () => undefined,
-      onWordEnter: (entries, el) => {
+      onWordEnter: (entries, el, row) => {
         if (entries.length > 0) tooltip.current?.show(anchorOf(el), entries);
+        const w = hoverRef.current(row, entries);
+        if (w) hoverWord(w);
       },
-      onWordLeave: () => tooltip.current?.hide(),
+      onWordLeave: () => {
+        tooltip.current?.hide();
+        leaveWord();
+      },
       onWordClick: (row, entries) => {
         const { group: g, setWord: sw } = latest.current;
+        const w = hoverRef.current(row, entries);
+        if (w) clickWord(w);
         const e = entries.find((x) => x.strong != null);
         if (g && e && e.strong != null) sw(g, { testament: e.testament, strong: e.strong, srcWordId: e.srcWordId ?? undefined, canonId: row.canonId });
       },
@@ -173,6 +237,11 @@ export const CompanionPane = memo(function CompanionPane({ id, panelId, source, 
     }),
     [],
   );
+  const onIlHover = useCallback((row: ReaderVerse, entries: WordEntry[] | null) => {
+    const w = entries ? hoverRef.current(row, entries) : null;
+    if (w) hoverWord(w);
+    else leaveWord();
+  }, []);
 
   const titleOf = (r: ChapterRef) => {
     const b = books.find((x) => x.book === r.book);
@@ -182,6 +251,49 @@ export const CompanionPane = memo(function CompanionPane({ id, panelId, source, 
   const blockCopy = (e: { preventDefault: () => void }) => {
     if (protectedText) e.preventDefault();
   };
+
+  // ---- Context menu (right-click, Shift+F10, context-menu key) ---------------------------------
+  const kbOpened = useRef(0);
+  const targetInput = (canon: number | null) => ({
+    sections,
+    center,
+    mode,
+    version: source,
+    books,
+    uiLang,
+    host: (): ReaderHost => ({ ...ctxHost(id, canon), highlights }),
+    textSelection: () => {
+      const s = window.getSelection();
+      const text = s && !s.isCollapsed && s.anchorNode && scrollRef.current?.contains(s.anchorNode) ? s.toString().trim() : '';
+      return text || undefined;
+    },
+  });
+  const onContextMenu = (e: MouseEvent) => {
+    // Always replaces the web view's menu (which would offer "Copy" for protected text).
+    e.preventDefault();
+    e.stopPropagation();
+    if (performance.now() - kbOpened.current < 500) return;
+    const hit = detectTarget(e.target, scrollRef.current);
+    const target = paneTarget(hit, targetInput(hit?.canon ?? null));
+    if (target) void openContextMenu(target, { x: e.clientX, y: e.clientY });
+  };
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (isContextMenuKey(e)) {
+      e.preventDefault();
+      e.stopPropagation();
+      const hit = paneKeyboardHit(scrollRef.current, { sections, center, mode });
+      const target = paneTarget(hit, targetInput(hit?.canon ?? null));
+      const el = hit?.el ?? scrollRef.current;
+      if (!target || !el) return;
+      kbOpened.current = performance.now();
+      void openContextMenu(target, { ...anchorPoint(el), keyboard: true });
+      return;
+    }
+    // Scrolling keys scroll this pane; they must not move the main reader's selection or chapter.
+    if (/^(Arrow|Page|Home|End| )/.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey) e.stopPropagation();
+  };
+
+  const findBar = usePaneFind(hoverSource, scrollRef, findTick);
 
   return (
     <>
@@ -201,15 +313,25 @@ export const CompanionPane = memo(function CompanionPane({ id, panelId, source, 
         onWheel={(e) => cont.onWheel(e.deltaY)}
         onCopy={blockCopy}
         onCut={blockCopy}
-        onKeyDown={(e) => {
-          // Scrolling keys scroll this pane; they must not move the main reader's selection or chapter.
-          if (/^(Arrow|Page|Home|End| )/.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey) e.stopPropagation();
-        }}
+        onContextMenu={onContextMenu}
+        onKeyDown={onKeyDown}
       >
         {error && <p className="error rd-message">{error}</p>}
-        {sections.map((s) =>
-          mode === 'interlinear' ? (
-            <InterlinearSection key={refKey(s.ref)} panelId={`${panelId}-${id}`} version={source} chapter={s.ref} data={s.data} title={titleOf(s.ref)} onWordClick={callbacks.onWordClick} />
+        {sections.map((s) => {
+          const current = center != null && refKey(s.ref) === refKey(center);
+          return mode === 'interlinear' ? (
+            <InterlinearSection
+              key={refKey(s.ref)}
+              panelId={`${panelId}-${id}`}
+              version={source}
+              chapter={s.ref}
+              data={s.data}
+              title={titleOf(s.ref)}
+              onWordClick={callbacks.onWordClick}
+              onWordHover={onIlHover}
+              srcVf={current ? vf.srcVf : undefined}
+              srcGf={current ? gf.srcGf : undefined}
+            />
           ) : (
             <ContinuousChapter
               key={refKey(s.ref)}
@@ -219,12 +341,16 @@ export const CompanionPane = memo(function CompanionPane({ id, panelId, source, 
               title={titleOf(s.ref)}
               lang={lang}
               versePerLine={versePerLine}
-              highlights={NO_HIGHLIGHTS}
+              highlights={highlights}
               callbacks={callbacks}
+              own={current ? own : undefined}
+              wordVf={current ? vf.wordVf : undefined}
+              wordGf={current ? gf.wordGf : undefined}
             />
-          ),
-        )}
+          );
+        })}
       </div>
+      {findBar}
       <TooltipHost control={tooltip} />
       {note && createPortal(<NotePopover anchor={note.anchor} note={note.note} onRef={callbacks.onRef} onClose={() => setNote(null)} />, document.body)}
     </>

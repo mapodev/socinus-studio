@@ -64,6 +64,48 @@ Decisions and amendments from the spike:
 - **Navigation translation** uses the existing aligned parallel read (`reader_parallel` over the leader's chapter, through `verse_map`): the first verse of the follower in that range names its chapter; none means "Not in this edition". No new command. A follower whose chapter already holds the start of the leader's chapter stays where it is: translating there and back is not the identity (KJV Malachi 4 starts in Luther's chapter 3, Luther's 3 in KJV 3), so a change of leader alone moves no pane. The primary pane's own continuous scroll into the next chapter is reported by the reader and is not a jump; any other change of its passage makes it the leader.
 - **Data finding (content, not the split view):** the built-in Septuagint editions `M_LXXG`/`M_LXXE` have no `verse_map` rows for the psalms whose verses the Septuagint splits or numbers differently: KJV Psalms 9, 10, 51, 114, 115, 116 and 147 map to nothing, so a Septuagint pane says "Not in this edition" there (Psalm 11 → 10 and 119 → 118 work). The Vulgate (`VULG`, `DRB`) maps all of them (KJV 10 → 9:22–39, 116 → 114–115, 51 → 50 with the title as verse 1). Fixing the Septuagint mapping belongs to the content pipeline.
 
+## Integration results (PC3, 2026-12-22)
+
+The test run used the release flow `scripts/release/flows/split-view.mjs`:
+- QA debug build, macOS 26, Apple M4.
+- Editions: LUT1912, KJV, NES1904, the LXX, PLBG, ELB1905, VULG, WLC, RP2018 and TR1550.
+- A synthetic MyBible Bible and a synthetic commentary. The flow writes both with `node:sqlite` and drops them onto the window.
+
+All 67 checks passed. The screen was locked during the run, so the window was hidden. Load averages over the run went from 3.9 to 12.5 (1 min).
+
+- **Rest alignment:** verse-exact in 20 of 20 checks for each of three layouts:
+  - row (LUT1912, KJV, NES1904, John 3);
+  - column (LUT1912, KJV, LXX, Psalm 119/118);
+  - mixed 2 × 3 (six panes, including the imported module).
+- **Versification (§3.5):** every case aligns or holds as specified:
+  - Psalm 51 title, Malachi 3/4, 3 John 14/15, Romans 16:25–27 after 14:23, 1 John 5:7–8, Acts 8:37;
+  - LXX Psalm 11, Vulgate Psalms 10 and 116, Joel 2/3 against WLC;
+  - the imported module's Malachi and Joel;
+  - "Not in this edition".
+- **Other points checked:** layouts, presets, rotate, sashes (pointer and keyboard), persistence across a restart, decoupling, the leader rules, primary-pane ownership, labels and announcements, the parallel primary, and the commentary pane.
+- **Not measured, needs an unlocked screen:**
+  - Frame interval, lag and stalled frames (point 9): a hidden WebKit window gets no animation frames.
+  - The minimum-size flip: a hidden window also gets no ResizeObserver callbacks.
+
+  The flow measures both automatically when the window is visible. The render-count test `split/inert.test.tsx` covers the one-pane part of point 9 (21 reader renders, 0 split views, 0 couplers).
+
+Amendments from the integration:
+
+- **Hidden windows keep the panes aligned.**
+  - The coupler's frame clock and the pane measurement fall back to a 16 ms timeout while `document.hidden`, because there are no animation frames then. Read-aloud scrolls a covered window, and its panes now still follow.
+  - QA builds turn off WebKit's background throttling of the main window, so the release flows also run with the screen locked. Release builds keep the default.
+- **A coupled follower's window can move one chapter at rest** (amends point 6):
+  - It moves when the follower sits at the end (or start) of its chapter window and puts the leader's top verse in the neighbouring chapter. Example: KJV Joel 2:30 is WLC 3:3, and WLC 3 is short and last in the window.
+  - It never moves otherwise. A follower that holds inside its window, as with the Romans doxology, stays where it holds.
+  - The lookup (`chapterOfKey`) uses the same `reader_parallel` read as the navigation translation.
+- **Pane appear animation uses opacity only.** A scale transform changed the verse positions the coupler measures during the first 260 ms.
+- **Commentary panes (`cmt:<id>`) stay outside the coupler.** They follow the leader's top verse at rest (`onSettle`): the comment on that verse is shown first, otherwise the narrowest passage comment. Chapter and book introductions (verse 0, which the importer stores up to verse 999) never count as the comment on a verse.
+- **Keys:**
+  - ⌥⌘\ splits right and ⇧⌥⌘\ splits down.
+  - ⌥⌘] and ⌥⌘[ cycle panes on macOS; Windows and Linux use F6 and ⇧F6, because F6 is not a valid macOS menu accelerator.
+  - ⌥⌘L couples and decouples the active pane.
+- **The context menu of a pane** offers the reader's verse tools (study, cross references, rail) only when the primary pane shows that verse, and runs them there. Otherwise the menu keeps the edition's own entries (copy, highlight, a note on the verse) and the Socinian sources open in the link group's context panel.
+
 ## Alternatives considered
 
 - **Own layout tree with sashes (chosen).** Small, fully testable as a pure model, sizes and keyboard handling under our control, no nested docking.

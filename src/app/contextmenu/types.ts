@@ -51,6 +51,22 @@ export interface ReaderHost {
   go: (p: Passage) => void;
   /** Opens the passage picker (go to chapter …). */
   pick: () => void;
+  /** Set when the menu belongs to a companion pane of a split reader (ADR 0012). */
+  pane?: PaneHost;
+}
+
+/** A companion pane of the split view (plan 1.0.0 PC3): its own menu entries. */
+export interface PaneHost {
+  /** Position of the pane (1-based) in the panel. */
+  n: number;
+  coupled: boolean;
+  maximised: boolean;
+  /** The main pane shows the verse too: tools that work on the main pane's selection apply. */
+  inMain: boolean;
+  toggleCoupled: () => void;
+  syncThis: () => void;
+  toggleMaximise: () => void;
+  close: () => void;
 }
 
 interface BibleBase {

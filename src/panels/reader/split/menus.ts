@@ -5,6 +5,7 @@
  */
 import type { MenuNode } from '../../../app/contextmenu/types';
 import { MAX_PANES, PRESETS, countPanes, parentPath, type PresetName } from '../../../core/split/layoutTree';
+import { isCommentary } from './commentary';
 import { MAIN, type SplitState } from './state';
 
 export type SplitAction =
@@ -64,7 +65,8 @@ export function paneMenu(state: SplitState, pane: string, maxed: string | null, 
   add('rotate', t('split.rotate'), { kind: 'rotate', pane }, inSplit && maxed == null);
   add('equal', t('split.equal'), { kind: 'equal', pane }, inSplit && maxed == null);
   add('maximise', maxed === pane ? t('split.restore') : t('split.maximise'), { kind: 'maximise', pane: maxed === pane ? null : pane });
-  if (cfg) {
+  // Commentary panes have no reading modes.
+  if (cfg && !isCommentary(cfg.source)) {
     nodes.push(sep);
     add('mode-read', t('split.mode.read'), { kind: 'mode', pane, mode: 'read' }, true, cfg.mode === 'read');
     add('mode-interlinear', t('split.mode.interlinear'), { kind: 'mode', pane, mode: 'interlinear' }, true, cfg.mode === 'interlinear');

@@ -21,6 +21,7 @@ import { PANELS } from '../../panels/registry';
 import { editBookmark, installBookmarkActions } from '../../panels/bookmarks/ctxItems';
 import { installTopicPathActions } from '../../panels/topics/ctxItems';
 import { installAudiobookActions } from '../../panels/audiobooks/actions';
+import { SPLIT_ACTION_IDS } from '../../panels/reader/split/actions';
 import { loadSlidesStore, presentFrom } from '../../panels/slides/lazy';
 import { runReadAloud } from '../../panels/reader/ReadAloud';
 import { usePack } from '../studypack/store';
@@ -240,6 +241,8 @@ export function installMenuActions(): void {
   menuAction('reader-witness-toggle', () => undefined, { item: 'view-witnesses', hidden: true });
   // Read aloud (V030 F3): runs in the active reader (`panels/reader/ReadAloud.tsx`).
   menuAction('read-aloud', runReadAloud, { item: 'view-read-aloud', keywords: 'read aloud tts speech vorlesen sprechen czytaj na głos mowa' });
+  // 1.0.0 features: split view (PC3); the active reader runs them on its active pane (`panels/reader/split/useSplitHost.tsx`).
+  for (const id of SPLIT_ACTION_IDS) menuAction(id, () => undefined, { keywords: 'split view pane panes geteilte ansicht fenster widok dzielony okno okna parallel' });
 
   // Go
   menuAction('goto-passage', () => {

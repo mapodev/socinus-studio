@@ -10,10 +10,12 @@
  * - **Measured lazily:** a pane is measured when the coupler asks and something changed since the last
  *   measurement: a mutation of its content (chapter loaded, edition switched), a resize (panel, sash,
  *   font size) — one forced layout per change, never per scroll frame.
- * - **Input = leadership:** wheel, pointer, touch and keyboard in a pane call `touch`; scroll events go to
+ * - **Input = leadership:** wheel, pointer, touch and keyboard in a pane call `touch`, and so does a
+ *   find match the find bar is about to scroll to (`FIND_REVEAL_EVENT`); scroll events go to
  *   `scrolled`. Listeners are passive and native (no React re-render while scrolling).
  */
-import type { Coupler, CouplerPane, PaneGeometry } from '../../../core/split/coupler';
+import { browserClock, type Coupler, type CouplerPane, type PaneGeometry } from '../../../core/split/coupler';
+import { FIND_REVEAL_EVENT } from '../../../app/find/registry';
 import type { SyncKey } from '../../../core/split/syncPoints';
 
 /** What one verse row is in the DOM: its key and the elements of its pieces. */
@@ -147,12 +149,12 @@ export function attachPane(coupler: Coupler, id: string, el: HTMLElement, opts: 
   };
   coupler.add(pane, opts.coupled);
 
-  let pending = 0;
+  let pending: (() => void) | null = null;
   const changed = () => {
     measure.invalidate();
     if (pending) return;
-    pending = requestAnimationFrame(() => {
-      pending = 0;
+    pending = browserClock.frame(() => {
+      pending = null;
       coupler.changed(id);
       opts.onChange?.();
     });
@@ -186,8 +188,9 @@ export function attachPane(coupler: Coupler, id: string, el: HTMLElement, opts: 
   el.addEventListener('pointerdown', onInput, passive);
   el.addEventListener('touchstart', onInput, passive);
   el.addEventListener('keydown', onInput, passive);
+  el.addEventListener(FIND_REVEAL_EVENT, onInput);
   return () => {
-    if (pending) cancelAnimationFrame(pending);
+    pending?.();
     resize?.disconnect();
     mutations?.disconnect();
     own?.disconnect();
@@ -196,6 +199,7 @@ export function attachPane(coupler: Coupler, id: string, el: HTMLElement, opts: 
     el.removeEventListener('pointerdown', onInput);
     el.removeEventListener('touchstart', onInput);
     el.removeEventListener('keydown', onInput);
+    el.removeEventListener(FIND_REVEAL_EVENT, onInput);
     coupler.remove(id);
   };
 }

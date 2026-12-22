@@ -13,7 +13,7 @@ const CACHE_MAX = 400;
 const cache = new Map<string, Promise<ChapterRef | null>>();
 
 /** Loads the follower's verses of a chapter range (tests pass a fake). */
-export type ParallelLoader = (versions: string[], book: number, chapter: number) => Promise<{ verses: { book: number; chapter: number }[] }[]>;
+export type ParallelLoader = (versions: string[], book: number, chapter: number) => Promise<{ verses: { book: number; chapter: number; canonIds?: number[] }[] }[]>;
 
 /**
  * The chapter of `to` that holds the start of chapter `book`/`chapter` of `from`, or null when `to` has
@@ -36,6 +36,32 @@ export function translateChapter(from: string, at: ChapterRef, to: string, load:
       throw e;
     });
   cache.set(key, p);
+  if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value!);
+  return p;
+}
+
+/**
+ * The chapter of `to` that holds the verse with KJV canon id `key` (the split view's sync key), or null
+ * when `to` lacks that verse. Read like `translateChapter`, from the KJV chapter of the key (canon ids
+ * count in its numbering): KJV Joel 2:30 is Hebrew Joel 3:3. Cached the same way.
+ */
+export function chapterOfKey(to: string, key: number, load: ParallelLoader = readerApi.parallel): Promise<ChapterRef | null> {
+  const book = Math.floor(key / 1_000_000);
+  const chapter = Math.floor(key / 1000) % 1000;
+  if (to === 'KJV') return Promise.resolve({ book, chapter });
+  const id = `#${to}|${key}`;
+  const hit = cache.get(id);
+  if (hit) return hit;
+  const p = load(['KJV', to], book, chapter)
+    .then((cols) => {
+      const v = cols[1]?.verses.find((x) => x.canonIds?.includes(key));
+      return v ? { book: v.book, chapter: v.chapter } : null;
+    })
+    .catch((e: unknown) => {
+      cache.delete(id);
+      throw e;
+    });
+  cache.set(id, p);
   if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value!);
   return p;
 }

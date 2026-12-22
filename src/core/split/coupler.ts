@@ -86,9 +86,17 @@ interface CachedPoints {
   points: SyncPoints;
 }
 
-/** `window.requestAnimationFrame` / `setTimeout` / `performance.now`. */
+/**
+ * `window.requestAnimationFrame` / `setTimeout` / `performance.now`. A hidden document (window
+ * covered or minimised, screen locked) gets no animation frames: a frame-long timeout stands in, so
+ * the panes stay aligned while nobody sees them (read-aloud keeps scrolling the main pane).
+ */
 export const browserClock: CouplerClock = {
   frame: (cb) => {
+    if (typeof document !== 'undefined' && document.hidden) {
+      const id = setTimeout(cb, 16);
+      return () => clearTimeout(id);
+    }
     const id = requestAnimationFrame(cb);
     return () => cancelAnimationFrame(id);
   },

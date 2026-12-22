@@ -15,17 +15,23 @@
  *   (a jump from another panel, the passage picker, its own buttons).
  * - **Saved** in `params.split` (`state.ts`): tree, sources, modes, coupling, places of decoupled panes.
  *   The minimum-size flip and the maximised pane are view state only.
+ * - **Integration** (plan 1.0.0 PC3): commentary panes follow the leader's top verse at rest
+ *   (`CommentaryPane`, fed by the coupler's settle); the active pane, ⌘F per pane, the keyboard and
+ *   menu commands and the announcements live in `useSplitCommands`; each companion pane gets the
+ *   reader's context menu through `paneHost`.
  */
 import './split.css';
 import './texts';
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type RefObject } from 'react';
 import { ChevronLeft, ChevronRight, Ellipsis, Link2, Link2Off, X } from 'lucide-react';
 import type { BookInfo, VersionInfo } from '../../../ipc/api';
 import { useSettings, type LinkGroup, type Passage } from '../../../app/store';
 import { useT } from '../../../app/i18n';
 import { popupMenu } from '../../../app/contextmenu/open';
 import { VersionOptions } from '../../../app/VersionOptions';
-import { versionLabel, versionOption } from '../../../ipc/modules';
+import { modulesApi, versionLabel, versionOption, type ModuleInfo } from '../../../ipc/modules';
+import type { ReaderHost } from '../../../app/contextmenu/types';
+import { useModuleImport } from '../../modules/importStore';
 import { Coupler, browserClock } from '../../../core/split/coupler';
 import { MIN_FRACTION, layoutRects, moveSash, pane, paneIds, splitAt, type LayoutNode, type SashRect } from '../../../core/split/layoutTree';
 import { samePassage } from '../history';
@@ -33,12 +39,17 @@ import { neighborChapter, type ChapterRef } from '../navigate';
 import { PassagePicker, bookLong } from '../PassagePicker';
 import type { Mode } from '../readerModel';
 import { CompanionPane, type PaneJump } from './CompanionPane';
+import { CommentaryPane } from './CommentaryPane';
+import { chapterOfCanon, commentaryId, commentarySource, isCommentary } from './commentary';
+import type { SplitCommand } from './actions';
+import { paneHost } from './paneHost';
+import { useSplitCommands } from './useSplitCommands';
 import { attachPane } from './geometry';
 import { paneMenu, type SplitAction } from './menus';
 import { BAR_PX, minPaneSize, sourceCandidates } from './model';
 import { Sash } from './Sash';
 import { MAIN, addPane, applyPreset, coupleAll, equalizeAround, equalizeSplit, nextSource, removePane, resizeSash, rotateAround, setPane, type SplitState } from './state';
-import { translateChapter } from './translate';
+import { chapterOfKey, translateChapter } from './translate';
 
 /** What the split view needs of the reader panel. */
 export interface SplitHost {
@@ -59,6 +70,14 @@ export interface SplitHost {
   ownScroll: RefObject<string | null>;
   /** Saves the split state (null = one pane again). */
   save: (next: SplitState | null) => void;
+  /** The panel's grammar filters (`params.grammarFilters`): companion panes apply them too. */
+  grammarFilters: unknown;
+  /** The main pane's context-menu host (companion panes hand their selection tools to it). */
+  ctxHost: () => ReaderHost;
+  /** The active pane (focus or last click), shared with the reader panel's split actions. */
+  activePane: MutableRefObject<string | null>;
+  /** Set by the view: runs a split command of the reader panel's actions. */
+  command: MutableRefObject<((c: SplitCommand) => void) | null>;
 }
 
 const sameRef = (a: ChapterRef | null | undefined, b: ChapterRef | null | undefined) => a?.book === b?.book && a?.chapter === b?.chapter;
@@ -115,7 +134,9 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
   const [missing, setMissing] = useState<Record<string, boolean>>({});
   const [booksOf, setBooksOf] = useState<Record<string, BookInfo[]>>({});
 
-  const coupler = useMemo(() => new Coupler(browserClock, { onLeader: (id) => setLeader(id) }), []);
+  /** The leader's top verse at rest (KJV canon id): commentary panes follow it. */
+  const [follow, setFollow] = useState<number | null>(() => host.passage.book * 1_000_000 + host.passage.chapter * 1000 + (host.passage.verse ?? 1));
+  const coupler = useMemo(() => new Coupler(browserClock, { onLeader: (id) => setLeader(id), onSettle: (info) => info.key != null && setFollow(info.key) }), []);
   useEffect(() => () => coupler.dispose(), [coupler]);
 
   const latest = useRef({ state, host, min: { w: 0, h: 0 } });
@@ -199,6 +220,11 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
     },
     [coupler],
   );
+  /** A commentary pane's scroll element: focus and find only; its entries are not verses (never coupled). */
+  const registerPlain = useCallback((id: string, el: HTMLDivElement | null) => {
+    if (el) scrollEls.current.set(id, el);
+    else scrollEls.current.delete(id);
+  }, []);
   useEffect(() => {
     for (const id of order) if (id !== MAIN && coupler.has(id)) coupler.setCoupled(id, coupledNow.current[id] ?? false);
   });
@@ -234,7 +260,7 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
   const leadRef: ChapterRef | null = leader == null || leader === MAIN ? { book: passage.book, chapter: passage.chapter } : (centers[leader] ?? null);
   // Coupled panes follow the leader's chapter; a decoupled one without a chapter of its own starts there.
   const followKey = order
-    .filter((id) => id !== leader && (isCoupled(id) || !centers[id]))
+    .filter((id) => id !== leader && !isCommentary(state.panes[id]?.source) && (isCoupled(id) || !centers[id]))
     .map((id) => `${id}=${id === MAIN ? version : state.panes[id]?.source}`)
     .join(',');
   const leadKey = leadRef ? `${leader}|${leadSource}|${leadRef.book}:${leadRef.chapter}|${followKey}` : null;
@@ -247,7 +273,7 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
     for (const id of order) {
       if (id === leader || (!isCoupled(id) && (centersNow.current[id] || placing.current.has(id)))) continue;
       const to = id === MAIN ? version : state.panes[id]?.source;
-      if (!to) continue;
+      if (!to || isCommentary(to)) continue;
       // When only the leader changed (the user touched another pane), a follower whose chapter already
       // holds the start of the leader's chapter stays: translating there and back is not always the
       // identity (KJV Malachi 4 starts in Luther's 3; Luther's 3 starts in KJV 3).
@@ -276,6 +302,38 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
     // Runs when the leader's chapter or the set of coupled panes and their sources change (`leadKey`).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [leadKey]);
+
+  // At rest a coupled companion held short at the end (or start) of its chapter window moves the window
+  // on by one chapter when it numbers the leader's top verse into that neighbour (KJV Joel 2:30 = Hebrew
+  // 3:3): the verse can then reach its top line. Only then: a follower holding inside its window for a
+  // verse placed elsewhere (Romans 16:25–27 after 14:23 in some editions) stays where it holds (§3.5).
+  useEffect(() => {
+    if (follow == null) return;
+    let live = true;
+    for (const id of order) {
+      const to = state.panes[id]?.source;
+      if (id === MAIN || id === coupler.leader() || !to || isCommentary(to) || !isCoupled(id) || missing[id]) continue;
+      void chapterOfKey(to, follow)
+        .then((ref) => {
+          const el = scrollEls.current.get(id);
+          if (!live || !ref || !el) return;
+          const atEnd = el.scrollTop >= el.scrollHeight - el.clientHeight - 2;
+          const atStart = el.scrollTop <= 1;
+          setCenters((cs) => {
+            const at = cs[id];
+            if (!at || at.book !== ref.book) return cs;
+            const step = ref.chapter - at.chapter;
+            return (step === 1 && atEnd) || (step === -1 && atStart) ? { ...cs, [id]: ref } : cs;
+          });
+        })
+        .catch(() => undefined);
+    }
+    return () => {
+      live = false;
+    };
+    // Runs once per rest (the leader's top verse); the panes and their state are read as they are then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [follow]);
 
   /**
    * The chapter at a companion's reading line changed by scrolling. Only the leader and decoupled panes
@@ -317,7 +375,7 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
       const from = prev.get(id);
       const to = next.get(id);
       const at = old[id];
-      if (!from || !to || !at || !own(id)) continue;
+      if (!from || !to || !at || !own(id) || isCommentary(from) || isCommentary(to)) continue;
       placing.current.add(id);
       void translateChapter(from, at, to)
         .then(
@@ -358,6 +416,29 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
   }, [centers, state]);
 
   // ---- Actions ----------------------------------------------------------------------------
+  const toggleCoupled = (id: string) => {
+    const { state: s, host: h } = latest.current;
+    const p = s.panes[id];
+    if (!p) return;
+    // A commentary pane decoupled keeps the chapter it shows (it followed the leader's verse until now).
+    if (p.coupled && isCommentary(p.source) && follow != null) setCenters((cs) => ({ ...cs, [id]: chapterOfCanon(follow) }));
+    h.save(setPane(s, id, { coupled: !p.coupled }));
+  };
+  const toggleMaximise = useCallback((id: string) => setMaxed((m) => (m === id ? null : id)), []);
+  const { active, findTicks, announcement, announceSync } = useSplitCommands({
+    panelId: host.panelId,
+    rootRef,
+    bodyRef: host.bodyRef,
+    mainScroll: host.scrollRef,
+    scrollEls,
+    order,
+    state,
+    activeRef: host.activePane,
+    commandRef: host.command,
+    toggleMaximise,
+    toggleCoupled,
+    runState: (a) => runNow.current(a),
+  });
   const candidates = useMemo(() => sourceCandidates(host.versions, version), [host.versions, version]);
   const run = useCallback(
     (a: SplitAction) => {
@@ -368,13 +449,14 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
       }
       if (a.kind === 'syncAll' || a.kind === 'syncThis') {
         // Coupling again forgets the own place and aligns once (coupler.setCoupled / alignAll).
-        window.requestAnimationFrame(() => coupler.alignAll());
+        browserClock.frame(() => coupler.alignAll());
+        if (a.kind === 'syncAll') announceSync(Object.values(s.panes).some((p) => !p.coupled));
       }
       const next = applySplitAction(s, a, candidates, h.version);
       if (next !== undefined) h.save(next);
       if (a.kind === 'close' && maxed === a.pane) setMaxed(null);
     },
-    [candidates, coupler, maxed],
+    [candidates, coupler, maxed, announceSync],
   );
   const openMenu = (id: string, el: HTMLElement) => {
     const { nodes, actions } = paneMenu(state, id, maxed, t);
@@ -384,21 +466,24 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
       if (a) run(a);
     }, { x: r.left, y: r.bottom + 4, keyboard: true });
   };
-  const toggleCoupled = (id: string) => {
-    const p = state.panes[id];
-    if (!p) return;
-    host.save(setPane(state, id, { coupled: !p.coupled }));
-  };
   const setSource = (id: string, source: string) => host.save(setPane(state, id, { source }));
   /** A companion's own navigation: it leads (coupled panes follow), its view goes to the verse or the chapter's top. */
   const jumpTo = (id: string, to: ChapterRef, verse?: number) => {
+    const cfg = state.panes[id];
+    if (cfg && isCommentary(cfg.source)) {
+      // A commentary pane read on its own: it leaves the leader's verse and keeps this chapter.
+      setCenters((cs) => ({ ...cs, [id]: to }));
+      if (cfg.coupled) host.save(setPane(state, id, { coupled: false }));
+      return;
+    }
     navigated.current = true;
     coupler.claim(id);
     setCenters((cs) => ({ ...cs, [id]: to }));
     setJumps((js) => ({ ...js, [id]: { ref: to, verse, seq: (js[id]?.seq ?? 0) + 1 } }));
   };
   const step = (id: string, delta: 1 | -1) => {
-    const c = centers[id];
+    const cfg = state.panes[id];
+    const c = cfg && isCommentary(cfg.source) && cfg.coupled && follow != null ? chapterOfCanon(follow) : centers[id];
     const books = booksOf[id];
     const to = c && books ? neighborChapter(books, c, delta) : null;
     if (to) jumpTo(id, to);
@@ -441,15 +526,61 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
     [minShare],
   );
 
+  // ---- Commentary modules (sources of commentary panes) --------------------------------------
+  const revision = useModuleImport((s) => s.revision);
+  const [commentaries, setCommentaries] = useState<ModuleInfo[]>([]);
+  useEffect(() => {
+    let live = true;
+    modulesApi
+      .list()
+      .then((l) => live && setCommentaries(l.filter((m) => m.kind === 'commentary' && m.enabled)))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [revision]);
+
+  // ---- Context menus of the companion panes ------------------------------------------------
+  const ctxHost = useCallback(
+    (id: string, canon: number | null): ReaderHost => {
+      const { state: s, host: h } = latest.current;
+      const cfg = s.panes[id]!;
+      return paneHost({
+        id,
+        n: paneIds(s.tree).indexOf(id) + 1,
+        cfg,
+        group: h.group,
+        main: h.ctxHost(),
+        mainScroll: h.scrollRef.current,
+        canon,
+        maximised: maxedNow.current === id,
+        run: (a) => runNow.current(a),
+        toggleCoupled: () => toggleNow.current(id),
+        toggleMaximise: () => toggleMaximise(id),
+        pick: () => setPicking(id),
+      });
+    },
+    [toggleMaximise],
+  );
+  const maxedNow = useRef(maxed);
+  maxedNow.current = maxed;
+  const runNow = useRef(run);
+  runNow.current = run;
+  const toggleNow = useRef(toggleCoupled);
+  toggleNow.current = toggleCoupled;
+
   // ---- Render -------------------------------------------------------------------------------
   const total = order.length;
   const editionOf = (id: string) => {
     const code = id === MAIN ? version : (state.panes[id]?.source ?? '');
+    const cmt = commentaryId(code);
+    if (cmt != null) return commentaries.find((m) => m.id === cmt)?.short ?? t('split.commentary');
     const v = host.versions.find((x) => x.code === code);
     return v ? versionLabel(v) : code;
   };
   const placeOf = (id: string) => {
-    const ref = id === MAIN ? passage : centers[id];
+    const cmtFollows = id !== MAIN && isCommentary(state.panes[id]?.source) && state.panes[id]?.coupled && follow != null;
+    const ref = id === MAIN ? passage : cmtFollows ? chapterOfCanon(follow) : centers[id];
     const books = id === MAIN ? host.books : booksOf[id];
     const b = ref ? books?.find((x) => x.book === ref.book) : undefined;
     return b && ref ? `${bookLong(b, uiLang)} ${ref.chapter}` : '';
@@ -476,7 +607,7 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
           return (
             <section
               key={id}
-              className={`sv-pane${id === MAIN ? ' sv-main' : ''}${leader === id && total > 1 ? ' sv-lead' : ''}${cfg && !cfg.coupled ? ' sv-free' : ''}`}
+              className={`sv-pane${id === MAIN ? ' sv-main' : ''}${leader === id && total > 1 ? ' sv-lead' : ''}${cfg && !cfg.coupled ? ' sv-free' : ''}${active === id ? ' sv-active' : ''}${cfg && isCommentary(cfg.source) ? ' sv-cmt-pane' : ''}`}
               style={{ left: r.x, top: r.y, width: r.w, height: r.h, visibility: hidden ? 'hidden' : undefined, zIndex: maxed === id ? 3 : undefined }}
               aria-label={labelOf(id)}
               data-pane={id}
@@ -488,6 +619,16 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
                 {cfg ? (
                   <select className="sv-source" aria-label={t('split.edition', { n })} value={cfg.source} onChange={(e) => setSource(id, e.target.value)}>
                     <VersionOptions versions={host.versions} label={(v) => versionOption(v, t('modules.badge'))} />
+                    {(commentaries.length > 0 || isCommentary(cfg.source)) && (
+                      <optgroup label={t('split.commentaries')}>
+                        {isCommentary(cfg.source) && !commentaries.some((m) => commentarySource(m.id) === cfg.source) && <option value={cfg.source}>{t('split.commentary')}</option>}
+                        {commentaries.map((m) => (
+                          <option key={m.id} value={commentarySource(m.id)}>
+                            {m.short} · {m.title}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
                   </select>
                 ) : (
                   <span className="sv-edition">{editionOf(id)}</span>
@@ -555,21 +696,40 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
                       {t('split.notInEdition')}
                     </div>
                   )}
-                  <CompanionPane
-                    id={id}
-                    panelId={host.panelId}
-                    source={cfg.source}
-                    mode={cfg.mode}
-                    lang={host.versions.find((v) => v.code === cfg.source)?.lang}
-                    center={centers[id] ?? null}
-                    jump={jumps[id] ?? null}
-                    group={host.group}
-                    onCenter={onCenter}
-                    onBooks={onBooks}
-                    register={register}
-                    go={goFromPane}
-                    ariaLabel={labelOf(id)}
-                  />
+                  {commentaryId(cfg.source) != null ? (
+                    <CommentaryPane
+                      id={id}
+                      panelId={host.panelId}
+                      moduleId={commentaryId(cfg.source)!}
+                      coupled={cfg.coupled}
+                      follow={follow}
+                      center={centers[id] ?? null}
+                      group={host.group}
+                      onBooks={onBooks}
+                      register={registerPlain}
+                      findTick={findTicks[id] ?? 0}
+                      ariaLabel={labelOf(id)}
+                    />
+                  ) : (
+                    <CompanionPane
+                      id={id}
+                      panelId={host.panelId}
+                      source={cfg.source}
+                      mode={cfg.mode}
+                      lang={host.versions.find((v) => v.code === cfg.source)?.lang}
+                      center={centers[id] ?? null}
+                      jump={jumps[id] ?? null}
+                      group={host.group}
+                      grammarFilters={host.grammarFilters}
+                      onCenter={onCenter}
+                      onBooks={onBooks}
+                      register={register}
+                      go={goFromPane}
+                      ctxHost={ctxHost}
+                      findTick={findTicks[id] ?? 0}
+                      ariaLabel={labelOf(id)}
+                    />
+                  )}
                 </div>
               )}
             </section>
@@ -582,6 +742,9 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
           const before = split?.sizes.slice(0, s.index + 1).reduce((a, b) => a + b, 0) ?? 0.5;
           return <Sash key={`${s.path.join('.')}-${s.index}`} sash={s} percent={before * 100} onDrag={onDrag} onDragEnd={onDragEnd} onStep={onStep} />;
         })}
+      <div className="sr-only" aria-live="polite" aria-atomic="true">
+        {announcement}
+      </div>
     </div>
   );
 });

@@ -1089,7 +1089,10 @@ export function ReaderPanel(props: PanelProps) {
   ) : null;
 
   const empty = rowsReady && (mode === 'parallel' ? columns.every((c) => c.verses.length === 0) : data!.verses.length === 0);
-  const split = useSplitHost({ raw: props.params.split, panelId: props.api.id, group, scrollRef, version: booksVersion, mode, passage, versions, books, go, setParams });
+  const split = useSplitHost({
+    raw: props.params.split, panelId: props.api.id, group, scrollRef, version: booksVersion, mode, passage, versions, books, go, setParams,
+    isActive: () => props.api.isActive, grammarFilters: props.params.grammarFilters, ctxHost, title,
+  });
 
   return (
     <div ref={rootRef} className="panel reader rd-panel" onKeyDown={onKeyDown}>
@@ -1245,7 +1248,7 @@ export function ReaderPanel(props: PanelProps) {
         style={{ fontSize }}
         tabIndex={0}
         role="document"
-        aria-label={title || undefined}
+        aria-label={split.ariaLabel ?? (title || undefined)}
         onCopy={blockCopy}
         onCut={blockCopy}
         onContextMenu={onContextMenu}

@@ -38,8 +38,20 @@ vi.mock('./CompanionPane', () => ({
       register(id, ref.current);
       return () => register(id, null);
     }, [id, register]);
-    return <div ref={ref} data-stub={p.id} />;
+    return <div ref={ref} data-stub={p.id} data-find={p.findTick} tabIndex={0} />;
   },
+}));
+/** Commentary stand-in: what it was told to follow. */
+const follows: Record<string, number | null> = {};
+vi.mock('./CommentaryPane', () => ({
+  CommentaryPane: (p: { id: string; follow: number | null; coupled: boolean; findTick: number }) => {
+    follows[p.id] = p.coupled ? p.follow : null;
+    return <div data-cmt={p.id} data-find={p.findTick} />;
+  },
+}));
+vi.mock('../../../ipc/modules', async (orig) => ({
+  ...(await orig<object>()),
+  modulesApi: { list: () => Promise.resolve([{ id: 7, kind: 'commentary', enabled: true, short: 'MHC', title: 'Matthew Henry' }]) },
 }));
 
 const { SplitView } = await import('./SplitView');
@@ -51,8 +63,11 @@ const state: SplitState = {
   panes: { p2: { source: 'LUT1912', mode: 'read', coupled: true } },
 };
 const flush = () => act(async () => new Promise((r) => setTimeout(r, 30)));
+const mainHost = { group: null, mode: 'read', setMode: vi.fn(), select: vi.fn(), showRail: vi.fn(), openTool: vi.fn(), message: vi.fn(), highlights: [], go: vi.fn(), pick: vi.fn() } as const;
+const activePane = { current: null as string | null };
+const command = { current: null as ((c: import('./actions').SplitCommand) => void) | null };
 
-function setup(chapter: number) {
+function setup(chapter: number, st: SplitState = state) {
   const scroll = document.createElement('div');
   const body = document.createElement('div');
   body.appendChild(scroll);
@@ -74,11 +89,22 @@ function setup(chapter: number) {
     go,
     ownScroll,
     save: vi.fn(),
+    grammarFilters: undefined,
+    ctxHost: () => mainHost,
+    activePane,
+    command,
   });
   const ownScroll = { current: null as string | null };
-  const view = render(<SplitView state={state} host={host(chapter)} />);
+  const h = host(chapter);
+  const view = render(<SplitView state={st} host={h} />);
   const leads = (id: string) => document.querySelector(`[data-pane="${id}"]`)!.classList.contains('sv-lead');
-  return { go, ownScroll, leads, rerender: (c: number) => view.rerender(<SplitView state={state} host={host(c)} />) };
+  return {
+    go,
+    ownScroll,
+    leads,
+    save: h.save as ReturnType<typeof vi.fn>,
+    rerender: (c: number, next: SplitState = st) => view.rerender(<SplitView state={next} host={{ ...host(c), save: h.save }} />),
+  };
 }
 
 beforeEach(() => {
@@ -86,7 +112,11 @@ beforeEach(() => {
   clearTranslations();
   parallel.mockClear();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  activePane.current = null;
+  document.body.innerHTML = '';
+});
 
 describe('SplitView navigation coupling', () => {
   it('moves no pane when only the leader changes, and the others when its chapter changes', async () => {
@@ -127,3 +157,79 @@ describe('SplitView navigation coupling', () => {
     expect(leads('main')).toBe(true);
   });
 });
+
+describe('SplitView integration (plan 1.0.0 PC3)', () => {
+  const three: SplitState = {
+    tree: { kind: 'split', dir: 'row', children: [{ kind: 'pane', id: 'main' }, { kind: 'pane', id: 'p2' }, { kind: 'pane', id: 'p3' }], sizes: [1 / 3, 1 / 3, 1 / 3] },
+    panes: { p2: { source: 'LUT1912', mode: 'read', coupled: true }, p3: { source: 'KJV', mode: 'read', coupled: true } },
+  };
+
+  it('F6 cycles the panes in reading order and marks the active one', async () => {
+    setup(3, three);
+    await flush();
+    act(() => command.current!({ kind: 'cycle', delta: 1 }));
+    expect(activePane.current).toBe('p2');
+    expect(document.querySelector('[data-pane="p2"]')!.classList.contains('sv-active')).toBe(true);
+    expect(document.activeElement).toBe(document.querySelector('[data-stub="p2"]'));
+    act(() => command.current!({ kind: 'cycle', delta: 1 }));
+    act(() => command.current!({ kind: 'cycle', delta: 1 }));
+    expect(activePane.current).toBe('main');
+    act(() => command.current!({ kind: 'cycle', delta: -1 }));
+    expect(activePane.current).toBe('p3');
+  });
+
+  it('decoupling is saved and announced ("Pane 2 decoupled"), synchronising all panes too', async () => {
+    const { save, rerender } = setup(3, three);
+    await flush();
+    act(() => command.current!({ kind: 'toggleCoupled', pane: 'p2' }));
+    const next = save.mock.calls.at(-1)![0] as SplitState;
+    expect(next.panes.p2!.coupled).toBe(false);
+    rerender(3, next);
+    await flush();
+    const live = document.querySelector('[aria-live="polite"]')!;
+    expect(live.textContent?.replace('\u200b', '')).toBe('Pane 2 decoupled');
+    act(() => command.current!({ kind: 'state', action: { kind: 'syncAll' } }));
+    const synced = save.mock.calls.at(-1)![0] as SplitState;
+    expect(synced.panes.p2!.coupled).toBe(true);
+    rerender(3, synced);
+    await flush();
+    expect(live.textContent?.replace('\u200b', '')).toBe('All panes synchronised');
+  });
+
+  it('the pane label names its place, edition and coupling', async () => {
+    setup(3, three);
+    await flush();
+    expect(document.querySelector('[data-pane="p2"]')!.getAttribute('aria-label')).toMatch(/^Pane 2 of 3, .*coupled/);
+  });
+
+  it('⌘F opens the find bar of the active companion pane, the reader’s own bar in the main pane', async () => {
+    const { openFindInActivePanel } = await import('../../../app/find/registry');
+    setup(3, three);
+    await flush();
+    expect(openFindInActivePanel('r1')).toBe(false);
+    act(() => command.current!({ kind: 'cycle', delta: -1 }));
+    expect(activePane.current).toBe('p3');
+    let opened = false;
+    act(() => {
+      opened = openFindInActivePanel('r1');
+    });
+    expect(opened).toBe(true);
+    expect(document.querySelector('[data-stub="p3"]')!.getAttribute('data-find')).toBe('1');
+    expect(document.querySelector('[data-stub="p2"]')!.getAttribute('data-find')).toBe('0');
+  });
+
+  it('a commentary pane is offered as a source and follows the leader’s verse, outside the coupler', async () => {
+    const withCmt: SplitState = { ...three, panes: { ...three.panes, p3: { source: 'cmt:7', mode: 'read', coupled: true } } };
+    setup(3, withCmt);
+    await flush();
+    const select = document.querySelector<HTMLSelectElement>('[data-pane="p2"] select')!;
+    expect([...select.querySelectorAll('optgroup option')].map((o) => (o as HTMLOptionElement).value)).toContain('cmt:7');
+    expect(document.querySelector('[data-cmt="p3"]')).not.toBeNull();
+    // Follows the main pane's passage (Malachi 3) until the coupler settles elsewhere.
+    expect(follows.p3).toBe(39_003_001);
+    // Its chapters are never translated through the edition mapping.
+    expect(parallel.mock.calls.some((c) => (c[0] as string[]).some((v) => v.startsWith('cmt:')))).toBe(false);
+    expect(document.querySelector('[data-pane="p3"]')!.getAttribute('aria-label')).toMatch(/MHC/);
+  });
+});
+
