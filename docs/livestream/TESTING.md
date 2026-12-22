@@ -212,3 +212,14 @@ By hand (or through the QA hook: `@live` scripts reach the store through the Rea
 5. Go live to two local servers (dual output above) with these filters: the stats' frame time stays well under 33 ms and dropped frames stay as without filters.
 
 Last run 2026-12-22 (debug build, QA hook, Apple silicon, the machine shared with other builds): 1–4 as described, read back from the compositor in both formats (9:16 shown in the editor, so it is drawn even after the lag fallback stopped its encoder). Both outputs were encoded for real (the window's batches counted instead of sent: the throw-away profile has no keychain for stream keys, so no server). Frame time with both encoders: without filters 10.7 ms average (p95 12.5 ms, 0 of 1,392 frames dropped) at load 8; at load 18–34, filters off and on in turn three times for 10 s each, 14.5 ms off and 16.7 ms on (p95 at most 22 ms). At that load the encoder's lag fallback reduced and then stopped 9:16 with and without filters alike (the hardware encoder, not the compositor). Not run yet: 5 against real servers, Windows and Linux.
+
+## Docks and stats (package P, `STUDIO.md` "Docks", "Stats")
+
+Automated: `npx vitest run src/live/layout.test.ts src/live/stats.test.ts src/live/ui/StudioLayout.test.tsx src/live/ui/StatsPanel.test.tsx src/live/ui/ControlsPanel.test.tsx` (presets hold every dock once, saved layouts cleaned, docks closed and reopened without unmounting, dock menu by keyboard, lock, restore, layout hotkeys, stats figures), `cargo test --lib -- commands::live_stats live::session::tests::status_has_each_outputs_video_bitrate`, and the release flow `scripts/release/flows/livestudio.mjs` (macOS, QA build: `node scripts/release/ui-flows.mjs <debug binary> --only live-studio`; SOZZINI_UI_SHOTS=<folder> keeps its snapshots).
+
+In the real app (debug build with the QA hook):
+1. **Standard layout.** A tab per dock, the program top left without a tab; the tab strips, the empty area and the sashes are dark in the dark studio.
+2. **Rearrange and restart.** Move "Stats" left of "Scenes", float "Hotkeys", close "Templates"; quit, start, open the Live Studio: the same groups, "Hotkeys" floating, "Templates" closed.
+3. **Presets and reset.** "Production": the program across the whole width; "Restore the standard layout": every dock back.
+4. **Stats.** Record without a stream (test picture): CPU and frame time measured, the output's measured bitrate and the recording's average bitrate shown; stop.
+5. **Appearance.** "Like the app": the window takes the workspace scheme; "Dark studio" back.

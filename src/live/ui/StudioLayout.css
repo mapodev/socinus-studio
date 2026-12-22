@@ -1,0 +1,606 @@
+/*
+ * Docks of the Live Studio (StudioLayout.tsx, package P). Every dock colour comes from the --c-*
+ * tokens of the window's palette (dark studio, or the app's scheme): tab strips, tabs, the empty
+ * area, borders, sashes, drop overlays, floating groups. Nothing is left to dockview's light theme.
+ */
+
+.live-layout {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  min-height: 0;
+  background: var(--c-background);
+}
+
+/* ---- Top bar: on-air badge, title, lock, layout. ---- */
+
+.live-topbar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  height: 38px;
+  padding: 0 8px 0 10px;
+  border-bottom: 1px solid var(--c-separator);
+  background: var(--c-background);
+}
+
+.live-topbar .live-onair {
+  align-self: center;
+  padding: 3px 9px;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+
+.live-topbar-title {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--c-text-secondary);
+  white-space: nowrap;
+}
+
+.live-topbar-space {
+  flex: 1;
+}
+
+.live-topbar-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  font: inherit;
+  font-family: var(--font-small);
+  font-size: 12.5px;
+  color: var(--c-text);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease-out,
+    border-color 120ms ease-out;
+}
+
+.live-topbar-button:hover,
+.live-topbar-button[aria-expanded='true'] {
+  background: var(--c-surface);
+  border-color: var(--c-separator);
+}
+
+.live-topbar-button[aria-pressed='true'] {
+  color: var(--c-accent);
+}
+
+.live-topbar-button:focus-visible,
+.live-tab-close:focus-visible,
+.live-group-action:focus-visible,
+.live-preset:focus-visible,
+.live-dock-more:focus-visible,
+.live-layout-reset:focus-visible {
+  outline: 2px solid var(--c-accent);
+  outline-offset: 1px;
+}
+
+/* ---- The layout popover. ---- */
+
+.live-layout-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 8px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 360px;
+  max-height: calc(100vh - 60px);
+  overflow-y: auto;
+  padding: 12px 14px 14px;
+  color: var(--c-text);
+  background: var(--c-surface);
+  border: 1px solid var(--c-separator);
+  border-radius: 10px;
+  box-shadow: 0 14px 40px color-mix(in srgb, var(--c-shadow) 40%, transparent);
+  font-family: var(--font-small);
+  transform-origin: top right;
+  animation: live-pop-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes live-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+.live-layout-popover h3 {
+  margin: 4px 0 0;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--c-text-secondary);
+}
+
+.live-presets {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.live-preset {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto auto;
+  column-gap: 8px;
+  align-items: center;
+  padding: 7px 8px;
+  text-align: left;
+  font: inherit;
+  color: var(--c-text);
+  background: var(--c-background);
+  border: 1px solid var(--c-separator);
+  border-radius: 8px;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease-out,
+    transform 120ms ease-out;
+}
+
+.live-preset:hover {
+  border-color: var(--c-accent);
+}
+
+.live-preset:active {
+  transform: scale(0.98);
+}
+
+.live-preset-sketch {
+  grid-row: 1 / span 2;
+  width: 44px;
+  height: 28px;
+}
+
+.live-preset-sketch rect {
+  fill: color-mix(in srgb, var(--c-text-secondary) 28%, transparent);
+}
+
+.live-preset-sketch rect[data-program] {
+  fill: var(--c-accent);
+}
+
+.live-preset-name {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.live-preset-hint {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--c-text-secondary);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.live-layout-reset {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  padding: 4px 8px;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--c-text);
+  background: transparent;
+  border: 1px solid var(--c-separator);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.live-layout-reset:hover {
+  background: var(--c-background);
+}
+
+.live-dock-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.live-dock-list li {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.live-dock-list .live-check {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 0;
+  font-size: 12.5px;
+}
+
+.live-dock-list .live-check span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-dock-list .live-check svg {
+  flex: none;
+  color: var(--c-text-secondary);
+}
+
+.live-dock-more {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  color: var(--c-text-secondary);
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.live-dock-more:hover {
+  color: var(--c-text);
+  background: var(--c-background);
+}
+
+.live-layout-appearance {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.live-layout-label {
+  width: 100%;
+  font-size: 12px;
+  color: var(--c-text-secondary);
+}
+
+/* ---- The dock area and dockview's colours. ---- */
+
+.live-docks {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  padding: 4px;
+}
+
+.live-docks[data-switching] .live-dockview {
+  animation: live-docks-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes live-docks-in {
+  from {
+    opacity: 0.3;
+  }
+}
+
+.live-layout .sozzini-dock,
+.live-layout .sozzini-dock .dockview-theme-light {
+  color-scheme: inherit;
+  --dv-group-view-background-color: var(--c-surface);
+  --dv-tabs-and-actions-container-background-color: color-mix(in srgb, var(--c-background) 55%, var(--c-surface));
+  --dv-activegroup-visiblepanel-tab-background-color: var(--c-surface);
+  --dv-activegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--c-surface);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-activegroup-visiblepanel-tab-color: var(--c-text);
+  --dv-activegroup-hiddenpanel-tab-color: var(--c-text-secondary);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--c-text);
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--c-text-secondary);
+  --dv-tab-divider-color: transparent;
+  --dv-separator-border: transparent;
+  --dv-paneview-header-border-color: var(--c-separator);
+  --dv-sash-color: transparent;
+  --dv-active-sash-color: var(--c-accent);
+  --dv-drag-over-background-color: color-mix(in srgb, var(--c-accent) 20%, transparent);
+  --dv-drag-over-border-color: var(--c-accent);
+  --dv-drag-over-border: 2px solid var(--c-accent);
+  --dv-icon-hover-background-color: var(--c-background);
+  --dv-floating-box-shadow: 0 16px 44px color-mix(in srgb, var(--c-shadow) 45%, transparent);
+  --dv-floating-titlebar-background-color: var(--c-surface);
+  --dv-floating-titlebar-border-bottom: 1px solid var(--c-separator);
+  --dv-floating-border: 1px solid var(--c-separator);
+  --dv-floating-group-border: 1px solid var(--c-separator);
+  --dv-tabs-container-scrollbar-color: var(--c-separator);
+  --dv-scrollbar-background-color: color-mix(in srgb, var(--c-text-secondary) 45%, transparent);
+  --dv-edge-dock-indicator-color: var(--c-accent);
+  --dv-paneview-active-outline-color: var(--c-accent);
+  --dv-context-menu-background-color: var(--c-surface);
+  --dv-context-menu-color: var(--c-text);
+  --dv-dnd-compass-color: var(--c-accent);
+  --dv-dnd-compass-cell-color: color-mix(in srgb, var(--c-text-secondary) 30%, transparent);
+  --dv-dnd-compass-edge-cell-color: color-mix(in srgb, var(--c-text-secondary) 20%, transparent);
+  --dv-dnd-compass-active-cell-color: var(--c-accent);
+  --dv-smart-guides-color: var(--c-accent);
+  --dv-smart-guides-preview-color: color-mix(in srgb, var(--c-accent) 18%, transparent);
+  --dv-tabs-and-actions-container-height: 30px;
+  --dv-tabs-and-actions-container-font-size: 12px;
+  --dv-border-radius: 8px;
+  background: var(--c-background);
+}
+
+.live-layout .sozzini-dock .dv-groupview {
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px var(--c-separator);
+}
+
+.live-layout .sozzini-dock .dv-groupview.dv-active-group {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-accent) 45%, var(--c-separator));
+}
+
+.live-layout .sozzini-dock .dv-tabs-and-actions-container {
+  box-shadow: inset 0 -1px 0 var(--c-separator);
+}
+
+.live-layout .sozzini-dock .dv-tab.dv-active-tab {
+  box-shadow:
+    inset 0 2px 0 var(--c-accent),
+    inset 1px 0 0 var(--c-separator),
+    inset -1px 0 0 var(--c-separator);
+}
+
+.live-layout .sozzini-dock .dv-inactive-group .dv-tab.dv-active-tab {
+  box-shadow:
+    inset 0 2px 0 color-mix(in srgb, var(--c-text-secondary) 55%, transparent),
+    inset 1px 0 0 var(--c-separator),
+    inset -1px 0 0 var(--c-separator);
+}
+
+.live-layout .sozzini-dock .dv-tab:focus-visible {
+  outline: 2px solid var(--c-accent);
+  outline-offset: -2px;
+}
+
+.live-layout .sozzini-dock .dv-resize-container,
+.live-layout .sozzini-dock .dv-floating-titlebar {
+  border-radius: 8px;
+}
+
+/* Dock bodies render in overlays above their group (dockview's "always" renderer): the overlay
+   continues the group's card below the tab strip. The program has no tab strip and no card. */
+.live-layout .sozzini-dock .dv-render-overlay {
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 1px solid var(--c-separator);
+  border-top: 0;
+  border-radius: 0 0 8px 8px;
+}
+
+.live-layout .sozzini-dock .dv-render-overlay:has(.live-slot[data-dock='program']) {
+  border: 0;
+  border-radius: 8px;
+}
+
+/* Sashes: invisible until hovered or dragged, then an accent line in the gap. */
+.live-layout .sozzini-dock .dv-sash.dv-enabled:hover,
+.live-layout .sozzini-dock .dv-sash.dv-enabled:active {
+  background-color: var(--c-accent);
+}
+
+/* ---- Tabs and group actions. ---- */
+
+.live-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  min-width: 0;
+  padding: 0 4px 0 10px;
+  font-family: var(--font-small);
+}
+
+.live-tab-icon {
+  flex: none;
+  opacity: 0.8;
+}
+
+.dv-active-tab .live-tab-icon {
+  color: var(--c-accent);
+  opacity: 1;
+}
+
+.live-tab-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.live-tab-close {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-left: 2px;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity 120ms ease-out;
+}
+
+.dv-tab:hover .live-tab-close,
+.dv-tab:focus-within .live-tab-close,
+.dv-active-tab .live-tab-close {
+  opacity: 0.7;
+}
+
+.live-tab-close:hover {
+  background: var(--c-background);
+  opacity: 1;
+}
+
+.live-group-actions {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  height: 100%;
+  padding: 0 4px;
+}
+
+.live-group-action {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  color: var(--c-text-secondary);
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease-out,
+    color 120ms ease-out;
+}
+
+.live-group-action:hover,
+.live-group-action[aria-pressed='true'] {
+  color: var(--c-text);
+  background: var(--c-background);
+}
+
+/* ---- Dock bodies. ---- */
+
+.live-parking {
+  display: none;
+}
+
+.live-slot {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.live-pane {
+  height: 100%;
+  min-height: 0;
+  box-sizing: border-box;
+}
+
+/* Panels of the former row under the preview: one per dock, filling it. */
+.live-pane.live-dock {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.live-pane.live-dock > .live-dock-panel {
+  flex: 1;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+/* Sections of the former side column: scroll inside their dock. */
+.live-pane.live-side {
+  overflow-y: auto;
+  padding: 2px 12px 16px;
+  border: 0;
+  background: transparent;
+  scrollbar-gutter: stable;
+}
+
+.live-pane.live-side > .live-section:last-child {
+  border-bottom: 0;
+}
+
+/* The tab names the dock: a lone section's own heading stays for screen readers only. */
+.live-pane.live-side > .live-section:only-child > h2:first-child,
+.live-pane.live-dock > .live-dock-panel:not(.live-sources, .live-filters) > .live-dock-head > h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.live-pane.live-dock > .live-dock-panel:not(.live-sources, .live-filters) > .live-dock-head {
+  justify-content: flex-end;
+  min-height: 30px;
+  box-sizing: border-box;
+}
+
+/* ---- The program dock: toolbar, the views, the status lines. ---- */
+
+.live-pane-program {
+  display: flex;
+  flex-direction: column;
+  background: var(--c-background);
+}
+
+.live-programdock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+  padding: 8px 10px;
+  box-sizing: border-box;
+}
+
+.live-stage {
+  display: grid;
+  place-items: center;
+  flex: 1;
+  min-height: 0;
+  container-type: size;
+}
+
+.live-stage > .live-views {
+  width: min(100cqw, 100cqh * 16 / 9);
+}
+
+/* Studio mode: two 16:9 views, the transition column and a caption row. */
+.live-stage > .live-views[data-studio='on'] {
+  width: min(100cqw, (100cqh - 24px) * 32 / 9 + 132px);
+}
+
+.live-programdock-status {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: none;
+}
+
+.live-programdock-status:empty {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-layout-popover,
+  .live-docks[data-switching] .live-dockview {
+    animation: none;
+  }
+
+  .live-topbar-button,
+  .live-preset,
+  .live-tab-close,
+  .live-group-action {
+    transition: none;
+  }
+}

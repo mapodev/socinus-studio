@@ -90,6 +90,9 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+/** The studio's message line (dockview's announcements are a second, empty alert region). */
+const messageLine = () => screen.getAllByRole('alert').find((e) => e.classList.contains('live-message'))!;
+
 async function settle() {
   for (let i = 0; i < 20; i++) await act(async () => undefined);
 }
@@ -116,7 +119,7 @@ describe('Live Studio broadcast', () => {
     await act(async () => state.events!.failed('[live] encoder: gone'));
     await settle();
     expect(state.calls.slice(-2)).toEqual(['stopEncoding', 'stop']);
-    expect(screen.getByRole('alert').textContent).toMatch(/encoder: gone/);
+    expect(messageLine().textContent).toMatch(/encoder: gone/);
     expect(screen.getByRole('button', { name: 'Go live' })).toBeTruthy();
   });
 

@@ -247,3 +247,17 @@ The release flow `scripts/release/flows/livefilters.mjs` (macOS, QA build; alone
 - [ ] A decoupled pane scrolled to the middle of a chapter reopens at that verse after a restart.
 - [ ] One box (⌘K) and the start-page box: type, arrow down two rows, wait for the search hits; the same row stays selected and Enter opens it.
 - [ ] Hebrew (WLC) with accents or vowels hidden: difference marks and word clicks land on the words shown.
+
+## Live Studio: docks and stats (package P)
+
+The release flow `scripts/release/flows/livestudio.mjs` (macOS, QA build; alone with `--only live-studio`) opens the Live Studio in the standard layout, moves, floats and closes docks through the dock menu, restarts the app and finds the same arrangement, switches to "Production" and back with "Restore the standard layout", records without a stream and reads CPU, frame time and the measured bitrates from the stats dock. By hand:
+
+- [ ] Drag a tab to every edge of another group and into its tab strip (the drop overlay and the compass show in the studio's colours), drag a tab out over the window to float it, drag a floating group back; the panels keep their state (a typed verse, a scrolled list, a playing video).
+- [ ] Close every dock but the program (tab ×, dock menu, the popover's checkboxes); each comes back from "Layout" next to its neighbours with its state; the hotkeys, mixer meters and the run sheet keep working while their docks are closed.
+- [ ] Keyboard only: Tab to a tab strip, arrows between tabs, Enter opens one, Shift+F10 (or the context-menu key) opens the dock menu, "Move to" and "Float" work, Escape closes the menu; VoiceOver/Narrator announce opened, closed and floated docks in the UI language.
+- [ ] "Lock docks" (top bar, popover, or a hotkey from the hotkeys sheet's "Other" group): tabs cannot be dragged or closed (also not with Delete), sizes still change; unlock.
+- [ ] Each preset (Standard, Bible and teaching, Production, Compact) at 1280×820 and full screen on a 1080p and a 4K display: the picture keeps 16:9 (two views and "Transition" in studio mode), nothing is cut off; a preset switch fades in, without motion when reduced motion is on.
+- [ ] Quit and restart, and close and reopen the Live Studio: the arrangement, floating groups and the lock come back; a different screen size scales the layout instead of hiding docks.
+- [ ] Stats while live to two local servers (dual output): CPU, frame time and frame rate move every second, each output shows its measured bitrate near its target, each destination its bitrate, queue and reconnects; pull the network cable: the destination turns amber, then green again. Stats while recording only: average bitrate and size grow.
+- [ ] "Like the app" in the popover follows the workspace scheme (light, cream, dark, evening) including tab strips, sashes and scrollbars; "Dark studio" brings the dark window back. No light tab strip or scrollbar anywhere in the dark studio (also on Windows).
+- [ ] Windows 11 (WebView2): dragging tabs with the mouse and with touch, floating groups, `live_cpu` shows the load; Linux has no Live Studio (unsupported notice).

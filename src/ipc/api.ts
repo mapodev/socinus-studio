@@ -72,6 +72,7 @@ export type {
   LiveQuote,
   LiveRunCue,
   LiveSessionStatus,
+  LiveOutputRate,
   LiveSettings,
   LiveShowLoaded,
   LiveShowMeta,
@@ -97,6 +98,7 @@ export type { CiteWorkQuote, ErrataContext, CiteAnchor } from './cite';
 export * from './liveBridge';
 export * from './liveRecord';
 export * from './liveHotkeys';
+export * from './liveStats';
 // 1.0.0 features
 export { audiobooksApi, audiobookErrorKey, catalogCoverUrl, AUDIOBOOK_PROGRESS, AUDIOBOOK_NOTE_MAX, AUDIOBOOK_REJECTS } from './audiobooks';
 export type {

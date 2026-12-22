@@ -1,7 +1,8 @@
 /**
  * Entry of the Live Studio window (`live.html`, label `live`, docs/livestream/PLAN.md). Shares the
  * settings of the workspace windows through local storage (read only): UI language and default
- * Bible. Dark scheme by default in this window (PLAN §2.8).
+ * Bible. Dark scheme by default in this window (PLAN §2.8), or the app's scheme when the operator
+ * chose so in the layout popover (`appearance.ts`).
  */
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -12,16 +13,10 @@ import './texts';
 import { useSettings } from '../app/store';
 import { AppErrorBoundary } from '../app/crash/AppErrorBoundary';
 import { logUiError } from '../app/log/forward';
-import { applyTheme } from '../theme/theme';
+import { installAppearance } from './appearance';
 import { LiveStudio } from './LiveStudio';
 
-function syncAppearance(): void {
-  applyTheme('dark');
-  document.documentElement.lang = useSettings.getState().uiLang;
-}
-
-syncAppearance();
-useSettings.subscribe(syncAppearance);
+installAppearance();
 window.addEventListener('storage', (e) => {
   if (e.key === 'sozzini.settings') void useSettings.persist.rehydrate();
 });

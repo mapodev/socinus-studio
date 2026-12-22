@@ -404,6 +404,16 @@ pub struct SessionStatus {
     /// Encoded bitrate arriving from the worker over the last seconds.
     pub input_kbps: u32,
     pub destinations: Vec<DestStatus>,
+    /// Video bitrate of each output over the last seconds (the stats dock, package P).
+    pub outputs: Vec<OutputRate>,
+}
+
+/// Video bitrate of one output (its format id) as it arrives from the worker.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutputRate {
+    pub format: String,
+    pub kbps: u32,
 }
 
 /// A running session.
@@ -423,6 +433,8 @@ pub struct Session {
     video_frames: u64,
     audio_frames: u64,
     rate: RateMeter,
+    /// Video bytes per output (same order as `outputs`).
+    out_rates: Vec<RateMeter>,
     reorder_warned: bool,
     /// On air: started with destinations or joined by [`Session::join_stream`]; false for a
     /// recording alone (and after [`Session::end_stream`]).
@@ -503,6 +515,7 @@ impl Session {
             video_frames: 0,
             audio_frames: 0,
             rate: RateMeter::new(),
+            out_rates: outputs.iter().map(|_| RateMeter::new()).collect(),
             reorder_warned: false,
             streaming: !destinations.is_empty(),
             configs: Vec::new(),
@@ -606,7 +619,12 @@ impl Session {
         for (output, kind, p) in planned {
             let p = Arc::new(p);
             match kind {
-                Kind::Frame if p.type_id == MSG_VIDEO => self.video_frames += 1,
+                Kind::Frame if p.type_id == MSG_VIDEO => {
+                    self.video_frames += 1;
+                    if let Some(rate) = output.and_then(|o| self.out_rates.get_mut(o)) {
+                        rate.add(p.body.len());
+                    }
+                }
                 Kind::Frame => self.audio_frames += 1,
                 Kind::Avc(output) => self.headers.lock().video[output].avc = Some(p.clone()),
                 Kind::Aac => self.headers.lock().aac = Some(p.clone()),
@@ -637,6 +655,7 @@ impl Session {
             audio_frames: self.audio_frames,
             input_kbps: self.rate.kbps,
             destinations: self.dests.iter().map(|d| d.status()).collect(),
+            outputs: self.outputs.iter().zip(&self.out_rates).map(|(f, r)| OutputRate { format: f.as_str().to_owned(), kbps: r.kbps }).collect(),
         }
     }
 
@@ -1556,6 +1575,30 @@ mod tests {
         let mut b = Vec::new();
         entry(&mut b, TRACK_VIDEO_PORTRAIT, FLAG_KEY, 50_000, &[0, 0, 0, 2, 0x65, 0x88]);
         assert!(session.push_batch(&b).is_err());
+        session.stop();
+    }
+
+    /// The stats dock (package P): each output's video bitrate on its own, by format id.
+    #[test]
+    fn status_has_each_outputs_video_bitrate() {
+        let square = OutputFormat::new("square").unwrap();
+        let outputs = [landscape(), OutputSpec { format: square, track: 3, meta: StreamMeta { width: 1080, height: 1080, ..meta() } }];
+        let mut session = Session::start_encoding(&outputs, offline_hooks(Box::new(|| {}))).unwrap();
+        let rates = |s: &Session| s.status().outputs.iter().map(|o| (o.format.clone(), o.kbps)).collect::<Vec<_>>();
+        assert_eq!(rates(&session), [("landscape".to_string(), 0), ("square".to_string(), 0)]);
+        // One second of 16:9 video (the meters' window is moved back instead of waiting).
+        for r in &mut session.out_rates {
+            r.window_start -= Duration::from_millis(1000);
+        }
+        let mut b = Vec::new();
+        entry(&mut b, TRACK_VIDEO_LANDSCAPE, FLAG_CONFIG, 1000, &AVCC);
+        entry(&mut b, TRACK_VIDEO_LANDSCAPE, FLAG_KEY, 1000, &[0u8; 1000]);
+        entry(&mut b, TRACK_AUDIO, 0, 2000, &[0x21, 0x10]);
+        session.push_batch(&b).unwrap();
+        let got = rates(&session);
+        assert_eq!(got[0].0, "landscape");
+        assert!((7..=9).contains(&got[0].1), "about 8 kbit for 1000 bytes in a second: {got:?}");
+        assert_eq!(got[1], ("square".to_string(), 0), "nothing on the other output");
         session.stop();
     }
 

@@ -137,7 +137,13 @@ async function click(name: string) {
 async function studio() {
   render(<LiveStudio />);
   await settle();
+  // The recording dock shares its group with the other setup docks (package P): bring it to the front.
+  await act(async () => void fireEvent.pointerDown(screen.getByRole('tab', { name: 'Recording' })));
+  await settle();
 }
+
+/** The studio's message line (dockview's announcements are a second, empty alert region). */
+const messageLine = () => screen.getAllByRole('alert').find((e) => e.classList.contains('live-message'))!;
 
 describe('Live Studio recording', () => {
   it('records without a stream: Rust session first, then the encoders; Stop ends both', async () => {
@@ -146,7 +152,8 @@ describe('Live Studio recording', () => {
     expect(state.calls).toEqual(['recordStart landscape 1280', 'encode 1280']);
     // The first status poll: REC with the time, size, free space and time left.
     expect(screen.getByText('REC')).toBeTruthy();
-    expect(screen.getByText('1:05')).toBeTruthy();
+    // The recording dock and the record button of the controls dock (package P) show the time.
+    expect(screen.getAllByText('1:05')).toHaveLength(2);
     expect(screen.getByText('Room for about 4 h 20 min')).toBeTruthy();
     expect(screen.getByText('Recording only, not on air')).toBeTruthy();
     expect(screen.getAllByRole('status')[0]!.textContent).toBe('Off air');
@@ -191,7 +198,7 @@ describe('Live Studio recording', () => {
     await studio();
     await click('Start recording');
     expect(state.calls).toEqual(['recordStart landscape 1280', 'encode 1280', 'stopEncoding', 'recordStop']);
-    expect(screen.getByRole('alert').textContent).toMatch(/disk is almost full\. The file is saved completely/);
+    expect(messageLine().textContent).toMatch(/disk is almost full\. The file is saved completely/);
     expect(screen.getByRole('button', { name: 'Start recording' })).toBeTruthy();
   });
 
@@ -200,7 +207,7 @@ describe('Live Studio recording', () => {
     await studio();
     await click('Start recording');
     expect(state.calls).toEqual(['recordStart landscape 1280']);
-    expect(screen.getByRole('alert').textContent).toBe('Not enough disk space to record (1 GB free). Please free some space or choose another folder.');
+    expect(messageLine().textContent).toBe('Not enough disk space to record (1 GB free). Please free some space or choose another folder.');
     expect(screen.getByRole('button', { name: 'Go live' })).toBeTruthy();
   });
 

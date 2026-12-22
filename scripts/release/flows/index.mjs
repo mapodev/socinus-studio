@@ -51,5 +51,6 @@ export const FLOW_FILES = [
   'readaloud.mjs',
   'split-view.mjs',
   'livefilters.mjs',
+  'livestudio.mjs',
   'session.mjs',
 ];

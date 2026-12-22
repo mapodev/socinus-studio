@@ -96,6 +96,13 @@ export interface LiveSessionStatus {
   audioFrames: number;
   inputKbps: number;
   destinations: LiveDestStatus[];
+  /** Video bitrate of each output, by canvas format id (`live::session::OutputRate`, package P). */
+  outputs?: LiveOutputRate[];
+}
+
+export interface LiveOutputRate {
+  format: string;
+  kbps: number;
 }
 
 export interface LiveQuote {

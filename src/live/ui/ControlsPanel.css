@@ -1,0 +1,108 @@
+/* The "Controls" dock (ControlsPanel.tsx, package P): go live, record, studio mode. */
+
+.live-controls {
+  display: flex;
+  flex-direction: column;
+}
+
+.live-controls > .live-go {
+  border-bottom: 0;
+  padding-bottom: 4px;
+}
+
+.live-controls-more {
+  display: grid;
+  /* Side by side when the dock is wide enough, stacked in a narrow one (no cut-off labels). */
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 6px;
+  padding-top: 4px;
+  border-bottom: 0;
+}
+
+.live-side .live-controls-more button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 8px 10px;
+  font-weight: 600;
+  transition:
+    background-color 140ms ease-out,
+    border-color 140ms ease-out,
+    color 140ms ease-out;
+}
+
+.live-controls-more button > span:not(.live-controls-led):not(.live-controls-clock) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-side .live-controls-record[aria-pressed='true'] {
+  color: var(--c-on-selection);
+  background: var(--c-danger);
+  border-color: transparent;
+}
+
+.live-controls-record > svg {
+  flex: none;
+  color: var(--c-danger);
+}
+
+.live-controls-record[aria-pressed='true'] > svg {
+  color: inherit;
+  fill: currentColor;
+}
+
+.live-controls-record:not([aria-pressed='true']) > svg {
+  fill: currentColor;
+}
+
+.live-controls-clock {
+  margin-left: auto;
+  font: 600 11.5px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.live-controls-led {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--c-text-secondary) 50%, transparent);
+  transition:
+    background-color 140ms ease-out,
+    box-shadow 140ms ease-out;
+}
+
+.live-side .live-controls-studio[aria-pressed='true'] {
+  border-color: var(--c-accent);
+  background: var(--c-accent-surface);
+}
+
+.live-controls-studio[aria-pressed='true'] .live-controls-led {
+  background: var(--c-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-accent) 25%, transparent);
+}
+
+.live-controls-key {
+  margin-left: auto;
+  padding: 1px 5px;
+  font: 500 10.5px var(--font-mono);
+  color: var(--c-text-secondary);
+  background: var(--c-surface);
+  border: 1px solid var(--c-separator);
+  border-radius: 4px;
+}
+
+.live-controls-record[aria-pressed='true'] .live-controls-key {
+  color: inherit;
+  background: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-side .live-controls-more button,
+  .live-controls-led {
+    transition: none;
+  }
+}
