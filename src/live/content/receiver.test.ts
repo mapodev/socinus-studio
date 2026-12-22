@@ -130,6 +130,37 @@ describe('receiver contract', () => {
     r.dispose();
   });
 
+  it('applies a local message (a drop onto the window, S9) in turn, cleaned, outside the sequence', async () => {
+    live.setState({ showFile: { id: 'show-1', name: 'Show' } });
+    const r = receiver();
+    await flush();
+    emit({ seq: 1, message: items('queue', point('a')) });
+    const dropped = r.local(items('queue', point('d'), { id: 'q', kind: 'quote', workId: 2, blockId: 3, start: null, end: null, author: 'A', work: 'W', text: 'PROTECTED' }));
+    emit({ seq: 2, message: items('queue', point('b')) });
+    await dropped;
+    await flush();
+    expect(ids()).toEqual(['a', 'd', 'q', 'b']);
+    expect(JSON.stringify(runSheetOf(live.getState().show))).not.toContain('PROTECTED');
+    expect(r.applied()).toBe(2);
+    r.dispose();
+    await expect(r.local(items('queue', point('late')))).rejects.toThrow();
+    expect(ids()).not.toContain('late');
+  });
+
+  it('holds a local message until the show is loaded', async () => {
+    const r = receiver();
+    await flush();
+    let done = false;
+    const dropped = r.local(items('queue', point('early'))).then(() => (done = true));
+    await flush();
+    expect(done).toBe(false);
+    expect(ids()).toEqual([]);
+    live.setState({ showFile: { id: 'show-1', name: 'Show' } });
+    await dropped;
+    expect(ids()).toEqual(['early']);
+    r.dispose();
+  });
+
   it('applies anyway when persistence never loads a show', async () => {
     vi.useFakeTimers();
     pending = [{ seq: 1, message: items('queue', point('a')) }];

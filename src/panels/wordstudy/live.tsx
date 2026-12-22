@@ -4,12 +4,14 @@
  * short meaning and the licence line), resolved here from the free lexicon (`get_strong`) in the
  * interface language. Mounted with one line in the panel head.
  */
+import { useEffect, useState } from 'react';
 import { addTexts, translate, type UiLang } from '../../app/i18n';
 import { useSettings } from '../../app/store';
 import { api, type Testament } from '../../ipc/api';
 import { OnAirButton } from '../../live/content/OnAirButton';
 import { wordEntry } from '../../live/content/from/word';
 import type { RunItem } from '../../live/scene/model';
+import { LiveDragHandle } from '../onair/DragHandle';
 
 addTexts({
   de: { 'live.word.translated': 'deutsche Erklärung maschinell übersetzt' },
@@ -37,11 +39,30 @@ export async function wordEntries(testament: Testament, strong: number, lang: Ui
 
 export function WordStudyOnAir({ testament, strong }: { testament: Testament | null; strong: number | null }) {
   const lang = useSettings((s) => s.uiLang);
+  // The grip (S9) needs the entry when the drag starts: resolved ahead for the studied word.
+  const key = testament && strong ? `${testament}:${strong}:${lang}` : '';
+  const [ready, setReady] = useState<{ key: string; entries: RunItem[] }>({ key: '', entries: [] });
+  useEffect(() => {
+    if (!testament || !strong) return;
+    let on = true;
+    wordEntries(testament, strong, lang, (k) => translate(lang, k)).then(
+      (entries) => on && setReady({ key: `${testament}:${strong}:${lang}`, entries }),
+      () => undefined,
+    );
+    return () => {
+      on = false;
+    };
+  }, [testament, strong, lang]);
+  const entries = ready.key === key ? ready.entries : [];
+  const first = entries[0];
   return (
-    <OnAirButton
-      disabled={!testament || !strong}
-      build={() => (testament && strong ? wordEntries(testament, strong, lang, (k) => translate(lang, k)) : [])}
-    />
+    <>
+      <OnAirButton
+        disabled={!testament || !strong}
+        build={() => (testament && strong ? wordEntries(testament, strong, lang, (k) => translate(lang, k)) : [])}
+      />
+      {first?.kind === 'word' ? <LiveDragHandle label={first.lemma} entries={() => entries} /> : null}
+    </>
   );
 }
 

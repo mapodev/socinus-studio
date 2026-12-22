@@ -10,12 +10,13 @@ import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import type { StoreApi } from 'zustand/vanilla';
 import { useStore } from 'zustand';
 import { addTexts, useT } from '../../app/i18n';
-import { liveBridgeApi, listenHere, LIVE_ITEM, LIVE_RUN_CUE, type LiveBridgeItem, type LiveRunCue } from '../../ipc/api';
+import { liveBridgeApi, listenHere, LIVE_ITEM, LIVE_RUN_CUE, type LiveBridgeItem, type LiveEntryEnvelope, type LiveRunCue } from '../../ipc/api';
 import { cardColors } from '../../share/cardTheme';
 import { lookOf, MAX_LOWER_THIRD_S, newId, VERSE_STYLES, type CardPlacement, type CardSource, type RunItem, type ShowLook, type VerseStyle } from '../scene/model';
 import { nextName } from '../sources/add';
 import { bibleLayersOf, runSheetOf } from '../sources/bible';
 import { contentStateOf } from '../content/cards';
+import { startWindowDrops } from '../content/drop';
 import '../content/cardPainter';
 import '../content/cards/compare';
 import '../content/cards/dossier';
@@ -220,8 +221,18 @@ export function ContentPanel() {
       },
     });
     const stopFollow = startFollow(store, c, { listen: (handler) => listenHere<LiveRunCue>(LIVE_RUN_CUE, (e) => handler(e.payload)), prefs, fail });
+    // Studio content dragged onto the window from a workspace window (S9; macOS and Linux).
+    const stopDrops = startWindowDrops(document, {
+      apply: (verb, entries) => receiver.local({ type: 'items', verb, entries: entries as unknown as LiveEntryEnvelope[] }),
+      edition: () => bibleLayersOf(store)?.state.getState().edition ?? '',
+      lang: () => speech.current.uiLang,
+      t: (k, v) => speech.current.t(k, v),
+      say,
+      fail,
+    });
     setController(c);
     return () => {
+      stopDrops();
       stopFollow();
       receiver.dispose();
       publisher.dispose();

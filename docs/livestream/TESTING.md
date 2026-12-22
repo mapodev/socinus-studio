@@ -174,6 +174,18 @@ In the real app (debug build with the QA hook, fresh identifier, no stream keys)
 3. The prompter (panel or second screen) shows on air and next, with a red dot while live.
 4. Notes open during a local recording: none of them in the recorded frames.
 
+## "On air" dock and dragging (package S9, PLAN §13.16)
+
+Automated: `npx vitest run src/live/content/drag.test.ts src/live/content/drop.test.ts src/panels/onair` (payload cleaning and bounds, typed passages vs prose in DE/EN/PL, own text vs text a panel only shows, embeds, reader selections by edition, pointer drags and Escape; drop reading, drag enter/leave bookkeeping, the Live Studio window's targets; the dock's mirror, controls, HTML5 and pointer drops, the field; the grip's drag, click and Windows path) and `src/live/content/receiver.test.ts` (`local`). Release flow `scripts/release/flows/onair.mjs` (QA build; alone with `--only onair`): dock and Live Studio, mirror within 200 ms, Take/Next/Back/Clear, a reader selection and a slide grip dropped onto the dock, typed passages; on macOS a text drag through the web view onto the dock and onto the Live Studio window, and a payload dropped onto the Live Studio window.
+
+In the real app (debug build with the QA hook, fresh identifier, no stream keys):
+1. Open "On air" from the palette with the Live Studio closed: note and "Open Live Studio"; the button opens it and the dock fills in.
+2. Send a sermon (S4): the dock shows its cues under the sermon's title; Take/Next/Back/Clear in the dock and PageDown/PageUp in the Live Studio move the same marks in both, at once.
+3. macOS: select two verses in the reader and drag them onto each of the three targets of the dock and of the Live Studio window: on air at once, after the current entry, at the end. Drag a slide of a saved deck by its grip; with the deck unsaved the dock says to save it first.
+4. macOS: try to drag a selection of a work's text (Library: no drag starts), a search hit or a quote embedded in a note onto the dock: refused with the reason, nothing in the run sheet. Drag text from another app (TextEdit): no reaction (file-drop handler).
+5. Windows 11: drag a slide's grip onto the dock (a chip follows the pointer, the target under it lights up; Escape cancels); the Live Studio window shows no targets; typed passages in the dock's field queue verses.
+6. Linux (WebKitGTK): as 3; if the Live Studio window does not take the drop, note it here and in STUDIO.md.
+
 ## Per-format pictures (package SW, PLAN §13.11)
 
 Automated: `npx vitest run src/live/engine/worker.scene.test.ts src/live/sources/feed.test.ts src/live/sources/pictures.test.ts src/live/sources/verse.test.ts src/live/content/cardPainter.test.ts` (per-format lookup and fallback, flow control per format, painting per painted format, forgetting a format).

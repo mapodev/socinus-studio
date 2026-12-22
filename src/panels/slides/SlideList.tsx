@@ -18,6 +18,8 @@ import {
 } from './deck';
 import type { ThemeId } from './themes';
 import { SlideCanvas } from './SlideCanvas';
+import { LiveDragHandle } from '../onair/DragHandle';
+import { newId } from '../../live/scene/model';
 import { useSlides } from './store';
 import './texts.themes';
 
@@ -64,7 +66,11 @@ const SlideItem = memo(function SlideItem({ slide: s, index: i, count, selected,
       }}
       className={`slides-item${selected ? ' selected' : ''}${dropBefore ? ' drop-before' : ''}${dropAfter ? ' drop-after' : ''}`}
       draggable
-      onDragStart={(e) => actions.dragStart(i, e)}
+      onDragStart={(e) => {
+        // A live grip's drag (S9) is not a reorder.
+        if (e.target instanceof Element && e.target.closest('.live-drag-handle')) return;
+        actions.dragStart(i, e);
+      }}
       onDragOver={(e) => actions.dragOver(i, e)}
       onDrop={actions.drop}
       onDragEnd={actions.dragEnd}
@@ -74,6 +80,13 @@ const SlideItem = memo(function SlideItem({ slide: s, index: i, count, selected,
       <div className="slides-item-thumb">
         <SlideCanvas slide={s} style={style} theme={theme} format={format} label={t(`slides.kind.${s.kind}`)} lazy />
         <div className="slides-item-actions">
+          {/* Onto "On air" or the Live Studio (S9): the saved deck's slide. */}
+          <LiveDragHandle
+            className="is-raised"
+            label={t('onair.slideN', { n: i + 1 })}
+            entries={() => [{ id: newId(), kind: 'slide', deckId: useSlides.getState().deck.id, index: i }]}
+            hint={() => (useSlides.getState().dirty ? 'saveDeck' : null)}
+          />
           <button
             type="button"
             className="icon-btn"

@@ -1263,6 +1263,8 @@ export function ReaderPanel(props: PanelProps) {
       <div
         ref={scrollRef}
         className={`rd-scroll${isProtected ? ' protected' : ''}${stale ? ' rd-stale' : ''}${contOn ? ' rd-continuous' : ''}`}
+        // The edition of selected verses dragged onto "On air" or the Live Studio (S9, live/content/drag.ts).
+        data-live-edition={version}
         aria-busy={stale || undefined}
         style={{ fontSize }}
         tabIndex={0}

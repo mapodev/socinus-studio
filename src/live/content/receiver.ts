@@ -52,6 +52,11 @@ export function provideMessageHandler(type: Exclude<LiveMessage['type'], 'items'
 export interface Receiver {
   /** The last applied sequence number. */
   applied: () => number;
+  /**
+   * Applies a message that did not come over the bridge (a drop onto the window, S9), in turn with
+   * the others and only once the show is loaded. Rejects when it failed or the receiver is gone.
+   */
+  local: (message: LiveMessage) => Promise<void>;
   dispose: () => void;
 }
 
@@ -124,6 +129,8 @@ export function startReceiver(live: LiveStore, controller: ContentController, de
   let timer: unknown = null;
   /** Messages apply one after the other (a `show` waits for its take). */
   let chain: Promise<void> = Promise.resolve();
+  // Local messages that came before the show was loaded (they would be wiped with it).
+  const early: { run: () => void; reject: (e: unknown) => void }[] = [];
 
   const verseEditions = async (entries: RunItem[]): Promise<RunItem[]> => {
     if (!entries.some((e) => e.kind === 'verse')) return entries;
@@ -245,6 +252,7 @@ export function startReceiver(live: LiveStore, controller: ContentController, de
     timer = null;
     offShow();
     void take();
+    for (const e of early.splice(0)) e.run();
   };
 
   // Persistence puts the loaded show in place (with `showFile`); entries applied before would go.
@@ -270,8 +278,24 @@ export function startReceiver(live: LiveStore, controller: ContentController, de
 
   return {
     applied: () => applied,
+    local(message) {
+      return new Promise<void>((resolve, reject) => {
+        const run = () => {
+          chain = chain
+            .then(async () => {
+              if (disposed) throw new Error('live receiver closed');
+              await apply(message);
+            })
+            .then(resolve, reject);
+        };
+        if (disposed) reject(new Error('live receiver closed'));
+        else if (ready) run();
+        else early.push({ run, reject });
+      });
+    },
     dispose() {
       disposed = true;
+      for (const e of early.splice(0)) e.reject(new Error('live receiver closed'));
       offShow();
       if (timer !== null) clearTimer(timer);
       unlisten?.();

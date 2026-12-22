@@ -285,3 +285,18 @@ The release flow `scripts/release/flows/split-view.mjs`, flow "work pane (PC4)" 
 - [ ] Restart the app: a following work pane follows again at the main pane's verse; a pane reading freely reopens its section.
 - [ ] Differences on (pane ⋯ › Mark differences): the work pane's bar says "not marked" (works are not compared with the base edition).
 - [ ] Dark mode and reduced motion: the strip, the tint and the chooser read well in both themes; with reduced motion the section, the accent rule and the loading line appear without animation.
+
+## "On air" dock and dragging (Live S9)
+
+The release flow `scripts/release/flows/onair.mjs` (QA build; alone with `--only onair`) checks the dock against the Live Studio (mirror within 200 ms, Take/Next/Back/Clear), drops of a reader selection, a slide grip and typed passages onto the dock, and on macOS native text drags onto the dock and the Live Studio window. By hand:
+
+- [ ] Palette "On air": the dock opens; with the Live Studio closed it says so and "Open Live Studio" opens it. Light and dark: program red while live, preview in the accent colour, the run's on-air row marked, past rows dimmed.
+- [ ] Back, Take, Next, Clear in the dock move the Live Studio's run sheet at once; PageDown in the Live Studio moves the dock's marks.
+- [ ] Drag a reader selection (two verses) onto "Show now", "Play next", "Add to the end" of the dock: on air at once, after the current entry, at the end; the confirmation names the passage and the edition.
+- [ ] Same drags onto the Live Studio window (macOS, Linux): the three targets appear over the window while dragging, the drop lands as on the dock.
+- [ ] A slide's grip in the slide list (saved deck): drag onto the dock or click it (queues). Unsaved deck: "Save the deck first".
+- [ ] The grip beside "On air" in the word study and in the comparison: drag onto the dock; a word card / compare card arrives.
+- [ ] Type "Rom 8:28; John 3:16" into the dock's field: two verse entries. Type a sentence: one text card.
+- [ ] Try to drag selected text of a Socinian work (no drag starts), a search hit or a quote embedded in a note onto the dock: refused with the reason; nothing in the run sheet.
+- [ ] Reduced motion (System Settings): no pulsing dot, no sliding cards or targets; everything else the same.
+- [ ] Windows 11: the grip drags with a chip (Escape cancels) into the dock; no targets on the Live Studio window; the field works.
