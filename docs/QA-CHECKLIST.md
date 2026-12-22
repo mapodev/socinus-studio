@@ -218,3 +218,18 @@ The release flow `scripts/release/flows/split-view.mjs`, flow "differences again
 - [ ] The marking and its options survive closing and reopening the app (panel parameters) and a saved layout.
 - [ ] Find on page (⌘F) and Read aloud over marked words: their highlights stay on top of the difference marks.
 - [ ] Windows 11 (WebView2) and Linux (WebKitGTK): marks show as on macOS; an older web view without the highlight API says "not available" instead of marking.
+
+## Live Studio: video filters (package O)
+
+The release flow `scripts/release/flows/livefilters.mjs` (macOS, QA build; alone with `--only livefilters`) opens the Live Studio, adds a chroma key from the Filters dock, imports a `.cube` through the media library and checks the program pixels of both formats. By hand:
+
+- [ ] Select a camera (or video) layer: the Filters dock shows the gallery of eight kinds; "Chroma key" keys out a green screen in the preview and in both formats (16:9 and 9:16 monitors); "Key colour" presets and the colour well change it at once.
+- [ ] Colour correction: brightness, contrast, saturation, gamma and hue move the picture live; double-click a slider and "Reset" return to the default (the mark on the track); one drag is one ⌘Z step.
+- [ ] LUT: "Import .cube …" takes a real grading LUT (33³ or 65³ from a camera vendor); a broken or oversized file is refused with a reason; amount 0…100 % blends it.
+- [ ] Sharpen, blur (up to 64 px), image mask/blend (each mode with a PNG with transparency; "Stretch" on and off) and scroll (looping and not) look as in OBS.
+- [ ] Order (arrows, Alt+↑/↓), switch and remove each filter; the order changes the result (e.g. blur before or after the chroma key); ⌘Z/⇧⌘Z undo and redo every step.
+- [ ] A studio-mode transition (fade, slide) and the preview show the filtered picture; a scene with filtered sources live to YouTube and TikTok at once (1080p + 1080p) keeps dropped frames under 1 % ("Output formats" lines) and the frame time in the stats under 33 ms.
+- [ ] Delete a LUT or mask picture that a filter uses (Library, "Delete anyway"): the filter row warns "The file is no longer in the media library.", the message line says once "File of a filter not readable", the source stays on air (drawn without that filter).
+- [ ] The show with filters survives a restart and a show export/import; an older app opening it keeps the sources (filters are ignored there).
+- [ ] Reduced motion on (system setting): rows open and close without animation, no highlight flash, no gallery stagger.
+- [ ] Windows 11 (WebView2) and Linux (WebKitGTK): the filters render the same (WebGL2 3D textures for LUTs).

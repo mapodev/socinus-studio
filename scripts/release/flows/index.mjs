@@ -49,5 +49,6 @@ export const FLOW_FILES = [
   'audiobooksync.mjs',
   'readaloud.mjs',
   'split-view.mjs',
+  'livefilters.mjs',
   'session.mjs',
 ];

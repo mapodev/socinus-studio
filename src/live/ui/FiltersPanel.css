@@ -1,0 +1,653 @@
+/* Video filters of the Live Studio (FiltersPanel.tsx, package O): the filter list of a source in the dock. */
+
+.live-filters .live-dock-head h2 {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.live-filters-of {
+  min-width: 0;
+  margin-left: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-text);
+  font-weight: 400;
+  color: var(--c-text-secondary);
+}
+
+.live-filters-count {
+  flex: none;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-family: var(--font-small);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--c-accent);
+  background: var(--c-accent-surface);
+  animation: live-filters-pop 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.live-filters-body {
+  /* Docks may be narrow (about 200 px): rows and properties lay out by the body's width. */
+  container: live-filters / inline-size;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  font-size: 12px;
+}
+
+.live-filters-foot {
+  margin: 2px 2px 0;
+  font-size: 11px;
+  color: var(--c-text-secondary);
+}
+
+/* The gallery of an empty list: one click adds a filter. */
+
+.live-filters-empty .live-note {
+  margin: 0 2px 8px;
+}
+
+.live-filters-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+  gap: 6px;
+}
+
+.live-dock .live-filters-kind {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 7px 9px;
+  text-align: left;
+  border-radius: 8px;
+  transition:
+    transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    border-color 160ms,
+    background-color 160ms,
+    box-shadow 160ms;
+  animation: live-filters-pop 280ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: calc(var(--i, 0) * 30ms);
+}
+
+.live-dock .live-filters-kind span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.live-dock .live-filters-kind svg {
+  flex: none;
+  color: var(--c-accent);
+  transition: transform 220ms cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+
+.live-dock .live-filters-kind:hover {
+  transform: translateY(-1px);
+  border-color: var(--c-accent);
+  background: var(--c-accent-surface);
+  box-shadow: 0 6px 14px -10px var(--c-shadow);
+}
+
+.live-dock .live-filters-kind:hover svg {
+  transform: scale(1.12) rotate(-6deg);
+}
+
+.live-dock .live-filters-kind:active {
+  transform: translateY(0) scale(0.98);
+}
+
+/* The list. */
+
+.live-filters-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.live-filter {
+  --row-bg: var(--c-background);
+  border: 1px solid var(--c-separator);
+  border-radius: 8px;
+  background: var(--row-bg);
+  transition:
+    border-color 200ms,
+    background-color 200ms;
+  animation: live-filters-pop 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.live-filter[data-open] {
+  --row-bg: color-mix(in srgb, var(--c-accent-surface) 35%, var(--c-background));
+  border-color: color-mix(in srgb, var(--c-accent) 45%, var(--c-separator));
+}
+
+.live-filter-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 4px 4px 7px;
+}
+
+.live-dock .live-filter-name {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 3px 4px;
+  text-align: left;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+}
+
+.live-dock .live-filter-name:focus-visible {
+  outline: 2px solid var(--c-accent);
+  outline-offset: 1px;
+}
+
+.live-filter-label {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  transition: opacity 200ms;
+}
+
+.live-filter-name > svg {
+  flex: none;
+  transition:
+    opacity 200ms,
+    color 200ms;
+}
+
+.live-filter:not([data-on]) .live-filter-label,
+.live-filter:not([data-on]) .live-filter-name > svg {
+  opacity: 0.45;
+}
+
+.live-filter[data-active] .live-filter-name > svg:not(.live-filter-chevron) {
+  color: var(--c-accent);
+}
+
+.live-filter-chevron {
+  color: var(--c-text-secondary);
+  transition: transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.live-filter[data-open] .live-filter-chevron {
+  transform: rotate(90deg);
+}
+
+.live-filter-warn {
+  flex: none;
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  line-height: 16px;
+  color: var(--c-danger);
+  background: color-mix(in srgb, var(--c-danger) 12%, transparent);
+}
+
+.live-filter-tools {
+  display: inline-flex;
+  flex: none;
+  gap: 1px;
+  opacity: 0.5;
+  transition:
+    opacity 160ms,
+    transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.live-filter-head:hover .live-filter-tools,
+.live-filter-head:focus-within .live-filter-tools {
+  opacity: 1;
+}
+
+/* A narrow dock: the name gets the row; move and remove slide in over its end on hover or focus. */
+@container live-filters (max-width: 299px) {
+  .live-filter-tools {
+    position: absolute;
+    top: 50%;
+    right: 4px;
+    padding-left: 18px;
+    background: linear-gradient(to right, transparent, var(--row-bg) 16px);
+    opacity: 0;
+    transform: translate(6px, -50%);
+    pointer-events: none;
+  }
+
+  .live-filter-head:hover .live-filter-tools,
+  .live-filter-head:focus-within .live-filter-tools {
+    opacity: 1;
+    transform: translate(0, -50%);
+    pointer-events: auto;
+  }
+}
+
+.live-dock .live-filter-tools button {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 20px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  transition:
+    background-color 140ms,
+    border-color 140ms,
+    color 140ms;
+}
+
+.live-dock .live-filter-tools button:hover:not(:disabled) {
+  border-color: var(--c-separator);
+  background: var(--c-surface);
+}
+
+.live-dock .live-filter-remove:hover:not(:disabled) {
+  color: var(--c-danger);
+}
+
+/* On/off switch. */
+
+.live-switch {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 26px;
+  height: 15px;
+  margin: 0;
+  border-radius: 999px;
+  background: var(--c-separator);
+  cursor: pointer;
+  transition: background-color 200ms;
+}
+
+.live-switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--c-surface);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--c-shadow) 45%, transparent);
+  transition: transform 240ms cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+
+.live-switch:checked {
+  background: var(--c-accent);
+}
+
+.live-switch:checked::after {
+  transform: translateX(11px);
+}
+
+.live-switch:focus-visible {
+  outline: 2px solid var(--c-accent);
+  outline-offset: 2px;
+}
+
+/* Properties: open smoothly under the row. */
+
+.live-filter-props {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.live-filter[data-open] .live-filter-props {
+  grid-template-rows: 1fr;
+}
+
+.live-filter-props-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0 9px;
+  opacity: 0;
+  transition:
+    opacity 180ms,
+    padding 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.live-filter[data-open] .live-filter-props-inner {
+  padding: 4px 9px 9px;
+  opacity: 1;
+  transition:
+    opacity 240ms 60ms,
+    padding 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.live-filter-param,
+.live-filter-field {
+  display: grid;
+  /* Narrow: the name and value above, the control the full width below. */
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'label value'
+    'control control';
+  align-items: center;
+  gap: 1px 8px;
+  color: var(--c-text-secondary);
+}
+
+.live-filter-param > :first-child,
+.live-filter-field > :first-child {
+  grid-area: label;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.live-filter-param > input,
+.live-filter-field > :nth-child(2) {
+  grid-area: control;
+  min-width: 0;
+}
+
+.live-filter-field > :nth-child(2) {
+  margin-top: 3px;
+}
+
+@container live-filters (min-width: 300px) {
+  .live-filter-param {
+    grid-template-columns: minmax(72px, 32%) minmax(0, 1fr) 44px;
+    grid-template-areas: 'label control value';
+    gap: 8px;
+  }
+
+  .live-filter-field {
+    grid-template-columns: minmax(72px, 32%) minmax(0, 1fr);
+    grid-template-areas: 'label control';
+    gap: 8px;
+  }
+
+  .live-filter-field > :nth-child(2) {
+    margin-top: 0;
+  }
+}
+
+.live-filter-param output {
+  grid-area: value;
+  text-align: right;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--c-text);
+}
+
+.live-filter-param input[type='range'] {
+  appearance: none;
+  width: 100%;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.live-filter-param input[type='range']::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  --track: color-mix(in srgb, var(--c-text-secondary) 30%, var(--c-separator));
+  background: linear-gradient(
+    to right,
+    var(--track) min(var(--zero), var(--fill)),
+    var(--c-accent) min(var(--zero), var(--fill)),
+    var(--c-accent) max(var(--zero), var(--fill)),
+    var(--track) max(var(--zero), var(--fill))
+  );
+}
+
+.live-filter-param input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  margin-top: -4.5px;
+  border: 2px solid var(--c-accent);
+  border-radius: 50%;
+  background: var(--c-surface);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--c-shadow) 40%, transparent);
+  transition: transform 180ms cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+
+.live-filter-param input[type='range']:hover::-webkit-slider-thumb {
+  transform: scale(1.15);
+}
+
+.live-filter-param input[type='range']:active::-webkit-slider-thumb {
+  transform: scale(1.3);
+}
+
+.live-filter-param input[type='range']:focus-visible {
+  outline: 2px solid var(--c-accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.live-filter-field select {
+  min-width: 0;
+  padding: 3px 6px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--c-text);
+  background: var(--c-surface);
+  border: 1px solid var(--c-separator);
+  border-radius: 6px;
+}
+
+.live-filter-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--c-text);
+}
+
+.live-filter-check input {
+  margin: 0;
+  accent-color: var(--c-accent);
+}
+
+.live-filter-missing {
+  margin: 0;
+  color: var(--c-danger);
+}
+
+.live-dock .live-filter-reset {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-end;
+  gap: 5px;
+  padding: 2px 8px;
+  font-size: 11px;
+  color: var(--c-text-secondary);
+  transition:
+    color 140ms,
+    border-color 140ms;
+}
+
+.live-dock .live-filter-reset:hover {
+  color: var(--c-text);
+  border-color: var(--c-accent);
+}
+
+.live-dock .live-filter-reset:hover svg {
+  transform: rotate(-120deg);
+}
+
+.live-dock .live-filter-reset svg {
+  transition: transform 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* Key colour: presets and a custom colour. */
+
+.live-filter-swatches {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.live-dock .live-filter-swatch,
+.live-filter-custom {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 2px solid var(--c-surface);
+  border-radius: 50%;
+  background: var(--swatch);
+  box-shadow: 0 0 0 1px var(--c-separator);
+  cursor: pointer;
+  transition:
+    transform 180ms cubic-bezier(0.3, 1.4, 0.5, 1),
+    box-shadow 160ms;
+}
+
+.live-dock .live-filter-swatch:hover,
+.live-filter-custom:hover {
+  transform: scale(1.12);
+}
+
+.live-dock .live-filter-swatch[aria-pressed='true'],
+.live-filter-custom[data-pressed] {
+  box-shadow: 0 0 0 2px var(--c-accent);
+}
+
+.live-filter-custom {
+  appearance: none;
+  overflow: hidden;
+  background: conic-gradient(var(--c-chart-1), var(--c-chart-2), var(--c-chart-3), var(--c-chart-4), var(--c-chart-5), var(--c-chart-6), var(--c-chart-1));
+}
+
+.live-filter-custom[data-pressed] {
+  background: none;
+}
+
+.live-filter-custom::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.live-filter-custom::-webkit-color-swatch {
+  border: 0;
+  border-radius: 50%;
+}
+
+.live-filter-custom:not([data-pressed])::-webkit-color-swatch {
+  opacity: 0;
+}
+
+/* Files of LUT and mask filters. */
+
+.live-filter-files {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.live-filter-caption {
+  color: var(--c-text-secondary);
+}
+
+.live-filter-files ul {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 132px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.live-dock .live-filter-file {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 8px;
+  text-align: left;
+  transition:
+    border-color 140ms,
+    background-color 140ms;
+}
+
+.live-dock .live-filter-file[aria-pressed='true'] {
+  border-color: var(--c-accent);
+  background: var(--c-accent-surface);
+}
+
+.live-filter-file-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.live-filter-file-meta {
+  flex: none;
+  font-size: 10.5px;
+  color: var(--c-text-secondary);
+}
+
+.live-dock .live-filter-import {
+  padding: 4px 8px;
+}
+
+@keyframes live-filters-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-3px) scale(0.98);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-filters-count,
+  .live-dock .live-filters-kind,
+  .live-filter {
+    animation: none;
+  }
+
+  .live-dock .live-filters-kind,
+  .live-dock .live-filters-kind svg,
+  .live-filter,
+  .live-filter-chevron,
+  .live-filter-props,
+  .live-filter-props-inner,
+  .live-filter[data-open] .live-filter-props-inner,
+  .live-switch,
+  .live-switch::after,
+  .live-filter-param input[type='range']::-webkit-slider-thumb,
+  .live-dock .live-filter-reset svg,
+  .live-dock .live-filter-swatch,
+  .live-filter-custom {
+    transition: none;
+  }
+
+  .live-dock .live-filters-kind:hover,
+  .live-dock .live-filters-kind:hover svg,
+  .live-dock .live-filter-swatch:hover,
+  .live-filter-custom:hover,
+  .live-dock .live-filter-reset:hover svg {
+    transform: none;
+  }
+}

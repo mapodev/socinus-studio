@@ -6,6 +6,7 @@
  * worker's shader (angle 0 = upwards, gradient line through the box centre, radial = ellipse to the
  * farthest corner), so a gradient keeps its look when it gains its first stop.
  */
+import { hasActiveFilters } from '../filters/model';
 import type { ColourSource, ColourStop } from '../scene/model';
 import type { Size } from '../scene/transform';
 import { capSize, type Painter, type PaintEnv, type Sink } from './paint';
@@ -13,9 +14,12 @@ import { capSize, type Painter, type PaintEnv, type Sink } from './paint';
 /** Gradient bitmaps are smooth: this many pixels are plenty even for a full 4K canvas. */
 export const MAX_GRADIENT_PIXELS = 1920 * 1080;
 
-/** Whether the source needs a painted bitmap (the worker draws solid colours and plain linear gradients). */
+/**
+ * Whether the source needs a painted bitmap: the worker draws solid colours and plain linear
+ * gradients itself, but video filters (package O) need a picture to work on.
+ */
 export function isPaintedColour(source: ColourSource): boolean {
-  return source.colour2 !== null && (source.shape === 'radial' || source.stops.length > 0);
+  return (source.colour2 !== null && (source.shape === 'radial' || source.stops.length > 0)) || hasActiveFilters(source);
 }
 
 /** All stops of a gradient from 0 to 1, sorted (equal positions keep their order: a hard edge). */

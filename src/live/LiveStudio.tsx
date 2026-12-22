@@ -12,6 +12,7 @@ import { probeEnvironment, supportOf, type Support } from './support';
 import { EditorToolbar } from './ui/CanvasEditor';
 import { DestinationPanel } from './ui/DestinationPanel';
 import { DevicesPanel } from './ui/DevicesPanel';
+import { FiltersPanel } from './ui/FiltersPanel';
 import { FormatsPanel } from './ui/FormatsPanel';
 import { GoLivePanel } from './ui/GoLivePanel';
 import { HotkeysPanel } from './ui/HotkeysPanel';
@@ -90,6 +91,7 @@ function Studio({ initial }: { initial: LiveSettings }) {
             <TransitionPanel />
             <LayersPanel />
             <SourcesPanel />
+            <FiltersPanel />
             <VideoSources />
             <MixerPanel />
           </div>

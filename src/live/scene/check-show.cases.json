@@ -7151,5 +7151,553 @@
       },
       "repairs": []
     }
+  },
+  {
+    "name": "video filters: every kind with odd values, defaults and repairs",
+    "input": {
+      "schema": 1,
+      "scenes": [
+        {
+          "id": "scene-1",
+          "items": []
+        }
+      ],
+      "programSceneId": "scene-1",
+      "sources": [
+        {
+          "id": "c1",
+          "kind": "colour",
+          "colour": "#204060",
+          "filters": [
+            {
+              "id": "cc",
+              "kind": "correction",
+              "gamma": 9,
+              "contrast": -9,
+              "brightness": 0.25,
+              "saturation": "x",
+              "hue": 270,
+              "opacity": -1,
+              "on": false
+            },
+            {
+              "id": "ck",
+              "kind": "chromaKey",
+              "keyColour": "#00FF00",
+              "similarity": 0,
+              "smoothness": 5000,
+              "spill": 250.5
+            },
+            {
+              "id": "ok",
+              "kind": "colourKey",
+              "keyColour": "green",
+              "similarity": 80
+            },
+            {
+              "id": "lt",
+              "kind": "lut",
+              "mediaId": "m-lut-1",
+              "amount": 2
+            },
+            {
+              "id": "sh",
+              "kind": "sharpen",
+              "amount": 0.5,
+              "extra": "dropped"
+            },
+            {
+              "id": "bl",
+              "kind": "blur",
+              "radius": 100
+            },
+            {
+              "id": "mk",
+              "kind": "mask",
+              "mediaId": "Not An Id",
+              "mode": "overlay",
+              "opacity": 0.5,
+              "stretch": "yes"
+            },
+            {
+              "id": "sc",
+              "kind": "scroll",
+              "speedX": -900,
+              "speedY": 12.5,
+              "loop": false
+            }
+          ]
+        },
+        {
+          "id": "cam",
+          "kind": "camera",
+          "filters": [
+            {
+              "id": "k2",
+              "kind": "chromaKey"
+            },
+            {
+              "id": "k2",
+              "kind": "blur"
+            },
+            {
+              "id": "BAD",
+              "kind": "blur"
+            },
+            {
+              "id": "w1",
+              "kind": "wobble"
+            },
+            null
+          ]
+        },
+        {
+          "id": "img",
+          "kind": "image",
+          "filters": []
+        },
+        {
+          "id": "txt",
+          "kind": "text",
+          "filters": "blur"
+        },
+        {
+          "id": "scr",
+          "kind": "screen",
+          "filters": null
+        }
+      ]
+    },
+    "expect": {
+      "show": {
+        "schema": 1,
+        "formats": [
+          {
+            "id": "landscape",
+            "name": "",
+            "base": {
+              "w": 1280,
+              "h": 720
+            },
+            "output": {
+              "w": 1280,
+              "h": 720
+            },
+            "fps": 30,
+            "videoKbps": 4500,
+            "active": true
+          }
+        ],
+        "sources": [
+          {
+            "id": "c1",
+            "name": "",
+            "kind": "colour",
+            "colour": "#204060",
+            "colour2": null,
+            "angle": 0,
+            "shape": "linear",
+            "stops": [],
+            "filters": [
+              {
+                "id": "cc",
+                "kind": "correction",
+                "on": false,
+                "gamma": 3,
+                "contrast": -4,
+                "brightness": 0.25,
+                "saturation": 0,
+                "hue": 180,
+                "opacity": 0
+              },
+              {
+                "id": "ck",
+                "kind": "chromaKey",
+                "on": true,
+                "similarity": 1,
+                "smoothness": 1000,
+                "spill": 250.5,
+                "keyColour": "#00ff00"
+              },
+              {
+                "id": "ok",
+                "kind": "colourKey",
+                "on": true,
+                "similarity": 80,
+                "smoothness": 50,
+                "keyColour": "#00ff00"
+              },
+              {
+                "id": "lt",
+                "kind": "lut",
+                "on": true,
+                "amount": 1,
+                "mediaId": "m-lut-1"
+              },
+              {
+                "id": "sh",
+                "kind": "sharpen",
+                "on": true,
+                "amount": 0.5
+              },
+              {
+                "id": "bl",
+                "kind": "blur",
+                "on": true,
+                "radius": 64
+              },
+              {
+                "id": "mk",
+                "kind": "mask",
+                "on": true,
+                "opacity": 0.5,
+                "mediaId": null,
+                "mode": "alpha",
+                "stretch": false
+              },
+              {
+                "id": "sc",
+                "kind": "scroll",
+                "on": true,
+                "speedX": -500,
+                "speedY": 12.5,
+                "loop": false
+              }
+            ]
+          },
+          {
+            "id": "cam",
+            "name": "",
+            "kind": "camera",
+            "deviceId": "",
+            "mirror": true,
+            "filters": [
+              {
+                "id": "k2",
+                "kind": "chromaKey",
+                "on": true,
+                "similarity": 400,
+                "smoothness": 80,
+                "spill": 100,
+                "keyColour": "#00ff00"
+              }
+            ]
+          },
+          {
+            "id": "img",
+            "name": "",
+            "kind": "image",
+            "mediaId": null
+          },
+          {
+            "id": "txt",
+            "name": "",
+            "kind": "text",
+            "text": "",
+            "font": "text",
+            "colour": "#ffffff",
+            "background": null,
+            "align": "start",
+            "size": 64,
+            "bold": false,
+            "outline": null,
+            "outlineWidth": 4,
+            "shadow": null,
+            "wrap": true,
+            "ticker": false,
+            "tickerSpeed": 150
+          },
+          {
+            "id": "scr",
+            "name": "",
+            "kind": "screen",
+            "cursor": true,
+            "surface": "any",
+            "fps": 30,
+            "maxHeight": 1080
+          }
+        ],
+        "scenes": [
+          {
+            "id": "scene-1",
+            "name": "",
+            "items": []
+          }
+        ],
+        "programSceneId": "scene-1"
+      },
+      "repairs": [
+        "formats: none, 16:9 added",
+        "sources[1].filters[1]: duplicate id dropped",
+        "sources[1].filters[2]: dropped",
+        "sources[1].filters[3]: dropped",
+        "sources[1].filters[4]: dropped",
+        "sources[3].filters: not a list",
+        "sources[4].filters: not a list"
+      ]
+    }
+  },
+  {
+    "name": "video filters: at most 16 per source, a dropped source keeps none",
+    "input": {
+      "schema": 1,
+      "scenes": [
+        {
+          "id": "scene-1",
+          "items": []
+        }
+      ],
+      "programSceneId": "scene-1",
+      "sources": [
+        {
+          "id": "v1",
+          "kind": "video",
+          "filters": [
+            {
+              "id": "f0",
+              "kind": "sharpen"
+            },
+            {
+              "id": "f1",
+              "kind": "blur"
+            },
+            {
+              "id": "f2",
+              "kind": "sharpen"
+            },
+            {
+              "id": "f3",
+              "kind": "blur"
+            },
+            {
+              "id": "f4",
+              "kind": "sharpen"
+            },
+            {
+              "id": "f5",
+              "kind": "blur"
+            },
+            {
+              "id": "f6",
+              "kind": "sharpen"
+            },
+            {
+              "id": "f7",
+              "kind": "blur"
+            },
+            {
+              "id": "f8",
+              "kind": "sharpen"
+            },
+            {
+              "id": "f9",
+              "kind": "blur"
+            },
+            {
+              "id": "f10",
+              "kind": "sharpen"
+            },
+            {
+              "id": "f11",
+              "kind": "blur"
+            },
+            {
+              "id": "f12",
+              "kind": "sharpen"
+            },
+            {
+              "id": "f13",
+              "kind": "blur"
+            },
+            {
+              "id": "f14",
+              "kind": "sharpen"
+            },
+            {
+              "id": "f15",
+              "kind": "blur"
+            },
+            {
+              "id": "f16",
+              "kind": "sharpen"
+            },
+            {
+              "id": "f17",
+              "kind": "blur"
+            }
+          ]
+        },
+        {
+          "id": "BAD",
+          "kind": "image",
+          "filters": [
+            {
+              "id": "x",
+              "kind": "blur"
+            }
+          ]
+        },
+        {
+          "id": "v1",
+          "kind": "image",
+          "filters": [
+            {
+              "id": "y",
+              "kind": "blur"
+            }
+          ]
+        }
+      ]
+    },
+    "expect": {
+      "show": {
+        "schema": 1,
+        "formats": [
+          {
+            "id": "landscape",
+            "name": "",
+            "base": {
+              "w": 1280,
+              "h": 720
+            },
+            "output": {
+              "w": 1280,
+              "h": 720
+            },
+            "fps": 30,
+            "videoKbps": 4500,
+            "active": true
+          }
+        ],
+        "sources": [
+          {
+            "id": "v1",
+            "name": "",
+            "kind": "video",
+            "mediaId": null,
+            "loop": true,
+            "restart": true,
+            "inS": 0,
+            "outS": null,
+            "end": "hold",
+            "muted": false,
+            "volume": 1,
+            "filters": [
+              {
+                "id": "f0",
+                "kind": "sharpen",
+                "on": true,
+                "amount": 0.08
+              },
+              {
+                "id": "f1",
+                "kind": "blur",
+                "on": true,
+                "radius": 8
+              },
+              {
+                "id": "f2",
+                "kind": "sharpen",
+                "on": true,
+                "amount": 0.08
+              },
+              {
+                "id": "f3",
+                "kind": "blur",
+                "on": true,
+                "radius": 8
+              },
+              {
+                "id": "f4",
+                "kind": "sharpen",
+                "on": true,
+                "amount": 0.08
+              },
+              {
+                "id": "f5",
+                "kind": "blur",
+                "on": true,
+                "radius": 8
+              },
+              {
+                "id": "f6",
+                "kind": "sharpen",
+                "on": true,
+                "amount": 0.08
+              },
+              {
+                "id": "f7",
+                "kind": "blur",
+                "on": true,
+                "radius": 8
+              },
+              {
+                "id": "f8",
+                "kind": "sharpen",
+                "on": true,
+                "amount": 0.08
+              },
+              {
+                "id": "f9",
+                "kind": "blur",
+                "on": true,
+                "radius": 8
+              },
+              {
+                "id": "f10",
+                "kind": "sharpen",
+                "on": true,
+                "amount": 0.08
+              },
+              {
+                "id": "f11",
+                "kind": "blur",
+                "on": true,
+                "radius": 8
+              },
+              {
+                "id": "f12",
+                "kind": "sharpen",
+                "on": true,
+                "amount": 0.08
+              },
+              {
+                "id": "f13",
+                "kind": "blur",
+                "on": true,
+                "radius": 8
+              },
+              {
+                "id": "f14",
+                "kind": "sharpen",
+                "on": true,
+                "amount": 0.08
+              },
+              {
+                "id": "f15",
+                "kind": "blur",
+                "on": true,
+                "radius": 8
+              }
+            ]
+          }
+        ],
+        "scenes": [
+          {
+            "id": "scene-1",
+            "name": "",
+            "items": []
+          }
+        ],
+        "programSceneId": "scene-1"
+      },
+      "repairs": [
+        "formats: none, 16:9 added",
+        "sources[0].filters[16]: over the limit of 16",
+        "sources[0].filters[17]: over the limit of 16",
+        "sources[1]: dropped",
+        "sources[2]: duplicate id dropped"
+      ]
+    }
   }
 ]

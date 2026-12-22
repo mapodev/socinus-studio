@@ -68,6 +68,8 @@ export class LiveEngine {
   private takeSeq: number | null = null;
   /** Answers to `resumeOutput` per format. */
   private readonly resumes = new Map<string, (r: { ok: boolean; error: string | null }) => void>();
+  /** Answers to `qaPixels` per format ('' = the preview; debug and QA builds). */
+  private readonly pixelReads = new Map<string, (pixels: [number, number, number, number][] | null) => void>();
   private readonly sizes = new Map<string, { width: number; height: number }>();
   private mic: { stream: MediaStream; ctx: AudioContext; node: AudioWorkletNode } | null = null;
   /** Sample rate of the audio mixer feeding the stream (`setAudioFeed`); null = none. */
@@ -169,6 +171,10 @@ export class LiveEngine {
           this.resumes.get(m.format)?.({ ok: m.ok, error: m.error });
           this.resumes.delete(m.format);
           break;
+        case 'qaPixels':
+          this.pixelReads.get(m.format ?? '')?.(m.pixels);
+          this.pixelReads.delete(m.format ?? '');
+          break;
         case 'failed':
           // The worker sent its last batch before this; nothing follows.
           this.pushing = false;
@@ -241,6 +247,19 @@ export class LiveEngine {
   /** Source `id` is no longer painted for output format `format`: the worker drops that picture (package SW). */
   sourceForget(id: string, format: string): void {
     this.feed.forgetFormat(id, format);
+  }
+
+  /**
+   * The 3D table of the LUT filters using media `id` (package O, `filters/lut.ts` `lutTexture`;
+   * transferred); `null` forgets it.
+   */
+  filterLut(id: string, size: number, data: Uint8Array | null): void {
+    this.send({ type: 'filterLut', id, size, data }, data ? [data.buffer] : []);
+  }
+
+  /** The picture of the mask filters using media `id` (package O; transferred); `null` forgets it. */
+  filterImage(id: string, bitmap: ImageBitmap | null): void {
+    this.send({ type: 'filterImage', id, bitmap }, bitmap ? [bitmap] : []);
   }
 
   /** Picture size of a video source as the worker last reported it (null before its first frame). */
@@ -359,9 +378,34 @@ export class LiveEngine {
     if (import.meta.env.DEV) this.send({ type: 'qaLoseContext' });
   }
 
+  /**
+   * Debug and QA builds only: the colours (RGBA 0..255) of the last composed frame at `points`,
+   * pixels of output `format`'s region (null: the studio-mode preview); null when it is not drawn.
+   */
+  qaPixels(format: string | null, points: [number, number][]): Promise<[number, number, number, number][] | null> {
+    if (!(import.meta.env.DEV || __SOZZINI_QA__) || this.closed) return Promise.resolve(null);
+    const key = format ?? '';
+    return new Promise((resolve) => {
+      this.pixelReads.get(key)?.(null);
+      const timer = setTimeout(() => {
+        if (this.pixelReads.get(key) !== settle) return;
+        this.pixelReads.delete(key);
+        resolve(null);
+      }, WORKER_REPLY_MS);
+      const settle = (pixels: [number, number, number, number][] | null) => {
+        clearTimeout(timer);
+        resolve(pixels);
+      };
+      this.pixelReads.set(key, settle);
+      this.send({ type: 'qaPixels', format, points });
+    });
+  }
+
   private settleResumes(error: string): void {
     for (const settle of this.resumes.values()) settle({ ok: false, error });
     this.resumes.clear();
+    for (const settle of this.pixelReads.values()) settle(null);
+    this.pixelReads.clear();
   }
 
   /** Pending `requestAnimationFrame` of the present tokens. */

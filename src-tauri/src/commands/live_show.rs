@@ -143,11 +143,16 @@ pub async fn live_media_import(app: AppHandle, webview: Webview, kind: Option<Me
     let dir = data_dir(&app, media::DIR_NAME)?;
     let window = webview.window();
     crate::commands::blocking(move || {
-        let kinds = kind.map_or(vec![MediaKind::Image, MediaKind::Video, MediaKind::Audio], |k| vec![k]);
+        const LABELS: [(&str, MediaKind); 4] = [("Images", MediaKind::Image), ("Videos", MediaKind::Video), ("Audio", MediaKind::Audio), ("Colour LUTs (.cube)", MediaKind::Lut)];
+        let kinds = kind.map_or(LABELS.iter().map(|(_, k)| *k).collect(), |k| vec![k]);
         let all: Vec<&str> = kinds.iter().flat_map(|k| k.dialog_extensions().iter().copied()).collect();
-        let mut dialog = app.dialog().file().set_parent(&window).add_filter("Images, videos, audio", &all);
+        let label = match kind {
+            Some(k) => LABELS.iter().find(|(_, x)| *x == k).map_or("Media", |(l, _)| l),
+            None => "Images, videos, audio, LUTs",
+        };
+        let mut dialog = app.dialog().file().set_parent(&window).add_filter(label, &all);
         if kinds.len() > 1 {
-            for (label, k) in [("Images", MediaKind::Image), ("Videos", MediaKind::Video), ("Audio", MediaKind::Audio)] {
+            for (label, k) in LABELS {
                 dialog = dialog.add_filter(label, k.dialog_extensions());
             }
         }

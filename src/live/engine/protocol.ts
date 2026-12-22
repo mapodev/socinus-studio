@@ -137,16 +137,47 @@ export interface WorkerOutput {
  * - `colour`: drawn by the worker; straight (not premultiplied) RGBA 0..1, optional linear
  *   gradient to `colour2` at `angle` degrees.
  */
-export type WorkerSource =
+export type WorkerSource = (
   /**
    * `mirror`: mirrored in the operator's views only (the window's canvas, the studio-mode preview
    * and program view); `mirrorOutput`: also in every encoded output (stream and recording).
    */
   | { id: string; feed: 'video'; mirror: boolean; mirrorOutput?: true }
   | { id: string; feed: 'bitmap' }
-  | { id: string; feed: 'colour'; colour: Rgba; colour2: Rgba | null; angle: number };
+  | { id: string; feed: 'colour'; colour: Rgba; colour2: Rgba | null; angle: number }
+) & {
+  /**
+   * Video filters (package O), applied in this order to every picture of the source before it is
+   * drawn (`engine/filters.ts`); missing = none. Colour sources with filters come as bitmaps.
+   */
+  filters?: WorkerFilter[];
+};
 
 export type Rgba = [number, number, number, number];
+
+/** How an image mask/blend filter's picture acts (package O, `filters/model.ts`). */
+export type MaskMode = 'alpha' | 'luma' | 'multiply' | 'add' | 'subtract';
+
+/**
+ * A video filter resolved for the worker (`filters/maths.ts` `workerFilters`): only switched-on
+ * filters that change something, with their numbers in shader units.
+ * - `chromaKey`: key colour as BT.709 Cb/Cr, similarity/smoothness/spill 0..1 (OBS's value / 1000);
+ * - `colourKey`: key colour as straight RGB 0..1, similarity/smoothness 0..1;
+ * - `correction`: a 3×4 colour matrix (rows r, g, b: three factors and an offset) after a gamma
+ *   exponent, and an opacity;
+ * - `lut` and `mask`: the media id of their file, sent once with `filterLut` / `filterImage`
+ *   (a filter whose file has not arrived passes the picture through);
+ * - `sharpen`: 0..1; `blur`: radius in source pixels; `scroll`: pixels per second.
+ */
+export type WorkerFilter =
+  | { kind: 'chromaKey'; key: [number, number]; similarity: number; smoothness: number; spill: number }
+  | { kind: 'colourKey'; key: [number, number, number]; similarity: number; smoothness: number }
+  | { kind: 'correction'; matrix: number[]; gamma: number; opacity: number }
+  | { kind: 'lut'; lut: string; amount: number }
+  | { kind: 'sharpen'; amount: number }
+  | { kind: 'blur'; radius: number }
+  | { kind: 'mask'; image: string; mode: MaskMode; opacity: number; stretch: boolean }
+  | { kind: 'scroll'; speedX: number; speedY: number; loop: boolean };
 
 /** One drawn scene item, resolved for one format (`layoutFor`, hidden items left out). */
 export interface WorkerLayer {
@@ -232,7 +263,19 @@ export type ToWorkerV2 =
   /** The window no longer paints `format` for source `id`: the worker drops that picture (package SW). */
   | { type: 'sourceForget'; id: string; format: string }
   /** Stops a source's track or reader, closes its frames and forgets its texture. */
-  | { type: 'sourceRemove'; id: string };
+  | { type: 'sourceRemove'; id: string }
+  /**
+   * A 3D colour lookup table for `lut` filters (package O): `size`³ RGBA entries, red fastest
+   * (`filters/lut.ts` `lutTexture`, transferred); `null` forgets it.
+   */
+  | { type: 'filterLut'; id: string; size: number; data: Uint8Array | null }
+  /** The picture of `mask` filters (package O; transferred, the worker closes it); `null` forgets it. */
+  | { type: 'filterImage'; id: string; bitmap: ImageBitmap | null }
+  /**
+   * Debug and QA builds only: the colours of the last composed frame at `points` (pixels of output
+   * `format`'s region as drawn; `null`: the studio-mode preview), answered by `qaPixels`.
+   */
+  | { type: 'qaPixels'; format: string | null; points: [number, number][] };
 
 export type FromWorkerV2 =
   /** Answer to `sourceTrack`: the worker reads the track (`ok`) or why not (fall back to frames). */
@@ -243,4 +286,6 @@ export type FromWorkerV2 =
    * Receipt for one `sourceFrame` or `sourceBitmap` (used or dropped): the window's flow control,
    * per source and format (`format` of the `sourceBitmap`, missing for one without).
    */
-  | { type: 'sourceTaken'; id: string; format?: string };
+  | { type: 'sourceTaken'; id: string; format?: string }
+  /** Answer to `qaPixels` (debug and QA builds): RGBA 0..255 per point; null when the output is not drawn. */
+  | { type: 'qaPixels'; format: string | null; pixels: [number, number, number, number][] | null };

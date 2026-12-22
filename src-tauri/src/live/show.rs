@@ -338,6 +338,59 @@ fn clean_source(v: &Value) -> Option<Value> {
     Some(s)
 }
 
+/// `filters/model.ts::MAX_VIDEO_FILTERS`: video filters per source (package O).
+pub const MAX_VIDEO_FILTERS: usize = 16;
+/// `filters/model.ts::VIDEO_FILTER_PARAMS`: per video filter kind its numbers.
+const VIDEO_FILTER_PARAMS: &[(&str, &[FilterParam])] = &[
+    ("correction", &[("gamma", -3.0, 3.0, 0.0), ("contrast", -4.0, 4.0, 0.0), ("brightness", -1.0, 1.0, 0.0), ("saturation", -1.0, 5.0, 0.0), ("hue", -180.0, 180.0, 0.0), ("opacity", 0.0, 1.0, 1.0)]),
+    ("chromaKey", &[("similarity", 1.0, 1000.0, 400.0), ("smoothness", 1.0, 1000.0, 80.0), ("spill", 1.0, 1000.0, 100.0)]),
+    ("colourKey", &[("similarity", 1.0, 1000.0, 80.0), ("smoothness", 1.0, 1000.0, 50.0)]),
+    ("lut", &[("amount", 0.0, 1.0, 1.0)]),
+    ("sharpen", &[("amount", 0.0, 1.0, 0.08)]),
+    ("blur", &[("radius", 0.0, 64.0, 8.0)]),
+    ("mask", &[("opacity", 0.0, 1.0, 1.0)]),
+    ("scroll", &[("speedX", -500.0, 500.0, 100.0), ("speedY", -500.0, 500.0, 0.0)]),
+];
+/// `filters/model.ts::MASK_MODES`: how an image mask/blend filter's picture acts.
+const MASK_MODES: &[&str] = &["alpha", "luma", "multiply", "add", "subtract"];
+/// `filters/model.ts::DEFAULT_KEY_COLOUR`.
+const DEFAULT_KEY_COLOUR: &str = "#00ff00";
+
+/// One video filter (`filters/model.ts::cleanVideoFilter`): numbers clamped, kind fields defaulted.
+fn clean_video_filter(v: &Value) -> Option<Value> {
+    let o = v.as_object()?;
+    let id = str_of(o.get("id")).filter(|id| valid_id(id))?;
+    let kind = str_of(o.get("kind"))?;
+    let (kind, params) = VIDEO_FILTER_PARAMS.iter().find(|(k, _)| *k == kind)?;
+    let mut f = json!({ "id": id, "kind": kind, "on": boolean(o.get("on"), true) });
+    for (name, lo, hi, def) in params.iter() {
+        f[*name] = json!(num(o.get(*name), *lo, *hi, *def));
+    }
+    match *kind {
+        "chromaKey" | "colourKey" => f["keyColour"] = json!(colour(o.get("keyColour"), DEFAULT_KEY_COLOUR)),
+        "lut" => f["mediaId"] = id_or_null(o.get("mediaId")),
+        "mask" => {
+            f["mediaId"] = id_or_null(o.get("mediaId"));
+            f["mode"] = json!(one_of(o.get("mode"), MASK_MODES, "alpha"));
+            f["stretch"] = json!(boolean(o.get("stretch"), false));
+        }
+        "scroll" => f["loop"] = json!(boolean(o.get("loop"), true)),
+        _ => {}
+    }
+    Some(f)
+}
+
+/// A cleaned source with its cleaned video filters (`model.ts::withFilters`), kept only when there are any.
+fn with_filters(source: Option<Value>, raw: &Value, at: &str, repairs: &mut Vec<String>) -> Option<Value> {
+    let mut source = source?;
+    let Some(list) = raw.get("filters") else { return Some(source) };
+    let filters = unique_list(Some(list), MAX_VIDEO_FILTERS, repairs, &format!("{at}.filters"), |f, _, _| clean_video_filter(f));
+    if !filters.is_empty() {
+        source["filters"] = Value::Array(filters);
+    }
+    Some(source)
+}
+
 /// A text source's countdown (`model.ts::cleanCountdown`, package N).
 fn clean_countdown(c: &Map<String, Value>) -> Value {
     let at = c.get("at").and_then(Value::as_str).filter(|a| time_of_day(a)).unwrap_or("10:00");
@@ -705,7 +758,7 @@ pub fn check_show(raw: &Value) -> ShowCheck {
         repairs.push(format!("formats.{}: none active, turned on", formats[0]["id"].as_str().unwrap_or_default()));
     }
 
-    let sources = unique_list(v.get("sources"), MAX_SOURCES, &mut repairs, "sources", |s, _, _| clean_source(s));
+    let sources = unique_list(v.get("sources"), MAX_SOURCES, &mut repairs, "sources", |s, at, repairs| with_filters(clean_source(s), s, at, repairs));
     let source_ids: HashSet<String> = sources.iter().filter_map(|s| s["id"].as_str().map(str::to_string)).collect();
     let format_ids: HashSet<String> = formats.iter().filter_map(|f| f["id"].as_str().map(str::to_string)).collect();
     let mut scenes = unique_list(v.get("scenes"), MAX_SCENES, &mut repairs, "scenes", |s, at, repairs| {
@@ -1296,6 +1349,53 @@ mod tests {
             let table = params.iter().map(|(n, lo, hi, def)| format!("{n}: [{}, {}, {}]", fmt(*lo), fmt(*hi), fmt(*def))).collect::<Vec<_>>().join(", ");
             let line = if table.is_empty() { format!("  {kind}: {{}},") } else { format!("  {kind}: {{ {table} }},") };
             assert!(ts.contains(&line), "filter table of {kind} differs: {line}");
+        }
+    }
+
+    /// The video filter limits and table here are those of `src/live/filters/model.ts` (package O).
+    #[test]
+    fn video_filter_limits_match_the_typescript_model() {
+        let ts = include_str!("../../../src/live/filters/model.ts");
+        assert!(ts.contains(&format!("export const MAX_VIDEO_FILTERS = {MAX_VIDEO_FILTERS};")));
+        assert!(ts.contains(&format!("export const DEFAULT_KEY_COLOUR = '{DEFAULT_KEY_COLOUR}';")));
+        let modes = MASK_MODES.iter().map(|m| format!("'{m}'")).collect::<Vec<_>>().join(", ");
+        assert!(ts.contains(&format!("export const MASK_MODES: readonly MaskMode[] = [{modes}];")));
+        let fmt = |v: f64| if v.fract() == 0.0 { format!("{}", v as i64) } else { format!("{v}") };
+        for (kind, params) in VIDEO_FILTER_PARAMS {
+            let table = params.iter().map(|(n, lo, hi, def)| format!("{n}: [{}, {}, {}]", fmt(*lo), fmt(*hi), fmt(*def))).collect::<Vec<_>>().join(", ");
+            assert!(ts.contains(&format!("  {kind}: {{ {table} }},")), "video filter table of {kind} differs: {table}");
+        }
+        let kinds = ts.split("export const VIDEO_FILTER_PARAMS = {").nth(1).unwrap().split("} as const").next().unwrap();
+        assert_eq!(kinds.lines().filter(|l| l.starts_with("  ") && l.contains(": {")).count(), VIDEO_FILTER_PARAMS.len());
+    }
+
+    #[test]
+    fn video_filters_are_cleaned_and_left_out_when_none() {
+        let mut show = default_show();
+        show["sources"] = json!([
+            { "id": "c1", "kind": "colour", "colour": "#112233", "filters": [
+                { "id": "k", "kind": "chromaKey", "similarity": 5000, "keyColour": "#00FF00", "smoothness": "x" },
+                { "id": "k", "kind": "blur" },
+                { "id": "m", "kind": "mask", "mediaId": "Bad Id", "mode": "screen", "stretch": 1 },
+                { "id": "w", "kind": "wobble" },
+            ] },
+            { "id": "c2", "kind": "colour", "colour": "#112233", "filters": [] },
+            { "id": "c3", "kind": "colour", "colour": "#112233", "filters": "blur" },
+        ]);
+        let (show, repairs) = ok(show);
+        let f = &show["sources"][0]["filters"];
+        assert_eq!(f.as_array().map(Vec::len), Some(2));
+        assert_eq!(f[0]["similarity"].as_f64(), Some(1000.0));
+        assert_eq!(f[0]["smoothness"].as_f64(), Some(80.0));
+        assert_eq!(f[0]["spill"].as_f64(), Some(100.0));
+        assert_eq!(f[0]["keyColour"], "#00ff00");
+        assert_eq!(f[1]["mediaId"], Value::Null);
+        assert_eq!(f[1]["mode"], "alpha");
+        assert_eq!(f[1]["stretch"], false);
+        assert!(show["sources"][1].get("filters").is_none());
+        assert!(show["sources"][2].get("filters").is_none());
+        for r in ["sources[0].filters[1]: duplicate id dropped", "sources[0].filters[3]: dropped", "sources[2].filters: not a list"] {
+            assert!(repairs.iter().any(|x| x == r), "{r} missing in {repairs:?}");
         }
     }
 

@@ -180,7 +180,8 @@ export interface LiveShowLoaded extends LiveShowMeta {
   repairs: string[];
 }
 
-export type LiveMediaKind = 'image' | 'video' | 'audio';
+/** `lut`: a `.cube` colour lookup table of the LUT video filter (package O). */
+export type LiveMediaKind = 'image' | 'video' | 'audio' | 'lut';
 
 /** An item of the media library (`live::media::MediaItem`): ids and metadata, never a path. */
 export interface LiveMediaItem {

@@ -15,6 +15,8 @@
  */
 import { nowMs } from '../clock';
 import type { Rgba, ToWorker, WorkerSource } from '../engine/protocol';
+import { workerFilters } from '../filters/maths';
+import { filtersOf } from '../filters/model';
 import type { Source } from '../scene/model';
 import { isPaintedColour } from './colour';
 
@@ -28,8 +30,17 @@ export function rgbaOf(hex: string): Rgba {
   return [c(m[1]), c(m[2]), c(m[3]), c(m[4])];
 }
 
-/** How the worker gets a show source's pictures: tracks/frames, bitmaps painted here, or a colour it draws. */
+/**
+ * How the worker gets a show source's pictures: tracks/frames, bitmaps painted here, or a colour it
+ * draws; with the video filters it applies to them (package O).
+ */
 export function workerSourceOf(source: Source): WorkerSource {
+  const filters = workerFilters(filtersOf(source));
+  const feed = feedOf(source);
+  return filters.length > 0 ? { ...feed, filters } : feed;
+}
+
+function feedOf(source: Source): WorkerSource {
   switch (source.kind) {
     case 'camera':
       return { id: source.id, feed: 'video', mirror: source.mirror || source.mirrorOutput === true, ...(source.mirrorOutput ? { mirrorOutput: true as const } : {}) };

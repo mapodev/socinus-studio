@@ -15,7 +15,7 @@
  * steps that way). No DOM, no store, no IPC.
  */
 import type { Handle } from './hit';
-import { hasOwnLayout, isDrawn, layoutFor, MAX_NAME, MAX_SCENES, newId, studioOf, withLayout, withoutLayout, type CanvasFormat, type ItemLayout, type LiveShow, type Scene, type SceneItem, type StudioMode } from './model';
+import { hasOwnLayout, isDrawn, layoutFor, MAX_NAME, MAX_SCENES, newId, studioOf, withLayout, withoutLayout, type CanvasFormat, type ItemLayout, type LiveShow, type Scene, type SceneItem, type Source, type StudioMode } from './model';
 import { snapRect, snapTargets, snapValue, PLATFORM_ZONES, type Guide, type PlatformZone, type SnapTargets } from './snap';
 import { boundsOf, boxOf, centreOf, MIN_VISIBLE, NO_CROP, normaliseRotation, rotatePoint, withBox, type Point, type Rect, type Size } from './transform';
 
@@ -515,6 +515,11 @@ export function setPreviewScene(show: LiveShow, sceneId: string): LiveShow {
 
 export interface HistoryEntry {
   scenes: Scene[];
+  /**
+   * The show's sources then, for their video filters (package O): a step puts back the filters of
+   * the sources that still exist; the rest of a source is not part of the history.
+   */
+  sources?: Source[];
   /** The scene on air then (used only if the current one no longer exists after the step). */
   programSceneId: string;
   /** Steps with the same key merge (a whole drag, a burst of arrow-key nudges); null never merges. */
@@ -538,9 +543,17 @@ export function emptyHistory(): EditHistory {
   return { past: [], future: [], scenes: null };
 }
 
+/** Whether some source has other video filters in `after` than in `before` (package O). */
+export function filtersChanged(before: readonly Source[], after: readonly Source[]): boolean {
+  if (before === after) return false;
+  const then = new Map(before.map((s) => [s.id, s.filters]));
+  return after.some((s) => then.has(s.id) && then.get(s.id) !== s.filters);
+}
+
 /**
- * Records the edit `before` → `after` (call only when the scenes changed). An edit with the key of
- * the newest step, within `mergeMs` of it and with nothing undone since, joins that step.
+ * Records the edit `before` → `after` (call only when the scenes or the video filters changed). An
+ * edit with the key of the newest step, within `mergeMs` of it and with nothing undone since, joins
+ * that step.
  */
 export function recordEdit(h: EditHistory, before: LiveShow, after: LiveShow, key: string | null, now: number, mergeMs = Infinity): EditHistory {
   const valid = h.scenes === before.scenes;
@@ -549,13 +562,28 @@ export function recordEdit(h: EditHistory, before: LiveShow, after: LiveShow, ke
   if (valid && key !== null && last?.key === key && now - last.at <= mergeMs && h.future.length === 0) {
     return { past: [...past.slice(0, -1), { ...last, at: now }], future: [], scenes: after.scenes };
   }
-  const entry: HistoryEntry = { scenes: before.scenes, programSceneId: before.programSceneId, key, at: now };
+  const entry: HistoryEntry = { scenes: before.scenes, sources: before.sources, programSceneId: before.programSceneId, key, at: now };
   return { past: [...past, entry].slice(-MAX_HISTORY), future: [], scenes: after.scenes };
 }
 
+/** The show's sources with the video filters they had in `entry` (sources added since keep theirs). */
+function restoreFilters(show: LiveShow, entry: HistoryEntry): Source[] {
+  if (!entry.sources || entry.sources === show.sources) return show.sources;
+  const then = new Map(entry.sources.map((s) => [s.id, s.filters]));
+  let changed = false;
+  const sources = show.sources.map((s) => {
+    if (!then.has(s.id) || then.get(s.id) === s.filters) return s;
+    changed = true;
+    const filters = then.get(s.id);
+    const { filters: _now, ...rest } = s;
+    return (filters ? { ...rest, filters } : rest) as Source;
+  });
+  return changed ? sources : show.sources;
+}
+
 /**
- * `show` with the scenes of `entry`. Items whose source is gone since are left out and layouts of
- * removed formats dropped; the scene on air stays unless it no longer exists.
+ * `show` with the scenes (and video filters) of `entry`. Items whose source is gone since are left
+ * out and layouts of removed formats dropped; the scene on air stays unless it no longer exists.
  */
 function restore(show: LiveShow, entry: HistoryEntry): LiveShow {
   const sources = new Set(show.sources.map((s) => s.id));
@@ -580,7 +608,7 @@ function restore(show: LiveShow, entry: HistoryEntry): LiveShow {
   const scenes = cleaned.every((s, i) => s === entry.scenes[i]) ? entry.scenes : cleaned;
   const has = (id: string) => scenes.some((s) => s.id === id);
   const programSceneId = has(show.programSceneId) ? show.programSceneId : has(entry.programSceneId) ? entry.programSceneId : scenes[0]!.id;
-  const next: LiveShow = { ...show, scenes, programSceneId };
+  const next: LiveShow = { ...show, scenes, sources: restoreFilters(show, entry), programSceneId };
   // A preview or panic scene the step took away is replaced like in `removeScene`.
   if (show.studio && (!has(show.studio.previewSceneId) || (show.studio.panicSceneId !== null && !has(show.studio.panicSceneId)))) {
     const s = studioOf(next);
@@ -606,7 +634,7 @@ export function undoEdit(show: LiveShow, h: EditHistory, now: number): Stepped |
   if (!canUndo(show, h)) return null;
   const entry = h.past[h.past.length - 1]!;
   const next = restore(show, entry);
-  const back: HistoryEntry = { scenes: show.scenes, programSceneId: show.programSceneId, key: null, at: now };
+  const back: HistoryEntry = { scenes: show.scenes, sources: show.sources, programSceneId: show.programSceneId, key: null, at: now };
   return { show: next, history: { past: h.past.slice(0, -1), future: [...h.future, back], scenes: next.scenes } };
 }
 
@@ -614,7 +642,7 @@ export function redoEdit(show: LiveShow, h: EditHistory, now: number): Stepped |
   if (!canRedo(show, h)) return null;
   const entry = h.future[h.future.length - 1]!;
   const next = restore(show, entry);
-  const back: HistoryEntry = { scenes: show.scenes, programSceneId: show.programSceneId, key: null, at: now };
+  const back: HistoryEntry = { scenes: show.scenes, sources: show.sources, programSceneId: show.programSceneId, key: null, at: now };
   return { show: next, history: { past: [...h.past, back], future: h.future.slice(0, -1), scenes: next.scenes } };
 }
 
@@ -670,6 +698,6 @@ export interface Editable {
 /** The state after the edit `next` with its undo step, or null when nothing changed. */
 export function commitEdit(s: Editable, next: LiveShow, key: string | null, now: number, mergeMs?: number): Editable | null {
   if (next === s.show) return null;
-  if (next.scenes === s.show.scenes) return { show: next, editor: s.editor };
+  if (next.scenes === s.show.scenes && !filtersChanged(s.show.sources, next.sources)) return { show: next, editor: s.editor };
   return { show: next, editor: { ...s.editor, history: recordEdit(s.editor.history, s.show, next, key, now, mergeMs) } };
 }

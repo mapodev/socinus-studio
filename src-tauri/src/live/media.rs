@@ -11,6 +11,9 @@
 //! - The format comes from the content, not from the file name; only formats WebKit and WebView2
 //!   play are taken (no SVG: it can carry scripts).
 //! - Limits per file and for the whole library; failures are reported per file.
+//! - Colour lookup tables for the video filters (package O): `.cube` text files have no magic
+//!   bytes, so a file named `*.cube` that is text is parsed whole on import ([`check_cube`], the
+//!   rules of `src/live/filters/lut.ts`) and refused as damaged when it breaks them.
 //!
 //! These are the user's own files: nothing here reads from the protected works.
 
@@ -34,6 +37,11 @@ const THUMB_DIR: &str = "thumbs";
 pub const MAX_IMAGE_BYTES: u64 = 50 * 1024 * 1024;
 pub const MAX_AUDIO_BYTES: u64 = 512 * 1024 * 1024;
 pub const MAX_VIDEO_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+/// Largest `.cube` file (`filters/lut.ts::MAX_LUT_BYTES`; a 65³ table is about 8 MB).
+pub const MAX_LUT_BYTES: u64 = 16 * 1024 * 1024;
+/// Largest 3D and 1D table sizes of a `.cube` file (`filters/lut.ts`).
+const MAX_LUT_3D: u64 = 65;
+const MAX_LUT_1D: u64 = 4096;
 pub const MAX_LIBRARY_BYTES: u64 = 20 * 1024 * 1024 * 1024;
 pub const MAX_ITEMS: usize = 2000;
 /// Longest side of a thumbnail (pixels).
@@ -54,6 +62,8 @@ pub enum MediaKind {
     Image,
     Video,
     Audio,
+    /// A colour lookup table of the LUT filter (package O).
+    Lut,
 }
 
 impl MediaKind {
@@ -62,6 +72,7 @@ impl MediaKind {
             MediaKind::Image => MAX_IMAGE_BYTES,
             MediaKind::Video => MAX_VIDEO_BYTES,
             MediaKind::Audio => MAX_AUDIO_BYTES,
+            MediaKind::Lut => MAX_LUT_BYTES,
         }
     }
 
@@ -71,6 +82,7 @@ impl MediaKind {
             MediaKind::Image => &["png", "jpg", "jpeg", "gif", "webp"],
             MediaKind::Video => &["mp4", "m4v", "mov", "webm"],
             MediaKind::Audio => &["m4a", "mp3", "aac", "wav", "ogg", "oga", "opus", "flac"],
+            MediaKind::Lut => &["cube"],
         }
     }
 }
@@ -95,6 +107,7 @@ const FORMATS: &[Format] = &[
     Format { ext: "wav", mime: "audio/wav", kind: MediaKind::Audio },
     Format { ext: "ogg", mime: "audio/ogg", kind: MediaKind::Audio },
     Format { ext: "flac", mime: "audio/flac", kind: MediaKind::Audio },
+    Format { ext: "cube", mime: "text/plain; charset=utf-8", kind: MediaKind::Lut },
 ];
 
 fn format(ext: &str) -> Option<&'static Format> {
@@ -149,6 +162,96 @@ fn sniff(head: &[u8]) -> Option<&'static Format> {
         (Some(0xFF), Some(b)) if b & 0xE0 == 0xE0 && b & 0x06 != 0 => format("mp3"),
         _ => None,
     }
+}
+
+/// A `.cube` file has no magic bytes: one named so whose first bytes are text is a candidate
+/// ([`inspect`] parses it whole).
+fn cube_candidate(path: &Path, head: &[u8]) -> Option<&'static Format> {
+    let named = path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("cube"));
+    let text = !head.is_empty() && head.iter().all(|&b| b >= 0x20 || matches!(b, b'\t' | b'\n' | b'\r'));
+    (named && text).then(|| format("cube")).flatten()
+}
+
+/// A plain decimal number of a `.cube` file (no hex, no `inf`/`NaN`), as `lut.ts` takes it.
+fn cube_number(token: &str) -> Option<f64> {
+    let t = token.strip_prefix(['+', '-']).unwrap_or(token);
+    let (mantissa, exponent) = match t.find(['e', 'E']) {
+        Some(i) => (&t[..i], Some(&t[i + 1..])),
+        None => (t, None),
+    };
+    let (int, frac) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+    let mantissa_ok = digits(int) && digits(frac) && (!int.is_empty() || !frac.is_empty());
+    let exponent_ok = exponent.is_none_or(|e| {
+        let e = e.strip_prefix(['+', '-']).unwrap_or(e);
+        !e.is_empty() && digits(e)
+    });
+    if !mantissa_ok || !exponent_ok {
+        return None;
+    }
+    token.parse::<f64>().ok().filter(|v| v.is_finite())
+}
+
+/// Whether `text` is a `.cube` table by the rules of `src/live/filters/lut.ts` (`parseCube`):
+/// keywords before the data, one `LUT_1D_SIZE` (2–4096) or `LUT_3D_SIZE` (2–65), domains with a
+/// positive span, then exactly size (1D) or size³ (3D) lines of three numbers.
+pub fn check_cube(text: &str) -> bool {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let mut expected: Option<u64> = None;
+    let mut count: u64 = 0;
+    let mut lo = [0.0f64; 3];
+    let mut hi = [1.0f64; 3];
+    let three = |args: &[&str]| -> Option<[f64; 3]> {
+        if args.len() != 3 {
+            return None;
+        }
+        Some([cube_number(args[0])?, cube_number(args[1])?, cube_number(args[2])?])
+    };
+    for raw in text.split("\r\n").flat_map(|l| l.split(['\n', '\r'])) {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let tokens: Vec<&str> = line.split_whitespace().collect();
+        let head = tokens[0];
+        let args = &tokens[1..];
+        if head.as_bytes()[0].is_ascii_alphabetic() {
+            if count > 0 {
+                return false;
+            }
+            match head {
+                "LUT_1D_SIZE" | "LUT_3D_SIZE" => {
+                    if expected.is_some() || args.len() != 1 {
+                        return false;
+                    }
+                    let max = if head == "LUT_1D_SIZE" { MAX_LUT_1D } else { MAX_LUT_3D };
+                    let Some(n) = cube_number(args[0]).filter(|n| n.fract() == 0.0 && *n >= 2.0 && *n <= max as f64) else { return false };
+                    let n = n as u64;
+                    expected = Some(if head == "LUT_1D_SIZE" { n } else { n * n * n });
+                }
+                "DOMAIN_MIN" | "DOMAIN_MAX" => {
+                    let Some(v) = three(args) else { return false };
+                    if head == "DOMAIN_MIN" { lo = v } else { hi = v }
+                }
+                "LUT_1D_INPUT_RANGE" | "LUT_3D_INPUT_RANGE" => {
+                    let (Some(a), Some(b)) = (args.first().and_then(|a| cube_number(a)), args.get(1).and_then(|b| cube_number(b))) else { return false };
+                    if args.len() != 2 {
+                        return false;
+                    }
+                    lo = [a; 3];
+                    hi = [b; 3];
+                }
+                _ => {}
+            }
+            continue;
+        }
+        let Some(max) = expected else { return false };
+        if three(&tokens).is_none() || count >= max {
+            return false;
+        }
+        count += 1;
+    }
+    expected == Some(count) && (0..3).all(|c| hi[c] > lo[c])
 }
 
 /// An item of the library (what the window gets: no path).
@@ -339,7 +442,7 @@ fn import_one(dir: &Path, index: &mut Index, path: &Path, now_ms: i64, result: &
     let Ok(n) = read_up_to(&mut file, &mut head) else {
         return result.failed.push(fail(&name, FailReason::Unreadable, None));
     };
-    let Some(fmt) = sniff(&head[..n]) else {
+    let Some(fmt) = sniff(&head[..n]).or_else(|| cube_candidate(path, &head[..n])) else {
         return result.failed.push(fail(&name, FailReason::Unsupported, None));
     };
     let limit = fmt.kind.max_bytes();
@@ -442,9 +545,11 @@ struct Probe {
 /// - **Pictures**: the header must give a size; PNG and JPEG must decode (that makes the
 ///   thumbnail). GIF and WebP only need the header: a decode this crate cannot do may still show
 ///   in the webview.
+/// - **LUTs** (`.cube`): UTF-8 text that parses whole ([`check_cube`]).
 /// - Other audio (MP3, AAC, Ogg, FLAC) is taken as sniffed.
 fn inspect(path: &Path, fmt: &Format, thumbs: &Path, id: &str) -> Option<(Probe, Option<String>)> {
     match (fmt.kind, fmt.ext) {
+        (MediaKind::Lut, _) => fs::read_to_string(path).ok().filter(|t| check_cube(t)).map(|_| (Probe::default(), None)),
         (MediaKind::Image, ext) => {
             let (w, h) = image_size(path)?;
             let thumb = match make_thumbnail(path, thumbs, id) {
@@ -1106,6 +1211,69 @@ mod tests {
         let names: Vec<String> = fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
         assert_eq!(names.iter().filter(|n| n.ends_with(".mp4") || n.ends_with(".png") || n.ends_with(".tmp")).count(), 1, "{names:?}");
         assert!(!dir.join(THUMB_DIR).exists() || fs::read_dir(dir.join(THUMB_DIR)).unwrap().count() == 0);
+        let _ = fs::remove_dir_all(&src);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A 3D `.cube` table of edge `n` (identity), with `extra` lines before the data.
+    fn cube(n: usize, extra: &str) -> String {
+        let mut t = format!("# test table\nTITLE \"identity\"\n{extra}LUT_3D_SIZE {n}\n");
+        for b in 0..n {
+            for g in 0..n {
+                for r in 0..n {
+                    let v = |i: usize| i as f64 / (n - 1) as f64;
+                    t.push_str(&format!("{:.6} {:.6} {:.6}\n", v(r), v(g), v(b)));
+                }
+            }
+        }
+        t
+    }
+
+    #[test]
+    fn checks_cube_tables_like_the_window_parses_them() {
+        assert!(check_cube(&cube(2, "")));
+        assert!(check_cube(&format!("\u{feff}{}", cube(17, "DOMAIN_MIN 0 0 0\r\nDOMAIN_MAX 1 1 1\r\n"))));
+        assert!(check_cube("LUT_1D_SIZE 2\n0 0 0\n1 1 1\n"));
+        assert!(check_cube("LUT_1D_INPUT_RANGE 0 2\nLUT_1D_SIZE 3\n0 0 0\n.5 .5 .5\n1. 1e0 +1\n"));
+        // Size: missing, twice, out of range, fractional.
+        assert!(!check_cube("0 0 0\n"));
+        assert!(!check_cube("LUT_3D_SIZE 2\nLUT_3D_SIZE 2\n"));
+        assert!(!check_cube(&cube(2, "").replace("LUT_3D_SIZE 2", "LUT_3D_SIZE 66")));
+        assert!(!check_cube("LUT_3D_SIZE 1\n0 0 0\n"));
+        assert!(!check_cube("LUT_1D_SIZE 2.5\n0 0 0\n1 1 1\n"));
+        // Data: too few or too many lines, not three numbers, odd numbers.
+        let mut short = cube(2, "");
+        short.truncate(short.trim_end().rfind('\n').unwrap());
+        assert!(!check_cube(&short));
+        assert!(!check_cube(&format!("{}0 0 0\n", cube(2, ""))));
+        assert!(!check_cube("LUT_1D_SIZE 2\n0 0\n1 1 1\n"));
+        for bad in ["inf", "NaN", "0x1", "1e", ".", "1.2.3", "1e999"] {
+            assert!(!check_cube(&format!("LUT_1D_SIZE 2\n0 0 {bad}\n1 1 1\n")), "{bad}");
+        }
+        // Keywords after the data, an empty domain.
+        assert!(!check_cube(&format!("{}TITLE late\n", cube(2, ""))));
+        assert!(!check_cube(&cube(2, "DOMAIN_MIN 1 0 0\n")));
+        assert!(!check_cube(&cube(2, "DOMAIN_MAX 1 1\n")));
+    }
+
+    #[test]
+    fn imports_cube_tables_by_name_and_content() {
+        let src = temp_dir("src-lut");
+        let dir = temp_dir("lib-lut");
+        fs::write(src.join("Warm.CUBE"), cube(9, "")).unwrap();
+        fs::write(src.join("broken.cube"), "LUT_3D_SIZE 9\n0 0 0\n").unwrap();
+        fs::write(src.join("binary.cube"), [0u8, 1, 2, 3]).unwrap();
+        fs::write(src.join("table.txt"), cube(2, "")).unwrap();
+        let files: Vec<PathBuf> = ["Warm.CUBE", "broken.cube", "binary.cube", "table.txt"].iter().map(|n| src.join(n)).collect();
+        let r = import(&dir, &files, 7).unwrap();
+        assert_eq!(r.added.len(), 1);
+        let lut = &r.added[0];
+        assert_eq!((lut.kind, lut.format.as_str(), lut.width, lut.thumb.as_deref()), (MediaKind::Lut, "cube", None, None));
+        assert_eq!(r.failed, vec![fail("broken.cube", FailReason::Damaged, None), fail("binary.cube", FailReason::Unsupported, None), fail("table.txt", FailReason::Unsupported, None)]);
+        let served = serve(Some(&dir), true, &tauri::http::Method::GET, &format!("/{}", lut.id), None, None, None);
+        assert_eq!(served.status(), StatusCode::OK);
+        assert_eq!(served.headers()[header::CONTENT_TYPE], "text/plain; charset=utf-8");
+        assert!(check_cube(std::str::from_utf8(served.body()).unwrap()));
         let _ = fs::remove_dir_all(&src);
         let _ = fs::remove_dir_all(&dir);
     }

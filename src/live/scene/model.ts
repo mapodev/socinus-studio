@@ -23,6 +23,7 @@ import { TRACK_VIDEO_LANDSCAPE, TRACK_VIDEO_PORTRAIT } from '../batch';
 import { cleanAudioMix, type AudioMix } from '../audio/model';
 import type { VideoSettings } from '../encode';
 import type { WorkerLayer } from '../engine/protocol';
+import { cleanVideoFilters, type VideoFilter } from '../filters/model';
 import { clampCrop, deriveTransform, FIT_MODES, fullCanvas, normaliseRotation, type FitMode, type Size, type Transform } from './transform';
 
 export const SHOW_SCHEMA = 1;
@@ -35,6 +36,8 @@ interface SourceBase<K extends SourceKind> {
   kind: K;
   /** Shown in the source and layer lists; '' = a translated default for the kind. */
   name: string;
+  /** Video filters in the order they apply (package O, `filters/model.ts`); missing = none. */
+  filters?: VideoFilter[];
 }
 
 /**
@@ -754,6 +757,13 @@ function cleanFormat(v: unknown): CanvasFormat | null {
   };
 }
 
+/** A cleaned source with its cleaned video filters (package O), kept only when there are any. */
+function withFilters(source: Source | null, raw: unknown, repairs: string[], at: string): Source | null {
+  if (!source || !isObj(raw) || raw.filters === undefined) return source;
+  const filters = cleanVideoFilters(raw.filters, repairs, `${at}.filters`);
+  return filters.length > 0 ? { ...source, filters } : source;
+}
+
 function cleanSource(v: unknown): Source | null {
   if (!isObj(v) || !validId(v.id) || !SOURCE_KINDS.includes(v.kind as SourceKind)) return null;
   const id = v.id;
@@ -1117,7 +1127,7 @@ export function checkShow(raw: unknown): ShowCheck {
     repairs.push(`formats.${formats[0]!.id}: none active, turned on`);
   }
 
-  const sources = uniqueList(v.sources, (s) => cleanSource(s), MAX_SOURCES, repairs, 'sources');
+  const sources = uniqueList(v.sources, (s, at) => withFilters(cleanSource(s), s, repairs, at), MAX_SOURCES, repairs, 'sources');
   const sourceIds = new Set(sources.map((s) => s.id));
   const formatIds = new Set(formats.map((f) => f.id));
   const scenes = uniqueList(

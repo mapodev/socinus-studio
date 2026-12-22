@@ -27,6 +27,12 @@
  * (`sourceBitmap` with `format`), each with its own cross-fade; an output draws its own format's
  * picture, else the one without a format, else the first format's (fitted into the box).
  *
+ * Video filters (package O): a source's filter chain (`WorkerSource.filters`) runs over each of its
+ * pictures when that picture is first drawn after it changed (a new frame, a new bitmap, another
+ * chain, a LUT or mask that arrived; a scroll every frame), at the picture's size, once for all
+ * outputs, the preview and transitions (`filtered`, `filters.ts`). The test picture is never
+ * filtered.
+ *
  * Mirrored cameras: a video source's `mirror` flips it only where the operator looks (the window's
  * canvas, the studio-mode preview), as video calls show the self-view; encoded outputs flip it
  * only with `mirrorOutput`, so viewers read text held up to the camera the right way round. An
@@ -42,8 +48,9 @@ import { MAX_ENCODE_QUEUE, audioEncoderConfig, descriptionBytes, sameBytes, vide
 import { palettes } from '../../theme/colors';
 import { fadeAlpha, gradientDirection, layerQuad, layoutRegions, QUAD_LENGTH, slideOffsets, type Region } from './fit';
 import { LAG_GRACE_MS, LAG_SECONDS, lagStep, lagging, outputFrameSlot, reducedVideo } from './outputs';
+import type { FilterState } from './filters';
 import { Compositor, type RenderTarget } from './gl';
-import type { EngineStats, FromWorker, OutputStats, ToWorker, WorkerLayer, WorkerOutput, WorkerPreview, WorkerSource, WorkerTransition } from './protocol';
+import type { EngineStats, FromWorker, OutputStats, ToWorker, WorkerFilter, WorkerLayer, WorkerOutput, WorkerPreview, WorkerSource, WorkerTransition } from './protocol';
 
 interface Scope {
   postMessage(message: FromWorker, transfer?: Transferable[]): void;
@@ -115,6 +122,16 @@ interface Picture {
   w: number;
   h: number;
   shown: boolean;
+  /** Stamp of the upload in `tex` (from `revs`). */
+  rev: number;
+  /** Filters (package O): the targets of this picture's chain, and its result. */
+  fx: FilterState | null;
+  fxTex: WebGLTexture | null;
+  /** What `fxTex` was made from: the picture's `rev`, the chain's `chainRev`, `assetRev`, the frame (scroll). */
+  fxRev: number;
+  fxChain: number;
+  fxAssets: number;
+  fxFrame: number;
 }
 
 /** A bitmap picture with its cross-fade: the current picture and the previous one fading out. */
@@ -152,17 +169,92 @@ interface Src extends Slot {
   /** Colour: gradient direction. */
   dirX: number;
   dirY: number;
+  /** Video filters (package O), in order; empty = none. */
+  chain: WorkerFilter[];
+  /** `chain` as sent (to see a change), its stamp (from `revs`) and when it was set (the scroll's clock). */
+  chainKey: string;
+  chainRev: number;
+  chainStart: number;
+  /** The chain moves on its own (a scroll): it runs every frame. */
+  animated: boolean;
+  /** `chainRev` of a chain that failed and was reported (once per chain). */
+  failedChain: number;
 }
 
 const sources = new Map<string, Src>();
 /** `sources` as a list, for loops in the frame tick that allocate no iterator. */
 let sourceList: Src[] = [];
 
-const picture = (): Picture => ({ tex: null, w: 0, h: 0, shown: false });
+const picture = (): Picture => ({ tex: null, w: 0, h: 0, shown: false, rev: 0, fx: null, fxTex: null, fxRev: 0, fxChain: 0, fxAssets: 0, fxFrame: 0 });
 const slot = (): Slot => ({ cur: picture(), prev: picture(), prevAlpha: 0, fadeStart: 0, fadeMs: 0 });
 
+/** Stamps of uploads and filter chains (package O): every new picture or chain gets the next. */
+let revs = 0;
+/** Bumped when a LUT or mask picture arrives or goes: every filtered picture is made again. */
+let assetRev = 0;
+/** Frame counter and time of the frame being drawn (the scroll filter). */
+let frameNo = 0;
+let frameNow = 0;
+
 function newSource(decl: WorkerSource): Src {
-  return { decl, used: false, frame: null, reader: null, track: null, viaFrames: false, ...slot(), formats: null, plain: false, firstFormat: null, dirX: 0, dirY: -1 };
+  const s: Src = { decl, used: false, frame: null, reader: null, track: null, viaFrames: false, ...slot(), formats: null, plain: false, firstFormat: null, dirX: 0, dirY: -1, chain: [], chainKey: '[]', chainRev: 0, chainStart: 0, animated: false, failedChain: 0 };
+  setChain(s, decl.filters);
+  return s;
+}
+
+/** A source's filter chain, when it changed (a chain that goes frees the filtered pictures). */
+function setChain(s: Src, filters: WorkerFilter[] | undefined): void {
+  const key = JSON.stringify(filters ?? []);
+  if (key === s.chainKey) return;
+  s.chainKey = key;
+  s.chain = filters ?? [];
+  s.chainRev = ++revs;
+  s.chainStart = nowMs();
+  s.animated = s.chain.some((f) => f.kind === 'scroll');
+  if (s.chain.length === 0) {
+    dropFiltered(s.cur);
+    dropFiltered(s.prev);
+    for (const f of s.formats?.values() ?? []) {
+      dropFiltered(f.cur);
+      dropFiltered(f.prev);
+    }
+  }
+}
+
+function dropFiltered(p: Picture): void {
+  if (p.fx) comp?.deleteFilterState(p.fx);
+  p.fx = null;
+  p.fxTex = null;
+}
+
+/**
+ * The texture to draw for picture `p` of source `s`: its filtered copy, made again when the picture,
+ * the chain or a filter asset changed (a scroll: every frame). A chain that fails draws the picture
+ * unfiltered (said once per chain).
+ */
+function filtered(s: Src, p: Picture): WebGLTexture {
+  const tex = p.tex!;
+  if (p.fxRev === p.rev && p.fxAssets === assetRev && (!s.animated || p.fxFrame === frameNo)) {
+    if (p.fxTex && p.fxChain === s.chainRev) return p.fxTex;
+    // This chain failed on this very picture: drawn as it is until something changes.
+    if (p.fxChain === -s.chainRev) return tex;
+  }
+  p.fxRev = p.rev;
+  p.fxAssets = assetRev;
+  p.fxFrame = frameNo;
+  p.fxChain = s.chainRev;
+  try {
+    p.fx ??= comp!.createFilterState();
+    p.fxTex = comp!.runFilters(p.fx, tex, p.w, p.h, s.chain, (frameNow - s.chainStart) / 1000);
+  } catch (e) {
+    p.fxTex = null;
+    // Marked as failed for this chain: tried again with the next picture, said once per chain.
+    p.fxChain = -s.chainRev;
+    if (s.failedChain !== s.chainRev) post({ type: 'error', message: `[live] compositor: filters of ${s.decl.id}: ${messageOf(e)}` });
+    s.failedChain = s.chainRev;
+    return tex;
+  }
+  return p.fxTex;
 }
 
 /** The pictures output format `format` draws of bitmap source `s` (see `Src.formats`). */
@@ -184,6 +276,7 @@ function stopReading(s: Src): void {
 }
 
 function dropPicture(p: Picture): void {
+  dropFiltered(p);
   if (p.tex) comp?.deleteTexture(p.tex);
   p.tex = null;
   p.w = 0;
@@ -265,6 +358,7 @@ function setSources(list: WorkerSource[]): void {
       sources.set(decl.id, s);
     }
     s.decl = decl;
+    setChain(s, decl.filters);
     if (decl.feed === 'colour') {
       const d = gradientDirection(decl.angle);
       s.dirX = d.x;
@@ -378,6 +472,7 @@ function pictureUploaded(s: Src, frame: VideoFrame): void {
   s.cur.w = w;
   s.cur.h = h;
   s.cur.shown = true;
+  s.cur.rev = ++revs;
 }
 
 async function uploadViaBitmap(s: Src, tex: WebGLTexture, frame: VideoFrame): Promise<void> {
@@ -454,6 +549,7 @@ function setBitmap(id: string, bitmap: ImageBitmap | null, fadeMs: number, forma
       s.cur.w = bitmap.width;
       s.cur.h = bitmap.height;
       s.cur.shown = true;
+      s.cur.rev = ++revs;
     } finally {
       bitmap.close();
     }
@@ -502,7 +598,7 @@ async function readTrack(s: Src, track: MediaStreamTrack): Promise<void> {
 const quad = new Float32Array(QUAD_LENGTH);
 const testCanvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(TEST_W, TEST_H) : null;
 let testTex: WebGLTexture | null = null;
-const testPicture: Picture = { tex: null, w: TEST_W, h: TEST_H, shown: true };
+const testPicture: Picture = { ...picture(), w: TEST_W, h: TEST_H, shown: true };
 
 function pad(n: number): string {
   return n < 10 ? `0${n}` : String(n);
@@ -543,9 +639,11 @@ function needsTestPicture(): boolean {
   return false;
 }
 
-function drawPicture(p: Picture, l: WorkerLayer, r: Region, mirror: boolean, alpha: number): void {
+/** Picture `p` (of source `s`, filtered by its chain) as layer `l` in region `r`. */
+function drawPicture(p: Picture, l: WorkerLayer, r: Region, mirror: boolean, alpha: number, s?: Src): void {
   if (!comp || !p.tex || !p.shown || alpha <= 0) return;
-  if (layerQuad(quad, l, r.w, r.h, p.w, p.h, mirror)) comp.drawTexture(p.tex, quad, alpha);
+  if (!layerQuad(quad, l, r.w, r.h, p.w, p.h, mirror)) return;
+  comp.drawTexture(s && s.chain.length > 0 ? filtered(s, p) : p.tex, quad, alpha);
 }
 
 /** Layer `l` of output format `format` in region `r`. */
@@ -558,14 +656,14 @@ function drawLayer(l: WorkerLayer, r: Region, now: number, format: string): void
       if (layerQuad(quad, l, r.w, r.h, 0, 0, false)) comp.drawColour(quad, d.colour, d.colour2 ?? d.colour, s.dirX, s.dirY, l.opacity);
       return;
     case 'video':
-      if (s.cur.shown) drawPicture(s.cur, l, r, monitor ? d.mirror : d.mirrorOutput === true, l.opacity);
+      if (s.cur.shown) drawPicture(s.cur, l, r, monitor ? d.mirror : d.mirrorOutput === true, l.opacity, s);
       else drawPicture(testPicture, l, r, false, l.opacity);
       return;
     case 'bitmap': {
       const p = slotFor(s, format);
       const e = fadeAlpha(0, 1, p.fadeStart, p.fadeMs, now);
-      if (e < 1) drawPicture(p.prev, l, r, false, l.opacity * p.prevAlpha * (1 - e));
-      drawPicture(p.cur, l, r, false, l.opacity * e);
+      if (e < 1) drawPicture(p.prev, l, r, false, l.opacity * p.prevAlpha * (1 - e), s);
+      drawPicture(p.cur, l, r, false, l.opacity * e, s);
       return;
     }
   }
@@ -647,6 +745,8 @@ let drewTransition = false;
  */
 function render(now: number): void {
   drewTransition = false;
+  frameNo += 1;
+  frameNow = now;
   if (!comp) return;
   if (outputs.length === 0) {
     wholeCanvas.w = atlas?.width ?? 0;
@@ -1341,6 +1441,14 @@ async function stopEncoding(): Promise<void> {
   post({ type: 'stopped' });
 }
 
+/** Debug and QA builds: colours at `points` of output `format`'s region (null: the preview) in the last frame. */
+function qaPixels(format: string | null, points: [number, number][]): [number, number, number, number][] | null {
+  const i = format === null ? -1 : outputs.findIndex((o) => o.format === format);
+  const r = format === null ? previewRegion : (regions[i] ?? null);
+  if (!comp || !r) return null;
+  return points.map(([x, y]) => comp!.readPixel(r.x + Math.min(r.w - 1, Math.max(0, x)), r.y + Math.min(r.h - 1, Math.max(0, y))));
+}
+
 /** The GPU context is gone: draw nothing more and tell the window once (it ends the broadcast and makes a new engine). */
 function contextLost(): void {
   if (!comp) return;
@@ -1368,7 +1476,7 @@ scope.onmessage = (e) => {
       });
       let webgl2 = true;
       try {
-        comp = new Compositor(atlas);
+        comp = new Compositor(atlas, (message) => post({ type: 'error', message: `[live] compositor: ${message}` }));
       } catch (err) {
         webgl2 = false;
         post({ type: 'error', message: `[live] compositor: ${messageOf(err)}` });
@@ -1443,6 +1551,28 @@ scope.onmessage = (e) => {
       break;
     case 'sourceRemove':
       removeSource(m.id);
+      break;
+    case 'filterLut':
+      if (!comp) break;
+      try {
+        comp.setFilterLut(m.id, m.size, m.data);
+      } catch (err) {
+        post({ type: 'error', message: `[live] compositor: LUT ${m.id}: ${messageOf(err)}` });
+      }
+      assetRev += 1;
+      break;
+    case 'filterImage':
+      try {
+        comp?.setFilterImage(m.id, m.bitmap);
+      } catch (err) {
+        post({ type: 'error', message: `[live] compositor: mask ${m.id}: ${messageOf(err)}` });
+      } finally {
+        m.bitmap?.close();
+      }
+      assetRev += 1;
+      break;
+    case 'qaPixels':
+      if (import.meta.env.DEV || __SOZZINI_QA__) post({ type: 'qaPixels', format: m.format, pixels: qaPixels(m.format, m.points) });
       break;
     case 'audio':
       levelOf(m.channels);

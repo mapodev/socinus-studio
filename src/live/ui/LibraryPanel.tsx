@@ -5,7 +5,7 @@
  * file dialog Rust opens. The window only ever sees media ids; pictures come through
  * `liveMediaUrl` (the `livemedia:` protocol of this window).
  */
-import { FileAudio, Film, Image as ImageIcon, Trash2 } from 'lucide-react';
+import { FileAudio, Film, Image as ImageIcon, Palette, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { confirmPart, confirmStep } from '../../app/confirm';
 import { addTexts, plural, useT } from '../../app/i18n';
@@ -358,7 +358,7 @@ export function LibraryPanel() {
 
 function MediaRow({ item, lang, onDelete }: { item: LiveMediaItem; lang: string; onDelete: () => void }) {
   const t = useT();
-  const Icon = item.kind === 'video' ? Film : item.kind === 'audio' ? FileAudio : ImageIcon;
+  const Icon = item.kind === 'video' ? Film : item.kind === 'audio' ? FileAudio : item.kind === 'lut' ? Palette : ImageIcon;
   const details = [
     t(`live.library.kind.${item.kind}`),
     item.format.toUpperCase(),

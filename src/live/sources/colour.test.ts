@@ -1,5 +1,6 @@
 /** Colour sources (package D): which the worker draws, painted gradients and their geometry. */
 import { describe, expect, it } from 'vitest';
+import { newVideoFilter } from '../filters/model';
 import { checkShow, type ColourSource } from '../scene/model';
 import { colourPainter, drawGradient, gradientSize, gradientStops, isPaintedColour, linearLine, MAX_GRADIENT_PIXELS } from './colour';
 import { workerSourceOf } from './feed';
@@ -15,6 +16,18 @@ describe('colour sources', () => {
     expect(isPaintedColour(colour({ stops: [{ colour: '#ffffff', at: 0.5 }] }))).toBe(true);
     expect(workerSourceOf(colour())).toMatchObject({ feed: 'colour', angle: 90 });
     expect(workerSourceOf(colour({ shape: 'radial' }))).toEqual({ id: 'c', feed: 'bitmap' });
+  });
+
+  it('paints a colour with switched-on video filters, so the worker can filter its picture (package O)', () => {
+    const blur = newVideoFilter('blur', 'b');
+    expect(isPaintedColour(colour({ colour2: null, filters: [blur] }))).toBe(true);
+    expect(workerSourceOf(colour({ colour2: null, filters: [blur] }))).toEqual({ id: 'c', feed: 'bitmap', filters: [{ kind: 'blur', radius: 8 }] });
+    // Switched off, or a LUT without its file: drawn by the worker as before, nothing to filter.
+    expect(isPaintedColour(colour({ colour2: null, filters: [{ ...blur, on: false }] }))).toBe(false);
+    expect(workerSourceOf(colour({ colour2: null, filters: [newVideoFilter('lut', 'l')] }))).toMatchObject({ feed: 'colour' });
+    expect(workerSourceOf(colour({ colour2: null, filters: [newVideoFilter('lut', 'l')] }))).not.toHaveProperty('filters');
+    // Other kinds carry their chain.
+    expect(workerSourceOf({ id: 'cam', kind: 'camera', name: '', deviceId: '', mirror: false, filters: [newVideoFilter('chromaKey', 'k')] })).toMatchObject({ feed: 'video', filters: [{ kind: 'chromaKey', similarity: 0.4 }] });
   });
 
   it('sorts the stops between both ends and keeps equal positions in order (a hard edge)', () => {

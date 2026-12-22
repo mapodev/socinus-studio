@@ -10,6 +10,7 @@ import {
   cropLayout,
   duplicateScene,
   editorTargets,
+  filtersChanged,
   emptyHistory,
   initialEditor,
   linkedFrom,
@@ -38,6 +39,7 @@ import {
   undoEdit,
   type Editable,
 } from './edit';
+import { addVideoFilter, filtersOf, newVideoFilter, patchVideoFilter } from '../filters/model';
 import { defaultShow, layoutFor, type ItemLayout, type LiveShow } from './model';
 import { snapTargets } from './snap';
 import { boxOf, cornersOf, fullCanvas, type Point } from './transform';
@@ -421,5 +423,63 @@ describe('undo history', () => {
     const r = revertEdit(s.show, s.editor.history)!;
     expect(r.show.scenes).toBe(original.scenes);
     expect(canRedo(r.show, r.history)).toBe(false);
+  });
+});
+
+describe('undo history of video filters (package O)', () => {
+  const state = (): Editable => ({ show: show(), editor: initialEditor() });
+  const sourceId = (s: LiveShow) => s.sources[0]!.id;
+  const filters = (s: LiveShow) => filtersOf(s.sources[0]!);
+  const move = (s: Editable, x: number): LiveShow => {
+    const item = s.show.scenes[0]!.items[1]!;
+    return setItemLayout(s.show, 'scene-1', item.id, 'landscape', { ...item.layouts.landscape!, x });
+  };
+
+  it('records filter edits as steps and puts the filters back on undo and redo', () => {
+    let s = state();
+    const id = sourceId(s.show);
+    s = commitEdit(s, addVideoFilter(s.show, id, newVideoFilter('blur', 'b1')), null, 1)!;
+    expect(canUndo(s.show, s.editor.history)).toBe(true);
+    s = commitEdit(s, patchVideoFilter(s.show, id, 'b1', { radius: 20 }), null, 2)!;
+    expect(filters(s.show)[0]).toMatchObject({ radius: 20 });
+    let u = undoEdit(s.show, s.editor.history, 3)!;
+    expect(filters(u.show)[0]).toMatchObject({ radius: 8 });
+    u = undoEdit(u.show, u.history, 4)!;
+    expect('filters' in u.show.sources[0]!).toBe(false);
+    // The rest of the show is untouched by the steps.
+    expect(u.show.scenes).toBe(s.show.scenes);
+    u = redoEdit(u.show, u.history, 5)!;
+    u = redoEdit(u.show, u.history, 6)!;
+    expect(filters(u.show)[0]).toMatchObject({ radius: 20 });
+  });
+
+  it('merges a slider drag into one step', () => {
+    let s = state();
+    const id = sourceId(s.show);
+    s = commitEdit(s, addVideoFilter(s.show, id, newVideoFilter('correction', 'c')), null, 1)!;
+    for (let i = 1; i <= 5; i++) s = commitEdit(s, patchVideoFilter(s.show, id, 'c', { hue: i * 10 }), 'filter:c:hue', 100 + i, 1500)!;
+    expect(s.editor.history.past).toHaveLength(2);
+    const u = undoEdit(s.show, s.editor.history, 200)!;
+    expect(filters(u.show)[0]).toMatchObject({ hue: 0 });
+  });
+
+  it('undoes a scene edit without losing later filters, and the filter edit before it', () => {
+    let s = state();
+    const id = sourceId(s.show);
+    s = commitEdit(s, addVideoFilter(s.show, id, newVideoFilter('sharpen', 's')), null, 1)!;
+    s = commitEdit(s, move(s, 0.4), null, 2)!;
+    let u = undoEdit(s.show, s.editor.history, 3)!;
+    expect(filters(u.show).map((f) => f.id)).toEqual(['s']);
+    u = undoEdit(u.show, u.history, 4)!;
+    expect(filters(u.show)).toEqual([]);
+  });
+
+  it('sees which sources got other filters', () => {
+    const a = show();
+    const b = addVideoFilter(a, sourceId(a), newVideoFilter('blur', 'x'));
+    expect(filtersChanged(a.sources, a.sources)).toBe(false);
+    expect(filtersChanged(a.sources, b.sources)).toBe(true);
+    // Another field of a source is not a filter change.
+    expect(filtersChanged(a.sources, a.sources.map((src, i) => (i === 0 ? { ...src, name: 'renamed' } : src)))).toBe(false);
   });
 });

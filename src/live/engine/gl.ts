@@ -6,9 +6,14 @@
  * Transitions (package I): a scene can be drawn into an offscreen render target (`createTarget`,
  * `renderTo`) and that picture drawn over a region with an opacity (`drawTarget`, the cross-fade),
  * and a region can be drawn shifted (`targetShifted`, the slide) without leaving the region.
+ *
+ * Video filters (package O): `runFilters` runs a source's filter chain over one of its pictures
+ * (`filters.ts`) and puts the compositor's own state back (program, bound target, blending,
+ * scissor, viewport), so it may run in the middle of drawing an output or a render target.
  */
+import { FilterGl, type FilterState } from './filters';
 import { QUAD_SIZE, QUAD_UV, QUAD_X, QUAD_Y, type Region } from './fit';
-import type { Rgba } from './protocol';
+import type { Rgba, WorkerFilter } from './protocol';
 
 const VERTEX = `#version 300 es
 in vec2 a_pos;
@@ -89,8 +94,19 @@ export class Compositor {
   private viaBitmap = false;
   /** The render target drawn into (null: the canvas), for the row flip of `target`. */
   private bound: RenderTarget | null = null;
+  private readonly program: WebGLProgram;
+  /** Attribute location of the unit quad, shared with the filter programs. */
+  private readonly pos: number;
+  /** Viewport and scissor as last set (x, y, w, h each), put back after filter passes. */
+  private readonly view = new Int32Array(8);
+  /** Filter programs and assets, made on first use (package O). */
+  private filterGl: FilterGl | null = null;
 
-  constructor(canvas: OffscreenCanvas) {
+  /** `onFilterError`: a filter shader that does not compile (once per kind; that filter is skipped). */
+  constructor(
+    canvas: OffscreenCanvas,
+    private readonly onFilterError: (message: string) => void = () => undefined,
+  ) {
     const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, premultipliedAlpha: true, preserveDrawingBuffer: true, desynchronized: true });
     if (!gl) throw new Error('WebGL2 is not available');
     this.gl = gl;
@@ -101,10 +117,12 @@ export class Compositor {
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(`WebGL2: ${gl.getProgramInfoLog(program) ?? 'link error'}`);
     gl.useProgram(program);
+    this.program = program;
     const buffer = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
     const pos = gl.getAttribLocation(program, 'a_pos');
+    this.pos = pos;
     gl.enableVertexAttribArray(pos);
     gl.vertexAttribPointer(pos, 2, gl.FLOAT, false, 0, 0);
     const at = (name: string) => gl.getUniformLocation(program, name);
@@ -175,10 +193,8 @@ export class Compositor {
 
   /** Draws into `region` of the canvas or of the bound render target (pixels, y down) from now on. */
   target(region: Region): void {
-    const gl = this.gl;
     const y = this.height() - region.y - region.h;
-    gl.viewport(region.x, y, region.w, region.h);
-    gl.scissor(region.x, y, region.w, region.h);
+    this.setView(region.x, y, region.w, region.h, region.x, y, region.w, region.h);
   }
 
   /**
@@ -186,16 +202,28 @@ export class Compositor {
    * stays inside `region` is drawn (a slide transition).
    */
   targetShifted(region: Region, dx: number, dy: number): void {
-    const gl = this.gl;
     const x = Math.round(region.x + dx);
     const top = Math.round(region.y + dy);
     const h = this.height();
-    gl.viewport(x, h - top - region.h, region.w, region.h);
     const x0 = Math.max(region.x, x);
     const x1 = Math.min(region.x + region.w, x + region.w);
     const y0 = Math.max(region.y, top);
     const y1 = Math.min(region.y + region.h, top + region.h);
-    gl.scissor(x0, h - y1, Math.max(0, x1 - x0), Math.max(0, y1 - y0));
+    this.setView(x, h - top - region.h, region.w, region.h, x0, h - y1, Math.max(0, x1 - x0), Math.max(0, y1 - y0));
+  }
+
+  private setView(vx: number, vy: number, vw: number, vh: number, sx: number, sy: number, sw: number, sh: number): void {
+    const v = this.view;
+    v[0] = vx;
+    v[1] = vy;
+    v[2] = vw;
+    v[3] = vh;
+    v[4] = sx;
+    v[5] = sy;
+    v[6] = sw;
+    v[7] = sh;
+    this.gl.viewport(vx, vy, vw, vh);
+    this.gl.scissor(sx, sy, sw, sh);
   }
 
   private height(): number {
@@ -246,6 +274,72 @@ export class Compositor {
     this.quad(TARGET_QUAD, alpha);
     gl.uniform1i(this.mode, 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+
+  private filters(): FilterGl {
+    this.filterGl ??= new FilterGl(
+      this.gl,
+      this.pos,
+      (w, h) => this.createTarget(w, h),
+      (t) => this.deleteTarget(t),
+      (message) => this.onFilterError(`WebGL2: ${message}`),
+    );
+    return this.filterGl;
+  }
+
+  /** Empty filter targets for one picture (`runFilters` makes them on first use). */
+  createFilterState(): FilterState {
+    return { a: null, b: null };
+  }
+
+  /** Frees a picture's filter targets. */
+  deleteFilterState(state: FilterState): void {
+    this.filterGl?.dispose(state);
+  }
+
+  /**
+   * Runs filter `chain` over `tex` (a `w`×`h` picture) into `state`'s targets and returns the
+   * filtered texture (`tex` itself when nothing of the chain draws); `seconds` since the chain was
+   * set. Leaves the compositor as it was: drawing goes on where it left off.
+   */
+  runFilters(state: FilterState, tex: WebGLTexture, w: number, h: number, chain: readonly WorkerFilter[], seconds: number): WebGLTexture {
+    try {
+      return this.filters().run(state, tex, w, h, chain, seconds);
+    } finally {
+      const gl = this.gl;
+      const v = this.view;
+      gl.useProgram(this.program);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.bound?.fb ?? null);
+      gl.enable(gl.BLEND);
+      gl.enable(gl.SCISSOR_TEST);
+      gl.viewport(v[0]!, v[1]!, v[2]!, v[3]!);
+      gl.scissor(v[4]!, v[5]!, v[6]!, v[7]!);
+    }
+  }
+
+  /** The 3D table of LUT filters `id` (`size`³ RGBA bytes, red fastest); null forgets it. */
+  setFilterLut(id: string, size: number, data: Uint8Array | null): void {
+    this.filters().setLut(id, size, data);
+  }
+
+  /** The picture of mask filters `id` (the caller closes the bitmap); null forgets it. */
+  setFilterImage(id: string, bitmap: ImageBitmap | null): void {
+    let tex: WebGLTexture | null = null;
+    if (bitmap) {
+      tex = this.createTexture();
+      this.upload(tex, bitmap);
+    }
+    this.filters().setImage(id, tex, bitmap?.width ?? 0, bitmap?.height ?? 0);
+  }
+
+  /** Debug and QA builds: the RGBA bytes of canvas pixel `x`, `y` (y down) of the last frame. */
+  readPixel(x: number, y: number): [number, number, number, number] {
+    const gl = this.gl;
+    const px = new Uint8Array(4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.readPixels(Math.round(x), gl.drawingBufferHeight - 1 - Math.round(y), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.bound?.fb ?? null);
+    return [px[0]!, px[1]!, px[2]!, px[3]!];
   }
 
   /** Fills the current region. */
