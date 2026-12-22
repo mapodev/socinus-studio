@@ -6,8 +6,9 @@
  * created on its own (`ctxItems.ts`). Moving to a passage moves the panel, as a jump from the pane does.
  */
 import type { ReaderHost } from '../../../app/contextmenu/types';
-import type { LinkGroup } from '../../../app/store';
+import type { LinkGroup, Passage } from '../../../app/store';
 import { openPanel } from '../../../app/workspaceApi';
+import { SECTION_ATTR } from '../useContinuous';
 import type { SplitAction } from './menus';
 import type { PaneConfig } from './state';
 
@@ -21,6 +22,8 @@ export interface PaneHostInput {
   main: ReaderHost;
   /** The main pane's scroll element (does it show the verse?). */
   mainScroll: HTMLElement | null;
+  /** The main pane's chapter: its selection tools act on this chapter only. */
+  mainPassage: Pick<Passage, 'book' | 'chapter'>;
   /** First canon id of the verse the menu is about, if any. */
   canon: number | null;
   maximised: boolean;
@@ -30,8 +33,20 @@ export interface PaneHostInput {
   pick: () => void;
 }
 
-export function paneHost({ id, n, cfg, group, main, mainScroll, canon, maximised, run, toggleCoupled, toggleMaximise, pick }: PaneHostInput): ReaderHost {
-  const inMain = canon != null && mainScroll?.querySelector(`[data-canon="${canon}"]`) != null;
+/**
+ * Whether the main pane's current chapter shows the verse. In continuous scroll the scroll element
+ * also holds neighbour chapters (`[data-cs="b:c"]` sections), whose verses the main pane's selection
+ * tools cannot take.
+ */
+export function mainShows(mainScroll: HTMLElement | null, passage: Pick<Passage, 'book' | 'chapter'>, canon: number | null): boolean {
+  if (canon == null || !mainScroll) return false;
+  const sections = mainScroll.querySelector(`[${SECTION_ATTR}]`) != null;
+  const chapter = sections ? mainScroll.querySelector(`[${SECTION_ATTR}="${passage.book}:${passage.chapter}"]`) : mainScroll;
+  return chapter?.querySelector(`[data-canon="${canon}"]`) != null;
+}
+
+export function paneHost({ id, n, cfg, group, main, mainScroll, mainPassage, canon, maximised, run, toggleCoupled, toggleMaximise, pick }: PaneHostInput): ReaderHost {
+  const inMain = mainShows(mainScroll, mainPassage, canon);
   let picked: readonly number[] = canon != null ? [canon] : [];
   return {
     group,

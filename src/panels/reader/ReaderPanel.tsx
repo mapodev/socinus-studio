@@ -44,7 +44,7 @@ import { useChapterScroll } from './useChapterScroll';
 import { useReaderHistory } from './useReaderHistory';
 import { edgeLoaded, neighborChapter, stepVerse } from './navigate';
 import { samePassage, type Place } from './history';
-import { formatKeys, IS_MAC } from '../../app/actions';
+import { formatKeys, IS_MAC, isAltGraph } from '../../app/actions';
 import { alignParallel } from './parallel';
 import { verseAnnouncement } from './announce';
 import { alignKey, alignmentIndex, buildLookups, isLikely, linkOf as tokenLink, mergeLookups, type WordEntry } from './words';
@@ -56,7 +56,7 @@ import { useCiteSettings } from '../../app/cite/settings';
 import { useMenuContext } from '../../app/menu/state';
 import { ScrollMarks, type StripMark } from './ScrollMarks';
 import { favouriteChapters, loadSpots, recordSpot, type Spots } from './lastRead';
-import { hebrewDisplay, isHebrew } from '../../core/originalText';
+import { hebrewDisplayVerse, isHebrew } from '../../core/originalText';
 import { anchorPoint, detectTarget, type DomHit } from '../../app/contextmenu/detect';
 import { isContextMenuKey, openContextMenu } from '../../app/contextmenu/open';
 import { useLemmaHighlight } from '../../app/contextmenu/common';
@@ -181,14 +181,14 @@ export function ReaderPanel(props: PanelProps) {
   const drawn = mode === 'parallel' ? null : (data ?? loaded?.data ?? null);
   const shownData = useMemo(() => {
     if (!drawn || plainHebrew || !isHebrew(versionLang)) return drawn;
-    return { ...drawn, verses: drawn.verses.map((v) => ({ ...v, text: hebrewDisplay(v.text, hebrewOpts) })) };
+    return { ...drawn, verses: drawn.verses.map((v) => ({ ...v, ...hebrewDisplayVerse(v.text, v.tokensJson, hebrewOpts) })) };
   }, [drawn, plainHebrew, versionLang, hebrewOpts]);
   const drawnColumns = loadedCols?.columns ?? NO_COLUMNS;
   const shownColumns = useMemo(
     () =>
       plainHebrew
         ? drawnColumns
-        : drawnColumns.map((c) => (isHebrew(c.lang) ? { ...c, verses: c.verses.map((v) => ({ ...v, text: hebrewDisplay(v.text, hebrewOpts) })) } : c)),
+        : drawnColumns.map((c) => (isHebrew(c.lang) ? { ...c, verses: c.verses.map((v) => ({ ...v, ...hebrewDisplayVerse(v.text, v.tokensJson, hebrewOpts) })) } : c)),
     [drawnColumns, plainHebrew, hebrewOpts],
   );
   // "Mark differences against …" (CW1b): parallel columns and split panes against a base edition.
@@ -544,7 +544,7 @@ export function ReaderPanel(props: PanelProps) {
   };
   /** Neighbouring chapters drawn as the edition shows them (Hebrew vowels and accents). */
   const asShown = useCallback(
-    (d: ChapterData): ChapterData => (plainHebrew || !isHebrew(versionLang) ? d : { ...d, verses: d.verses.map((v) => ({ ...v, text: hebrewDisplay(v.text, hebrewOpts) })) }),
+    (d: ChapterData): ChapterData => (plainHebrew || !isHebrew(versionLang) ? d : { ...d, verses: d.verses.map((v) => ({ ...v, ...hebrewDisplayVerse(v.text, v.tokensJson, hebrewOpts) })) }),
     [plainHebrew, versionLang, hebrewOpts],
   );
   const contBefore = cont.before?.data;
@@ -771,7 +771,8 @@ export function ReaderPanel(props: PanelProps) {
       openByKeyboard(keyboardHit());
       return;
     }
-    const mod = e.metaKey || e.ctrlKey;
+    // AltGr (Ctrl+Alt on Windows) types `[`, `]`, `\` on many layouts: never a shortcut.
+    const mod = (e.metaKey || e.ctrlKey) && !isAltGraph(e);
     let handled = true;
     if (mod && (e.key === '+' || e.key === '=')) setFontSize(fontSize + 1);
     else if (mod && e.key === '-') setFontSize(fontSize - 1);

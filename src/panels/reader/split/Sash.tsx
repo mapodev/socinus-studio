@@ -3,7 +3,7 @@
  * previewed while dragging and saved on release) or moved with the keyboard when focused (arrow keys
  * 5 % steps, Home = equal sizes). Labelled as a separator with its position in percent.
  */
-import { useRef, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react';
 import { useT } from '../../../app/i18n';
 import { SASH_STEP, type SashRect } from '../../../core/split/layoutTree';
 
@@ -22,6 +22,18 @@ interface Props {
 export function Sash({ sash, percent, onDrag, onDragEnd, onStep }: Props) {
   const t = useT();
   const start = useRef<number | null>(null);
+  // A sash that goes in the middle of a drag (a pane maximised or closed by key, the layout changed)
+  // drops its preview; no release would ever end it.
+  const end = useRef(onDragEnd);
+  end.current = onDragEnd;
+  useEffect(
+    () => () => {
+      if (start.current == null) return;
+      start.current = null;
+      end.current(false);
+    },
+    [],
+  );
   const row = sash.dir === 'row';
   const style = row
     ? { left: sash.at - 4, top: sash.from, width: 8, height: sash.to - sash.from }

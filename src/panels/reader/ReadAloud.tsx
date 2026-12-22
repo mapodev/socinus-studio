@@ -181,16 +181,27 @@ export function useReadAloud(input: ReadAloudInput): { button: ReactNode; bar: R
   const wordSeen = useRef(false);
   /** The verse elements that carry `.sp-word` (the verse steps back while its word is marked). */
   const wordEls = useRef<HTMLElement[]>([]);
+  /** The word painted last: re-applied after a render without a new text walk while its text nodes stay, and not measured again. */
+  const lastWord = useRef<{ key: string; range: Range } | null>(null);
   const paintWord = (follow: boolean): boolean => {
     const { input: i } = latest.current;
     const w = useSpeech.getState().highlightWords ? wordRef.current : null;
-    const source = w ? i.data?.verses.find((v) => v.verse === w.verse)?.text : undefined;
+    const key = w ? `${i.panelId}|${w.verse}|${w.from}|${w.to}` : '';
+    const kept = lastWord.current;
+    const same = !follow && w != null && kept != null && kept.key === key && kept.range.startContainer.isConnected && kept.range.endContainer.isConnected;
     const els = w ? verseElements(i.panelId, w.verse) : [];
-    const range = w && source != null ? textRange(els, source, w.from, w.to) : null;
+    let range: Range | null = same ? kept.range : null;
+    if (!same && w) {
+      const source = i.data?.verses.find((v) => v.verse === w.verse)?.text;
+      range = source != null ? textRange(els, source, w.from, w.to) : null;
+    }
+    lastWord.current = w && range ? { key, range } : null;
     const painted = paintSpeechWord(owner, range);
     for (const el of wordEls.current) if (!painted || !els.includes(el)) el.classList.remove('sp-word');
     wordEls.current = painted ? els : [];
     for (const el of wordEls.current) el.classList.add('sp-word');
+    // The same word as before (a render while it is spoken): it was measured when it came.
+    if (same) return painted;
     const root = i.scrollRef.current;
     if (!painted || !range || !root || typeof range.getBoundingClientRect !== 'function') {
       wordSeen.current = false;

@@ -28,12 +28,26 @@ vi.mock('../../../ipc/reader', async (orig) => ({ ...(await orig<object>()), rea
 /** Companion stand-in: a scroll element registered like the real pane, and its last center. */
 const centers: Record<string, ChapterRef | null> = {};
 const visible: Record<string, (r: ChapterRef) => void> = {};
+/** Every jump (its `seq`) a stand-in was handed, per pane. */
+const jumpSeqs: Record<string, number[]> = {};
+/** The last jump a stand-in was handed, and how it reports coming to rest. */
+const lastJump: Record<string, CompanionPaneProps['jump']> = {};
+const rest: Record<string, (place: { book: number; chapter: number; verse: number }) => void> = {};
 vi.mock('./CompanionPane', () => ({
   CompanionPane: (p: CompanionPaneProps) => {
     const ref = useRef<HTMLDivElement>(null);
     centers[p.id] = p.center;
     visible[p.id] = (r) => p.onCenter(p.id, r);
-    const { id, register } = p;
+    const seqs = (jumpSeqs[p.id] ??= []);
+    if (p.jump && seqs.at(-1) !== p.jump.seq) seqs.push(p.jump.seq);
+    lastJump[p.id] = p.jump;
+    rest[p.id] = (place) => p.onRest?.(p.id, place);
+    const { id, register, onBooks, source } = p;
+    // The books of the pane's edition arrive after it (re)loads, as the real pane reports them.
+    useLayoutEffect(() => {
+      const timer = setTimeout(() => onBooks(id, [{ book: 39, chapterCount: 4 }] as never), 0);
+      return () => clearTimeout(timer);
+    }, [id, onBooks, source]);
     useLayoutEffect(() => {
       register(id, ref.current);
       return () => register(id, null);
@@ -121,6 +135,51 @@ afterEach(() => {
 });
 
 describe('SplitView navigation coupling', () => {
+  it('a pane whose edition is not installed says so and keeps it selectable', async () => {
+    setup(4, { ...state, panes: { p2: { source: 'GONE1900', mode: 'read', coupled: true } } });
+    await flush();
+    const p2 = document.querySelector('[data-pane="p2"]')!;
+    expect(p2.querySelector('.rd-message')?.textContent).toBe('The edition GONE1900 is not installed. Choose another edition above.');
+    expect(p2.querySelector('[data-stub]')).toBeNull();
+    const select = p2.querySelector('select.sv-source') as HTMLSelectElement;
+    expect(select.value).toBe('GONE1900');
+    expect(select.selectedOptions[0]?.textContent).toBe('GONE1900 (not installed)');
+  });
+
+  it('a decoupled pane saves the verse at its top at rest and reopens there', async () => {
+    const own: SplitState = { ...state, panes: { p2: { ...state.panes.p2!, coupled: false, place: { book: 39, chapter: 2 } } } };
+    const { save } = setup(4, own);
+    await flush();
+    act(() => rest.p2!({ book: 39, chapter: 2, verse: 7 }));
+    await act(async () => new Promise((r) => setTimeout(r, 450)));
+    const saved = save.mock.calls.at(-1)![0] as SplitState;
+    expect(saved.panes.p2!.place).toEqual({ book: 39, chapter: 2, verse: 7 });
+    // Reopened (a fresh view from the saved parameters): the pane is sent to that verse.
+    cleanup();
+    setup(4, saved);
+    await flush();
+    expect(lastJump.p2).toMatchObject({ ref: { book: 39, chapter: 2 }, verse: 7 });
+  });
+
+  it('a pane that stays mounted across an edition change still gets its next chapter jump (new seq)', async () => {
+    const own: SplitState = { ...state, panes: { p2: { ...state.panes.p2!, coupled: false } } };
+    const { rerender } = setup(4, own);
+    await flush();
+    const press = (label: string) => act(() => (document.querySelector(`[data-pane="p2"] button[aria-label="${label}"]`) as HTMLButtonElement).click());
+    jumpSeqs.p2 = [];
+    press('Next chapter in this pane');
+    await flush();
+    expect(jumpSeqs.p2).toHaveLength(1);
+    // Another edition in the same (decoupled) pane: its jump entry is dropped, the pane stays mounted
+    // and keeps its chapter, translated.
+    rerender(4, { ...own, panes: { p2: { ...own.panes.p2!, source: 'KJV' } } });
+    await flush();
+    press('Previous chapter in this pane');
+    await flush();
+    expect(jumpSeqs.p2).toHaveLength(2);
+    expect(jumpSeqs.p2![1]).not.toBe(jumpSeqs.p2![0]);
+  });
+
   it('moves no pane when only the leader changes, and the others when its chapter changes', async () => {
     const { go, leads } = setup(4);
     await flush();
@@ -178,6 +237,31 @@ describe('SplitView integration (plan 1.0.0 PC3)', () => {
     expect(activePane.current).toBe('main');
     act(() => command.current!({ kind: 'cycle', delta: -1 }));
     expect(activePane.current).toBe('p3');
+  });
+
+  it('with a pane maximised, the cycle and ⌘F stay on it (the hidden panes are not reached)', async () => {
+    const { openFindInActivePanel } = await import('../../../app/find/registry');
+    setup(3, three);
+    await flush();
+    act(() => command.current!({ kind: 'cycle', delta: 1 }));
+    expect(activePane.current).toBe('p2');
+    act(() => command.current!({ kind: 'maximise', pane: 'p3' }));
+    await flush();
+    // The maximised pane becomes the active one; cycling cannot leave it.
+    expect(activePane.current).toBe('p3');
+    act(() => command.current!({ kind: 'cycle', delta: 1 }));
+    expect(activePane.current).toBe('p3');
+    act(() => command.current!({ kind: 'cycle', delta: -1 }));
+    expect(activePane.current).toBe('p3');
+    // ⌘F opens the bar of the pane on screen, not of a hidden one.
+    let opened = false;
+    act(() => {
+      opened = openFindInActivePanel('r1');
+    });
+    expect(opened).toBe(true);
+    await flush();
+    expect(document.querySelector('[data-stub="p3"]')!.getAttribute('data-find')).toBe('1');
+    expect(document.querySelector('[data-stub="p2"]')!.getAttribute('data-find')).toBe('0');
   });
 
   it('decoupling is saved and announced ("Pane 2 decoupled"), synchronising all panes too', async () => {

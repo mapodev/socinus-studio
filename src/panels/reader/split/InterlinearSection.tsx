@@ -9,6 +9,8 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { readerApi, type ChapterData, type InterlinearData, type ReaderVerse } from '../../../ipc/reader';
 import type { VerseToken } from '../../../core/tokens';
 import { useSettings } from '../../../app/store';
+import { useT } from '../../../app/i18n';
+import './texts';
 import { InterlinearView } from '../InterlinearView';
 import type { VerseHandlers } from '../ChapterView';
 import { tokenEntries } from '../readerModel';
@@ -33,14 +35,17 @@ interface Props {
 
 export const InterlinearSection = memo(function InterlinearSection({ panelId, version, chapter, data, title, onWordClick, onWordHover, srcVf, srcGf }: Props) {
   const uiLang = useSettings((s) => s.uiLang);
+  const t = useT();
   const [loaded, setLoaded] = useState<{ key: string; data: InterlinearData } | null>(null);
+  /** The chapter whose interlinear data failed to load (it is shown as plain text, and says so). */
+  const [failed, setFailed] = useState<string | null>(null);
   const key = `${version}|${chapter.book}|${chapter.chapter}|${uiLang}`;
   useEffect(() => {
     let live = true;
     readerApi
       .interlinear(version, chapter.book, chapter.chapter, uiLang)
       .then((d) => live && setLoaded({ key, data: d }))
-      .catch(() => undefined);
+      .catch(() => live && setFailed(key));
     return () => {
       live = false;
     };
@@ -69,6 +74,11 @@ export const InterlinearSection = memo(function InterlinearSection({ panelId, ve
   );
   return (
     <div className="rd-cs rd-cs-near" {...{ [SECTION_ATTR]: `${chapter.book}:${chapter.chapter}` }}>
+      {failed === key && !il && (
+        <p className="rd-message" role="status">
+          {t('split.interlinearFailed')}
+        </p>
+      )}
       <InterlinearView panelId={`${panelId}-c${chapter.book}-${chapter.chapter}`} data={data} interlinear={il} lookups={lookups} title={title} selected={NONE} focused={NONE} handlers={handlers} srcVf={srcVf} srcGf={srcGf} />
     </div>
   );

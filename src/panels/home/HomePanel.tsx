@@ -17,7 +17,7 @@ import { Floating } from '../../app/floating';
 import { useLinks, useSettings } from '../../app/store';
 import { openDocument, openPanel, openWork } from '../../app/workspaceApi';
 import { formatKeys, runAction, sharePassage } from '../../app/actions';
-import { PaletteResults, comboboxProps, paletteKeys } from '../../app/CommandPalette';
+import { PaletteResults, comboboxProps, paletteKeys, usePaletteIndex } from '../../app/CommandPalette';
 import { runPaletteItem, usePaletteItems } from '../../app/palette/usePaletteItems';
 import { loadRecentWorks } from '../../app/recent';
 import { PlaceOfferRow } from './PlaceOffer';
@@ -63,12 +63,11 @@ function useContinue(lang: UiLang, visible: boolean): ContinueItem[] | null {
 function OneBox() {
   const t = useT();
   const [query, setQuery] = useState('');
-  const [index, setIndex] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const items = usePaletteItems(query, query.trim().length > 0);
   const listId = useId();
-  useEffect(() => setIndex(0), [query, items.length]);
+  const { index, setIndex } = usePaletteIndex(items, query);
   useEffect(() => {
     const id = window.setTimeout(() => input.current?.focus({ preventScroll: true }), 50);
     return () => window.clearTimeout(id);

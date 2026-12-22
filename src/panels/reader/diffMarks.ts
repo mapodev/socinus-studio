@@ -204,6 +204,9 @@ function statusOf(m: EditionMarks | undefined): DiffStatus | null {
 
 interface HighlightLike {
   priority?: number;
+  add(r: Range): unknown;
+  delete(r: Range): unknown;
+  readonly size: number;
 }
 type HighlightCtor = new (...ranges: Range[]) => HighlightLike;
 interface HighlightRegistry {
@@ -220,32 +223,51 @@ function registry(): { reg: HighlightRegistry; Ctor: HighlightCtor } | null {
 /** The web view can paint the marks. */
 export const canMarkDiffs = (): boolean => registry() !== null;
 
+/** Each owner's painted ranges (a parallel view, a pane). */
 const painted = new Map<string, { word: Range[]; lemma: Range[] }>();
+/** The two highlights holding every owner's ranges, and the registry they are in. */
+let shown: { reg: HighlightRegistry; word: HighlightLike | null; lemma: HighlightLike | null } | null = null;
 
-function repaint(): void {
+/** Puts `owner`'s ranges in place of its previous ones; the other owners' ranges stay as they are. */
+function repaint(prev: { word: Range[]; lemma: Range[] } | undefined, next: { word: Range[]; lemma: Range[] } | undefined): void {
   const r = registry();
   if (!r) return;
+  // First paint, or another registry (a test, a reloaded document): built from everything painted.
+  const fresh = shown?.reg !== r.reg;
+  if (fresh) shown = { reg: r.reg, word: null, lemma: null };
+  const s = shown!;
   for (const [name, key] of [[DIFF_WORD, 'word'], [DIFF_LEMMA, 'lemma']] as const) {
-    const all = [...painted.values()].flatMap((p) => p[key]);
-    if (all.length === 0) {
-      r.reg.delete(name);
+    let h = s[key];
+    if (fresh || !h) {
+      const all = [...painted.values()].flatMap((p) => p[key]);
+      h = all.length > 0 ? new r.Ctor(...all) : null;
+      // Below find (`sz-find`) and the spoken word (`sz-speech-word`).
+      if (h) {
+        h.priority = -1;
+        r.reg.set(name, h);
+      } else r.reg.delete(name);
+      s[key] = h;
       continue;
     }
-    const h = new r.Ctor(...all);
-    // Below find (`sz-find`) and the spoken word (`sz-speech-word`).
-    h.priority = -1;
-    r.reg.set(name, h);
+    for (const x of prev?.[key] ?? []) h.delete(x);
+    for (const x of next?.[key] ?? []) h.add(x);
+    if (h.size === 0) {
+      r.reg.delete(name);
+      s[key] = null;
+    }
   }
 }
 
 /** Paints the marks of one view (`owner`: a parallel view or a pane); empty lists clear them. */
 export function paintDiffs(owner: string, word: Range[], lemma: Range[]): void {
+  const prev = painted.get(owner);
   if (word.length === 0 && lemma.length === 0) {
-    if (painted.delete(owner)) repaint();
+    if (painted.delete(owner)) repaint(prev, undefined);
     return;
   }
-  painted.set(owner, { word, lemma });
-  repaint();
+  const next = { word, lemma };
+  painted.set(owner, next);
+  repaint(prev, next);
 }
 
 /** `[start, end)` of each run of marked words (a gap between two marked words belongs to the run). */

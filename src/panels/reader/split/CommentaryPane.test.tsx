@@ -80,4 +80,23 @@ describe('CommentaryPane', () => {
     expect(commentaryChapter).toHaveBeenCalledTimes(1);
     expect(document.querySelector('.sv-cmt-item.focus')).toBeNull();
   });
+
+  it('an error of one chapter is not shown for the next chapter while it loads', async () => {
+    let fail = true;
+    let release: (g: CommentaryGroup) => void = () => undefined;
+    commentaryChapter.mockImplementation((_id, book, chapter) =>
+      fail ? Promise.reject(new Error('broken chapter')) : new Promise<CommentaryGroup>((r) => (release = () => r(chapters[`${book}:${chapter}`]!))),
+    );
+    const view = render(pane(null, false, { book: 43, chapter: 3 }));
+    await flush();
+    expect(view.container.querySelector('.error')?.textContent).toContain('broken chapter');
+    fail = false;
+    view.rerender(pane(null, false, { book: 43, chapter: 4 }));
+    await flush();
+    expect(view.container.querySelector('.error')).toBeNull();
+    act(() => release(chapters['43:4']!));
+    await flush();
+    expect(view.container.querySelector('.error')).toBeNull();
+    commentaryChapter.mockImplementation((_id: number, book: number, chapter: number) => Promise.resolve(chapters[`${book}:${chapter}`]!));
+  });
 });

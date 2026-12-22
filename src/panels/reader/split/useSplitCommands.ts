@@ -28,6 +28,8 @@ export interface SplitCommandsInput {
   scrollEls: RefObject<Map<string, HTMLDivElement>>;
   /** Pane ids in reading order. */
   order: readonly string[];
+  /** The maximised pane, if any: the others are hidden, so neither the pane cycle nor ⌘F reaches them. */
+  maximised: string | null;
   state: SplitState;
   activeRef: MutableRefObject<string | null>;
   commandRef: MutableRefObject<((c: SplitCommand) => void) | null>;
@@ -37,7 +39,7 @@ export interface SplitCommandsInput {
   runState: (a: SplitAction) => void;
 }
 
-export function useSplitCommands({ panelId, rootRef, bodyRef, mainScroll, scrollEls, order, state, activeRef, commandRef, toggleMaximise, toggleCoupled, runState }: SplitCommandsInput) {
+export function useSplitCommands({ panelId, rootRef, bodyRef, mainScroll, scrollEls, order, maximised, state, activeRef, commandRef, toggleMaximise, toggleCoupled, runState }: SplitCommandsInput) {
   const t = useT();
   const [active, setActiveState] = useState<string | null>(activeRef.current ?? MAIN);
   const setActive = useCallback(
@@ -47,10 +49,11 @@ export function useSplitCommands({ panelId, rootRef, bodyRef, mainScroll, scroll
     },
     [activeRef],
   );
-  // A pane that went is no longer active.
+  // A pane that went is no longer active; with a pane maximised, that pane is the active one.
   useEffect(() => {
-    if (active && !order.includes(active)) setActive(MAIN);
-  }, [order, active, setActive]);
+    if (maximised && active !== maximised) setActive(maximised);
+    else if (active && !order.includes(active)) setActive(MAIN);
+  }, [order, maximised, active, setActive]);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -74,8 +77,9 @@ export function useSplitCommands({ panelId, rootRef, bodyRef, mainScroll, scroll
 
   // ⌘F: the bar of the active companion pane (`findTicks` raises its tick).
   const [findTicks, setFindTicks] = useState<Record<string, number>>({});
+  /** The panes on screen, in reading order (only the maximised one while a pane is maximised). */
   const orderNow = useRef(order);
-  orderNow.current = order;
+  orderNow.current = maximised ? [maximised] : order;
   useEffect(
     () =>
       registerPaneFind(panelId, () => {

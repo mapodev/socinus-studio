@@ -64,4 +64,17 @@ describe('highlight shortcuts', () => {
     expect(matchesKeys('alt+1', ev('1', 'Digit1', false), true)).toBe(false);
     expect(matchesKeys('alt+1', ev('™', 'Digit2'), true)).toBe(false);
   });
+
+  it('AltGr (Ctrl+Alt on Windows) types a character and fires no shortcut; real Ctrl+Alt still does', () => {
+    const altGr = (key: string, code: string, on: boolean) => ({ key, code, altKey: true, ctrlKey: true, metaKey: false, shiftKey: false, getModifierState: (k: string) => on && k === 'AltGraph' });
+    // German layout: AltGr+ß types a backslash — not "Split right" (mod+alt+backslash).
+    expect(matchesKeys('mod+alt+\\', altGr('\\', 'Minus', true), false)).toBe(false);
+    // Polish layout: AltGr+L types "ł" — not "Couple or decouple pane" (mod+alt+l).
+    expect(matchesKeys('mod+alt+l', altGr('l', 'KeyL', true), false)).toBe(false);
+    // Left Ctrl + left Alt is a shortcut as before.
+    expect(matchesKeys('mod+alt+\\', altGr('\\', 'Backslash', false), false)).toBe(true);
+    expect(matchesKeys('mod+alt+l', altGr('l', 'KeyL', false), false)).toBe(true);
+    // macOS has no AltGr: ⌥ keeps its shortcuts whatever the state reports.
+    expect(matchesKeys('mod+alt+l', { ...altGr('¬', 'KeyL', true), ctrlKey: false, metaKey: true }, true)).toBe(true);
+  });
 });

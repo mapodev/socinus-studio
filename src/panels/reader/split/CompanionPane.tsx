@@ -27,7 +27,7 @@ import { isContextMenuKey, openContextMenu } from '../../../app/contextmenu/open
 import type { ReaderHost } from '../../../app/contextmenu/types';
 import { useOwnAt } from '../../../app/crosslinks/OwnLinks';
 import { marksByVerse } from '../../../app/crosslinks/model';
-import { hebrewDisplay, isHebrew } from '../../../core/originalText';
+import { hebrewDisplayVerse, isHebrew } from '../../../core/originalText';
 import { ContinuousChapter, type NeighbourCallbacks } from '../ContinuousChapter';
 import { NotePopover, TooltipHost, anchorOf, type Anchor, type TooltipControl } from '../Popovers';
 import { bookLong } from '../PassagePicker';
@@ -46,6 +46,19 @@ import { usePaneFind } from './usePaneFind';
 import { useDiffPane, type ReaderDiff } from '../diffMarks';
 
 /** A pane's own navigation target. */
+/** The first verse at the top of a pane's scroll element: its chapter section and local number. */
+export function topVerse(sc: HTMLElement | null): { book: number; chapter: number; verse: number } | null {
+  if (!sc) return null;
+  const top = sc.getBoundingClientRect().top;
+  for (const el of sc.querySelectorAll<HTMLElement>(`[${SECTION_ATTR}] [data-verse]`)) {
+    if (el.getBoundingClientRect().bottom <= top + 1) continue;
+    const [book, chapter] = (el.closest(`[${SECTION_ATTR}]`)?.getAttribute(SECTION_ATTR) ?? '').split(':').map(Number);
+    const verse = Number(el.dataset.verse);
+    return book && chapter && Number.isInteger(verse) && verse > 0 ? { book, chapter, verse } : null;
+  }
+  return null;
+}
+
 export interface PaneJump {
   ref: ChapterRef;
   verse?: number;
@@ -68,6 +81,8 @@ export interface CompanionPaneProps {
   grammarFilters: unknown;
   /** The chapter at the pane's reading line changed by scrolling. */
   onCenter: (id: string, ref: ChapterRef) => void;
+  /** The pane came to rest after scrolling: the verse at its top (saved for a decoupled pane). */
+  onRest?: (id: string, place: { book: number; chapter: number; verse: number }) => void;
   /** Its books (for names and navigation), reported to the split view. */
   onBooks: (id: string, books: BookInfo[]) => void;
   /** Called with the scroll element once it exists and with null when it goes. */
@@ -90,7 +105,7 @@ const noSave = () => undefined;
 const NO_LOOKUPS = buildLookups([], []);
 
 export const CompanionPane = memo(function CompanionPane(props: CompanionPaneProps) {
-  const { id, panelId, source, mode, lang, center, jump, group, grammarFilters, onCenter, onBooks, register, go, ctxHost, findTick, ariaLabel, diff } = props;
+  const { id, panelId, source, mode, lang, center, jump, group, grammarFilters, onCenter, onRest, onBooks, register, go, ctxHost, findTick, ariaLabel, diff } = props;
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const fontSize = useSettings((s) => s.fontSize);
@@ -144,6 +159,19 @@ export const CompanionPane = memo(function CompanionPane(props: CompanionPanePro
     return () => register(id, null);
   }, [id, register]);
 
+  // At rest after scrolling, the verse at the pane's top is reported (a decoupled pane reopens there).
+  const restTimer = useRef<number | undefined>(undefined);
+  const restAfterScroll = () => {
+    if (!onRest) return;
+    window.clearTimeout(restTimer.current);
+    restTimer.current = window.setTimeout(() => {
+      const sc = scrollRef.current;
+      const top = topVerse(sc);
+      if (top) onRest(id, top);
+    }, 400);
+  };
+  useEffect(() => () => window.clearTimeout(restTimer.current), []);
+
   // A jump waits until its chapter is drawn (after the window's own scroll anchoring, declared above).
   const pendingJump = useRef<PaneJump | null>(null);
   const seenJump = useRef(0);
@@ -172,7 +200,7 @@ export const CompanionPane = memo(function CompanionPane(props: CompanionPanePro
   const plainHebrew = (hebrewAccents && hebrewVowels) || !isHebrew(lang);
   const asShown = useCallback(
     (d: ChapterData): ChapterData =>
-      plainHebrew ? d : { ...d, verses: d.verses.map((v) => ({ ...v, text: hebrewDisplay(v.text, { accents: hebrewAccents, vowels: hebrewVowels }) })) },
+      plainHebrew ? d : { ...d, verses: d.verses.map((v) => ({ ...v, ...hebrewDisplayVerse(v.text, v.tokensJson, { accents: hebrewAccents, vowels: hebrewVowels }) })) },
     [plainHebrew, hebrewAccents, hebrewVowels],
   );
   const centerShown = useMemo(() => (centerData ? asShown(centerData) : null), [centerData, asShown]);
@@ -315,6 +343,7 @@ export const CompanionPane = memo(function CompanionPane(props: CompanionPanePro
         onScroll={() => {
           tooltip.current?.hide();
           cont.onScroll();
+          restAfterScroll();
         }}
         onWheel={(e) => cont.onWheel(e.deltaY)}
         onCopy={blockCopy}

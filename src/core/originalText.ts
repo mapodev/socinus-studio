@@ -31,6 +31,48 @@ export function hebrewDisplay(text: string, opts: HebrewDisplay): string {
   return out;
 }
 
+/**
+ * `hebrewDisplay` of a verse together with its words (`tokens_json`, ADR 0004: `[gap, ±length, …]`,
+ * offsets into the text): the offsets are moved onto the shortened text, so word segmentation,
+ * difference marks and lemma links land on the words shown. Unreadable tokens are left as they are.
+ */
+export function hebrewDisplayVerse(text: string, tokensJson: string, opts: HebrewDisplay): { text: string; tokensJson: string } {
+  const shown = hebrewDisplay(text, opts);
+  if (shown === text) return { text, tokensJson };
+  const accent = new RegExp(HEB_ACCENT.source);
+  const point = new RegExp(HEB_POINT.source);
+  // at[i]: characters kept before position i of the full text.
+  const at = new Array<number>(text.length + 1);
+  let kept = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    at[i] = kept;
+    const c = text[i]!;
+    if (!(accent.test(c) || (!opts.vowels && point.test(c)))) kept += 1;
+  }
+  at[text.length] = kept;
+  try {
+    const rows = JSON.parse(tokensJson) as unknown;
+    if (!Array.isArray(rows)) return { text: shown, tokensJson };
+    let cursor = 0;
+    let shownCursor = 0;
+    const out = rows.map((row: unknown) => {
+      if (!Array.isArray(row) || row.length < 2 || typeof row[0] !== 'number' || typeof row[1] !== 'number') throw new Error('token');
+      const start = cursor + row[0];
+      const end = start + Math.abs(row[1]);
+      if (start < 0 || end > text.length) throw new Error('token');
+      cursor = end;
+      const s0 = at[start]!;
+      const e0 = at[end]!;
+      const gap = s0 - shownCursor;
+      shownCursor = e0;
+      return [gap, row[1] < 0 ? -(e0 - s0) : e0 - s0, ...row.slice(2)];
+    });
+    return { text: shown, tokensJson: JSON.stringify(out) };
+  } catch {
+    return { text: shown, tokensJson };
+  }
+}
+
 type Lang3 = 'de' | 'en' | 'pl';
 
 /**

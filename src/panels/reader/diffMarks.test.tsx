@@ -17,11 +17,14 @@ type ReaderDiff = import('./diffMarks').ReaderDiff;
 const t = (key: string, vars?: Record<string, string | number>) => (vars ? `${key} ${JSON.stringify(vars)}` : key);
 
 // ---- the painted highlights -------------------------------------------------------------------
-class FakeHighlight {
-  ranges: Range[];
+/** Set-like, as the CSS Custom Highlight API's `Highlight`. */
+class FakeHighlight extends Set<Range> {
   priority = 0;
   constructor(...r: Range[]) {
-    this.ranges = r;
+    super(r);
+  }
+  get ranges(): Range[] {
+    return [...this];
   }
 }
 const reg = new Map<string, FakeHighlight>();
@@ -211,6 +214,31 @@ const LUT1912 = pane('LUT1912', 'de', chapter('LUT1912', [verse(1, 1, 'Im Anfang
 const ELB1905 = pane('ELB1905', 'de', chapter('ELB1905', [verse(1, 1, 'Im Anfang war das Wort,'), verse(1, 2, 'Dieses war im Anfang bei Gott.')]), chapter('ELB1905', [verse(2, 1, 'Und am dritten Tage')]));
 
 describe('split panes', () => {
+  it('a change of one view swaps only its own ranges in the shared highlights', async () => {
+    const { paintDiffs } = await import('./diffMarks');
+    const range = (text: string) => {
+      const r = document.createRange();
+      const node = document.createTextNode(text);
+      document.body.appendChild(node);
+      r.selectNodeContents(node);
+      return r;
+    };
+    const a = range('alpha');
+    const b = range('beta');
+    paintDiffs('qa-a', [a], []);
+    paintDiffs('qa-b', [b], []);
+    const h = reg.get('sz-diff-word');
+    expect(paintedText('sz-diff-word')).toEqual(['alpha', 'beta']);
+    const c = range('gamma');
+    paintDiffs('qa-a', [c], []);
+    // The same highlight object, changed in place: no rebuild of the other view's ranges.
+    expect(reg.get('sz-diff-word')).toBe(h);
+    expect(paintedText('sz-diff-word').sort()).toEqual(['beta', 'gamma']);
+    paintDiffs('qa-a', [], []);
+    paintDiffs('qa-b', [], []);
+    expect(reg.has('sz-diff-word')).toBe(false);
+  });
+
   it('marks the panes against the base pane, within the chapters the base has loaded', () => {
     const diff: ReaderDiff = { base: 'LUT1912', options: DEFAULT_OPTIONS };
     render(<Split panes={[['main', LUT1912], ['p2', ELB1905]]} diff={diff} />);

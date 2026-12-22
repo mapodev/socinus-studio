@@ -47,7 +47,8 @@ export const CommentaryPane = memo(function CommentaryPane({ id, panelId, module
   const fontSize = useSettings((s) => s.fontSize);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [loaded, setLoaded] = useState<{ key: string; group: CommentaryGroup } | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // Keyed by chapter: an error of one chapter is not shown for the next one.
+  const [failed, setError] = useState<{ key: string; text: string } | null>(null);
 
   const reportBooks = useRef(onBooks);
   reportBooks.current = onBooks;
@@ -79,7 +80,7 @@ export const CommentaryPane = memo(function CommentaryPane({ id, panelId, module
         setLoaded({ key, group: g });
         setError(null);
       })
-      .catch((e: unknown) => live && setError(errorText(e, t)));
+      .catch((e: unknown) => live && setError({ key, text: errorText(e, t) }));
     return () => {
       live = false;
     };
@@ -87,6 +88,7 @@ export const CommentaryPane = memo(function CommentaryPane({ id, panelId, module
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, moduleId]);
   const data = loaded?.key === key ? loaded.group : null;
+  const error = failed?.key === key ? failed.text : null;
   const items = useMemo(() => data?.items ?? [], [data]);
 
   // Coupled: the comment on the leader's top verse comes to the top (once per verse and chapter).

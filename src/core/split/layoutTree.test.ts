@@ -78,6 +78,16 @@ describe('closePane, rotate, resize', () => {
     expect(sizes(equalize(moveSash(r, [], 0, 0.2), []))).toEqual([0.5, 0.5]);
   });
 
+  it('two panes smaller than the minimum together share what they have instead of snapping', () => {
+    // [0.6, 0.2, 0.2] with a minimum of 0.35 (a large minimum pane size in a small window): the sash
+    // between the two small panes cannot move, and no drag shrinks one of them to a sliver.
+    const r = split('row', [pane('a'), pane('b'), pane('c')], [0.6, 0.2, 0.2]);
+    for (const delta of [-0.3, -0.01, 0.01, 0.3]) expect(moveSash(r, [], 1, delta, 0.35)).toBe(r);
+    // [0.6, 0.3, 0.1]: they end up equal at most, never crossed.
+    const s = split('row', [pane('a'), pane('b'), pane('c')], [0.6, 0.3, 0.1]);
+    expect(sizes(moveSash(s, [], 1, 0.1, 0.35)).map((x) => Number(x.toFixed(6)))).toEqual([0.6, 0.2, 0.2]);
+  });
+
   it('finds the split holding a pane', () => {
     expect(parentPath(t, 'p3')).toEqual([1]);
     expect(parentPath(t, 'main')).toEqual([]);

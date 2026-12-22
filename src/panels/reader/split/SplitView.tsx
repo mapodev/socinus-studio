@@ -118,6 +118,20 @@ export function applySplitAction(state: SplitState | null, a: SplitAction, candi
   }
 }
 
+/** A sash drag: the move from where it began, and the panes of its split then (`dragMove`). */
+interface SashDrag {
+  sash: SashRect;
+  delta: number;
+  min: number;
+  panes: string;
+}
+
+/** The drag's move applied to `tree`; a split that no longer holds the same panes is left alone. */
+export function dragMove(tree: LayoutNode, d: SashDrag): LayoutNode {
+  const at = splitAt(tree, d.sash.path);
+  return at && paneIds(at).join(',') === d.panes ? moveSash(tree, d.sash.path, d.sash.index, d.delta, d.min) : tree;
+}
+
 export const SplitView = memo(function SplitView({ state, host }: { state: SplitState; host: SplitHost }) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
@@ -125,7 +139,6 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
   const rootRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<{ x: number; y: number; w: number; h: number; em: number } | null>(null);
   const [dragTree, setDragTree] = useState<LayoutNode | null>(null);
-  const dragFrom = useRef<LayoutNode | null>(null);
   const [maxedId, setMaxed] = useState<string | null>(null);
   const [picking, setPicking] = useState<string | null>(null);
   const [leader, setLeader] = useState<string | null>(MAIN);
@@ -135,7 +148,21 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
   const centersNow = useRef(centers);
   centersNow.current = centers;
   /** Chapter jumps of companions (their own ‹ ›): the pane scrolls to the chapter's top. */
-  const [jumps, setJumps] = useState<Record<string, PaneJump>>({});
+  /** Numbers the jumps across the panel's lifetime: a pane that stays mounted while its entry is dropped (edition change) never sees a number again. */
+  const jumpSeq = useRef(0);
+  // A decoupled pane reopens at the verse it was left at (its saved place).
+  const [jumps, setJumps] = useState<Record<string, PaneJump>>(() => {
+    const out: Record<string, PaneJump> = {};
+    for (const [id, p] of Object.entries(state.panes)) {
+      if (p.coupled || !p.place?.verse) continue;
+      jumpSeq.current += 1;
+      out[id] = { ref: { book: p.place.book, chapter: p.place.chapter }, verse: p.place.verse, seq: jumpSeq.current };
+    }
+    return out;
+  });
+  /** The verse at the top of each pane when it last came to rest. */
+  const [restVerses, setRestVerses] = useState<Record<string, { book: number; chapter: number; verse: number }>>({});
+  const onRest = useCallback((id: string, place: { book: number; chapter: number; verse: number }) => setRestVerses((v) => ({ ...v, [id]: place })), []);
   const [missing, setMissing] = useState<Record<string, boolean>>({});
   const [booksOf, setBooksOf] = useState<Record<string, BookInfo[]>>({});
 
@@ -406,19 +433,23 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
   /** A reference in a companion's note moves the panel (stable, so the panes' memo holds). */
   const goFromPane = useCallback((p: Passage) => latest.current.host.go(p), []);
 
-  // A decoupled pane keeps its own place in the panel parameters (chapter changes only).
+  // A decoupled pane keeps its own place in the panel parameters: its chapter and, at rest, the verse
+  // at its top (plan §3.4 #3: it reopens there).
   useEffect(() => {
     let next = state;
     for (const [id, p] of Object.entries(state.panes)) {
       const c = centers[id];
-      if (p.coupled || !c || (p.place && sameRef(p.place, c))) continue;
-      next = { ...next, panes: { ...next.panes, [id]: { ...p, place: { book: c.book, chapter: c.chapter } } } };
+      if (p.coupled || !c) continue;
+      const rest = restVerses[id];
+      const verse = rest && sameRef(rest, c) ? rest.verse : p.place && sameRef(p.place, c) ? p.place.verse : undefined;
+      if (p.place && sameRef(p.place, c) && p.place.verse === verse) continue;
+      next = { ...next, panes: { ...next.panes, [id]: { ...p, place: { book: c.book, chapter: c.chapter, ...(verse ? { verse } : {}) } } } };
     }
     if (next !== state) {
       const timer = window.setTimeout(() => latest.current.host.save(next), 400);
       return () => window.clearTimeout(timer);
     }
-  }, [centers, state]);
+  }, [centers, restVerses, state]);
 
   // ---- Actions ----------------------------------------------------------------------------
   const toggleCoupled = (id: string) => {
@@ -437,6 +468,7 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
     mainScroll: host.scrollRef,
     scrollEls,
     order,
+    maximised: maxed,
     state,
     activeRef: host.activePane,
     commandRef: host.command,
@@ -478,6 +510,8 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
     }, { x: r.left, y: r.bottom + 4, keyboard: true });
   };
   const setSource = (id: string, source: string) => host.save(setPane(state, id, { source }));
+  /** A pane's edition that is not installed (any more): a removed module, another content package. */
+  const missingEdition = (source: string) => !isCommentary(source) && host.versions.length > 0 && !host.versions.some((v) => v.code === source);
   /** A companion's own navigation: it leads (coupled panes follow), its view goes to the verse or the chapter's top. */
   const jumpTo = (id: string, to: ChapterRef, verse?: number) => {
     const cfg = state.panes[id];
@@ -490,7 +524,9 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
     navigated.current = true;
     coupler.claim(id);
     setCenters((cs) => ({ ...cs, [id]: to }));
-    setJumps((js) => ({ ...js, [id]: { ref: to, verse, seq: (js[id]?.seq ?? 0) + 1 } }));
+    jumpSeq.current += 1;
+    const seq = jumpSeq.current;
+    setJumps((js) => ({ ...js, [id]: { ref: to, verse, seq } }));
   };
   const step = (id: string, delta: 1 | -1) => {
     const cfg = state.panes[id];
@@ -512,22 +548,30 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
     const px = sash.dir === 'row' ? latest.current.min.w : latest.current.min.h;
     return Math.min(0.45, Math.max(MIN_FRACTION, sash.length > 0 ? px / sash.length : MIN_FRACTION));
   }, []);
-  const dragged = useRef<LayoutNode | null>(null);
+  /**
+   * The drag in progress. Its move is applied to the latest saved tree, for the preview and on release,
+   * so a change made during the drag (undo, a menu) is kept; `panes` are the split's panes when the
+   * drag began: a split that changed underneath is left alone.
+   */
+  const dragging = useRef<SashDrag | null>(null);
   const onDrag = useCallback(
     (sash: SashRect, delta: number) => {
-      const from = dragFrom.current ?? latest.current.state.tree;
-      dragFrom.current = from;
-      dragged.current = moveSash(from, sash.path, sash.index, delta, minShare(sash));
-      setDragTree(dragged.current);
+      const tree = latest.current.state.tree;
+      const at = splitAt(tree, sash.path);
+      const panes = dragging.current?.panes ?? (at ? paneIds(at).join(',') : '');
+      dragging.current = { sash, delta, min: minShare(sash), panes };
+      setDragTree(dragMove(tree, dragging.current));
     },
     [minShare],
   );
   const onDragEnd = useCallback((commit: boolean) => {
-    const d = dragged.current;
-    dragged.current = null;
-    dragFrom.current = null;
+    const d = dragging.current;
+    dragging.current = null;
     setDragTree(null);
-    if (commit && d) latest.current.host.save({ ...latest.current.state, tree: d });
+    if (!commit || !d) return;
+    const s = latest.current.state;
+    const tree = dragMove(s.tree, d);
+    if (tree !== s.tree) latest.current.host.save({ ...s, tree });
   }, []);
   const onStep = useCallback(
     (sash: SashRect, delta: number | null) => {
@@ -563,6 +607,7 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
         group: h.group,
         main: h.ctxHost(),
         mainScroll: h.scrollRef.current,
+        mainPassage: h.passage,
         canon,
         maximised: maxedNow.current === id,
         run: (a) => runNow.current(a),
@@ -631,6 +676,7 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
                 {cfg ? (
                   <select className="sv-source" aria-label={t('split.edition', { n })} value={cfg.source} onChange={(e) => setSource(id, e.target.value)}>
                     <VersionOptions versions={host.versions} label={(v) => versionOption(v, t('modules.badge'))} />
+                    {missingEdition(cfg.source) && <option value={cfg.source}>{t('split.notInstalled', { code: cfg.source })}</option>}
                     {(commentaries.length > 0 || isCommentary(cfg.source)) && (
                       <optgroup label={t('split.commentaries')}>
                         {isCommentary(cfg.source) && !commentaries.some((m) => commentarySource(m.id) === cfg.source) && <option value={cfg.source}>{t('split.commentary')}</option>}
@@ -723,6 +769,10 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
                       findTick={findTicks[id] ?? 0}
                       ariaLabel={labelOf(id)}
                     />
+                  ) : missingEdition(cfg.source) ? (
+                    <div className="sv-scroll">
+                      <p className="error rd-message">{t('split.missingEdition', { code: cfg.source })}</p>
+                    </div>
                   ) : (
                     <CompanionPane
                       id={id}
@@ -735,6 +785,7 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
                       group={host.group}
                       grammarFilters={host.grammarFilters}
                       onCenter={onCenter}
+                      onRest={onRest}
                       onBooks={onBooks}
                       register={register}
                       go={goFromPane}

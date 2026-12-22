@@ -239,3 +239,11 @@ The release flow `scripts/release/flows/livefilters.mjs` (macOS, QA build; alone
 - [ ] Hover an inactive tab: it turns to the surface colour; the close button's hover ground matches it.
 - [ ] Drag a tab with Shift into a floating group: its frame, tab strip and drop overlays follow the scheme.
 - [ ] Windows 11 (WebView2) and Linux (WebKitGTK), dark and black: scrollbars of every panel, selects, text fields, checkboxes and date/time fields are dark, not light.
+
+## QA round 1 fixes: split view, differences, one box, shortcuts
+- [ ] Native menus (installed app, not the QA build): the reader's split button, a pane's ⋯ menu ("Split right", "Maximise pane", "Close pane", "Mark differences against …", Comparison options › …) and a parallel column's difference menu each do what they say, on macOS, Windows and Linux.
+- [ ] Windows, German keyboard: AltGr+ß types `\` and AltGr+8/9 type `[` `]` in a note and in the reader without splitting the view or going back in the history; Polish keyboard: AltGr+L types `ł`. Left Ctrl+Alt+\ still splits right.
+- [ ] Continuous scroll, split view with John 3 in the main pane and John 4 below: right-click John 4:5 in a pane › Note opens a note of its own (the main pane does not jump); right-click John 3:5 › Note takes the main pane's verse.
+- [ ] A decoupled pane scrolled to the middle of a chapter reopens at that verse after a restart.
+- [ ] One box (⌘K) and the start-page box: type, arrow down two rows, wait for the search hits; the same row stays selected and Enter opens it.
+- [ ] Hebrew (WLC) with accents or vowels hidden: difference marks and word clicks land on the words shown.

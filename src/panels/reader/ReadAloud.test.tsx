@@ -534,6 +534,26 @@ describe('word highlighting', () => {
     expect(screen.getByTestId('v2').classList.contains('sp-word')).toBe(false);
   });
 
+  it('a render while the same word is spoken repaints it without walking the text or measuring again', async () => {
+    const data = chapterData(1, ['Im Anfang war das Wort.']);
+    const view = render(<Pages data={data} />);
+    await settle();
+    fireEvent.click(button()!);
+    boundary(3);
+    expect(word()).toBe('Anfang');
+    const walk = vi.spyOn(document, 'createTreeWalker');
+    view.rerender(<Pages data={data} />);
+    view.rerender(<Pages data={data} />);
+    expect(walk).not.toHaveBeenCalled();
+    expect(word()).toBe('Anfang');
+    expect(screen.getByTestId('v1').classList.contains('sp-word')).toBe(true);
+    // The next word is walked to and painted.
+    boundary(10);
+    expect(walk).toHaveBeenCalled();
+    expect(word()).toBe('war');
+    walk.mockRestore();
+  });
+
   it('marks only the verse when the setting is off, and paints again when it is turned on', async () => {
     useSpeech.setState({ highlightWords: false });
     render(<Pages data={chapterData(1, ['Im Anfang war das Wort.'])} />);

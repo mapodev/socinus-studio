@@ -307,8 +307,21 @@ export function formatKeys(keys: string, mac = IS_MAC): string {
   return [mods.has('mod') || mods.has('ctrl') ? 'Ctrl' : '', mods.has('alt') ? 'Alt' : '', mods.has('shift') ? 'Shift' : '', name].filter(Boolean).join('+');
 }
 
+/**
+ * AltGr on Windows and Linux (it arrives as Ctrl+Alt on Windows): the key types a character (`\`, `[`,
+ * `@` on a German keyboard, `ł` on a Polish one) and is never a shortcut.
+ */
+export function isAltGraph(e: { getModifierState?: (key: 'AltGraph') => boolean }, mac = IS_MAC): boolean {
+  return !mac && typeof e.getModifierState === 'function' && e.getModifierState('AltGraph');
+}
+
 /** Whether a key event matches "mod+shift+x". */
-export function matchesKeys(keys: string, e: Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'>, mac = IS_MAC): boolean {
+export function matchesKeys(
+  keys: string,
+  e: Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'> & { getModifierState?: (key: 'AltGraph') => boolean },
+  mac = IS_MAC,
+): boolean {
+  if (isAltGraph(e, mac)) return false;
   const parts = keys.split('+');
   const key = keys.endsWith('+') ? '+' : parts[parts.length - 1]!;
   const mods = new Set(parts.slice(0, -1));

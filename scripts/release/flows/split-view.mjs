@@ -803,6 +803,40 @@ export default {
             ctx.check('the parallel mode is not offered in a pane', !r.some((x) => /parallel/i.test(x) && /mode|show/i.test(x)), r);
           },
         },
+        {
+          name: 'native menus: the split button and the pane menu run their entries',
+          async run(ctx) {
+            const r = await ctx.page(
+              `${SV}
+              await openReader({ passage: { book: 43, chapter: 3 }, version: 'KJV' }, 1);
+              const q = await qa();
+              const count = () => document.querySelectorAll('.sv-pane[data-pane]').length;
+              // Native menus built for real (Tauri resources) and clicked through the action handed to
+              // Tauri; not shown, a native menu would block the window. These entries have no run
+              // function of their own: the menu's handler must still get the click (QA round 1, finding 1).
+              q.nativeMenus(true);
+              click(document.querySelector('.rd-split-btn'));
+              await waitFor(() => q.nativeMenu(), 8000, 'the native split menu');
+              const entries = q.nativeMenu().filter((e) => e !== 'separator').map((e) => ({ text: e.text, action: e.action }));
+              q.nativeMenuPick(['Split right']);
+              await waitFor(() => count() === 2, 8000, 'two panes');
+              const afterSplit = count();
+              const other = paneIds().find((p) => p !== 'main');
+              q.nativeMenus(true);
+              click(paneEl(other).querySelector('.sv-bar button[aria-label="Pane menu"]'));
+              await waitFor(() => q.nativeMenu(), 8000, 'the native pane menu');
+              q.nativeMenuPick(['Close pane']);
+              await waitFor(() => count() < 2, 8000, 'the pane closed');
+              q.nativeMenus(false);
+              return { entries, afterSplit, afterClose: count() };
+            `,
+              120000,
+            );
+            ctx.check('every entry of the native split menu has an action', r.entries.length > 0 && r.entries.every((e) => e.action), r.entries);
+            ctx.check('"Split right" of the native split menu adds a pane', r.afterSplit === 2, r);
+            ctx.check('"Close pane" of the native pane menu closes it', r.afterClose < 2, r);
+          },
+        },
       ],
     },
     {
@@ -994,14 +1028,25 @@ export default {
               const strict = countOf(badge('p2'));
               q.updateParams(id, { diffOptions: undefined });
               await waitFor(() => countOf(badge('p2')) === loose, 8000, 'the count back');
-              // The pane menu (HTML: a native menu would block the window).
-              q.htmlMenus(true);
+              // The pane menu as the NATIVE menu: built with its Tauri resources and clicked through the
+              // action handed to Tauri (not shown: a native menu would block the window). Entries without
+              // a run function of their own must still reach the pane's handler (QA round 1, finding 1).
+              q.nativeMenus(true);
               click(paneEl('p2').querySelector('.sv-bar button[aria-label="Pane menu"]'));
-              await pick('Mark differences against ELB1905');
+              await waitFor(() => q.nativeMenu(), 8000, 'the native pane menu');
+              q.nativeMenuPick(['Mark differences against ELB1905']);
               await waitFor(() => badge('p2') === 'base', 8000, 'ELB1905 as base');
               await sleep(600);
               const swapped = { base: (await paramsOf(id)).diffBase, main: badge('main'), p2: badge('p2'), marks: summary(marked(), 'pane') };
-              q.htmlMenus(false);
+              // A submenu entry: Comparison options › Ignore case (off: case now counts).
+              q.nativeMenus(true);
+              click(paneEl('p2').querySelector('.sv-bar button[aria-label="Pane menu"]'));
+              await waitFor(() => q.nativeMenu(), 8000, 'the native pane menu');
+              q.nativeMenuPick(['Comparison options', 'Ignore case']);
+              await waitFor(() => (q.panels().find((p) => p.id === id)?.params.diffOptions ?? {}).ignoreCase === false, 8000, 'Ignore case off');
+              const optionOff = { ignoreCase: q.panels().find((p) => p.id === id)?.params.diffOptions?.ignoreCase ?? null };
+              q.updateParams(id, { diffOptions: undefined });
+              q.nativeMenus(false);
               q.run('reader-diff-toggle');
               await waitFor(() => !document.querySelector('.rd-diff-badge'), 8000, 'marking off');
               await sleep(300);
@@ -1010,12 +1055,13 @@ export default {
               await waitFor(() => badge('main') === 'base', 8000, 'marking on against the primary edition');
               await sleep(600);
               const on = { base: (await paramsOf(id)).diffBase ?? null, p2: badge('p2'), marks: marked().length };
-              return { loose, strict, swapped, off, on };
+              return { loose, strict, swapped, optionOff, off, on };
             `,
               120000,
             );
             report('differences: options and menus', r);
             ctx.check('case and punctuation count when not ignored', r.strict > r.loose, { loose: r.loose, strict: r.strict });
+            ctx.check('the native pane menu\'s submenu entry switches an option', r.optionOff.ignoreCase === false, r.optionOff);
             ctx.check('the pane menu makes ELB1905 the base', r.swapped.base === 'ELB1905' && r.swapped.p2 === 'base' && /^≠ \d+$/.test(r.swapped.main ?? '') && (r.swapped.marks['main:word']?.n ?? 0) > 0, r.swapped);
             ctx.check('View › Mark Differences switches the marking off', r.off.base === null && r.off.marks === 0, r.off);
             ctx.check('and on again, against the primary edition', r.on.base === 'LUT1912' && /^≠ \d+$/.test(r.on.p2 ?? '') && r.on.marks > 0, r.on);
@@ -1032,13 +1078,15 @@ export default {
               await sleep(1000);
               const heads = { LUT1912: headBadge('LUT1912'), ELB1905: headBadge('ELB1905'), RNT1630: headBadge('RNT1630') };
               const before = summary(marked(), 'column');
-              q.htmlMenus(true);
+              // The column menu, native as well (built for real, clicked through its Tauri action).
+              q.nativeMenus(true);
               const head = [...document.querySelectorAll('.rd-par-head')].find((h) => h.firstChild?.textContent === 'ELB1905');
               click(head.querySelector('.rd-diff-btn'));
-              await pick('Mark differences against ELB1905');
+              await waitFor(() => q.nativeMenu(), 8000, 'the native column menu');
+              q.nativeMenuPick(['Mark differences against ELB1905']);
               await waitFor(() => headBadge('ELB1905') === 'base', 8000, 'ELB1905 as base');
               await sleep(600);
-              q.htmlMenus(false);
+              q.nativeMenus(false);
               const after = { heads: { LUT1912: headBadge('LUT1912'), ELB1905: headBadge('ELB1905') }, marks: summary(marked(), 'column'), base: (await paramsOf(id)).diffBase };
               q.updateParams(id, { diffBase: 'LUT1912' });
               await waitFor(() => headBadge('LUT1912') === 'base', 8000, 'LUT1912 as base again');

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 const openPanel = vi.fn();
 vi.mock('../../../app/workspaceApi', () => ({ openPanel: (...a: unknown[]) => openPanel(...a) }));
-const { paneHost } = await import('./paneHost');
+const { paneHost, mainShows } = await import('./paneHost');
 
 function main() {
   return { group: 'A' as const, mode: 'read' as const, setMode: vi.fn(), select: vi.fn(), showRail: vi.fn(), openTool: vi.fn(), message: vi.fn(), highlights: [], go: vi.fn(), pick: vi.fn() };
@@ -21,6 +21,7 @@ function setup(canon: number | null, inMain: boolean) {
     group: 'A',
     main: m,
     mainScroll: scroll,
+    mainPassage: { book: 43, chapter: 3 },
     canon,
     maximised: false,
     run,
@@ -69,5 +70,17 @@ describe('context-menu host of a companion pane', () => {
     host.pane?.close();
     expect(run).toHaveBeenCalledWith({ kind: 'syncThis', pane: 'p2' });
     expect(run).toHaveBeenCalledWith({ kind: 'close', pane: 'p2' });
+  });
+
+  it('in continuous scroll only the main pane\'s current chapter counts, not a neighbour chapter', () => {
+    const scroll = document.createElement('div');
+    scroll.innerHTML = '<section data-cs="43:3"><span data-canon="43003005"></span></section><section data-cs="43:4"><span data-canon="43004005"></span></section>';
+    const john3 = { book: 43, chapter: 3 };
+    expect(mainShows(scroll, john3, 43003005)).toBe(true);
+    // John 4:5 is drawn below (preloaded) but the main pane shows John 3: its tools cannot take it.
+    expect(mainShows(scroll, john3, 43004005)).toBe(false);
+    expect(mainShows(scroll, { book: 43, chapter: 4 }, 43004005)).toBe(true);
+    expect(mainShows(scroll, john3, null)).toBe(false);
+    expect(mainShows(null, john3, 43003005)).toBe(false);
   });
 });

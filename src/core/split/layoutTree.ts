@@ -201,15 +201,18 @@ export function equalize(root: LayoutNode, path: SplitPath): LayoutNode {
 
 /**
  * Moves the sash between children `index` and `index + 1` of the split at `path` by `delta` (a fraction
- * of the split); each of the two keeps at least `min`.
+ * of the split); each of the two keeps at least `min` (at most half of their sum).
  */
 export function moveSash(root: LayoutNode, path: SplitPath, index: number, delta: number, min = MIN_FRACTION): LayoutNode {
   const s = splitAt(root, path);
   if (!s || index < 0 || index + 1 >= s.children.length || !Number.isFinite(delta)) return root;
   const a = s.sizes[index] ?? 0;
   const b = s.sizes[index + 1] ?? 0;
-  const lo = Math.min(min, a + b) - a;
-  const hi = b - Math.min(min, a + b);
+  // Two children too small for `min` each share what they have: the bounds never cross (a crossed
+  // pair would send every drag to one end).
+  const m = Math.min(min, (a + b) / 2);
+  const lo = m - a;
+  const hi = b - m;
   const d = Math.min(hi, Math.max(lo, delta));
   if (d === 0) return root;
   return updateAt(root, path, (n) => {
