@@ -143,6 +143,23 @@ describe('restoring a saved layout', () => {
     expect(cleanLayout(raw, [...DOCK_IDS])!.added).toEqual([]);
     expect(cleanLayout(raw, null)!.added).toEqual([]);
   });
+
+  it('never throws on a stale or hostile stored value (QA2 Live #1)', () => {
+    // Floating groups that are no list, or a list holding null or numbers.
+    for (const floatingGroups of ['x', { 0: 1 }, [null], [7, 'y'], [{ data: null }]]) {
+      const raw = { ...saved(), floatingGroups };
+      const clean = cleanLayout(raw, null);
+      expect(clean, JSON.stringify(floatingGroups)).not.toBeNull();
+      expect(clean!.layout.floatingGroups ?? []).toEqual([]);
+    }
+    // A grid nested far deeper than any real layout (fits the 256 KiB the store accepts).
+    const deep = saved();
+    let node: unknown = deep.grid.root;
+    for (let i = 0; i < 6000; i++) node = { type: 'branch', data: [node], size: 1 };
+    deep.grid = { ...deep.grid, root: node as Grid };
+    expect(JSON.stringify({ v: 1, layout: deep }).length).toBeLessThan(256 * 1024);
+    expect(cleanLayout(deep, null)).toBeNull();
+  });
 });
 
 describe('reopening a dock', () => {

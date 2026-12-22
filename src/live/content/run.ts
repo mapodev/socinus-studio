@@ -22,7 +22,8 @@ import type { LiveShow, RunItem } from '../scene/model';
 import { lookOf, newId } from '../scene/model';
 import { bibleLayersOf, runSheetOf, type BibleLayers } from '../sources/bible';
 import type { LiveStore } from '../store';
-import { cardDefOf, contentStateOf, provideContentTake, takerOf, type CardDef, type CardKind, type CardPage, type ContentKind, type TakeContext } from './cards';
+import { cardDefOf, contentStateOf, provideContentTake, takerOf, type CardDef, type CardKind, type CardOnAir, type CardPage, type ContentKind, type TakeContext } from './cards';
+import { holdPictures } from './cards/images';
 import { contentLabel } from './labels';
 import { dossierCache, quoteCacheOf, type DossierCache, type QuoteCache } from './quotes';
 import { ensureSlot, slotSceneId } from './slots';
@@ -386,6 +387,17 @@ export function startContent(live: LiveStore, speech: ContentSpeech, opts: Contr
   offs.push(() => {
     if (controllers.get(live) === controller) controllers.delete(live);
   });
+
+  // The pictures of the card on air stay decoded while it shows (QA2 Live #5): other cards loading
+  // theirs meanwhile must not close one a repaint (a new size, style or page) still needs.
+  const picturesOf = (card: CardOnAir | null) => (card ? card.pages.flatMap((p) => Object.values(p).filter((v): v is string => typeof v === 'string')) : []);
+  holdPictures(picturesOf(state.getState().card));
+  offs.push(
+    state.subscribe((s, prev) => {
+      if (s.card !== prev.card) holdPictures(picturesOf(s.card));
+    }),
+  );
+  offs.push(() => holdPictures([]));
 
   // A verse or a quiz card going on air takes the card off.
   let watched: BibleLayers | null = null;

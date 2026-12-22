@@ -15,7 +15,7 @@ import type { Rect } from '../../scene/transform';
 import { c2d, fit, font, set, style, type Ctx } from '../../sources/verseCard';
 import { provideCard, type CardPage } from '../cards';
 import { drawCard, type CardDrawEnv } from './draw';
-import { boxOf, clipLayout, kickerOf, openPanel } from './panel';
+import { boxOf, clipLayout, kickerOf, narrowLayout, openPanel, widestLine } from './panel';
 
 addTexts({
   de: { 'live.content.yearBC': '{year} v. Chr.' },
@@ -92,13 +92,15 @@ export function drawTimelinePanel(ctx: Ctx, page: TimelinePage, env: CardDrawEnv
       ? Math.max(0, ...placed.map((x) => x.year.height)) + gap + dot * 4 + gap + Math.max(0, ...placed.map((x) => x.label?.height ?? 0))
       : placed.reduce((sum, x) => sum + x.year.height + (x.label?.height ?? 0), 0) + rowGap * (n - 1);
   // A word wider than its column would run into the next one: such a size does not fit either.
-  const widest = () => Math.max(0, ...placed.flatMap((x) => [...x.year.lines, ...(x.label?.lines ?? [])].map((l) => l.width)));
+  const widest = () => widestLine(...placed.flatMap((x) => [x.year, x.label]));
   fit(p.f, room, (s) => {
     const st = (v: number) => style(s.fontSize * v, s.lineHeight * v, s.letterSpacing * v);
     rowGap = s.lineHeight * 0.45;
     placed = page.events.map((ev, i) => layout(st, i, ev));
     return widest() > textW ? Infinity : heightOf();
   });
+  // Still wider at the smallest step (a URL-like label): the word ends in an ellipsis (QA2 Live #6).
+  placed = placed.map((x) => ({ year: narrowLayout(ctx, x.year, textW), label: x.label ? narrowLayout(ctx, x.label, textW) : null }));
   // Still too long at the smallest step: the labels give way, each to its share.
   if (heightOf() > room) {
     if (across) {

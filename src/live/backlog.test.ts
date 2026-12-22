@@ -57,4 +57,24 @@ describe('push backlog gate', () => {
     const after = batch(e(TRACK_VIDEO_LANDSCAPE, 0, 7), e(TRACK_VIDEO_PORTRAIT, 0, 7));
     expect(gate.admit(after, 10).bytes).toBe(after);
   });
+
+  it('a halted output waits for no key frame: batches go through untouched again (QA2 Live #4)', () => {
+    const gate = new BacklogGate();
+    gate.admit(batch(e(TRACK_VIDEO_LANDSCAPE, 0, 1), e(TRACK_VIDEO_PORTRAIT, 0, 1)), 10);
+    // The 9:16 output stops (lag fallback); then Rust falls behind and catches up again.
+    gate.forget(TRACK_VIDEO_PORTRAIT);
+    expect(gate.admit(delta(2), PUSH_BACKLOG_MAX).bytes).toBeNull();
+    gate.admit(delta(3), 10);
+    const first = gate.admit(batch(e(TRACK_VIDEO_LANDSCAPE, FLAG_KEY, 4), e(TRACK_AUDIO, 0, 4)), 10);
+    expect(kinds(first.bytes)).toEqual([`${TRACK_VIDEO_LANDSCAPE}:${FLAG_KEY}`, `${TRACK_AUDIO}:0`]);
+    // Nothing waits any more: the batch itself is pushed, not a decoded copy.
+    const after = delta(5);
+    expect(gate.admit(after, 10).bytes).toBe(after);
+    // Resumed from a key frame, the 9:16 track is seen again and waits after the next drop.
+    const resumed = batch(e(TRACK_VIDEO_PORTRAIT, FLAG_CONFIG, 6), e(TRACK_VIDEO_PORTRAIT, FLAG_KEY, 6), e(TRACK_VIDEO_LANDSCAPE, 0, 6));
+    expect(gate.admit(resumed, 10).bytes).toBe(resumed);
+    expect(gate.admit(delta(7), PUSH_BACKLOG_MAX).bytes).toBeNull();
+    const back = gate.admit(batch(e(TRACK_VIDEO_LANDSCAPE, FLAG_KEY, 8), e(TRACK_VIDEO_PORTRAIT, 0, 8)), 10);
+    expect(kinds(back.bytes)).toEqual([`${TRACK_VIDEO_LANDSCAPE}:${FLAG_KEY}`]);
+  });
 });

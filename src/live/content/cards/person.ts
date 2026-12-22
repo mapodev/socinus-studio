@@ -17,7 +17,7 @@ import { c2d, fit, font, set, style, type Ctx } from '../../sources/verseCard';
 import { provideCard, type CardPage } from '../cards';
 import { drawCard, type CardDrawEnv } from './draw';
 import { coverOf, loadPicture, pictureOf } from './images';
-import { boxOf, clipLayout, detailOf, openPanel } from './panel';
+import { boxOf, clipLayout, detailOf, narrowLayout, openPanel, widestLine } from './panel';
 
 addTexts({
   de: { 'live.content.portraitCredit': 'Bildnis: Rijksmuseum Amsterdam (gemeinfrei)' },
@@ -114,10 +114,21 @@ export function drawPersonPanel(ctx: Ctx, page: PersonPage, env: CardDrawEnv): R
     name = set(ctx, page.name, font(cardFonts.quote), colors.quote, st(NAME), textW);
     dates = page.dates ? set(ctx, page.dates, font(cardFonts.subtitle), colors.rubric, st(DATES), textW) : null;
     role = page.role ? set(ctx, page.role, font(cardFonts.body), colors.secondary, st(ROLE), textW) : null;
-    return heightOf();
+    // A word wider than the column (a long name) would run past the panel: such a size does not fit either.
+    return widestLine(name, dates, role) > textW ? Infinity : heightOf();
   });
-  // Still too long at the smallest step: the role gives way.
-  if (role && heightOf() > room) role = clipLayout(role, Math.max(0, room - (heightOf() - role.height)));
+  // Still too wide at the smallest step: the word ends in an ellipsis (QA2 Live #6).
+  name = name && narrowLayout(ctx, name, textW);
+  dates = dates && narrowLayout(ctx, dates, textW);
+  role = role && narrowLayout(ctx, role, textW);
+  // Still too long at the smallest step: the role gives way, then the dates, then the name (each
+  // first down to the lines that fit), so nothing is drawn past the panel or over the credit.
+  const clip = (l: TextLayout) => clipLayout(l, Math.max(0, room - (heightOf() - l.height)));
+  if (role && heightOf() > room) role = clip(role);
+  if (role && heightOf() > room) role = null;
+  if (dates && heightOf() > room) dates = clip(dates);
+  if (dates && heightOf() > room) dates = null;
+  if (name && heightOf() > room) name = clip(name);
   const textH = heightOf() + footH;
   const boxes: Rect[] = [];
   let y: number;

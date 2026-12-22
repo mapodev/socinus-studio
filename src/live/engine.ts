@@ -180,6 +180,11 @@ export class LiveEngine {
           this.events.recovered(m.message);
           break;
         case 'degraded':
+          // A stopped output's track sends nothing until it is resumed: the backlog gate waits for none of its frames.
+          if (m.action === 'stopped') {
+            const track = this.composition?.outputs.find((o) => o.format === m.format && o.encode !== false)?.track;
+            if (track !== undefined) this.gate.forget(track);
+          }
           this.events.degraded?.({ format: m.format, action: m.action, width: m.width, height: m.height, ...(m.reason ? { reason: m.reason } : {}) });
           break;
         case 'resumed':

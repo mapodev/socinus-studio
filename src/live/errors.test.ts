@@ -64,4 +64,16 @@ describe('live error texts', () => {
     expect(de).not.toContain('[live]');
     expect(liveErrorText('[live] server closed the connection', (k, v) => translate('pl', k, v))).toBe('Serwer transmisji zakończył połączenie.');
   });
+
+  it('a key still in use is retried, not refused: no advice to check the key (QA2 Live #3)', () => {
+    const answer = '[live] key in use: NetStream.Publish.BadName: Already publishing';
+    expect(liveErrorKey(answer)).toEqual({ key: 'live.err.keyInUse', detail: 'NetStream.Publish.BadName: Already publishing' });
+    for (const lang of ['de', 'en', 'pl'] as const) {
+      const text = liveErrorText(answer, (k, v) => translate(lang, k, v));
+      expect(text).not.toBe(liveErrorText('[live] server refused: x', (k, v) => translate(lang, k, v)));
+      expect(text).not.toContain('live.err');
+    }
+    expect(liveErrorText(answer, (k, v) => translate('en', k, v))).toMatch(/^The stream key is still in use .*trying again/);
+    expect(liveErrorText(answer, (k, v) => translate('en', k, v))).not.toContain('check the stream key');
+  });
 });

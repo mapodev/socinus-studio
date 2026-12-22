@@ -53,7 +53,10 @@ pub enum LiveError {
     Connect(String),
     #[error("[live] TLS: {0}")]
     Tls(String),
-    #[error("[live] server refused: {0}")]
+    /// A refusal that says the key is still in use ([`rtmp::in_use`]) is retried, not given up:
+    /// it reads `[live] key in use: …` so the window does not tell the operator to check a correct
+    /// key (QA2 Live #3).
+    #[error("[live] {}", refusal_text(.0))]
     Rejected(String),
     #[error("[live] timeout waiting for {0}")]
     Timeout(String),
@@ -67,6 +70,12 @@ pub enum LiveError {
     Media(String),
     #[error("[live] record: {0}")]
     Record(String),
+}
+
+/// The text of [`LiveError::Rejected`] after `[live] `: `key in use: …` or `server refused: …`.
+fn refusal_text(refusal: &str) -> String {
+    let kind = if rtmp::in_use(refusal) { "key in use" } else { "server refused" };
+    format!("{kind}: {refusal}")
 }
 
 impl From<LiveError> for crate::content::ContentError {
@@ -604,5 +613,16 @@ mod tests {
         assert!(LiveCue { version: "../x".into(), canon_ids: vec![43_003_016] }.sanitize().is_none());
         assert!(LiveCue { version: "KJV".into(), canon_ids: vec![] }.sanitize().is_none());
         assert!(LiveCue { version: "KJV".into(), canon_ids: (0..201).map(|i| 43_001_001 + i).collect() }.sanitize().is_none());
+    }
+
+    #[test]
+    fn a_key_still_in_use_is_not_reported_as_a_refusal() {
+        // QA2 Live #3: the session retries these; the window must not say "check the stream key".
+        for text in ["NetStream.Publish.BadName: Already publishing", "NetStream.Publish.Denied: Stream name is already in use", "NetStream.Publish.BadName"] {
+            assert_eq!(LiveError::Rejected(text.into()).to_string(), format!("[live] key in use: {text}"));
+        }
+        for text in ["NetStream.Publish.BadName: You are not allowed to publish the stream.", "NetStream.Publish.Rejected: Authentication failed for \u{2022}\u{2022}\u{2022}"] {
+            assert_eq!(LiveError::Rejected(text.into()).to_string(), format!("[live] server refused: {text}"));
+        }
     }
 }

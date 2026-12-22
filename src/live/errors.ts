@@ -12,6 +12,7 @@ addTexts({
     'live.err.connection': 'Keine Verbindung zum Streaming-Server.',
     'live.err.tls': 'Die verschlüsselte Verbindung zum Streaming-Server ist fehlgeschlagen.',
     'live.err.refused': 'Der Streaming-Server hat die Sendung abgelehnt (Streamschlüssel prüfen).',
+    'live.err.keyInUse': 'Der Streamschlüssel ist noch von einer früheren Sendung belegt; es wird weiter versucht, bis der Server ihn freigibt.',
     'live.err.timeout': 'Der Streaming-Server antwortet nicht.',
     'live.err.closed': 'Der Streaming-Server hat die Verbindung beendet.',
     'live.err.settings': 'Die Live-Einstellungen sind ungültig.',
@@ -53,6 +54,7 @@ addTexts({
     'live.err.connection': 'No connection to the streaming server.',
     'live.err.tls': 'The encrypted connection to the streaming server failed.',
     'live.err.refused': 'The streaming server refused the stream (check the stream key).',
+    'live.err.keyInUse': 'The stream key is still in use by an earlier stream; trying again until the server releases it.',
     'live.err.timeout': 'The streaming server does not answer.',
     'live.err.closed': 'The streaming server closed the connection.',
     'live.err.settings': 'The live settings are invalid.',
@@ -94,6 +96,7 @@ addTexts({
     'live.err.connection': 'Brak połączenia z serwerem transmisji.',
     'live.err.tls': 'Szyfrowane połączenie z serwerem transmisji nie powiodło się.',
     'live.err.refused': 'Serwer transmisji odrzucił transmisję (sprawdź klucz transmisji).',
+    'live.err.keyInUse': 'Klucz transmisji jest jeszcze zajęty przez wcześniejszą transmisję; próby trwają, dopóki serwer go nie zwolni.',
     'live.err.timeout': 'Serwer transmisji nie odpowiada.',
     'live.err.closed': 'Serwer transmisji zakończył połączenie.',
     'live.err.settings': 'Ustawienia transmisji są nieprawidłowe.',
@@ -138,6 +141,8 @@ type T = (key: string, vars?: Record<string, string | number>) => string;
 const CATEGORIES: [prefix: string, key: string][] = [
   ['connection:', 'live.err.connection'],
   ['TLS:', 'live.err.tls'],
+  // A key still in use is retried by the session (Rust `rtmp::in_use`), not refused (QA2 Live #3).
+  ['key in use:', 'live.err.keyInUse'],
   ['server refused:', 'live.err.refused'],
   ['timeout waiting for', 'live.err.timeout'],
   ['server closed the connection', 'live.err.closed'],

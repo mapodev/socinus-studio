@@ -616,18 +616,26 @@ export function StudioLayout() {
     const api = event.api;
     apiRef.current = api;
     const saved = readPrefs();
-    const cleaned = saved.layout ? cleanLayout(saved.layout, saved.known) : null;
     let restored = false;
-    if (cleaned) {
+    if (saved.layout) {
+      // Cleaning is part of the attempt: a stale or damaged stored value (an older dockview, a
+      // hand-edited store) must not take the Live Studio down on every open (QA2 Live #1).
       try {
-        api.fromJSON(cleaned.layout);
-        for (const id of cleaned.added) addDock(api, id);
-        restored = api.getPanel(PROGRAM) !== undefined;
+        const cleaned = cleanLayout(saved.layout, saved.known);
+        if (cleaned) {
+          api.fromJSON(cleaned.layout);
+          for (const id of cleaned.added) addDock(api, id);
+          restored = api.getPanel(PROGRAM) !== undefined;
+        }
       } catch {
         restored = false;
       }
     }
-    if (!restored) load(api, DEFAULT_PRESET);
+    if (!restored) {
+      load(api, DEFAULT_PRESET);
+      // A layout that could not be restored is forgotten (the lock and the appearance stay).
+      if (saved.layout) setPrefs(writePrefs({ layout: null, known: null }));
+    }
     settle(api);
     const subs = [
       api.onDidLayoutChange(() => scheduleSave()),

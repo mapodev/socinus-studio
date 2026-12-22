@@ -3,6 +3,8 @@
  *
  *  - open: the Live Studio shows every dock of the standard layout (a tab per dock, the program
  *    without one), every dock colour from the palette (no white tab strip in the dark studio).
+ *  - hostile layout: a stored layout nested far too deep, with junk floating and popout groups,
+ *    opens the standard layout after a reload and is forgotten (QA2 Live #1).
  *  - rearrange: through the dock menu (Shift+F10 on a tab): the stats dock moves left of the
  *    scenes, the hotkeys dock floats, the templates dock closes; the layout is saved.
  *  - restart: the app restarts, the Live Studio opens with that arrangement.
@@ -162,6 +164,29 @@ export default {
             const lum = (c) => rgb(c).reduce((a, v) => a + v, 0) / 3;
             ctx.check('the dark studio has a dark tab strip and a dark color scheme', lum(r.strip) < 90 && lum(r.page) < 90 && /dark/.test(r.scheme), r);
             ctx.check('snapshot of the docks (dark)', await snapLive(ctx, 'live-docks-dark.png'));
+          },
+        },
+        {
+          // QA2 Live #1: a stale or damaged stored layout (an older dockview, a hand-edited store)
+          // took the whole Live Studio down on every open.
+          name: 'a stale or hostile stored layout opens the standard layout and is forgotten',
+          async run(ctx) {
+            const size = await live(
+              ctx,
+              `let root = { type: 'leaf', data: { id: 'g1', views: ['program'] }, size: 1 };
+              for (let i = 0; i < 6000; i += 1) root = { type: 'branch', data: [root], size: 1 };
+              const layout = { grid: { root, width: 1280, height: 780, orientation: 'HORIZONTAL' }, panels: { program: { id: 'program', contentComponent: 'program', title: 'x' } }, floatingGroups: 'stale', popoutGroups: { 0: 1 } };
+              const text = JSON.stringify({ v: 1, layout, known: null, locked: false, appearance: 'dark' });
+              localStorage.setItem(${JSON.stringify(LAYOUT_KEY)}, text);
+              setTimeout(() => location.reload(), 300);
+              return text.length;`,
+              30000,
+            );
+            await sleep(3000);
+            const r = await live(ctx, `${READY}${STATE} const saved = stored(); return { s: state(), saved: saved && { appearance: saved.appearance, size: JSON.stringify(saved.layout ?? null).length } };`, 90000);
+            ctx.check('the hostile value fits the store (under 256 KiB)', size > 100_000 && size < 256 * 1024, size);
+            ctx.check('the studio opens in the standard layout: a tab for every dock, the program top left', r.s.tabs.length === DOCKS - 1 && r.s.program && r.s.program[0] < 20 && r.s.program[2] < r.s.width * 0.9, r.s);
+            ctx.check('the hostile layout is gone from the store, the appearance stays', !!r.saved && r.saved.size < 64 * 1024 && r.saved.appearance === 'dark', r.saved);
           },
         },
         {

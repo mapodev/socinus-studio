@@ -42,6 +42,16 @@ export class BacklogGate {
     this.waiting.clear();
   }
 
+  /**
+   * The worker stopped encoding `track` (its output halted): no key frame of it will come, so it
+   * waits for none. Kept waiting, every later batch was decoded and copied for the rest of the
+   * session (QA2 Live #4). A resumed output starts at a key frame and is seen again with it.
+   */
+  forget(track: number): void {
+    this.tracks.delete(track);
+    this.waiting.delete(track);
+  }
+
   /** Decides about one batch, given how many batches are still waiting for Rust. */
   admit(bytes: Uint8Array, backlog: number): Admitted {
     let requestKey = false;

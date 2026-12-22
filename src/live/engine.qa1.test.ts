@@ -46,10 +46,9 @@ const { defaultShow } = await import('./scene/model');
 
 const show = () => defaultShow(videoSettings('720p30'), videoSettings('720p30', 'portrait'));
 
-function engine() {
+function engine(s = show()) {
   const events = { stats: vi.fn(), error: vi.fn(), recovered: vi.fn(), failed: vi.fn() };
   const canvas = { transferControlToOffscreen: () => ({}) } as unknown as HTMLCanvasElement;
-  const s = show();
   const e = new LiveEngine(canvas, { width: 1280, height: 720, fps: 30 }, 'Test', events, compositionOf(s, 'landscape'));
   const worker = workers[workers.length - 1]!;
   const reply = (data: unknown) => worker.onmessage!({ data } as MessageEvent);
@@ -149,5 +148,20 @@ describe('live engine, QA round 1', () => {
     await live();
     reply({ type: 'failed', message: '[live] video encoder: for good' });
     expect(events.failed).toHaveBeenCalledWith('[live] video encoder: for good', 'encoder');
+  });
+
+  it("a stopped output's track leaves the backlog gate: it waits for no key frame of it (QA2 Live #4)", async () => {
+    const both = show();
+    both.formats = both.formats.map((f) => ({ ...f, active: true }));
+    const { e, reply, live, show: s } = engine(both);
+    await live();
+    const gate = (e as unknown as { gate: { forget: (track: number) => void } }).gate;
+    const forget = vi.spyOn(gate, 'forget');
+    const portrait = compositionOf(s, 'landscape').outputs.find((o) => o.format === 'portrait' && o.encode !== false);
+    expect(portrait).toBeDefined();
+    reply({ type: 'degraded', format: 'portrait', action: 'reduced', width: 540, height: 960 });
+    expect(forget).not.toHaveBeenCalled();
+    reply({ type: 'degraded', format: 'portrait', action: 'stopped', width: 540, height: 960, reason: 'lag' });
+    expect(forget).toHaveBeenCalledWith(portrait!.track);
   });
 });

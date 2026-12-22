@@ -187,6 +187,61 @@ describe('timeline labels', () => {
   });
 });
 
+describe('words wider than their column (QA2 Live #6)', () => {
+  const LONG = 'https://example.org/socinian-places/rakow/printing-house/academy/1602-1638/catalogue';
+  const within = (r: ReturnType<typeof drawIn>, safe: Rect) => {
+    for (const b of r.boxes) {
+      expect(inside(b, r.slot, 1), `${JSON.stringify(b)} in slot ${JSON.stringify(r.slot)}`).toBe(true);
+      expect(inside(b, safe, 1), `${JSON.stringify(b)} in safe ${JSON.stringify(safe)}`).toBe(true);
+    }
+  };
+
+  it('a timeline label that is one long word ends in an ellipsis inside its column, in every format', async () => {
+    const words = ['Disputation', LONG, 'Printing house', 'Reply to Volanus', 'Attack in Kraków', 'Death', 'Catechism'];
+    const entry = { id: 't4', kind: 'timeline', title: 'A life', events: words.map((label, i) => ({ year: 1578 + i, label })), focus: 1 };
+    const [page] = await cardDefOf('timeline')!.pages(entry as never, ctx());
+    const cut: string[] = [];
+    for (const format of FORMATS) {
+      for (const placement of ['full', 'side'] as const) {
+        const r = drawIn('timeline', page!, placement, format);
+        within(r, safeRect(format.base, zonesFor(format)));
+        if (r.texts.some((t) => t.endsWith('…') && LONG.startsWith(t.slice(0, -1)))) cut.push(`${format.id} ${placement}`);
+      }
+    }
+    // Seven columns across 16:9: even the smallest step cannot hold the word.
+    expect(cut).toContain('landscape full');
+  });
+
+  it("a person's name that is one long word ends in an ellipsis; name and dates never run past the panel", async () => {
+    const def = cardDefOf('person')!;
+    const [longWord] = await def.pages({ id: 'p3', kind: 'person', name: 'Andrzej-Wiszowaty-Christophorus-Ostorodt-Lubieniecki', dates: '1608–1678', role: ROLE, portrait: 'sozzini' } as never, ctx());
+    const [manyWords] = await def.pages({ id: 'p4', kind: 'person', name: ROLE, dates: ROLE, role: ROLE, portrait: 'sozzini' } as never, ctx());
+    for (const format of FORMATS) {
+      const safe = safeRect(format.base, zonesFor(format));
+      for (const placement of ['side', 'full'] as const) {
+        const a = drawIn('person', longWord!, placement, format);
+        within(a, safe);
+        const b = drawIn('person', manyWords!, placement, format);
+        within(b, safe);
+        // The credit is never cut.
+        expect(b.texts.join(' ')).toContain('live.content.portraitCredit');
+      }
+    }
+  });
+
+  it('a slot the operator made very small cuts the role, then the dates, then the name: nothing below the panel', async () => {
+    const name = 'Andrzej Wiszowaty the Younger of Philipowo and many other places in the Commonwealth of Poland';
+    const [page] = await cardDefOf('person')!.pages({ id: 'p5', kind: 'person', name, dates: '1608–1678, Raków, Kolozsvár, Amsterdam, Leiden, Kraków and elsewhere', role: ROLE, portrait: null } as never, ctx());
+    for (const box of [{ w: 120, h: 160 }, { w: 160, h: 120 }, { w: 320, h: 140 }]) {
+      const { ctx: c, calls } = fakeCtx();
+      c.letterSpacing = '0px';
+      const boxes = cardDefOf('person')!.draw(c as never, page!, { box, unit: 1, style: 'ink', placement: 'side', clear: { top: 0, right: 0, bottom: 0, left: 0 } }) as Rect[];
+      for (const b of boxes) expect(b.y + b.h, `${JSON.stringify(b)} in ${JSON.stringify(box)}`).toBeLessThanOrEqual(box.h + 0.5);
+      expect(calls.some((x) => x.op === 'fillText')).toBe(true);
+    }
+  });
+});
+
 describe('picture card', () => {
   it('shows the picture whole with caption and credit, and refuses a picture that is gone', async () => {
     const def = cardDefOf('picture')!;

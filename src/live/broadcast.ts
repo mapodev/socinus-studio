@@ -312,6 +312,12 @@ export const ENGINE_RESTARTS = 3;
 export const ENGINE_RESTART_WINDOW_MS = 10 * 60_000;
 const engineRestarts = new WeakMap<LiveStore, number[]>();
 const restarting = new WeakSet<LiveStore>();
+/**
+ * A failure reported while a restart runs (`restartEngine`): the restart takes it up once its new
+ * engine resumed the stopped outputs, so a new engine that dies meanwhile is not left dead on air
+ * (QA2 Live #2).
+ */
+const failedWhileRestarting = new WeakMap<LiveStore, string>();
 
 /** Takes one engine restart; false when the budget of the window is spent. */
 function takeRestart(store: LiveStore): boolean {
@@ -328,10 +334,15 @@ function takeRestart(store: LiveStore): boolean {
  * continues the Rust session with the old clock, so the destinations go on at its first key frame
  * and the recording continues (a new part where the configuration changed). Ends the stream only
  * when the engines keep failing (`ENGINE_RESTARTS` within `ENGINE_RESTART_WINDOW_MS`) or a new
- * engine cannot start. A failure while one restart runs belongs to it.
+ * engine cannot start. A failure while one restart runs belongs to it: until the new engine is
+ * there it is the old engine's (or ends that start, which the loop retries); after that it is the
+ * new engine's and is taken up when the stopped outputs are resumed.
  */
 async function restartEngine(store: LiveStore, sp: Speech, first: string): Promise<void> {
-  if (restarting.has(store)) return;
+  if (restarting.has(store)) {
+    failedWhileRestarting.set(store, first);
+    return;
+  }
   const old = store.getState().engine;
   const originMs = old?.encodingOrigin ?? null;
   const sampleRate = old?.encodingSampleRate ?? null;
@@ -351,6 +362,8 @@ async function restartEngine(store: LiveStore, sp: Speech, first: string): Promi
         reason = '[live] engine timeout: start';
         continue;
       }
+      // Failures reported so far were the old engine's; from here on they are this one's.
+      failedWhileRestarting.delete(store);
       try {
         await next.startEncoding(startOutputs(store.getState().show), { originMs, sampleRate });
       } catch (e) {
@@ -366,10 +379,17 @@ async function restartEngine(store: LiveStore, sp: Speech, first: string): Promi
       store.setState({ message: sp.t('live.engineRestarted') });
       // The new encoders run every output at its own size: a stopped one runs again.
       for (const h of store.getState().halted) await resumeOutput(store, sp, h.format);
-      return;
+      // The new engine failed meanwhile (each resume waits up to the worker's reply time): one
+      // more restart within the budget, or the end of the stream.
+      const later = failedWhileRestarting.get(store);
+      if (later === undefined) return;
+      failedWhileRestarting.delete(store);
+      reason = later;
+      failed = next;
     }
   } finally {
     restarting.delete(store);
+    failedWhileRestarting.delete(store);
   }
 }
 

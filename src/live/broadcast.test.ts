@@ -317,6 +317,30 @@ describe('QA round 1: the engine fails on air (#3)', () => {
     expect(enabled(state.saved.at(-1)!)).toEqual(['yt', 'tiktok', 'ig']);
   });
 
+  it('a new engine that fails while it resumes a stopped output is made again (QA2 Live #2)', async () => {
+    const { store, engines } = onAir();
+    await outputHalted(store, sp, 'portrait', 'failed');
+    let failedOnce = false;
+    // The second engine's encoders die while its stopped output is being resumed.
+    const unsubscribe = store.subscribe(() => {
+      const second = engines[1];
+      if (!second || failedOnce) return;
+      failedOnce = true;
+      second.resumeOutput.mockImplementation(async () => {
+        engineFailed(store, sp, '[live] video encoder: died again', 'encoder');
+        return { ok: true, error: null };
+      });
+    });
+    engineFailed(store, sp, '[live] video encoder: for good', 'encoder');
+    await new Promise((r) => setTimeout(r, 200));
+    unsubscribe();
+    expect(engines[1]!.resumeOutput).toHaveBeenCalledWith('portrait');
+    expect(engines).toHaveLength(3);
+    expect(engines[2]!.startEncoding).toHaveBeenCalledWith(expect.any(Array), { originMs: 777_000, sampleRate: 44_100 });
+    expect(store.getState().phase).toBe('live');
+    expect(store.getState().message).toBe('live.engineRestarted');
+  });
+
   it('recording off air continues the same way', async () => {
     const { store, engines } = onAir('recording');
     engineFailed(store, sp, '[live] compositor: worker stopped', 'worker');

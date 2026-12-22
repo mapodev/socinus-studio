@@ -2,26 +2,69 @@
  * Pictures of the reference cards (package S7): portraits shipped with the app
  * (`/history/<id>.jpg`) and map snapshots of the media library (`livemedia:`). A card loads its
  * picture while its pages are built (`loadPicture`, async) and paints it from here
- * (`pictureOf`, synchronous: card painters draw synchronously). At most `MAX_PICTURES` are kept;
- * the one used longest ago is closed first, and a card whose picture is gone paints without it.
+ * (`pictureOf`, synchronous: card painters draw synchronously). Pictures are decoded at most
+ * `MAX_PICTURE_SIDE` on their longer side (no canvas is larger). At most `MAX_PICTURES` are kept;
+ * the one used longest ago is closed first, never one the card on air paints (`holdPictures`).
  */
 
 /** A decoded picture (an `ImageBitmap` in the Live Studio). */
 export type Picture = CanvasImageSource & { width: number; height: number; close?: () => void };
 
 export const MAX_PICTURES = 12;
+/**
+ * Longest side a picture is kept at: the longest side of the largest canvas (1080p, 1920×1080 and
+ * 1080×1920). A photo of the media library decoded at full size held tens of megabytes (QA2 Live #5).
+ */
+export const MAX_PICTURE_SIDE = 1920;
 
 const pictures = new Map<string, Picture>();
 const loading = new Map<string, Promise<Picture | null>>();
+/** URLs the card on air paints: never closed while it shows. */
+let held: ReadonlySet<string> = new Set();
+
+/** Closes the pictures used longest ago beyond `MAX_PICTURES`, skipping held ones. */
+function trim(): void {
+  for (const [url, picture] of pictures) {
+    if (pictures.size <= MAX_PICTURES) return;
+    if (held.has(url)) continue;
+    pictures.delete(url);
+    picture.close?.();
+  }
+}
 
 /** Keeps a decoded picture under its URL (the oldest is closed beyond `MAX_PICTURES`). */
 export function rememberPicture(url: string, picture: Picture): void {
   pictures.delete(url);
   pictures.set(url, picture);
-  while (pictures.size > MAX_PICTURES) {
-    const [oldest, old] = pictures.entries().next().value as [string, Picture];
-    pictures.delete(oldest);
-    old.close?.();
+  trim();
+}
+
+/**
+ * The pictures of the card on air (any of `urls` that is a kept picture): they stay decoded while
+ * it shows, so a repaint (a new size, style or page) never loses them (QA2 Live #5). Replaces the
+ * previous set; an empty list releases them.
+ */
+export function holdPictures(urls: Iterable<string>): void {
+  held = new Set(urls);
+  trim();
+}
+
+/** A decoded picture no larger than `MAX_PICTURE_SIDE` (the full one when it is not larger, or cannot be scaled). */
+async function decodePicture(blob: Blob): Promise<Picture> {
+  const full = (await createImageBitmap(blob)) as Picture;
+  const side = Math.max(full.width, full.height);
+  if (side <= MAX_PICTURE_SIDE) return full;
+  const k = MAX_PICTURE_SIDE / side;
+  try {
+    const small = (await createImageBitmap(full as ImageBitmap, {
+      resizeWidth: Math.max(1, Math.round(full.width * k)),
+      resizeHeight: Math.max(1, Math.round(full.height * k)),
+      resizeQuality: 'high',
+    })) as Picture;
+    full.close?.();
+    return small;
+  } catch {
+    return full;
   }
 }
 
@@ -38,7 +81,7 @@ export function loadPicture(url: string): Promise<Picture | null> {
       try {
         const res = await fetch(url);
         if (!res.ok) return null;
-        const bitmap = (await createImageBitmap(await res.blob())) as Picture;
+        const bitmap = await decodePicture(await res.blob());
         rememberPicture(url, bitmap);
         return bitmap;
       } catch {

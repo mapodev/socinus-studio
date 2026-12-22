@@ -18,9 +18,15 @@ function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
-/** Removes unknown views from a grid node; returns null if nothing is left. */
-function cleanNode(node: GridNode, keep: (id: string) => boolean): GridNode | null {
-  if (!isObject(node)) return null;
+/**
+ * Deepest grid node kept (the root is depth 0). Real layouts nest a few levels; a stored value
+ * nested deeper is damaged, and walking it without a bound overflowed the stack (QA2 Live #1).
+ */
+export const MAX_GRID_DEPTH = 32;
+
+/** Removes unknown views from a grid node; returns null if nothing is left (or it nests too deep). */
+function cleanNode(node: GridNode, keep: (id: string) => boolean, depth = 0): GridNode | null {
+  if (!isObject(node) || depth > MAX_GRID_DEPTH) return null;
   if (node.type === 'leaf') {
     const data = node.data as LeafData;
     if (!isObject(data) || !Array.isArray(data.views)) return null;
@@ -30,7 +36,7 @@ function cleanNode(node: GridNode, keep: (id: string) => boolean): GridNode | nu
     return { ...node, data: { ...data, views, activeView } };
   }
   if (node.type === 'branch' && Array.isArray(node.data)) {
-    const children = (node.data as GridNode[]).map((c) => cleanNode(c, keep)).filter((c): c is GridNode => c !== null);
+    const children = (node.data as GridNode[]).map((c) => cleanNode(c, keep, depth + 1)).filter((c): c is GridNode => c !== null);
     if (children.length === 0) return null;
     return { ...node, data: children };
   }
@@ -60,18 +66,17 @@ export function sanitizeLayout(raw: unknown, known: ReadonlySet<string>): Serial
   // The root of a dockview grid is always a branch.
   const grid = { ...layout.grid, root: root.type === 'branch' ? root : { type: 'branch' as const, data: [root], size: root.size } };
 
-  const floatingGroups = (layout.floatingGroups ?? [])
-    .map((f) => {
-      const data = cleanNode({ type: 'leaf', data: f.data } as GridNode, keep);
-      return data ? { ...f, data: data.data as typeof f.data } : null;
-    })
-    .filter((f): f is NonNullable<typeof f> => f !== null);
-  const popoutGroups = (layout.popoutGroups ?? [])
-    .map((f) => {
-      const data = cleanNode({ type: 'leaf', data: f.data } as GridNode, keep);
-      return data ? { ...f, data: data.data as typeof f.data } : null;
-    })
-    .filter((f): f is NonNullable<typeof f> => f !== null);
+  // A stored value may hold anything here (an older dockview, a damaged store): only arrays of objects count.
+  const groupsOf = <G extends { data?: unknown }>(list: readonly G[] | undefined): G[] =>
+    (Array.isArray(list) ? (list as readonly unknown[]) : [])
+      .filter((f): f is G => isObject(f))
+      .map((f): G | null => {
+        const data = cleanNode({ type: 'leaf', data: f.data } as GridNode, keep);
+        return data ? { ...f, data: data.data } : null;
+      })
+      .filter((f): f is G => f !== null);
+  const floatingGroups = groupsOf(layout.floatingGroups);
+  const popoutGroups = groupsOf(layout.popoutGroups);
 
   // Panels referenced by no group would be orphans; keep only those in a group.
   const inGroups = new Set<string>();
@@ -88,7 +93,9 @@ export function sanitizeLayout(raw: unknown, known: ReadonlySet<string>): Serial
   for (const f of floatingGroups) groups.add((f.data as LeafData).id);
   const activeGroup = layout.activeGroup && groups.has(layout.activeGroup) ? layout.activeGroup : undefined;
   const out: SerializedDockview = { ...layout, grid, panels, activeGroup };
-  if (layout.floatingGroups) out.floatingGroups = floatingGroups;
-  if (layout.popoutGroups) out.popoutGroups = popoutGroups;
+  if (Array.isArray(layout.floatingGroups)) out.floatingGroups = floatingGroups;
+  else delete out.floatingGroups;
+  if (Array.isArray(layout.popoutGroups)) out.popoutGroups = popoutGroups;
+  else delete out.popoutGroups;
   return out;
 }
