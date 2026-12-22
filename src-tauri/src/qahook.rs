@@ -121,6 +121,13 @@ fn snap<R: Runtime>(app: &AppHandle<R>, label: &str, target: &Path) {
         let view = &*(pv.inner() as *const AnyObject);
         let config: Retained<AnyObject> = msg_send![class!(WKSnapshotConfiguration), new];
         let _: () = msg_send![&*config, setAfterScreenUpdates: false];
+        // The page only. A titled window (the Live Studio) gets obscured content insets for its
+        // title bar on current macOS (32 pt): the page is laid out in the rest, but the view's
+        // bounds still count the inset, so the whole bounds came out with an empty band of that
+        // height at the bottom. The window `main` (overlay title bar) has none.
+        if let Some(rect) = page_rect(view) {
+            let _: () = msg_send![&*config, setRect: rect];
+        }
         let block = block2::RcBlock::new(move |image: *mut AnyObject, _error: *mut AnyObject| {
             let png = if image.is_null() { Err("WebKit returned no snapshot".to_string()) } else { png(&*image) };
             let _ = tx.send(png);
@@ -138,6 +145,30 @@ fn snap<R: Runtime>(app: &AppHandle<R>, label: &str, target: &Path) {
         Ok(Err(e)) => log::warn!("qa hook: {e}"),
         Err(_) => log::warn!("qa hook: snapshot timed out"),
     }
+}
+
+/// The part of a web view's bounds that shows the page: the bounds less the view's obscured
+/// content insets (`WKWebView.obscuredContentInsets`, macOS 26), anchored at the origin, where the
+/// snapshot draws the page; `None` without insets (snap the bounds as they are).
+#[cfg(target_os = "macos")]
+unsafe fn page_rect(view: &objc2::runtime::AnyObject) -> Option<objc2_foundation::NSRect> {
+    use objc2::msg_send;
+    use objc2_foundation::{NSEdgeInsets, NSPoint, NSRect};
+    let has: bool = msg_send![view, respondsToSelector: objc2::sel!(obscuredContentInsets)];
+    if !has {
+        return None;
+    }
+    let bounds: NSRect = msg_send![view, bounds];
+    let inset: NSEdgeInsets = msg_send![view, obscuredContentInsets];
+    page_size(bounds.size, inset).map(|size| NSRect::new(NSPoint::new(0.0, 0.0), size))
+}
+
+/// The bounds' size less the insets; `None` when there are none or nothing would remain.
+#[cfg(target_os = "macos")]
+fn page_size(bounds: objc2_foundation::NSSize, inset: objc2_foundation::NSEdgeInsets) -> Option<objc2_foundation::NSSize> {
+    let (w, h) = (bounds.width - inset.left - inset.right, bounds.height - inset.top - inset.bottom);
+    let any = [inset.top, inset.left, inset.bottom, inset.right].iter().any(|v| *v > 0.0);
+    (any && w >= 1.0 && h >= 1.0).then(|| objc2_foundation::NSSize::new(w, h))
 }
 
 #[cfg(target_os = "macos")]
@@ -432,5 +463,15 @@ mod tests {
         assert_eq!(target_window("@live\ndocument.title\n"), ("live", "document.title\n"));
         assert_eq!(target_window("@live \n/tmp/a.png"), ("live", "/tmp/a.png"));
         assert_eq!(target_window("@live"), ("live", ""));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn snapshots_leave_out_the_obscured_title_bar() {
+        use objc2_foundation::{NSEdgeInsets, NSSize};
+        let inset = |top| NSEdgeInsets { top, left: 0.0, bottom: 0.0, right: 0.0 };
+        assert_eq!(super::page_size(NSSize::new(1080.0, 820.0), inset(32.0)), Some(NSSize::new(1080.0, 788.0)), "Live Studio: title bar of 32 pt");
+        assert_eq!(super::page_size(NSSize::new(1440.0, 901.0), inset(0.0)), None, "main window: overlay title bar, bounds as they are");
+        assert_eq!(super::page_size(NSSize::new(100.0, 20.0), inset(32.0)), None, "nothing would remain");
     }
 }

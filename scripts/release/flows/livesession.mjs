@@ -79,7 +79,10 @@ const RECORD = `
     await sleep(500);
     if ((await invoke('live_record_status').catch(() => null))?.state === 'recording') return true;
   }
-  throw new Error('not recording');`;
+  // What the session says (state, reason, writer error; no paths) and what the studio shows.
+  const st = await invoke('live_record_status').catch((e) => ({ failed: String(e).slice(0, 80) }));
+  const note = document.querySelector('.live-message')?.textContent?.slice(0, 80) ?? null;
+  throw new Error('not recording: ' + JSON.stringify({ state: st?.state ?? null, reason: st?.reason ?? null, error: st?.error ?? st?.failed ?? null, note }));`;
 
 /** The recordings in the throw-away home's video folder. */
 function recordings(ctx) {

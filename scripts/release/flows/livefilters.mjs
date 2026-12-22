@@ -40,7 +40,7 @@ const LIVE = `
 let seq = 0;
 
 /** Runs `body` in the Live Studio and returns its JSON value (through the app log). */
-async function live(ctx, body, { timeoutMs = 30000, afterWrite } = {}) {
+async function live(ctx, body, { timeoutMs = 30000 } = {}) {
   const id = `${Date.now().toString(36)}${++seq}`;
   const js = `@live
 (async () => {
@@ -54,7 +54,6 @@ async function live(ctx, body, { timeoutMs = 30000, afterWrite } = {}) {
   for (let i = 0; i < 80 && existsSync(file); i++) await sleep(250);
   writeFileSync(file, js);
   for (let i = 0; i < 80 && existsSync(file); i++) await sleep(250);
-  if (afterWrite) await afterWrite();
   const until = Date.now() + timeoutMs;
   while (Date.now() < until) {
     await sleep(500);
@@ -89,7 +88,13 @@ export default {
         {
           name: 'the Live Studio opens with its compositor',
           async run(ctx) {
-            await ctx.page(`await invoke('live_open', { cue: null }); return true;`);
+            // English UI first: the undo step finds its button by the English label, and a fresh
+            // profile takes the system's language (the Live window follows the app's), as in live-studio.
+            await ctx.page(`
+              const q = await qa();
+              if (q.settings().uiLang !== 'en') { q.run('lang-en'); await waitFor(() => document.documentElement.lang === 'en', 5000, 'English UI'); }
+              await invoke('live_open', { cue: null });
+              return true;`);
             let ready = null;
             for (let i = 0; i < 12 && !ready?.engine; i++) {
               await sleep(2500);
@@ -142,6 +147,17 @@ export default {
             const cube = join(ctx.work, 'qa-invert.cube');
             writeFileSync(cube, CUBE);
             writeFileSync(join(ctx.qa, 'live-media-hint.txt'), cube);
+            // OK of the open panel, pressed until the step ends: on a loaded machine the panel (or
+            // its preselected file) comes late, and a single press then went nowhere (QA2: empty
+            // library). A press with no panel showing does nothing.
+            let pressing = true;
+            const presses = (async () => {
+              await sleep(3000);
+              for (let i = 0; i < 16 && pressing; i++) {
+                writeFileSync(join(ctx.qa, 'panel.txt'), 'ok');
+                await sleep(2500);
+              }
+            })();
             const r = await live(
               ctx,
               `
@@ -164,18 +180,15 @@ export default {
                 const imp = await (async () => { for (let i = 0; i < 20; i++) { const b = document.querySelector('.live-filter[data-open] .live-filter-import'); if (b) return b; await sleep(250); } return null; })();
                 if (!imp) throw new Error('no import button in the LUT filter');
                 click(imp);
-                for (let i = 0; i < 80 && !(S().show.sources.find((s) => s.id === 'qa-bg').filters ?? []).some((f) => f.kind === 'lut' && f.mediaId); i++) await sleep(250);
+                for (let i = 0; i < 180 && !(S().show.sources.find((s) => s.id === 'qa-bg').filters ?? []).some((f) => f.kind === 'lut' && f.mediaId); i++) await sleep(250);
               }
               return { mediaId: lut?.mediaId ?? null, cyan, steps, ok: cyan.every((p) => near(p, [0, 255, 255, 255])), library: (S().media?.items ?? []).filter((i) => i.kind === 'lut').map((i) => i.name) };
             `,
-              {
-                timeoutMs: 60000,
-                afterWrite: async () => {
-                  await sleep(4000);
-                  writeFileSync(join(ctx.qa, 'panel.txt'), 'ok');
-                },
-              },
-            );
+              { timeoutMs: 90000 },
+            ).finally(() => {
+              pressing = false;
+            });
+            await presses;
             ctx.check('the .cube lands in the media library as a colour table', Array.isArray(r.library) && r.library.includes('qa-invert.cube'), r);
             ctx.check('the LUT filter takes the imported file', typeof r.mediaId === 'string' && r.mediaId.length === 64, r);
             ctx.check('the LUT inverts the background in both formats (red → cyan)', r.ok === true, r.cyan);

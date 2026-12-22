@@ -324,7 +324,11 @@ async function source() {
   summary();
 }
 
-/** Holds the app lock (at most one GUI instance on this machine) while `fn` runs. */
+/**
+ * Holds the app lock (at most one GUI instance on this machine) while `fn` runs; the steps it starts
+ * learn so (SOZZINI_APP_LOCK_HELD): ui-flows.mjs, which takes the lock when run on its own, then
+ * takes none.
+ */
 async function withAppLock(fn) {
   const lock = process.env.SOZZINI_APP_LOCK ?? join(homedir(), 'Projekte', 'sozzini-studio-targets', 'app.lock');
   if (!existsSync(dirname(lock))) return fn();
@@ -345,9 +349,11 @@ async function withAppLock(fn) {
     }
   };
   process.on('exit', free);
+  process.env.SOZZINI_APP_LOCK_HELD = lock;
   try {
     return await fn();
   } finally {
+    delete process.env.SOZZINI_APP_LOCK_HELD;
     free();
   }
 }

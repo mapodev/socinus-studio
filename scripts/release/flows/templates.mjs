@@ -264,6 +264,29 @@ export default {
           name: 'export a template and import the file again',
           async run(ctx) {
             const panel = (button) => writeFileSync(join(ctx.qa, 'panel.txt'), button);
+            // OK of the save/open panel once it shows: on a loaded machine it opens late, and a press
+            // before that goes nowhere (QA2: the import then timed out and left the gallery open).
+            const okUntil = async (word) => {
+              for (let i = 0; i < 12; i++) {
+                await sleep(2500);
+                panel('ok');
+                await sleep(500);
+                const seen = await ctx.page(`const x = (await qa()).notice(); return !!x && (/${word}/i.test(x.text) || x.error);`, 15000).catch(() => false);
+                if (seen) return;
+              }
+              // Still nothing: what the QA hook did with the presses (no panel, nothing chosen …).
+              const hook = await ctx.page(`
+                let after = 0;
+                const out = [];
+                for (let i = 0; i < 20; i++) {
+                  const p = await invoke('log_entries', { after, limit: 5000 });
+                  for (const e of p.entries) if (/qa hook: (panel|no open|nothing chosen)/.test(e.message)) out.push(e.message.slice(0, 60));
+                  if (!p.more) break;
+                  after = p.rev;
+                }
+                return out.slice(-4);`, 15000).catch((e) => String(e.message).slice(0, 80));
+              console.log(`templates: no ${word} notice after the panel presses; qa hook: ${JSON.stringify(hook)}`);
+            };
             // Save the Word study arrangement as a template and press Export… (the save panel opens).
             const exported = await ctx.page(`
               await resetLayout();
@@ -280,8 +303,7 @@ export default {
               click(ownButton('Export'));
               return true;
             `);
-            await sleep(2500);
-            panel('ok');
+            await okUntil('exported');
             const r1 = await ctx.page(`
               const q = await qa();
               const n = await waitFor(() => { const x = q.notice(); return x && (/exported/i.test(x.text) || x.error) && x; }, 20000, 'exported');
@@ -301,8 +323,7 @@ export default {
                 click(dialog().querySelectorAll('.tpl-tool')[1]);
                 return true;
               `);
-              await sleep(2500);
-              panel('ok');
+              await okUntil('imported');
               const r2 = await ctx.page(`
                 const q = await qa();
                 ${GALLERY}

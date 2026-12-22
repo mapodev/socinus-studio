@@ -2,8 +2,9 @@
  * The public CI log names the app-log errors that failed the flows' error checks by kind only
  * (scripts/release/ui-flows.mjs): level, target and command or error type, never the message.
  */
+import { homedir } from 'node:os';
 import { describe, expect, it } from 'vitest';
-import { errorSignature, publicFacts, thrownFacts } from './lib.mjs';
+import { App, errorSignature, publicFacts, throwawayHome, thrownFacts } from './lib.mjs';
 
 describe('errorSignature', () => {
   it('names the command of a failed IPC call and the type of a window error', () => {
@@ -59,5 +60,32 @@ describe('thrownFacts', () => {
     expect(thrownFacts(Object.assign(new Error("Cannot read properties of null (reading 'Im Anfang')"), { pageError: 'TypeError' }))).toEqual({ threw: 'TypeError' });
     expect(thrownFacts(Object.assign(new Error('x'), { pageError: 'not a name' }))).toEqual({ threw: 'Error' });
     expect(thrownFacts('plain')).toEqual({ threw: 'Error' });
+  });
+});
+
+describe('throw-away home', () => {
+  const user = '/Users/someone';
+  it('accepts a fresh folder elsewhere, also below the user home outside its Library', () => {
+    expect(throwawayHome('/private/tmp/ui-flows-abc/home', user)).toBe(true);
+    expect(throwawayHome('/Users/someone/Projekte/x/home', user)).toBe(true);
+    expect(throwawayHome('/Users/someone/LibraryX/home', user)).toBe(true);
+  });
+
+  it("refuses the user's home, a folder above it and anything in its Library", () => {
+    expect(throwawayHome(user, user)).toBe(false);
+    expect(throwawayHome('/Users', user)).toBe(false);
+    expect(throwawayHome('/', user)).toBe(false);
+    expect(throwawayHome('/Users/someone/Library', user)).toBe(false);
+    expect(throwawayHome('/Users/someone/Library/WebKit/x', user)).toBe(false);
+  });
+
+  it('App refuses such a home', () => {
+    expect(() => new App({ bin: 'x', content: 'c', home: homedir(), qa: 'q' })).toThrow(/not a throw-away folder/);
+  });
+
+  it('macOS: the app gets the home for NSHomeDirectory too (WebKit storage, preferences)', () => {
+    const vars = new App({ bin: 'x', content: 'c', home: '/private/tmp/ui-flows-t/home', qa: 'q' }).env();
+    expect(vars.HOME).toBe('/private/tmp/ui-flows-t/home');
+    expect(vars.CFFIXED_USER_HOME).toBe(process.platform === 'darwin' ? '/private/tmp/ui-flows-t/home' : undefined);
   });
 });

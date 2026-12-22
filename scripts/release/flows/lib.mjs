@@ -7,9 +7,10 @@
  * their answers. Flow steps receive a `ctx` (see `Ctx`) with these helpers; inside page scripts
  * (`ctx.page(body)`) the helpers of `PAGE_HELPERS` are in scope.
  */
-import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 /** Identifier of debug builds (`run_identifier` in src-tauri/src/lib.rs): its own data folders. */
 export const DEBUG_IDENTIFIER = 'de.mapodev.socinusstudio.dev';
@@ -232,9 +233,57 @@ export function appDirs(home) {
   return { data: join(home, '.local', 'share', DEBUG_IDENTIFIER), logs: join(home, '.local', 'share', DEBUG_IDENTIFIER, 'logs'), extra: [] };
 }
 
+/** The physical path of `p` (macOS: /var → /private/var) where it exists. */
+function physical(p) {
+  try {
+    return realpathSync(p);
+  } catch {
+    return resolve(p);
+  }
+}
+
+/** Whether `p` is `dir` or inside it. */
+function within(p, dir) {
+  const r = relative(dir, p);
+  return r === '' || (!r.startsWith('..') && !isAbsolute(r));
+}
+
+/**
+ * Whether `home` may serve as the app's throw-away home: neither the user's home (nor a folder
+ * above it) nor anything inside the user's Library, where WebKit storage, keychains and
+ * preferences of the user live.
+ */
+export function throwawayHome(home, userHome = homedir()) {
+  const h = physical(home);
+  const u = physical(userHome);
+  return !within(u, h) && !within(h, join(u, 'Library'));
+}
+
+/** The throw-away keychain of a home folder (macOS), its default keychain during a run. */
+export function keychainPath(home) {
+  return join(home, 'Library', 'Keychains', 'ui-flows.keychain-db');
+}
+
+/** `security` (macOS) with the given environment. */
+function security(args, env) {
+  const r = spawnSync('/usr/bin/security', args, { env, encoding: 'utf8', timeout: 30_000 });
+  return { ok: r.status === 0, out: `${r.stdout ?? ''}`.trim(), err: `${r.stderr ?? ''}${r.error ? r.error.message : ''}`.trim() };
+}
+
+/** The default keychain and search list of the user (macOS), as the user's own processes see them. */
+function userKeychains() {
+  const env = { ...process.env, HOME: homedir() };
+  delete env.CFFIXED_USER_HOME;
+  return `${security(['default-keychain', '-d', 'user'], env).out}|${security(['list-keychains', '-d', 'user'], env).out}`;
+}
+
 export class App {
   constructor({ bin, content, home, qa }) {
+    // Never the user's home or Library: the app writes WebKit storage, keychain items and preferences there.
+    if (!throwawayHome(home)) throw new Error(`ui-flows: ${home} is not a throw-away folder (the user's home or Library)`);
     Object.assign(this, { bin, content, home, qa });
+    /** The run's own keychain (macOS, `isolate`). */
+    this.keychain = null;
     this.proc = null;
     this.out = '';
     /** Output of every start (stdout/stderr: Rust panics print `panicked` there). */
@@ -245,10 +294,19 @@ export class App {
   }
 
   /**
-   * Windows has no throw-away home for the app: folders of an earlier debug run are moved aside
-   * for this run and put back by `restore()` (on CI runners there are none).
+   * Makes this run's home the app's only one. macOS and Linux: the throw-away `home` (HOME, see
+   * `env`). On macOS HOME alone is not enough: Foundation resolves the folders of WebKit storage
+   * (~/Library/WebKit/<binary>: local storage, IndexedDB), caches and preferences through
+   * NSHomeDirectory(), which ignores HOME and follows CFFIXED_USER_HOME; without it every debug run
+   * shared the user's WebKit storage, and a run that ended without a reader open made every later
+   * run fail its first start. The keychain follows HOME: a fresh home has none, so the run gets an
+   * empty keychain of its own as the default (no password, never locks, so nothing asks), deleted
+   * by `restore()`; the user's keychain list is checked to stay as it was. Windows has no
+   * throw-away home for the app: folders of an earlier debug run are moved aside for this run and
+   * put back by `restore()` (on CI runners there are none).
    */
   isolate() {
+    if (process.platform === 'darwin') return this.isolateMac();
     if (process.platform !== 'win32') return;
     const stamp = Date.now();
     for (const d of [this.dirs.data, ...this.dirs.extra]) {
@@ -260,8 +318,36 @@ export class App {
     }
   }
 
-  /** Puts the folders of the earlier run back (WebView2 may hold files for a few seconds). */
+  isolateMac() {
+    const env = this.env();
+    const before = userKeychains();
+    const kc = keychainPath(this.home);
+    ensureDir(dirname(kc));
+    ensureDir(join(this.home, 'Library', 'Preferences'));
+    // create-keychain also puts it on the (throw-away) search list; no settings = no timeout, no lock on sleep.
+    for (const args of [['create-keychain', '-p', '', kc], ['set-keychain-settings', kc], ['default-keychain', '-d', 'user', '-s', kc]]) {
+      const r = security(args, env);
+      if (!r.ok) {
+        console.log(`ui-flows: no keychain of its own (security ${args[0]}: ${r.err}); the app finds none in this run`);
+        break;
+      }
+      if (args[0] === 'create-keychain') this.keychain = kc;
+    }
+    if (userKeychains() !== before) throw new Error("ui-flows: the user's keychain list changed while the run's keychain was made");
+    const own = security(['default-keychain', '-d', 'user'], env).out.includes(kc);
+    console.log(`ui-flows: throw-away home ${this.home} (WebKit storage, preferences${own ? ', keychain' : ''})`);
+  }
+
+  /**
+   * Cleans up after `isolate`: macOS deletes the run's keychain; Windows puts the folders of the
+   * earlier run back (WebView2 may hold files for a few seconds).
+   */
   async restore() {
+    if (process.platform === 'darwin' && this.keychain) {
+      const r = security(['delete-keychain', this.keychain], this.env());
+      if (!r.ok) console.log(`ui-flows: could not delete the run's keychain ${this.keychain}: ${r.err}`);
+      this.keychain = null;
+    }
     if (process.platform !== 'win32') return;
     for (const d of [this.dirs.data, ...this.dirs.extra]) {
       for (let i = 0; existsSync(d) && i < 20; i++) {
@@ -286,6 +372,9 @@ export class App {
 
   env() {
     const env = { ...process.env, HOME: this.home, SOZZINI_QA_DIR: this.qa, SOZZINI_BUDGET: '1', SOZZINI_CONTENT_DIR: this.content };
+    // macOS: WebKit storage, caches and preferences follow NSHomeDirectory(), not HOME (`isolate`).
+    if (process.platform === 'darwin') env.CFFIXED_USER_HOME = this.home;
+    else delete env.CFFIXED_USER_HOME;
     // Never the user's browser or Downloads folder: shop links are only logged, the audiobook
     // watch watches the throw-away home's Downloads (plan 1.0.0 AB5, flows/audiobookshop.mjs).
     env.SOZZINI_NO_BROWSER = '1';

@@ -63,6 +63,13 @@ export default {
         {
           name: 'the dock opens and says the Live Studio is closed',
           async run(ctx) {
+            // An earlier flow (live-cards) may leave the Live Studio open: close it first, as the
+            // clean-up below does (live_close answers only the Live Studio window itself).
+            if (await ctx.page(`return (await invoke('live_state')) !== null;`).catch(() => false)) {
+              writeFileSync(join(ctx.qa, 'eval.js'), "@live\nwindow.__TAURI_INTERNALS__.invoke('live_close');\n");
+              await sleep(500);
+              await ctx.page(`await waitFor(async () => (await invoke('live_state')) === null, 20000, 'Live Studio closed first'); return true;`, 30000);
+            }
             const r = await ctx.page(`
               await resetLayout();
               ${PRE}

@@ -172,6 +172,9 @@ export default {
               `${LC}
               const q = await english();
               q.closeAll();
+              // The word study follows its link group's word before its own (an earlier flow may have
+              // left one, e.g. ἄγω): no group word, so G26 and H430 come from the panel's parameters.
+              for (const g of ['A', 'B', 'C']) q.setWord(g, null);
               const id = q.open('wordstudy', { testament: 'NT', strong: '26' });
               await settle(8000);
               await onAirMenu(q.element(id));

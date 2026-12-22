@@ -193,8 +193,9 @@ const SV = String.raw`
    * follower did not move although the leader did (stalled).
    */
   const drive = async (leaderPane, followerPanes, frames, step) => {
-    // A hidden window (screen locked) gets no animation frames: nothing to measure.
-    if (document.hidden) return null;
+    // A hidden window (screen locked) or a throttled one (screen off) gets no animation frames:
+    // nothing to measure (and the frame loop below would never end).
+    if (document.hidden || !(await new Promise((done) => { requestAnimationFrame(() => done(true)); setTimeout(() => done(false), 1500); }))) return null;
     const leader = paneScroll(leaderPane);
     const followers = followerPanes.map((id) => [id, paneScroll(id)]).filter(([, el]) => el);
     touch(leader);
@@ -207,6 +208,10 @@ const SV = String.raw`
     leader.addEventListener('scroll', onLeader, { passive: true });
     for (const [, el] of followers) el.addEventListener('scroll', onFollower, { passive: true });
     let stalled = 0;
+    let held = 0;
+    // A follower in running text stands still by design while the leader passes a verse that
+    // starts on the same line as the next one there (syncOffset.ts: equal tops): no stall.
+    const sharesLine = (el) => { const keys = topKeys(el); return keys.length > 1 && keys.includes(topKey(leader)); };
     let prevTop = leader.scrollTop;
     let prevF = followers.map(([, el]) => el.scrollTop);
     let last = null;
@@ -219,7 +224,9 @@ const SV = String.raw`
         // The previous frame's leader movement must have reached every follower by now.
         if (n > 1 && leader.scrollTop !== prevTop) {
           const now = followers.map(([, el]) => el.scrollTop);
-          if (now.some((y, i) => y === prevF[i])) stalled += 1;
+          const still = followers.filter((f, i) => now[i] === prevF[i]);
+          if (still.some(([, el]) => !sharesLine(el))) stalled += 1;
+          else if (still.length > 0) held += 1;
           prevF = now;
         } else prevF = followers.map(([, el]) => el.scrollTop);
         prevTop = leader.scrollTop;
@@ -231,7 +238,7 @@ const SV = String.raw`
     });
     leader.removeEventListener('scroll', onLeader);
     for (const [, el] of followers) el.removeEventListener('scroll', onFollower);
-    return { frames: intervals.length, interval: stats(intervals), lag: stats(lags), stalled };
+    return { frames: intervals.length, interval: stats(intervals), lag: stats(lags), stalled, held };
   };
   /**
    * Rests: the leader is put on \`keys\` one after the other (alternating leaders when several are
@@ -427,9 +434,16 @@ async function coupledLayout(ctx, layout) {
     await sleep(700);
     const mainLeads = await drive('main', all.filter((id) => id !== 'main'), 240, 9);
     await sleep(700);
-    if (mainLeads) { paneScroll('${layout.leaders[1]}').scrollTop = 0; await sleep(700); }
+    // The companion drive starts at the top of the passage's chapter, not of the companion (which
+    // shows the previous chapter above it): from there the one-chapter main pane would first load
+    // the previous chapter and stand still meanwhile (QA2: 4–25 stalled frames, longer frames).
+    if (mainLeads) { mainScroll().scrollTop = 0; await sleep(700); }
     const paneLeads = await drive('${layout.leaders[1]}', all.filter((id) => id !== '${layout.leaders[1]}'), 120, 9);
     if (paneLeads) await sleep(700);
+    // A drive may take the one-chapter main pane into a neighbour chapter (a companion shows its
+    // neighbours, and main follows its leader across a chapter end): the rests start from the
+    // layout's passage again, or main has none of their verses (QA2: 1 of 20 rests missed).
+    if (mainLeads || paneLeads) await openReader(${JSON.stringify({ passage: layout.passage, version: layout.version, split: { tree: layout.tree, panes: layout.panes } })}, ${all.length});
     const checks = await rests(${JSON.stringify(layout.leaders)}, ${JSON.stringify(layout.keys)}, all);
     return { shown, mainLeads, paneLeads, checks };
   `,
@@ -568,15 +582,21 @@ export default {
               const root = svRoot();
               const saved = JSON.stringify(q.panels().find((p) => p.id === id)?.params?.split);
               const ys = () => paneIds().map((p) => paneEl(p).offsetTop);
-              // The view measures itself with a ResizeObserver, which a hidden window never runs.
-              if (document.hidden) return { s0, s1, s2, label, role, tab, hidden: true };
+              const level = (a) => new Set(a).size === 1;
+              // The view measures itself with a ResizeObserver, which runs only in rendering updates:
+              // a hidden window (screen locked) has none, a throttled one (screen off) gets no frame.
+              const painting = !document.hidden && (await new Promise((done) => { requestAnimationFrame(() => done(true)); setTimeout(() => done(false), 1500); }));
+              if (!painting) return { s0, s1, s2, label, role, tab, hidden: true };
               const wide = ys();
-              root.parentElement.style.maxWidth = '360px';
-              await sleep(600);
+              // The view itself, not its parent: the parent also holds the docked context rail (320 px),
+              // which left the view 40 px, less than one pane (the row then stays a row by design).
+              root.style.maxWidth = '360px';
+              // Observer and render take a while on a loaded machine: wait for the flip, not a fixed time.
+              await waitFor(() => !level(ys()), 8000, 'the stacked row').catch(() => null);
               const narrow = ys();
               const savedNarrow = JSON.stringify(q.panels().find((p) => p.id === id)?.params?.split);
-              root.parentElement.style.maxWidth = '';
-              await sleep(600);
+              root.style.maxWidth = '';
+              await waitFor(() => level(ys()), 8000, 'the row again').catch(() => null);
               const back = ys();
               return { s0, s1, s2, label, role, tab, wide, narrow, back, sameSaved: saved === savedNarrow };
             `,
@@ -586,7 +606,7 @@ export default {
             ctx.check('arrow keys on a focused sash move it', r.s2 && r.s2[0] < r.s1[0], { before: r.s1, after: r.s2 });
             ctx.check('sashes are labelled separators in the tab order', r.role === 'separator' && !!r.label && r.tab >= 0, { role: r.role, label: r.label, tab: r.tab });
             if (r.hidden) {
-              report('minimum-size flip', 'not checked: the window is hidden (screen locked), it runs no ResizeObserver');
+              report('minimum-size flip', 'not checked: the window gets no rendering updates (screen locked or off), it runs no ResizeObserver');
               return;
             }
             const flat = (ys) => new Set(ys).size === 1;
