@@ -52,7 +52,7 @@ export interface StagedDelivery {
 }
 
 export type StagedProblem =
-  | { kind: 'gap'; missing: number[] }
+  | { kind: 'gap'; missing: number[]; /** Set when the set numbers its tracks per disc. */ disc?: number }
   | { kind: 'duplicate'; track: number; disc: number | null; names: string[] }
   | { kind: 'version-mismatch'; completeMs: number; partsMs: number };
 

@@ -34,6 +34,8 @@ pub const FINGERPRINT_CHUNK_BYTES: u64 = 64 * 1024;
 const END_CHECK_MS: u64 = 2_000;
 /// Decoding may stop this much before the declared end without the file counting as truncated.
 const END_SLACK_MS: u64 = 1_000;
+/// Bytes read at the start and at the end of an Ogg file looking for a second chain.
+const OGG_SCAN_BYTES: u64 = 64 * 1024;
 
 /// Where the cover of a file is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -426,6 +428,78 @@ fn metadata_revisions(reader: &mut dyn FormatReader) -> Vec<MetadataRevision> {
     out
 }
 
+/// CRC of an Ogg page (polynomial 0x04c11db7, not reflected, over the page with its CRC field as
+/// zeros).
+fn ogg_crc(page: &[u8]) -> u32 {
+    let mut crc = 0u32;
+    for (i, &b) in page.iter().enumerate() {
+        crc ^= u32::from(if (22..26).contains(&i) { 0 } else { b }) << 24;
+        for _ in 0..8 {
+            crc = if crc & 0x8000_0000 != 0 { (crc << 1) ^ 0x04c1_1db7 } else { crc << 1 };
+        }
+    }
+    crc
+}
+
+/// The Ogg page at the start of `bytes`, if one lies there whole: capture pattern, version 0, its
+/// segment table and body inside `bytes`, and a matching CRC (the bytes "OggS" inside audio data
+/// are no page). Returns its stream's serial, whether it is the stream's first page, its length.
+fn ogg_page(bytes: &[u8]) -> Option<(u32, bool, usize)> {
+    if bytes.len() < 27 || !bytes.starts_with(b"OggS") || bytes[4] != 0 {
+        return None;
+    }
+    let table = bytes.get(27..27 + bytes[26] as usize)?;
+    let page = bytes.get(..27 + table.len() + table.iter().map(|&s| s as usize).sum::<usize>())?;
+    if ogg_crc(page) != u32::from_le_bytes([page[22], page[23], page[24], page[25]]) {
+        return None;
+    }
+    Some((u32::from_le_bytes([page[14], page[15], page[16], page[17]]), page[5] & 0x02 != 0, page.len()))
+}
+
+/// Whether an Ogg file chains streams one after another. symphonia reads only the first chain, so
+/// the import would measure and the player play only that part, losing the rest silently.
+///
+/// Reads only the first and the last [`OGG_SCAN_BYTES`]: the head names the streams of the first
+/// chain (its first pages come before any other page); a chain shows as a page that starts a
+/// stream after pages of an earlier one (head or tail), or as a page in the tail of a stream the
+/// first chain did not start. A boundary in the middle of a long file between chains with the same
+/// serials stays unseen: in doubt the file is accepted.
+fn ogg_chained(source: &mut dyn ByteSource) -> bool {
+    let size = source.size();
+    let Ok(head) = source.read_at(0, OGG_SCAN_BYTES.min(size) as usize) else { return false };
+    let mut serials = Vec::new();
+    let (mut at, mut in_stream) = (0, false);
+    while let Some((serial, first, len)) = ogg_page(&head[at..]) {
+        if first && in_stream {
+            return true;
+        }
+        if first {
+            serials.push(serial);
+        }
+        in_stream |= !first;
+        at += len;
+    }
+    if serials.is_empty() {
+        return false;
+    }
+    let tail_at = size.saturating_sub(OGG_SCAN_BYTES);
+    let Ok(tail) = source.read_at(tail_at, (size - tail_at) as usize) else { return false };
+    let (mut at, mut in_stream) = (0, false);
+    while at + 27 <= tail.len() {
+        match ogg_page(&tail[at..]) {
+            Some((serial, first, len)) => {
+                if !serials.contains(&serial) || (first && in_stream) {
+                    return true;
+                }
+                in_stream |= !first;
+                at += len;
+            }
+            None => at += 1,
+        }
+    }
+    false
+}
+
 /// Probes one file. `head` holds its first bytes (≤ 64 KiB) as `sniff_file` read them.
 pub fn probe(path: &Path, container: Container, source: &mut dyn ByteSource, head: &[u8]) -> Result<Probed, Reject> {
     let size = source.size();
@@ -439,6 +513,9 @@ pub fn probe(path: &Path, container: Container, source: &mut dyn ByteSource, hea
     let name = display_name(path);
 
     let mp4_info = if container == Container::Mp4 { Some(mp4::parse(source).map_err(|e| e.reject())?) } else { None };
+    if container == Container::Ogg && ogg_chained(source) {
+        return Err(Reject::Unsupported);
+    }
 
     let mut reader = open_reader(path, container).map_err(|e| match e {
         SymError::Unsupported(_) => Reject::Unsupported,
@@ -589,6 +666,70 @@ mod tests {
         assert_eq!(sniff(&[0xff, 0xd8, 0xff, 0xe0], None), Sniffed::Image);
         assert_eq!(sniff(&[0, 0, 0, 0, 0x57, 0x90, 0x75, 0x36], None), Sniffed::Drm);
         assert_eq!(sniff(b"Hello, world", None), Sniffed::Other);
+    }
+
+    #[test]
+    fn a_chained_ogg_is_refused_and_a_single_stream_probes() {
+        let fixture = |name: &str| Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/audio").join(name);
+        for name in ["chapters.ogg", "chapters.opus"] {
+            let one = std::fs::read(fixture(name)).unwrap();
+            assert!(!ogg_chained(&mut MemSource(one.clone())), "{name}");
+            let probed = probe_path(&fixture(name)).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+            assert!(probed.duration_ms > 6_000 && probed.container == Container::Ogg, "{name}: {probed:?}");
+            // The same file twice: a second chain after the first (symphonia would read 7 of 14 s).
+            let twice = [one.clone(), one].concat();
+            assert!(ogg_chained(&mut MemSource(twice.clone())), "{name} twice");
+            let path = std::env::temp_dir().join(format!("sozzini-chained-{}-{name}", std::process::id()));
+            std::fs::write(&path, &twice).unwrap();
+            let refused = probe_path(&path);
+            let _ = std::fs::remove_file(&path);
+            assert_eq!(refused.err(), Some(Reject::Unsupported), "{name} twice");
+        }
+        // Not an Ogg page stream (or cut inside a header): no chain found.
+        assert!(!ogg_chained(&mut MemSource(b"OggS\0\x02".to_vec())));
+        assert!(!ogg_chained(&mut MemSource(Vec::new())));
+    }
+
+    /// A synthetic Ogg page of `serial` whose body of `body` bytes repeats a capture pattern that is
+    /// no page ("OggS", version 0, a first page of serial 99, but no matching CRC).
+    fn ogg_page_bytes(serial: u32, first: bool, body: usize) -> Vec<u8> {
+        let mut p = b"OggS".to_vec();
+        p.extend_from_slice(&[0, if first { 0x02 } else { 0 }]);
+        p.extend_from_slice(&[0u8; 8]);
+        p.extend_from_slice(&serial.to_le_bytes());
+        p.extend_from_slice(&[0u8; 8]); // sequence number, CRC
+        let mut lacing = vec![255u8; body / 255];
+        lacing.push((body % 255) as u8);
+        p.push(lacing.len() as u8);
+        p.extend_from_slice(&lacing);
+        let mut fake = b"OggS\0\x02".to_vec();
+        fake.extend_from_slice(&[0u8; 8]);
+        fake.extend_from_slice(&99u32.to_le_bytes());
+        p.extend(fake.iter().copied().cycle().take(body));
+        let crc = ogg_crc(&p);
+        p[22..26].copy_from_slice(&crc.to_le_bytes());
+        p
+    }
+
+    #[test]
+    fn a_chain_is_found_in_the_head_or_the_tail_without_reading_the_middle() {
+        // A stream: its first page, then `pages` pages of about 4 KiB (50 pages: about 200 KiB).
+        let chain = |serial: u32, pages: usize| {
+            let mut out = ogg_page_bytes(serial, true, 0);
+            for _ in 0..pages {
+                out.extend(ogg_page_bytes(serial, false, 4000));
+            }
+            out
+        };
+        assert!(!ogg_chained(&mut MemSource(chain(1, 50))), "one stream, \"OggS\" in its data");
+        // A second chain starts near the end: its first page lies in the tail.
+        assert!(ogg_chained(&mut MemSource([chain(1, 50), chain(2, 2)].concat())));
+        assert!(ogg_chained(&mut MemSource([chain(1, 50), chain(1, 2)].concat())), "same serial");
+        // A second chain starts in the middle: the tail holds only later pages of a stream the
+        // first chain did not start.
+        assert!(ogg_chained(&mut MemSource([chain(1, 50), chain(2, 50)].concat())));
+        // In the middle with the same serial: unseen (the middle is never read), accepted.
+        assert!(!ogg_chained(&mut MemSource([chain(1, 50), chain(1, 50)].concat())));
     }
 
     fn lcg(size: usize, seed: u32) -> Vec<u8> {

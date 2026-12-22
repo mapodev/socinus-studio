@@ -12,8 +12,10 @@ use super::limits;
 const MAX_COMMENT_BLOCK: u64 = 4 * 1024 * 1024;
 /// Most metadata blocks walked.
 const MAX_BLOCKS: usize = 256;
-/// Most comments read from one block.
+/// Most comments read from one block; no further block is read once this many are collected.
 const MAX_COMMENTS: usize = 20_000;
+/// Most bytes of `VORBIS_COMMENT` blocks read from one file (later blocks are skipped).
+const MAX_COMMENT_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Parses a chapter time `HH:MM:SS.mmm` (also `MM:SS.s`, `SS.sss`) into milliseconds.
 pub fn parse_time_ms(value: &str) -> Option<f64> {
@@ -150,6 +152,7 @@ pub fn read_flac_meta(source: &mut dyn ByteSource) -> Option<FlacMeta> {
         return None;
     }
     let mut meta = FlacMeta::default();
+    let mut comment_bytes = 0u64;
     let mut at = start + 4;
     for _ in 0..MAX_BLOCKS {
         if at + 4 > size {
@@ -164,7 +167,8 @@ pub fn read_flac_meta(source: &mut dyn ByteSource) -> Option<FlacMeta> {
             break;
         }
         match kind {
-            4 if len <= MAX_COMMENT_BLOCK => {
+            4 if len <= MAX_COMMENT_BLOCK && comment_bytes + len <= MAX_COMMENT_BYTES && meta.comments.len() < MAX_COMMENTS => {
+                comment_bytes += len;
                 if let Ok(body) = source.read_at(body_at, len as usize) {
                     meta.comments.extend(parse_comment_block(&body));
                 }
@@ -249,6 +253,38 @@ mod tests {
         let raw = chapters_from_comments(meta.comments.iter().map(|(k, v)| (k.as_str(), v.as_str())));
         assert_eq!(raw, vec![RawChapter { start_ms: 1000.0, title: "Erstes".into() }]);
         assert_eq!(read_flac_meta(&mut MemSource(b"OggS\0\0\0\0".to_vec())), None);
+    }
+
+    #[test]
+    fn the_comments_of_a_file_are_bounded_in_bytes_and_count() {
+        // 17 comment blocks of 1 MiB: 16 MiB are read, the 17th is skipped; the picture after
+        // them is still found.
+        const MIB: usize = 1024 * 1024;
+        let mut file = b"fLaC".to_vec();
+        file.extend_from_slice(&block(0, false, &[0u8; 34]));
+        for i in 0..17 {
+            let comment = format!("K{i:02}={}", "x".repeat(MIB - 15 - 4));
+            let body = comment_block(&[&comment]);
+            assert_eq!(body.len(), MIB);
+            file.extend_from_slice(&block(4, false, &body));
+        }
+        let mut picture = 3u32.to_be_bytes().to_vec();
+        picture.extend_from_slice(&9u32.to_be_bytes());
+        picture.extend_from_slice(b"image/png");
+        picture.extend_from_slice(&[0u8; 20]);
+        picture.extend_from_slice(&4u32.to_be_bytes());
+        picture.extend_from_slice(&[0x89, b'P', b'N', b'G']);
+        file.extend_from_slice(&block(6, true, &picture));
+        let meta = read_flac_meta(&mut MemSource(file)).unwrap();
+        let keys: Vec<&str> = meta.comments.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(keys, (0..16).map(|i| format!("K{i:02}")).collect::<Vec<_>>());
+        assert!(meta.picture.is_some_and(|(_, len, png)| len == 4 && png));
+        // A block that brought the comments to the limit is the last one read.
+        let many: Vec<String> = (0..MAX_COMMENTS).map(|i| format!("C{i}=v")).collect();
+        let mut file = b"fLaC".to_vec();
+        file.extend_from_slice(&block(4, false, &comment_block(&many.iter().map(String::as_str).collect::<Vec<_>>())));
+        file.extend_from_slice(&block(4, true, &comment_block(&["LATE=1"])));
+        assert_eq!(read_flac_meta(&mut MemSource(file)).unwrap().comments.len(), MAX_COMMENTS);
     }
 
     #[test]

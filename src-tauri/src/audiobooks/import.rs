@@ -23,8 +23,8 @@ use super::catalog::Catalog;
 use super::group::group_files;
 use super::mp4::{ByteSource, FileSource};
 use super::probe::{self, Probed, Sniffed};
-use super::recognize::{stage_books, CoverSource, LibraryBook, Origin, Plan, StagedBook};
-use super::{base_name, display_name, limits, ChapterSource, Reject};
+use super::recognize::{stage_books, CoverSource, LibraryBook, Origin, Plan, StagedBook, StagedDelivery};
+use super::{base_name, display_name, limits, ChapterSource, Codec, Reject};
 use crate::user::audiobooks::{self as db, NewBook, NewPart};
 use crate::user::{Result, UserError, UserStore};
 
@@ -75,7 +75,7 @@ pub struct StageResult {
     pub token: String,
     pub books: Vec<StagedBook>,
     pub rejected: Vec<Rejected>,
-    /// Files skipped silently (pictures, texts, PDFs next to the audio).
+    /// Files skipped silently (pictures, texts, PDFs next to the audio; files found twice).
     pub ignored: usize,
 }
 
@@ -95,18 +95,19 @@ fn lock() -> std::sync::MutexGuard<'static, HashMap<String, Pending>> {
     pending().lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Tokens of stages still running (their staging folders are in use).
-fn running() -> std::sync::MutexGuard<'static, HashSet<String>> {
-    static RUNNING: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+/// Tokens of stages and commits still running (their staging folders are in use), with whether the
+/// import was discarded meanwhile. Taken after [`lock`] where both are held.
+fn running() -> std::sync::MutexGuard<'static, HashMap<String, bool>> {
+    static RUNNING: OnceLock<Mutex<HashMap<String, bool>>> = OnceLock::new();
     RUNNING.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Marks a stage as running until dropped.
+/// Marks a stage or commit as running until dropped.
 struct Running(String);
 
 impl Running {
     fn new(token: &str) -> Running {
-        running().insert(token.to_string());
+        running().insert(token.to_string(), false);
         Running(token.to_string())
     }
 }
@@ -129,8 +130,11 @@ fn valid_token(token: &str) -> bool {
 /// ones).
 pub fn clean_staging(root: &Path) {
     let Ok(entries) = fs::read_dir(staging_root(root)) else { return };
-    let mut held: HashSet<String> = lock().keys().cloned().collect();
-    held.extend(running().iter().cloned());
+    // Both read under one lock: a commit moves its token from pending to running (and back) under
+    // it.
+    let map = lock();
+    let held: HashSet<String> = map.keys().cloned().chain(running().keys().cloned()).collect();
+    drop(map);
     for e in entries.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
         if !held.contains(&name) {
@@ -333,6 +337,31 @@ fn expand(paths: &[PathBuf], staging: &Path, emit: &dyn Fn(Progress)) -> Expande
 
 // ------------------------------------------------------------------------------------------ stage
 
+fn over_limits(d: &StagedDelivery) -> Option<Reject> {
+    if d.total_ms > limits::DURATION_MS {
+        Some(Reject::TooLong)
+    } else if d.chapters > limits::CHAPTERS {
+        Some(Reject::TooManyChapters)
+    } else {
+        None
+    }
+}
+
+/// A book over the limits of one book (sum of its parts) in its preferred delivery is refused as a
+/// whole; another delivery over them is dropped, so every delivery a choice can name is within.
+fn apply_limits(books: &mut Vec<StagedBook>, rejected: &mut Vec<Rejected>) {
+    books.retain_mut(|b| {
+        if let Some(reason) = over_limits(&b.deliveries[0]) {
+            rejected.push(Rejected { name: b.title.clone(), reason });
+            return false;
+        }
+        let mut preferred = true;
+        b.deliveries.retain(|d| std::mem::take(&mut preferred) || over_limits(d).is_none());
+        b.he_aac = b.deliveries.iter().any(|d| d.codecs.contains(&Codec::HeAac));
+        true
+    });
+}
+
 /// Reads what the user chose and stages the books found. `library` is the current library (for
 /// the plan); `sandboxed`: files must be copied (App Sandbox).
 pub fn stage(root: &Path, paths: &[PathBuf], library: &[LibraryBook], sandboxed: bool, emit: &dyn Fn(Progress)) -> Result<StageResult> {
@@ -343,12 +372,16 @@ pub fn stage(root: &Path, paths: &[PathBuf], library: &[LibraryBook], sandboxed:
     fs::create_dir_all(&staging).map_err(io_err)?;
     let expanded = expand(paths, &staging, emit);
     let mut rejected = expanded.rejected;
+    let mut ignored = expanded.ignored;
     let total = expanded.files.len() as u64;
     let mut files = Vec::new();
     let mut origins = Vec::new();
+    let mut seen = HashSet::new();
     for (n, (path, origin)) in expanded.files.into_iter().enumerate() {
         emit(Progress { phase: "probe", done: n as u64, total });
         match probe::probe_path(&path) {
+            // A file found twice (a folder and a file in it, one archive twice) is staged once.
+            Ok(p) if !seen.insert(p.fingerprint.clone()) => ignored += 1,
             Ok(p) => {
                 files.push(p);
                 origins.push(origin);
@@ -358,21 +391,7 @@ pub fn stage(root: &Path, paths: &[PathBuf], library: &[LibraryBook], sandboxed:
     }
     emit(Progress { phase: "probe", done: total, total });
     let mut books = stage_books(Catalog::get(), &files, &origins, group_files(&files), library, sandboxed);
-    // A book over the limits of one book (sum of its parts) is refused as a whole.
-    books.retain(|b| {
-        let d = &b.deliveries[0];
-        let reason = if d.total_ms > limits::DURATION_MS {
-            Some(Reject::TooLong)
-        } else if d.chapters > limits::CHAPTERS {
-            Some(Reject::TooManyChapters)
-        } else {
-            None
-        };
-        if let Some(reason) = reason {
-            rejected.push(Rejected { name: b.title.clone(), reason });
-        }
-        reason.is_none()
-    });
+    apply_limits(&mut books, &mut rejected);
     if books.len() > limits::BOOKS {
         for b in books.drain(limits::BOOKS..) {
             rejected.push(Rejected { name: b.title, reason: Reject::TooManyFiles });
@@ -387,7 +406,7 @@ pub fn stage(root: &Path, paths: &[PathBuf], library: &[LibraryBook], sandboxed:
         // Nothing unpacked: the staging folder is not needed.
         let _ = fs::remove_dir(&staging);
     }
-    let result = StageResult { token: token.clone(), books: books.clone(), rejected, ignored: expanded.ignored };
+    let result = StageResult { token: token.clone(), books: books.clone(), rejected, ignored };
     if !books.is_empty() {
         let mut map = lock();
         while map.len() >= MAX_PENDING {
@@ -400,13 +419,26 @@ pub fn stage(root: &Path, paths: &[PathBuf], library: &[LibraryBook], sandboxed:
     Ok(result)
 }
 
-/// Drops a staged import and its unpacked files.
+/// Drops a staged import and its unpacked files. Those of a commit running on it stay: the commit
+/// removes them, also when it fails and would otherwise put the import back ([`restore`]).
 pub fn discard(root: &Path, token: &str) {
     if !valid_token(token) {
         return;
     }
-    lock().remove(token);
-    let _ = fs::remove_dir_all(staging_root(root).join(token));
+    let busy = {
+        let mut map = lock();
+        map.remove(token);
+        let mut running = running();
+        if let Some(discarded) = running.get_mut(token) {
+            *discarded = true;
+            true
+        } else {
+            false
+        }
+    };
+    if !busy {
+        let _ = fs::remove_dir_all(staging_root(root).join(token));
+    }
 }
 
 /// A small preview (JPEG) of a staged book's cover, for books with a cover from the files.
@@ -540,6 +572,14 @@ fn check_choices(books: &[StagedBook], choices: &[Choice]) -> Result<()> {
     Ok(())
 }
 
+/// Whether a part stays where it is: asked for, not unpacked from an archive, a path the library can
+/// store as text (UTF-8), and not inside the audiobook store (a replace or delete removes its files).
+/// Otherwise it is copied.
+fn stays_in_place(root: &Path, keep: bool, from_archive: bool, path: &Path) -> bool {
+    let inside = || path.starts_with(root) || matches!((fs::canonicalize(root), fs::canonicalize(path)), (Ok(r), Ok(p)) if p.starts_with(&r));
+    keep && !from_archive && path.to_str().is_some() && !inside()
+}
+
 fn same_file(path: &Path, fingerprint: &str) -> bool {
     let Ok(mut src) = FileSource::open(path) else { return false };
     let Ok(head) = src.read_at(0, src.size().min(probe::FINGERPRINT_CHUNK_BYTES) as usize) else { return false };
@@ -630,14 +670,22 @@ fn commit_book(root: &Path, store: &UserStore, p: &Pending, book: &StagedBook, c
     let created = !dir.exists();
     fs::create_dir_all(&dir).map_err(io_err)?;
     let mut copied = Copied { created_dir: created.then(|| dir.clone()), files: Vec::new() };
+    let mut new_cover = None;
     let result = (|| -> Result<NewBook> {
         let prefix = &db::new_id()[..6];
+        // Read before the parts are moved out of the staging folder.
+        let jpeg = match &book.cover_source {
+            Some(CoverSource::File(i)) => probe::read_cover(&p.files[*i]),
+            Some(CoverSource::Image(path)) => image_file(path),
+            Some(CoverSource::Catalog(_)) | None => None,
+        }
+        .and_then(|b| scaled_jpeg(&b, COVER_SIDE));
         let in_set = delivery.files.len() > 1;
         let mut parts = Vec::new();
         for (n, &fi) in delivery.files.iter().enumerate() {
             let file = &p.files[fi];
             let from_archive = p.origins[fi].from_archive;
-            let (location, stored, path) = if choice.keep_in_place && !from_archive {
+            let (location, stored, path) = if stays_in_place(root, choice.keep_in_place, from_archive, &file.path) {
                 (file.path.to_string_lossy().into_owned(), false, file.path.clone())
             } else {
                 let name = format!("{prefix}-{:03}.{}", n + 1, file.container.extension());
@@ -666,20 +714,19 @@ fn commit_book(root: &Path, store: &UserStore, p: &Pending, book: &StagedBook, c
                 chapters: part_chapters(file, in_set),
             });
         }
-        let cover = match &book.cover_source {
-            Some(CoverSource::Catalog(_)) => Some("catalog".to_string()),
-            Some(source) => {
-                let bytes = match source {
-                    CoverSource::File(i) => probe::read_cover(&p.files[*i]),
-                    CoverSource::Image(path) => image_file(path),
-                    CoverSource::Catalog(_) => None,
-                };
-                bytes.and_then(|b| scaled_jpeg(&b, COVER_SIDE)).and_then(|jpeg| {
-                    let target = dir.join("cover.jpg");
-                    crate::fileio::write_atomic(&target, &jpeg).ok().map(|_| "file".to_string())
-                })
+        let cover = match (&book.cover_source, jpeg) {
+            (Some(CoverSource::Catalog(_)), _) => Some("catalog".to_string()),
+            // Written beside the cover in use; it takes its place once the book is written.
+            (_, Some(jpeg)) => {
+                let target = dir.join(format!("{prefix}-cover.jpg"));
+                copied.files.push(target.clone());
+                let written = crate::fileio::write_atomic(&target, &jpeg).is_ok();
+                if written {
+                    new_cover = Some(target);
+                }
+                written.then(|| "file".to_string())
             }
-            None => None,
+            _ => None,
         };
         Ok(NewBook {
             id: id.clone(),
@@ -733,6 +780,12 @@ fn commit_book(root: &Path, store: &UserStore, p: &Pending, book: &StagedBook, c
     });
     match written {
         Ok(old) => {
+            if let Some(cover) = &new_cover {
+                if let Err(e) = fs::rename(cover, dir.join("cover.jpg")) {
+                    log::warn!("audiobook cover not stored: {e}");
+                    let _ = fs::remove_file(cover);
+                }
+            }
             for part in old.iter().filter(|part| part.stored) {
                 if !new_book.parts.iter().any(|n| n.stored && n.location == part.location) {
                     let _ = fs::remove_file(part_path(root, &id, &part.location, true));
@@ -762,32 +815,50 @@ pub fn replace_targets(token: &str, choices: &[Choice]) -> Vec<String> {
         .collect()
 }
 
+/// Puts back an import a commit took and did not start on (still held as running), unless it was
+/// discarded meanwhile: then it goes with its unpacked files.
+fn restore(root: &Path, token: &str, p: Pending) {
+    let mut map = lock();
+    if running().get(token).copied().unwrap_or(false) {
+        drop(map);
+        let _ = fs::remove_dir_all(staging_root(root).join(token));
+    } else {
+        map.insert(token.to_string(), p);
+    }
+}
+
 /// Commits the user's decisions on a staged import. Books are written one by one (each in its own
 /// transaction); a failing book is reported and the others go on.
 pub fn commit(root: &Path, store: &UserStore, token: &str, choices: &[Choice], emit: &dyn Fn(Progress)) -> Result<CommitResult> {
     if !valid_token(token) {
         return Err(err("[audiobook:expired]", "the import is no longer staged"));
     }
-    let p = lock().remove(token).ok_or_else(|| err("[audiobook:expired]", "the import is no longer staged"))?;
-    let restore = |p: Pending| {
-        lock().insert(token.to_string(), p);
+    // Running for the whole commit, so neither a stage cleaning the staging folder nor a discard
+    // removes the files being moved.
+    let (p, _running) = {
+        let mut map = lock();
+        let p = map.remove(token).ok_or_else(|| err("[audiobook:expired]", "the import is no longer staged"))?;
+        (p, Running::new(token))
     };
     if let Err(e) = check_choices(&p.books, choices) {
-        restore(p);
+        restore(root, token, p);
         return Err(e);
     }
     // Space for every file that is copied (archives are moved within the store).
     let need: u64 = choices
         .iter()
-        .filter(|c| c.action != Action::Skip && !c.keep_in_place)
-        .flat_map(|c| p.books[c.index].deliveries[c.delivery].files.iter().copied())
-        .filter(|&i| !p.origins[i].from_archive)
-        .map(|i| p.files[i].size)
+        .filter(|c| c.action != Action::Skip)
+        .flat_map(|c| p.books[c.index].deliveries[c.delivery].files.iter().map(move |&i| (c, i)))
+        .filter(|&(c, i)| !p.origins[i].from_archive && !stays_in_place(root, c.keep_in_place, false, &p.files[i].path))
+        .map(|(_, i)| p.files[i].size)
         .sum();
-    fs::create_dir_all(root).map_err(io_err)?;
+    if let Err(e) = fs::create_dir_all(root) {
+        restore(root, token, p);
+        return Err(io_err(e));
+    }
     if let Some(free) = crate::live::record::free_space(root) {
         if need + SPACE_MARGIN > free {
-            restore(p);
+            restore(root, token, p);
             return Err(err("[audiobook:no-space]", format!("{} MB needed, {} MB free", (need + SPACE_MARGIN) >> 20, free >> 20)));
         }
     }
@@ -844,24 +915,26 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
-    #[test]
-    fn choices_are_checked_against_the_plan() {
-        let delivery = crate::audiobooks::recognize::StagedDelivery {
+    fn delivery(total_ms: u64, chapters: usize, codecs: Vec<Codec>) -> StagedDelivery {
+        StagedDelivery {
             kind: crate::audiobooks::group::DeliveryKind::Complete,
             files: vec![0],
             names: vec!["a".into()],
-            total_ms: 1,
+            total_ms,
             size_bytes: 1,
-            chapters: 1,
+            chapters,
             chapter_source: ChapterSource::None,
             containers: vec![],
-            codecs: vec![],
+            codecs,
             delivery_key: "k".into(),
             matches_catalog: false,
-        };
-        let book = |plan: Plan, keep: bool| StagedBook {
+        }
+    }
+
+    fn staged(title: &str, plan: Plan, keep: bool, deliveries: Vec<StagedDelivery>) -> StagedBook {
+        StagedBook {
             index: 0,
-            title: "t".into(),
+            title: title.into(),
             author: None,
             lang: None,
             catalog_id: None,
@@ -869,15 +942,20 @@ mod tests {
             recognized_by: None,
             book_key: "k".into(),
             match_key: None,
-            deliveries: vec![delivery.clone()],
+            he_aac: deliveries.iter().any(|d| d.codecs.contains(&Codec::HeAac)),
+            deliveries,
             problems: vec![],
             plan,
             cover: None,
             catalog_cover: None,
             cover_source: None,
-            he_aac: false,
             can_keep_in_place: keep,
-        };
+        }
+    }
+
+    #[test]
+    fn choices_are_checked_against_the_plan() {
+        let book = |plan: Plan, keep: bool| staged("t", plan, keep, vec![delivery(1, 1, vec![])]);
         let choice = |action: Action, delivery: usize, keep: bool| Choice { index: 0, action, delivery, keep_in_place: keep };
         let dup = Plan::Duplicate { id: "x".into(), title: "x".into() };
         let rep = Plan::Replace { id: "x".into(), title: "x".into() };
@@ -890,6 +968,88 @@ mod tests {
         assert!(check_choices(&[book(rep.clone(), true)], &[choice(Action::Replace, 0, false)]).is_ok());
         assert!(check_choices(&[book(rep, true)], &[choice(Action::Skip, 0, false), choice(Action::Skip, 0, false)]).is_err(), "twice");
         assert!(check_choices(&[], &[choice(Action::Skip, 0, false)]).is_err());
+    }
+
+    #[test]
+    fn deliveries_over_the_limits_cannot_be_chosen() {
+        let ok = delivery(1_000, 3, vec![Codec::Aac]);
+        let long = delivery(limits::DURATION_MS + 1, 3, vec![Codec::HeAac]);
+        let marks = delivery(1_000, limits::CHAPTERS + 1, vec![Codec::Mp3]);
+        let mut books = vec![staged("a", Plan::Add, true, vec![ok.clone(), long.clone(), marks.clone()]), staged("b", Plan::Add, true, vec![long, ok.clone()]), staged("c", Plan::Add, true, vec![marks, ok])];
+        let mut rejected = Vec::new();
+        apply_limits(&mut books, &mut rejected);
+        assert_eq!(books.len(), 1);
+        assert_eq!((books[0].title.as_str(), books[0].deliveries.len(), books[0].he_aac), ("a", 1, false), "the other deliveries dropped");
+        assert_eq!(rejected, vec![Rejected { name: "b".into(), reason: Reject::TooLong }, Rejected { name: "c".into(), reason: Reject::TooManyChapters }], "preferred over the limits: the whole book");
+        let choice = |delivery: usize| Choice { index: 0, action: Action::Add, delivery, keep_in_place: false };
+        assert!(check_choices(&books, &[choice(0)]).is_ok());
+        assert!(check_choices(&books, &[choice(1)]).is_err(), "the long delivery is gone");
+    }
+
+    /// QA1 M1 on the audiobook path: a ZIP64 member declaring 2^64-5 bytes unpacked and 2^63 bytes
+    /// compressed (more than the archive holds) is refused as unsafe before a byte of it is written.
+    /// On a disk with less free space than an archive may unpack to, the space check refuses it
+    /// first.
+    #[test]
+    fn a_zip64_member_declaring_more_than_the_archive_holds_is_refused() {
+        use crate::modules::tests_limits::{bytes_below, zip64, Member};
+        let dir = std::env::temp_dir().join(format!("sz-ab-zip64-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let zip = dir.join("Hörbuch.zip");
+        let mut big = Member::honest("b.bin", &vec![0u8; 4 << 20]);
+        big.declared = u64::MAX - 4;
+        big.compressed = 1 << 63;
+        fs::write(&zip, zip64(&[Member::honest("01.mp3", b"ID3"), big])).unwrap();
+        let root = dir.join(DIR_NAME);
+        let staged = stage(&root, &[zip], &[], false, &|_: Progress| {}).unwrap();
+        let roomy = crate::live::record::free_space(&dir).is_none_or(|f| f >= limits::ZIP_UNPACKED + SPACE_MARGIN);
+        let reasons: Vec<Reject> = staged.rejected.iter().map(|r| r.reason).collect();
+        assert!(reasons == [Reject::UnsafeArchive] || (!roomy && reasons == [Reject::TooLarge]), "{:?}", staged.rejected);
+        assert!(staged.books.is_empty());
+        assert!(bytes_below(&staging_root(&root)) <= 3, "nothing beyond the honest member is written");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A commit takes the import (as `commit` does) and fails its early checks: the import comes
+    /// back, unless it was discarded meanwhile; then it goes with its unpacked files.
+    #[test]
+    fn an_import_discarded_during_a_failing_commit_does_not_come_back() {
+        let root = std::env::temp_dir().join(format!("sz-ab-restore-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let zip = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/audio/book.zip");
+        let take = |token: &str| (lock().remove(token).unwrap(), Running::new(token));
+        for discarded in [false, true] {
+            let staged = stage(&root, std::slice::from_ref(&zip), &[], false, &|_: Progress| {}).unwrap();
+            let unpacked = staging_root(&root).join(&staged.token);
+            assert!(unpacked.is_dir());
+            let (p, running) = take(&staged.token);
+            if discarded {
+                discard(&root, &staged.token);
+                assert!(unpacked.is_dir(), "kept while the commit runs");
+            }
+            restore(&root, &staged.token, p);
+            drop(running);
+            assert_eq!((lock().contains_key(&staged.token), unpacked.is_dir()), (!discarded, !discarded), "discarded: {discarded}");
+            discard(&root, &staged.token);
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn only_text_paths_outside_the_store_stay_in_place() {
+        let root = std::env::temp_dir().join(format!("sz-ab-stays-{}", std::process::id()));
+        let outside = std::env::temp_dir().join("Hörbücher").join("a.m4b");
+        assert!(stays_in_place(&root, true, false, &outside));
+        assert!(!stays_in_place(&root, false, false, &outside), "not asked for");
+        assert!(!stays_in_place(&root, true, true, &outside), "unpacked");
+        assert!(!stays_in_place(&root, true, false, &root.join("0".repeat(32)).join("a-001.m4b")), "a file of the store");
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            let raw = std::env::temp_dir().join(std::ffi::OsStr::from_bytes(b"Kapitel \xff.mp3"));
+            assert!(!stays_in_place(&root, true, false, &raw), "not UTF-8: copied");
+        }
     }
 
     #[test]

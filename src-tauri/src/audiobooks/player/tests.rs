@@ -154,7 +154,7 @@ fn fixture(name: &str) -> PathBuf {
 }
 
 fn saved(position_ms: u64) -> Saved {
-    Saved { position_ms, rate: 1.0, paused_at: None, updated_at: T0, finished: false }
+    Saved { position_ms, rate: 1.0, paused_at: None, updated_at: T0, finished: false, exact: false }
 }
 
 /// A book from fixture files with their durations; chapters at the given global starts.
@@ -270,7 +270,7 @@ fn resume_goes_back_by_the_length_of_the_pause() {
     let r = Running::start(&host);
     let now = host.now();
     // Paused two minutes ago at 11 s: 8 s back.
-    let s = load(&r, long_book(Saved { position_ms: 11_000, rate: 1.0, paused_at: Some(now - 2 * MIN), updated_at: now - 2 * MIN, finished: false }), true, None).unwrap();
+    let s = load(&r, long_book(Saved { position_ms: 11_000, rate: 1.0, paused_at: Some(now - 2 * MIN), updated_at: now - 2 * MIN, finished: false, exact: false }), true, None).unwrap();
     assert_eq!(s.rewound_ms, 8_000);
     assert!(s.position_ms.abs_diff(3_000) < 100, "{}", s.position_ms);
     let s = r.ask(Cmd::Pause).unwrap();
@@ -303,7 +303,7 @@ fn an_app_that_ended_while_playing_resumes_from_its_last_save() {
     let host = TestHost::new(1.0);
     let r = Running::start(&host);
     let now = host.now();
-    let s = load(&r, long_book(Saved { position_ms: 9_000, rate: 1.0, paused_at: None, updated_at: now - 30_000, finished: false }), true, None).unwrap();
+    let s = load(&r, long_book(Saved { position_ms: 9_000, rate: 1.0, paused_at: None, updated_at: now - 30_000, finished: false, exact: false }), true, None).unwrap();
     assert_eq!(s.rewound_ms, 5_000);
 }
 
@@ -371,7 +371,7 @@ fn a_resume_into_the_chapter_before_does_not_end_the_sleep_timer_early() {
     let now = host.now();
     // Paused 2 minutes ago just after chapter 1 began (3 s): the resume goes 8 s back into chapter
     // 0, but the timer still waits for the end of chapter 1 (7 s).
-    load(&r, chapter_book(Saved { position_ms: 3_200, rate: 1.0, paused_at: Some(now - 2 * MIN), updated_at: now - 2 * MIN, finished: false }), false, None).unwrap();
+    load(&r, chapter_book(Saved { position_ms: 3_200, rate: 1.0, paused_at: Some(now - 2 * MIN), updated_at: now - 2 * MIN, finished: false, exact: false }), false, None).unwrap();
     let s = r.ask(|x| Cmd::Sleep(SleepOption::ChapterEnd, x)).unwrap();
     assert_eq!(s.sleep_remaining_ms, Some(3_800));
     let s = r.ask(Cmd::Play).unwrap();
@@ -453,7 +453,7 @@ fn losing_the_device_pauses_and_the_next_play_opens_a_new_one() {
 fn a_finished_book_starts_again_from_the_beginning() {
     let host = TestHost::new(1.0);
     let r = Running::start(&host);
-    let mut b = long_book(Saved { position_ms: 12_000, rate: 1.0, paused_at: Some(T0), updated_at: T0, finished: true });
+    let mut b = long_book(Saved { position_ms: 12_000, rate: 1.0, paused_at: Some(T0), updated_at: T0, finished: true, exact: false });
     b.saved.finished = true;
     let s = load(&r, b, false, None).unwrap();
     assert_eq!(s.status, Status::Finished);
@@ -625,4 +625,192 @@ fn a_full_queue_answers_busy_at_once() {
     let t = Instant::now();
     let e = super::ask(&tx, Cmd::Snapshot).unwrap_err();
     assert!(e.to_string().contains("[audiobook:busy]") && t.elapsed() < Duration::from_secs(1), "{e}");
+}
+
+#[test]
+fn a_place_of_another_device_resumes_without_the_rewind() {
+    let host = TestHost::new(1.0);
+    let r = Running::start(&host);
+    let now = host.now();
+    // Left there two minutes ago on the phone: no pause of this device to go back for.
+    let s = load(&r, long_book(Saved { position_ms: 9_000, rate: 1.0, paused_at: None, updated_at: now - 2 * MIN, finished: false, exact: true }), true, None).unwrap();
+    assert_eq!(s.rewound_ms, 0);
+    assert!(s.position_ms.abs_diff(9_000) < 100, "{}", s.position_ms);
+}
+
+#[test]
+fn a_newer_place_is_taken_only_by_the_loaded_book_while_it_stays_where_it_was_checked() {
+    let host = TestHost::new(1.0);
+    let r = Running::start(&host);
+    let id = long_book(saved(0)).id;
+    load(&r, long_book(saved(2_000)), false, None).unwrap();
+    let phone = |position_ms, finished| Saved { position_ms, rate: 1.5, paused_at: None, updated_at: T0 + MIN, finished, exact: true };
+    let newer = |id: &str, saved: Saved, from: u64| r.ask(|reply| Cmd::Newer { id: id.into(), saved, from, reply });
+    assert!(newer(&"f".repeat(32), phone(9_000, false), 2_000).unwrap_err().contains("[audiobook:moved]"), "another book's place");
+    assert!(newer(&id, phone(9_000, false), 2_500).is_err(), "the player left the checked position");
+    assert_eq!(r.state().position_ms, 2_000);
+    let s = newer(&id, phone(9_000, false), 2_000).unwrap();
+    assert_eq!((s.status, s.position_ms, s.rate, s.chapter_index), (Status::Paused, 9_000, 1.5, Some(0)));
+    assert!(host.log().saves.is_empty(), "not saved before it plays");
+    let s = r.ask(Cmd::Play).unwrap();
+    assert_eq!(s.rewound_ms, 0);
+    assert!(s.position_ms.abs_diff(9_000) < 100, "{}", s.position_ms);
+    assert!(newer(&id, phone(1_000, false), s.position_ms).is_err(), "nothing is taken while it plays");
+    // Heard to its end there: finished here too, the next play starts over.
+    let s = r.ask(Cmd::Pause).unwrap();
+    let s = newer(&id, phone(12_000, true), s.position_ms).unwrap();
+    assert_eq!((s.status, s.position_ms), (Status::Finished, 12_000));
+    let s = r.ask(Cmd::Play).unwrap();
+    assert!(s.status == Status::Playing && s.position_ms < 200, "{s:?}");
+}
+
+#[test]
+fn a_paused_book_is_not_saved_again_when_it_is_unloaded_or_the_app_ends() {
+    let host = TestHost::new(1.0);
+    let saves = || host.log().saves.len();
+    let sought;
+    {
+        let r = Running::start(&host);
+        load(&r, long_book(saved(2_000)), false, None).unwrap();
+        r.ask(|x| Cmd::Unload(None, x)).unwrap();
+        assert_eq!(saves(), 0, "loaded as saved: nothing new");
+        load(&r, long_book(saved(0)), true, None).unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        r.ask(Cmd::Pause).unwrap();
+        let paused = saves();
+        host.advance(60 * MIN);
+        r.ask(|x| Cmd::Unload(None, x)).unwrap();
+        assert_eq!(saves(), paused, "saved as it paused, not again with a later time");
+        load(&r, long_book(saved(0)), false, None).unwrap();
+        r.ask(|x| Cmd::Seek(5_000, x)).unwrap();
+        sought = saves();
+        assert_eq!(sought, paused + 1, "a seek while paused saves");
+    }
+    assert_eq!(saves(), sought, "the quit saves nothing new");
+    // A place chosen at the load is not saved yet: the unload saves it.
+    let host = TestHost::new(1.0);
+    let r = Running::start(&host);
+    load(&r, long_book(saved(0)), false, Some(7_000)).unwrap();
+    r.ask(|x| Cmd::Unload(None, x)).unwrap();
+    assert_eq!(host.log().saves.iter().map(|(_, s)| s.position_ms).collect::<Vec<_>>(), [7_000]);
+}
+
+#[test]
+fn a_newer_place_of_another_device_brings_its_end_mark() {
+    use crate::audiobooks::sync::{self, tests::{add, id, mp3_set, phone_record, play, KIRCHE, T}};
+    use crate::user::audiobooks as db;
+    let mut c = crate::user::open_memory().unwrap();
+    add(&mut c, &mp3_set(&id(1), KIRCHE));
+    let key = format!("catalog:{KIRCHE}");
+    let total = db::get(&c, &id(1)).unwrap().total_ms;
+    // Heard to its end here, then started again on the phone.
+    play(&c, &id(1), total, 1.0, T);
+    db::set_finished(&c, &id(1), &BookInfo { book_key: key.clone(), title: "Buch".into(), author: None, total_ms: total }, Some(T)).unwrap();
+    sync::put(&c, &phone_record(&key, KIRCHE, 50_000, 100, T + MIN)).unwrap();
+    let b = super::load_book(&c, std::path::Path::new("library"), &id(1)).unwrap();
+    assert!(!b.saved.finished && b.saved.exact && b.saved.paused_at.is_none(), "{:?}", b.saved);
+    assert!(b.saved.position_ms.abs_diff(50_000) < 1_000, "{}", b.saved.position_ms);
+    assert_eq!(db::get(&c, &id(1)).unwrap().finished_at, None, "the end mark follows the record");
+    // The play's save does not bring the old end mark back to the phone.
+    play(&c, &id(1), b.saved.position_ms, 1.0, T + 2 * MIN);
+    assert_eq!(sync::get(&c, &key).unwrap().map(|r| r.finished_at), Some(None));
+    // Heard to its end on the phone, not here: finished here too, and it stays so in the record.
+    sync::put(&c, &sync::Record { finished_at: Some(T + 3 * MIN), ..phone_record(&key, KIRCHE, 60_000, 100, T + 3 * MIN) }).unwrap();
+    let b = super::load_book(&c, std::path::Path::new("library"), &id(1)).unwrap();
+    assert!(b.saved.finished, "{:?}", b.saved);
+    assert_eq!(db::get(&c, &id(1)).unwrap().finished_at, Some(T + 3 * MIN));
+    play(&c, &id(1), b.saved.position_ms, 1.0, T + 4 * MIN);
+    assert_eq!(sync::get(&c, &key).unwrap().map(|r| r.finished_at), Some(Some(T + 3 * MIN)));
+}
+
+#[test]
+fn play_on_a_paused_book_takes_the_newer_place_of_another_device_first() {
+    use crate::audiobooks::sync::{self, tests::{add, id, mp3_set, phone_record, play, KIRCHE, T}};
+    use crate::user::audiobooks as db;
+    let mut c = crate::user::open_memory().unwrap();
+    add(&mut c, &mp3_set(&id(1), KIRCHE));
+    play(&c, &id(1), 2_000, 1.0, T);
+    let host = TestHost::new(1.0);
+    let r = Running::start(&host);
+    load(&r, Book { id: id(1), ..long_book(saved(2_000)) }, false, None).unwrap();
+    let check = |c: &rusqlite::Connection| super::take_newer(&r.tx, r.state(), |id| super::newer_place(c, &db::get(c, id)?), |id, end| super::take_end_mark(c, id, end)).unwrap();
+    check(&c);
+    assert_eq!(r.state().position_ms, 2_000, "no newer place");
+    // Listened on to 9 s on the phone at 1.5×, while the book stayed paused here.
+    sync::put(&c, &phone_record(&format!("catalog:{KIRCHE}"), KIRCHE, 9_000, 150, T + MIN)).unwrap();
+    let row = db::get(&c, &id(1)).unwrap();
+    let want = sync::newer(&c, &row, sync::local_time(&c, &row).unwrap()).unwrap().unwrap().position_ms;
+    check(&c);
+    let s = r.ask(Cmd::Play).unwrap();
+    assert_eq!((s.rewound_ms, s.rate), (0, 1.5));
+    assert!(s.position_ms.abs_diff(want) < 100 && want.abs_diff(9_000) < 1_000, "{} {want}", s.position_ms);
+    // While it plays the store is not asked.
+    super::take_newer(&r.tx, r.state(), |_| panic!("not checked while playing"), |_, _| panic!("no end mark")).unwrap();
+    // A place the user chose during the check stays, and the other device's end mark stays out.
+    r.ask(Cmd::Pause).unwrap();
+    let before = r.state();
+    let moved = |_: &str| {
+        r.ask(|x| Cmd::Seek(1_000, x)).unwrap();
+        Ok(Some((Saved { position_ms: 11_000, rate: 1.0, paused_at: None, updated_at: T + 2 * MIN, finished: true, exact: true }, Some(T + 2 * MIN))))
+    };
+    super::take_newer(&r.tx, before, moved, |_, _| panic!("not taken: no end mark")).unwrap();
+    let s = r.state();
+    assert_eq!((s.status, s.position_ms), (Status::Paused, 1_000));
+}
+
+#[test]
+fn toggle_pauses_a_playing_book_unchecked_and_a_later_pause_is_not_overtaken() {
+    let host = TestHost::new(1.0);
+    let r = Running::start(&host);
+    load(&r, long_book(saved(0)), true, None).unwrap();
+    let s = super::play_on(&r.tx, true, |_| panic!("no check for a playing book"), |_, _| panic!("no end mark")).unwrap();
+    assert_eq!(s.status, Status::Paused);
+    // A Toggle whose check takes a while, then a Pause: on one lane the Pause comes after it.
+    let lane = crate::commands::userlane::Lane::new("test-audiobook-keys");
+    let (done, answers) = sync_channel(2);
+    let (tx, first) = (r.tx.clone(), done.clone());
+    lane.run(move || {
+        let slow = |_: &str| {
+            std::thread::sleep(Duration::from_millis(300));
+            Ok(None)
+        };
+        let _ = first.send(super::play_on(&tx, true, slow, |_, _| Ok(())).map(|s| s.status));
+    });
+    let tx = r.tx.clone();
+    lane.run(move || {
+        let _ = done.send(super::ask(&tx, Cmd::Pause).map(|s| s.status));
+    });
+    let mut got = Vec::new();
+    for _ in 0..2 {
+        got.push(answers.recv_timeout(Duration::from_secs(10)).unwrap().unwrap());
+    }
+    assert_eq!(got, [Status::Playing, Status::Paused]);
+    assert_eq!(r.state().status, Status::Paused);
+}
+
+#[test]
+fn a_busy_user_store_is_waited_for_only_briefly() {
+    let dir = std::env::temp_dir().join(format!("sozzini-ab-busy-{}-{}", std::process::id(), T0));
+    let _ = std::fs::remove_dir_all(&dir);
+    let store = crate::user::UserStore::open(&dir.join("user.db"));
+    let (held, holding) = sync_channel(0);
+    let (release, released) = sync_channel::<()>(0);
+    std::thread::scope(|scope| {
+        let s = &store;
+        scope.spawn(move || {
+            s.with(|_| {
+                held.send(()).unwrap();
+                let _ = released.recv();
+                Ok(())
+            })
+        });
+        holding.recv().unwrap();
+        let t = Instant::now();
+        assert!(store.try_with(super::CHECK_WAIT, |_| Ok(())).is_none(), "held: skipped");
+        assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
+        drop(release);
+    });
+    assert!(matches!(store.try_with(super::CHECK_WAIT, |_| Ok(1)), Some(Ok(1))));
+    drop(store);
+    let _ = std::fs::remove_dir_all(&dir);
 }

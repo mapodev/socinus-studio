@@ -221,7 +221,8 @@ Test: `navlock::tests::the_release_csp_closes_base_forms_and_plugins`.
   - tombstones pass the mass-delete guard.
 - **Imports:**
   - Zip archives: `enclosed_name`, at most 5,000 members, 4 GiB in total, a compression ratio of at
-    most 400, and `take` on every member.
+    most 400, and `take` on every member. (The 4 GiB total could be wrapped by ZIP64 sizes until
+    QA1-M1, below.)
   - MyBible and e-Sword: opened read-only with `trusted_schema=OFF`, with fixed table and column
     names.
   - XML: no custom entity expansion and a depth cap.
@@ -238,3 +239,110 @@ queries are built from folded word tokens with term caps. LIKE patterns escape `
 2. **F7:** encryption on by default for new sync sets, and a visible plaintext warning (done).
 3. **F4:** restrict cloud-folder sync paths to `.sscloud` files and listed sync targets (done).
 4. **F12:** add `cargo audit` and `npm audit` to the release workflow (done).
+
+## QA round 1 for 1.0.0: audiobooks, import and sync (2026-12-22)
+
+A review of cadf4c1..8d91bfd (the 1.0.0 audiobook packages AB1–AB8 and the sync format 1.3) found
+one medium and four low security issues plus two informational ones in the audiobook, import and
+sync code. All are fixed in the commit `fix(audiobooks): QA round 1`, each with a regression test.
+
+| # | Severity | Where | Status |
+|---|----------|-------|--------|
+| QA1-M1 | Medium | `modules/import.rs` (`unpack_limited`), shared by the module and the audiobook import | **fixed** |
+| QA1-L1 | Low | `audiobooks/backup.rs` (restoring bookmarks) | **fixed** |
+| QA1-L2 | Low | `audiobooks/stats.rs`, `audiobooks/backup.rs` (`LIMIT 500000` over the oldest days) | **fixed** |
+| QA1-L3 | Low | `audiobooks/stats.rs`, `audiobooks/sync.rs` (arithmetic on foreign values) | **fixed** |
+| QA1-L5 | Low | `audiobooks/vorbis.rs` (FLAC `VORBIS_COMMENT` blocks) | **fixed** |
+| QA1-I1 | Info | `audiobooks/import.rs` (keep in place) | **fixed** |
+| QA1-I2 | Info | `audiobooks/watch.rs` (watch thread) | **fixed** |
+
+### QA1-M1: a ZIP64 archive could fill the disk (medium)
+
+`unpack_limited` added each member's declared size to a running total with `+=`. A ZIP64 field
+holds any u64, and release builds do not trap overflow, so two members declaring 5 bytes and
+2^64 − 5 bytes summed to 0 and passed the 4 GiB check. The ratio check divided by the declared
+compressed size, which the zip crate does not check against the archive either: a member
+declaring 2^63 compressed bytes passed it for any unpacked size. The copy then took
+`declared + 1` bytes, which is no limit at all. A ZIP of about 50 MB in the Downloads folder, with
+a catalogue-tagged `01.mp3` so that the watch offers it, unpacked about 50 GB into
+`audiobooks/.staging` after one click. The module import used the same function.
+
+Fix: a member whose compressed size is larger than the archive file is refused. The declared sizes
+are summed with `checked_add` and refused above the limit. The bytes actually written are counted
+and capped by the limit, independent of what the headers declare.
+
+Tests (a ZIP64 archive built in the test, never a large file):
+`modules::tests_limits::declared_sizes_that_wrap_the_total_are_refused`,
+`a_member_declaring_more_compressed_bytes_than_the_archive_is_refused`,
+`bytes_beyond_the_declared_size_are_never_written`, `honest_zip64_members_unpack`, and the same
+archive through the audiobook import:
+`audiobooks::import::tests::a_zip64_member_declaring_more_than_the_archive_holds_is_refused`.
+
+### QA1-L1: a hostile backup could stall the restore of bookmarks (low)
+
+Past the bookmark caps, every mark of a restored `user.json` still ran the conversion between cuts
+and two queries. A 256 MiB file with about 8 million marks held the user store for minutes.
+
+Fix: the conversion is prepared once per entry. The restore stops as soon as a book is full,
+counts waiting marks in Rust instead of with a query per insert, and takes at most 100,000 marks.
+
+Tests: `audiobooks::tests_backup::a_restore_stops_at_a_full_book_and_at_the_waiting_limit`,
+`a_waiting_bookmark_the_full_book_refuses_keeps_waiting`.
+
+### QA1-L2: old listening days could push recent ones out (low)
+
+Statistics and backups read listening days `ORDER BY day LIMIT 500000`, and the sync has no limit
+per entity. 600,000 synced rows dated 2000-01-01 hid every recent day from the statistics and
+dropped the newest rows from backups.
+
+Fix: both read the newest days (`ORDER BY day DESC`); the backup writes them in ascending order as
+before. Rows dated in the future can still displace real days. A limit per entity in the sync
+would need a count on every write, so it was not added.
+
+Tests: the existing statistics and backup tests cover the new order. A test that fails without the
+fix would need 500,000 rows, so there is none.
+
+### QA1-L3: foreign amounts could overflow sums (low)
+
+Listening sums added `listenedMs` and `contentMs` from synced or restored rows unchecked, and a
+catalogue key `catalog:<edition>@<seconds>` multiplied the seconds by 1000 unchecked. An
+`i64::MAX` row wrapped the totals in release builds and panicked in debug builds.
+
+Fix: each row counts with at most 25 h listened and 100 h of content where the sums use it, the sums
+saturate, and the seconds of a cut key are multiplied with `checked_mul` (a key whose seconds do
+not fit names no cut). The stored values stay as received. `docs/sync/SPEC.md` §7.11 states both
+bounds.
+
+Tests: `audiobooks::tests_stats::foreign_amounts_never_overflow_the_sums`,
+`audiobooks::tests_sync::a_cut_key_with_too_many_seconds_names_no_cut`.
+
+### QA1-L5: FLAC comments were parsed without a total budget (low)
+
+The FLAC metadata reader parsed up to 256 `VORBIS_COMMENT` blocks of up to 4 MiB each, about 1 GiB
+of strings for one file.
+
+Fix: at most 16 MiB of comment bytes in all, and no further comment block once the comment count
+limit is reached. Pictures after the comments are still found.
+
+Test: `audiobooks::vorbis::tests::the_comments_of_a_file_are_bounded_in_bytes_and_count`.
+
+### QA1-I1: replacing a book's files with one of its own files deleted it (info)
+
+"Keep in place" for a file picked from `<app data>/audiobooks/<id>/` stored that path, and the
+replace then removed the book's old files, including that one.
+
+Fix: files inside the audiobook store, also after resolving links, are always copied. The same
+rule applies to paths that are not valid UTF-8 (they could not be stored faithfully).
+
+Tests: `audiobooks::import::tests::only_text_paths_outside_the_store_stay_in_place`,
+`audiobooks::tests_matrix::a_file_inside_the_store_is_copied_even_when_kept_in_place`.
+
+### QA1-I2: a panic ended the Downloads watch silently (info)
+
+The watch thread had no `catch_unwind`, so a panic in the zip reader or in symphonia ended the
+watch while the settings still reported it as running.
+
+Fix: each file is looked at inside `catch_unwind`. A panic is logged, the file counts as seen and
+not offered, and the watch goes on.
+
+Test: `audiobooks::watch::tests::a_panic_while_looking_at_a_file_does_not_end_the_watch`.

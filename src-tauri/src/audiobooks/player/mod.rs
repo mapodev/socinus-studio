@@ -55,6 +55,9 @@ const ANSWER_WAIT: Duration = Duration::from_secs(10);
 const EXIT_WAIT: Duration = Duration::from_secs(3);
 /// Longest wait for the saves queued on the user-db lane before a book's files change or it loads.
 const SAVE_WAIT: Duration = Duration::from_secs(5);
+/// Longest wait of Play for its saves and for the user store before it checks for a newer place of
+/// another device (skipped when they take longer).
+const CHECK_WAIT: Duration = Duration::from_millis(250);
 
 /// The player service (Tauri state).
 #[derive(Default)]
@@ -211,6 +214,33 @@ impl Player {
     pub fn hold(&self, id: &str) -> Result<Hold<'_>> {
         self.held.hold(id, || self.running())
     }
+
+    /// Play, Pause or Toggle of the UI, in one order with the media keys (their lane): a Pause
+    /// pressed after a Play never runs before it (`press`). Pause starts no player.
+    pub fn press(&self, app: &AppHandle, action: Action) -> Result<Snapshot> {
+        let (done, answer) = sync_channel(1);
+        let app = app.clone();
+        KEYS.run(move || {
+            let player = app.state::<Player>();
+            let r = match (action, player.running()) {
+                (Action::Pause, None) => Ok(engine::idle_snapshot()),
+                (Action::Pause, Some(tx)) => press(&app, &tx, action),
+                _ => press(&app, &player.start(&app), action),
+            };
+            let _ = done.send(r);
+        });
+        answer.recv().map_err(|_| unavailable())?
+    }
+
+    /// Unloads whatever book the player has, its place saved and written before this returns:
+    /// before a replacing restore of the audiobook places, which a later save would overwrite.
+    pub fn release(&self) -> Result<()> {
+        if let Some(tx) = self.running() {
+            ask(&tx, |reply| Cmd::Unload(None, reply))?;
+            settle();
+        }
+        Ok(())
+    }
 }
 
 /// Waits for the player's saves queued on the user-db lane (bounded); call it off the lane only.
@@ -280,14 +310,101 @@ pub fn load_book(c: &Connection, root: &Path, id: &str) -> Result<Book> {
         paused_at: state.as_ref().and_then(|s| s.paused_at),
         updated_at: state.as_ref().map_or(row.updated_at, |s| s.updated_at),
         finished: row.finished_at.is_some(),
+        exact: false,
     };
-    // A newer place of another device (a synced record it can convert, AB4): the book resumes
-    // there, without the rewind after a pause (ADR 0011 point 5).
-    let saved = match crate::audiobooks::sync::newer(c, &row, crate::audiobooks::sync::local_time(c, &row)?)? {
-        Some(n) => Saved { position_ms: n.position_ms.min(start), rate: n.rate, paused_at: None, updated_at: n.updated_at, ..saved },
+    let saved = match newer_place(c, &row)? {
+        Some((n, end)) => {
+            take_end_mark(c, id, end)?;
+            Saved { position_ms: n.position_ms.min(start), ..n }
+        }
         None => saved,
     };
     Ok(Book { id: id.to_string(), book_key: row.book_key, title: row.title, author: row.author, total_ms: start, parts, chapters, index_map, saved })
+}
+
+/// A newer place of another device for book `row` (a synced record it can convert, AB4), as the
+/// player takes it: exactly there (no rewind after a pause, ADR 0011 point 5), heard to the end or
+/// not as that device left it; with that device's end mark (`take_end_mark`).
+fn newer_place(c: &Connection, row: &db::BookRow) -> Result<Option<(Saved, Option<i64>)>> {
+    let Some(n) = crate::audiobooks::sync::newer(c, row, crate::audiobooks::sync::local_time(c, row)?)? else { return Ok(None) };
+    Ok(Some((Saved { position_ms: n.position_ms, rate: n.rate, paused_at: None, updated_at: n.updated_at, finished: n.finished_at.is_some(), exact: true }, n.finished_at)))
+}
+
+/// The book's end mark follows the place of another device the player takes, so the next save
+/// does not write the old mark back (`sync::publish` takes the book's).
+fn take_end_mark(c: &Connection, id: &str, finished_at: Option<i64>) -> Result<()> {
+    c.execute("UPDATE audiobook SET finished_at = ?2 WHERE id = ?1 AND finished_at IS NOT ?2", rusqlite::params![id, finished_at])?;
+    Ok(())
+}
+
+/// A media key, or the UI's Play, Pause or Toggle, on the player `tx` (on the keys' lane).
+fn press(app: &AppHandle, tx: &SyncSender<Cmd>, action: Action) -> Result<Snapshot> {
+    match action {
+        Action::Play | Action::Toggle => play_on(tx, action == Action::Toggle, |id| newer_of(app, id), |id, end| {
+            end_mark_later(app, id, end);
+            Ok(())
+        }),
+        _ => ask(tx, |reply| command_of(action, reply)),
+    }
+}
+
+/// `newer_place` of book `id`; none while the user store stays held longer than `CHECK_WAIT`.
+fn newer_of(app: &AppHandle, id: &str) -> Result<Option<(Saved, Option<i64>)>> {
+    let store = app.try_state::<UserStore>().ok_or_else(|| UserError::Unavailable("user data not open".into()))?;
+    store.try_with(CHECK_WAIT, |c| newer_place(c, &db::get(c, id)?)).unwrap_or(Ok(None))
+}
+
+/// `take_end_mark` on the user-db lane: written before the saves of the play that follows.
+fn end_mark_later(app: &AppHandle, id: &str, end: Option<i64>) {
+    let (app, id) = (app.clone(), id.to_string());
+    userlane::run(move || {
+        if let Err(e) = with_store(&app, |c| take_end_mark(c, &id, end)) {
+            log::warn!("audiobook end mark of another device not taken: {e}");
+        }
+    });
+}
+
+/// Play, or Toggle decided on the state found (a playing book pauses, unchecked). A paused or
+/// finished book takes a newer place of another device first (`take_newer`); a failed check is
+/// logged and the book plays from the place it has.
+fn play_on(
+    tx: &SyncSender<Cmd>,
+    toggle: bool,
+    newer: impl FnOnce(&str) -> Result<Option<(Saved, Option<i64>)>>,
+    end: impl FnOnce(&str, Option<i64>) -> Result<()>,
+) -> Result<Snapshot> {
+    let s = ask(tx, Cmd::Snapshot)?;
+    if toggle && s.status == Status::Playing {
+        return ask(tx, Cmd::Pause);
+    }
+    if let Err(e) = take_newer(tx, s, newer, end) {
+        log::warn!("audiobook: newer place of another device not checked: {e}");
+    }
+    ask(tx, Cmd::Play)
+}
+
+/// Before the loaded book (state `s`) plays on: when it is paused or finished, a newer place of
+/// another device (`newer`, by book id) is taken, as a load takes it, with its end mark (`end`).
+/// Else the old place it holds would play and be saved over the other device's. Skipped while the
+/// player's saves stay queued longer than `CHECK_WAIT` (its own place may be newer); nothing is
+/// taken when the player moved meanwhile (a place the user chose stays).
+fn take_newer(
+    tx: &SyncSender<Cmd>,
+    s: Snapshot,
+    newer: impl FnOnce(&str) -> Result<Option<(Saved, Option<i64>)>>,
+    end: impl FnOnce(&str, Option<i64>) -> Result<()>,
+) -> Result<()> {
+    let (Some(id), Status::Paused | Status::Finished) = (s.id, s.status) else { return Ok(()) };
+    if !userlane::drain(CHECK_WAIT) {
+        return Ok(());
+    }
+    let Some((saved, finished_at)) = newer(&id)? else { return Ok(()) };
+    match ask(tx, |reply| Cmd::Newer { id: id.clone(), saved, from: s.position_ms, reply }) {
+        Ok(_) => end(&id, finished_at),
+        // refused: the player moved meanwhile
+        Err(UserError::Invalid(_)) => Ok(()),
+        Err(e) => Err(e),
+    }
 }
 
 fn chapter_durations(chapters: &[ChapterMark], total_ms: u64) -> Vec<u64> {
@@ -378,15 +495,15 @@ impl Host for AppHost {
 // ---------------------------------------------------------------------------------- media keys
 
 /// The command for a media key or a request of the system's controls.
-pub fn command_of(action: Action) -> Cmd {
+pub fn command_of(action: Action, reply: Reply) -> Cmd {
     match action {
-        Action::Play => Cmd::Play(None),
-        Action::Pause => Cmd::Pause(None),
-        Action::Toggle => Cmd::Toggle(None),
-        Action::NextChapter => Cmd::ChapterStep(true, None),
-        Action::PreviousChapter => Cmd::ChapterStep(false, None),
-        Action::Skip(ms) => Cmd::Skip(ms, None),
-        Action::Seek(ms) => Cmd::Seek(ms, None),
+        Action::Play => Cmd::Play(reply),
+        Action::Pause => Cmd::Pause(reply),
+        Action::Toggle => Cmd::Toggle(reply),
+        Action::NextChapter => Cmd::ChapterStep(true, reply),
+        Action::PreviousChapter => Cmd::ChapterStep(false, reply),
+        Action::Skip(ms) => Cmd::Skip(ms, reply),
+        Action::Seek(ms) => Cmd::Seek(ms, reply),
     }
 }
 
@@ -407,6 +524,9 @@ struct Media {
     tried: bool,
     controls: Option<media_keys::Controls>,
 }
+
+/// The media keys and the UI's Play, Pause and Toggle, in their order off the system's thread.
+static KEYS: userlane::Lane = userlane::Lane::new("audiobook-keys");
 
 thread_local! {
     /// The system's controls; touched on the main thread only.
@@ -438,11 +558,15 @@ fn show_media(app: &AppHandle, np: Option<NowPlaying>) {
                         m.tried = true;
                         let app = handle.clone();
                         m.controls = media_keys::Controls::new(window, move |action| {
-                            // To the running player (also one started again); never blocks the
-                            // system's thread: a full queue drops the key press.
-                            if let Some(tx) = app.state::<Player>().running() {
-                                let _ = tx.try_send(command_of(action));
-                            }
+                            // To the running player (also one started again), in one order with the
+                            // UI's presses on their lane: never blocks the system's thread; a full
+                            // queue drops the key press.
+                            let app = app.clone();
+                            KEYS.run(move || {
+                                if let Some(tx) = app.state::<Player>().running() {
+                                    let _ = press(&app, &tx, action);
+                                }
+                            });
                         });
                     }
                     if let Some(c) = m.controls.as_mut() {

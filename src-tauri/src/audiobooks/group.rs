@@ -4,19 +4,21 @@
 //! - Files belong to one book when `album` and artist agree (comparison form; artist =
 //!   `album_artist`, else `artist`). File names never decide; files without `album` are grouped
 //!   by their folder (a folder of untagged MP3s is one book), a single such file is a book.
-//! - MP4 files: a file without `trkn` or with `trkn` 1/1 is a complete file; the others form a part
-//!   set (split by their declared total, so two part sets of different cuts do not mix).
+//! - MP4 files, tagged or not: a file without `trkn` or with `trkn` 1/1 is a complete file; the
+//!   others form a part set (split by their declared total, so two part sets of different cuts do
+//!   not mix).
 //! - Other formats (MP3, FLAC, Ogg, WAV, Matroska): one file alone is a complete book; several files
 //!   of one container in one group are a part set, numbered or not (an MP3 set has one chapter per
 //!   file).
-//! - Part order: track → disc → natural order of the title → natural order of the file name.
-//!   Missing numbers (gaps up to the declared or highest number) and duplicates are reported; a
-//!   duplicate is left out.
+//! - Part order: disc → track → natural order of the title → natural order of the file name
+//!   (ADR 0011 point 3; a CD rip numbers its tracks per disc). Missing numbers (gaps up to the
+//!   declared or highest number, per disc when the track numbers repeat across discs) and
+//!   duplicates are reported; a duplicate is left out.
 //! - A complete file and a part set whose totals lie within ±2 s are interchangeable (one book,
 //!   the complete file preferred); otherwise they are two versions and two books.
 
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use serde::Serialize;
@@ -52,8 +54,13 @@ pub struct Variant {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum Problem {
-    /// Part numbers missing up to the declared or highest number.
-    Gap { missing: Vec<u32> },
+    /// Part numbers missing up to the declared or highest number; `disc` is set when the set
+    /// numbers its tracks per disc.
+    Gap {
+        missing: Vec<u32>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        disc: Option<u32>,
+    },
     /// Several files with the same number; only the first is used.
     Duplicate { track: u32, disc: Option<u32>, names: Vec<String> },
     /// A complete file whose total differs from the part set's: a book of its own.
@@ -77,13 +84,18 @@ pub struct BookGroup {
 
 const UNNUMBERED: u32 = u32::MAX;
 
-/// Playback order: track → disc → natural order of the title → of the file name → input order.
+/// Disc of a file for ordering; a file without a disc number counts as disc 0.
+fn disc_of(file: &Probed) -> u32 {
+    file.tags.disc.map_or(0, |d| d.number)
+}
+
+/// Playback order: disc → track → natural order of the title → of the file name → input order.
 pub fn compare_part_order(files: &[Probed], a: usize, b: usize) -> Ordering {
     let (fa, fb) = (&files[a], &files[b]);
     let track = |n: Option<Numbering>| n.map_or(UNNUMBERED, |n| n.number);
-    track(fa.tags.track)
-        .cmp(&track(fb.tags.track))
-        .then_with(|| track(fa.tags.disc).cmp(&track(fb.tags.disc)))
+    disc_of(fa)
+        .cmp(&disc_of(fb))
+        .then_with(|| track(fa.tags.track).cmp(&track(fb.tags.track)))
         .then_with(|| natural_compare(fa.tags.title.as_deref().unwrap_or(""), fb.tags.title.as_deref().unwrap_or("")))
         .then_with(|| natural_compare(&fa.name, &fb.name))
         .then(a.cmp(&b))
@@ -121,13 +133,21 @@ pub fn order_parts(files: &[Probed], set: &[usize]) -> (Vec<usize>, Vec<Problem>
             problems.push(Problem::Duplicate { track: track.unwrap_or(0), disc: *disc, names: same.iter().map(|&i| files[i].name.clone()).collect() });
         }
     }
-    let numbers: Vec<u32> = parts.iter().filter_map(|&i| files[i].tags.track.map(|t| t.number)).collect();
-    if !numbers.is_empty() {
-        let declared = parts.iter().filter_map(|&i| files[i].tags.track.and_then(|t| t.of)).max().unwrap_or(0);
+    // (disc, track) of the numbered parts. Track numbers that repeat mean numbering per disc (a CD
+    // rip: 1…n on every disc), so gaps are looked for per disc; else over the whole set.
+    let numbered: Vec<(u32, Numbering)> = parts.iter().filter_map(|&i| files[i].tags.track.map(|t| (disc_of(&files[i]), t))).collect();
+    let mut tracks = HashSet::new();
+    let per_disc = !numbered.iter().all(|(_, t)| tracks.insert(t.number));
+    let mut discs: Vec<Option<u32>> = if per_disc { numbered.iter().map(|(d, _)| Some(*d)).collect() } else { vec![None] };
+    discs.dedup();
+    for disc in discs {
+        let of_disc: Vec<Numbering> = numbered.iter().filter(|(d, _)| disc.is_none_or(|x| x == *d)).map(|(_, t)| *t).collect();
+        let numbers: HashSet<u32> = of_disc.iter().map(|t| t.number).collect();
+        let declared = of_disc.iter().filter_map(|t| t.of).max().unwrap_or(0);
         let highest = declared.max(numbers.iter().copied().max().unwrap_or(0)).min(10_000);
         let missing: Vec<u32> = (1..=highest).filter(|n| !numbers.contains(n)).collect();
         if !missing.is_empty() {
-            problems.push(Problem::Gap { missing });
+            problems.push(Problem::Gap { missing, disc: disc.filter(|d| *d > 0) });
         }
     }
     (parts, problems)
@@ -149,7 +169,7 @@ fn group_key(file: &Probed) -> (Option<String>, Option<String>, Option<PathBuf>)
 }
 
 /// Builds the books of one group (same key, or the untagged files of one folder).
-fn build_groups(files: &[Probed], key: Option<String>, artist: Option<String>, members: &[usize], untagged: bool) -> Vec<BookGroup> {
+fn build_groups(files: &[Probed], key: Option<String>, artist: Option<String>, members: &[usize]) -> Vec<BookGroup> {
     let Some(&first) = members.first() else { return Vec::new() };
     let album = files[first].tags.album.clone();
     let mut completes: Vec<usize> = Vec::new();
@@ -163,7 +183,8 @@ fn build_groups(files: &[Probed], key: Option<String>, artist: Option<String>, m
     let mut other_order: Vec<Container> = Vec::new();
     for &i in members {
         let f = &files[i];
-        if f.container == Container::Mp4 && !untagged {
+        // MP4 keeps its own rule in a folder of untagged files too: without `trkn` it is complete.
+        if f.container == Container::Mp4 {
             if is_complete_mp4(f) {
                 completes.push(i);
             } else {
@@ -287,15 +308,11 @@ pub fn group_files(files: &[Probed]) -> Vec<BookGroup> {
         .flat_map(|slot| match slot {
             Slot::Tagged(key) => {
                 let (artist, list) = tagged.remove(&key).unwrap_or_default();
-                build_groups(files, Some(key), artist, &list, false)
+                build_groups(files, Some(key), artist, &list)
             }
             Slot::Folder(folder) => {
                 let (artist, list) = folders.remove(&folder).unwrap_or_default();
-                if list.len() == 1 {
-                    build_groups(files, None, artist, &list, false)
-                } else {
-                    build_groups(files, None, artist, &list, true)
-                }
+                build_groups(files, None, artist, &list)
             }
         })
         .collect()
@@ -433,9 +450,50 @@ pub(crate) mod tests {
         assert_eq!(parts, vec![1, 0]);
         assert_eq!(problems, vec![Problem::Duplicate { track: 1, disc: None, names: vec!["a1".into(), "a2".into()] }]);
         let with_total = vec![simple("1", Some((1, Some(4))), 1000), simple("2", Some((2, Some(4))), 1000)];
-        assert_eq!(order_parts(&with_total, &[0, 1]).1, vec![Problem::Gap { missing: vec![3, 4] }]);
+        assert_eq!(order_parts(&with_total, &[0, 1]).1, vec![Problem::Gap { missing: vec![3, 4], disc: None }]);
         let without_total = vec![simple("1", Some((1, None)), 1000), simple("2", Some((2, None)), 1000), simple("4", Some((4, None)), 1000)];
-        assert_eq!(order_parts(&without_total, &[0, 1, 2]).1, vec![Problem::Gap { missing: vec![3] }]);
+        assert_eq!(order_parts(&without_total, &[0, 1, 2]).1, vec![Problem::Gap { missing: vec![3], disc: None }]);
+    }
+
+    /// A file of a two-disc rip: tracks numbered per disc.
+    fn on_disc(name: &str, container: Container, disc: u32, track: u32, of: u32) -> Probed {
+        let mut f = file(name, container, Some("Buch"), Some("Autor"), Some("Autor"), None, Some((track, Some(of))), 1000);
+        f.tags.disc = Some(Numbering { number: disc, of: Some(2) });
+        f
+    }
+
+    /// QA1 no. 1: disc before track (ADR 0011 point 3), so a two-disc rip plays D1T1, D1T2, D2T1,
+    /// D2T2 and not D1T1, D2T1, D1T2; gaps are reported per disc when tracks repeat across discs.
+    #[test]
+    fn a_two_disc_rip_plays_disc_by_disc_and_gaps_are_per_disc() {
+        let files = vec![on_disc("d2t1", Container::Mp3, 2, 1, 3), on_disc("d1t2", Container::Mp3, 1, 2, 2), on_disc("d2t3", Container::Mp3, 2, 3, 3), on_disc("d1t1", Container::Mp3, 1, 1, 2)];
+        let groups = group_files(&files);
+        assert_eq!(groups.len(), 1);
+        let names: Vec<&str> = groups[0].primary.files.iter().map(|&i| files[i].name.as_str()).collect();
+        assert_eq!(names, ["d1t1", "d1t2", "d2t1", "d2t3"]);
+        assert_eq!(groups[0].problems, vec![Problem::Gap { missing: vec![2], disc: Some(2) }]);
+        // Numbering over the whole set (discs tagged, tracks unique) is checked as one sequence.
+        let global = vec![on_disc("t3", Container::Mp4, 2, 3, 4), on_disc("t1", Container::Mp4, 1, 1, 4), on_disc("t2", Container::Mp4, 1, 2, 4), on_disc("t4", Container::Mp4, 2, 4, 4)];
+        let (parts, problems) = order_parts(&global, &[0, 1, 2, 3]);
+        assert_eq!(parts, vec![1, 2, 0, 3]);
+        assert!(problems.is_empty(), "{problems:?}");
+        // The gap's disc is serialised only when set.
+        assert_eq!(serde_json::to_value(Problem::Gap { missing: vec![2], disc: None }).unwrap(), serde_json::json!({ "kind": "gap", "missing": [2] }));
+    }
+
+    /// QA1 no. 6: untagged M4Bs of one folder keep the MP4 rule (no `trkn`: a complete file), so
+    /// three unrelated books are three books, not one part set.
+    #[test]
+    fn untagged_mp4_files_of_one_folder_stay_complete_files() {
+        let files: Vec<Probed> = [("a.m4b", 10_000), ("b.m4b", 20_000), ("c.m4b", 30_000)].iter().map(|(n, ms)| file(n, Container::Mp4, None, None, None, None, None, *ms)).collect();
+        let groups = group_files(&files);
+        assert_eq!(groups.len(), 3);
+        assert!(groups.iter().all(|g| g.primary.kind == DeliveryKind::Complete));
+        // Untagged MP4 parts with `trkn` still form one set in their folder.
+        let parts: Vec<Probed> = [1, 2].iter().map(|n| file(&format!("p{n}.m4a"), Container::Mp4, None, None, None, None, Some((*n, Some(2))), 1000)).collect();
+        let groups = group_files(&parts);
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].primary.kind, DeliveryKind::Parts);
     }
 
     #[test]
@@ -444,7 +502,7 @@ pub(crate) mod tests {
         let groups = group_files(&files);
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].primary.files, vec![0]);
-        assert_eq!(groups[0].problems, vec![Problem::Gap { missing: vec![2] }]);
+        assert_eq!(groups[0].problems, vec![Problem::Gap { missing: vec![2], disc: None }]);
         assert_eq!(groups[0].interchangeable.iter().map(|v| v.kind).collect::<Vec<_>>(), vec![DeliveryKind::Parts]);
     }
 

@@ -28,6 +28,10 @@ pub const MILESTONE_HOURS: [u32; 9] = [1, 5, 10, 25, 50, 100, 250, 500, 1000];
 pub const MAX_BOOKS: usize = 500;
 /// Most listening rows read (a lifetime of daily listening to many books).
 const MAX_ROWS: i64 = 500_000;
+/// A row counts at most a local day (25 hours with the clock change) listened, and that at the
+/// fastest speed of the format (`ratePct` 400) as content time (limited where used, §7.2 rule 5).
+const MAX_ROW_LISTENED_MS: i64 = 25 * 3_600_000;
+const MAX_ROW_CONTENT_MS: i64 = 4 * MAX_ROW_LISTENED_MS;
 
 /// One row of `listening_day`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -202,8 +206,8 @@ pub fn totals_by_day(rows: &[DayRow]) -> BTreeMap<String, (i64, i64)> {
     let mut out: BTreeMap<String, (i64, i64)> = BTreeMap::new();
     for r in rows {
         let t = out.entry(r.day.clone()).or_default();
-        t.0 += r.listened_ms;
-        t.1 += r.content_ms;
+        t.0 = t.0.saturating_add(r.listened_ms);
+        t.1 = t.1.saturating_add(r.content_ms);
     }
     out
 }
@@ -212,8 +216,8 @@ pub fn totals_by_day(rows: &[DayRow]) -> BTreeMap<String, (i64, i64)> {
 pub fn summarize(totals: &BTreeMap<String, (i64, i64)>, from: &str, to: &str, today: &str) -> Summary {
     let mut s = Summary::default();
     for (_, &(listened, content)) in totals.range(from.to_string()..=to.to_string()) {
-        s.listened_ms += listened;
-        s.content_ms += content;
+        s.listened_ms = s.listened_ms.saturating_add(listened);
+        s.content_ms = s.content_ms.saturating_add(content);
         if listened >= LISTENING_DAY_MIN_MS {
             s.listening_days += 1;
         }
@@ -272,7 +276,7 @@ pub fn year_bars(totals: &BTreeMap<String, (i64, i64)>, year: i32) -> Vec<Bar> {
     let prefix = format!("{year:04}-");
     for (day, t) in totals.range(format!("{year:04}-01-01")..=format!("{year:04}-12-31")) {
         if let Some(m) = day.strip_prefix(&prefix).and_then(|r| r.get(0..2)).and_then(|m| m.parse::<usize>().ok()).filter(|m| (1..=12).contains(m)) {
-            sums[m - 1] += t.0;
+            sums[m - 1] = sums[m - 1].saturating_add(t.0);
         }
     }
     sums.iter().enumerate().map(|(i, &listened_ms)| Bar { key: format!("{year:04}-{:02}", i + 1), listened_ms }).collect()
@@ -298,7 +302,8 @@ pub fn book_of(key: &str) -> String {
 pub fn book_totals(rows: &[DayRow], books: &[BookInfo], range: Option<(&str, &str)>) -> Vec<BookTotal> {
     let mut sums: HashMap<String, i64> = HashMap::new();
     for r in rows.iter().filter(|r| range.is_none_or(|(a, b)| r.day.as_str() >= a && r.day.as_str() <= b)) {
-        *sums.entry(book_of(&r.book_key)).or_default() += r.listened_ms;
+        let sum = sums.entry(book_of(&r.book_key)).or_default();
+        *sum = sum.saturating_add(r.listened_ms);
     }
     // the record of the edition wins over the one of another cut; a held book over one not held
     let mut by_key: HashMap<String, &BookInfo> = HashMap::new();
@@ -380,17 +385,17 @@ pub fn compute(rows: &[DayRow], books: &[BookInfo], view: View, today: &str) -> 
 
 // --------------------------------------------------------------------------------------- reads
 
-/// Every listening row (bounded).
+/// Every listening row (bounded: the newest days when there are more).
 pub fn day_rows(c: &Connection) -> Result<Vec<DayRow>> {
-    let mut stmt = c.prepare(&format!("SELECT day, book_key, chapter_idx, listened_ms, content_ms FROM listening_day ORDER BY day, book_key, chapter_idx LIMIT {MAX_ROWS}"))?;
+    let mut stmt = c.prepare(&format!("SELECT day, book_key, chapter_idx, listened_ms, content_ms FROM listening_day ORDER BY day DESC, book_key, chapter_idx LIMIT {MAX_ROWS}"))?;
     let rows = stmt
         .query_map([], |r| {
             Ok(DayRow {
                 day: r.get(0)?,
                 book_key: r.get(1)?,
                 chapter: r.get::<_, i64>(2)?.clamp(0, u32::MAX as i64) as u32,
-                listened_ms: r.get::<_, i64>(3)?.max(0),
-                content_ms: r.get::<_, i64>(4)?.max(0),
+                listened_ms: r.get::<_, i64>(3)?.clamp(0, MAX_ROW_LISTENED_MS),
+                content_ms: r.get::<_, i64>(4)?.clamp(0, MAX_ROW_CONTENT_MS),
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;

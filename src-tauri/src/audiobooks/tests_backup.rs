@@ -219,3 +219,69 @@ fn a_mobile_backup_imports_audiobooks_and_listening() {
     let s = crate::audiobooks::stats::stats(&c, crate::audiobooks::stats::View::Total, "2026-12-06").unwrap();
     assert_eq!((s.overall.listened_ms, s.overall.content_ms), (600_000, 1_200_000), "10 min at 2x: 10 min listened, 20 min content");
 }
+
+/// Fills book `id`'s bookmarks up to the limit.
+fn fill(c: &Connection, book: &str) {
+    c.execute(
+        "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i + 1 < ?2)
+         INSERT INTO audiobook_bookmark (id, audiobook_id, position_ms, note, created_at) SELECT printf('%032x', i), ?1, i, NULL, i FROM n",
+        rusqlite::params![book, db::MAX_BOOKMARKS],
+    )
+    .unwrap();
+}
+
+fn waiting(c: &Connection) -> i64 {
+    c.query_row("SELECT count(*) FROM audiobook_pending", [], |r| r.get(0)).unwrap()
+}
+
+#[test]
+fn a_waiting_bookmark_the_full_book_refuses_keeps_waiting() {
+    let mut c = open_memory().unwrap();
+    let cat = chapters_of(KIRCHE);
+    restore(&mut c, &data(vec![phone_book(0, 1.0, T, json!([{"positionMs": start_of(&cat, 2), "note": "Zwei", "createdAt": T}]))], None), ImportMode::Merge);
+    assert_eq!(waiting(&c), 1);
+    add(&mut c, &mp3_set(&id(1), KIRCHE));
+    fill(&c, &id(1));
+    assert_eq!(place_pending(&c, &id(1)).unwrap(), 0);
+    assert_eq!(waiting(&c), 1, "not lost");
+    c.execute("DELETE FROM audiobook_bookmark WHERE id = ?1", [format!("{:032x}", 0)]).unwrap();
+    assert_eq!(place_pending(&c, &id(1)).unwrap(), 1);
+    assert_eq!(waiting(&c), 0);
+}
+
+#[test]
+fn a_restore_stops_at_a_full_book_and_at_the_waiting_limit() {
+    let mut c = open_memory().unwrap();
+    add(&mut c, &mp3_set(&id(1), KIRCHE));
+    fill(&c, &id(1));
+    let marks = json!([{"positionMs": 1_000, "createdAt": T + 1}, {"positionMs": 2_000, "createdAt": T + 2}]);
+    let n = restore(&mut c, &data(vec![phone_book(0, 1.0, T, marks.clone())], None), ImportMode::Merge);
+    assert_eq!(n.audiobook_bookmarks, 0);
+    assert_eq!((db::bookmarks(&c, &id(1)).unwrap().len() as i64, waiting(&c)), (db::MAX_BOOKMARKS, 0));
+
+    // a book not held: the bookmarks wait up to the limit of waiting bookmarks
+    c.execute(
+        "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i + 1 < ?1)
+         INSERT INTO audiobook_pending (book_key, position_ms, created_at, title, note) SELECT 'sha256:00', i, 0, 'X', NULL FROM n",
+        [MAX_PENDING - 1],
+    )
+    .unwrap();
+    let other = json!({"bookKey": "sha256:ab", "title": "Y", "bookmarks": marks});
+    let mut found = crate::user::unread::Found::default();
+    assert_eq!(super::restore(&c, &[other], &mut found).unwrap().bookmarks, 1);
+    assert_eq!(waiting(&c), MAX_PENDING);
+}
+
+#[test]
+fn a_restored_place_from_a_clock_ahead_counts_as_now() {
+    let mut c = open_memory().unwrap();
+    let ahead = crate::user::now_ms() + 365 * 86_400_000;
+    let file = data(vec![phone_book(5_000, 1.0, ahead, json!([]))], None);
+    assert_eq!(restore(&mut c, &file, ImportMode::Merge).audiobooks, 1);
+    let kept = sync::get(&c, &kirche_key()).unwrap().unwrap().updated_at;
+    assert!(kept <= crate::user::now_ms() + 60_000, "{kept}");
+    // Studio's own later place wins over it
+    add(&mut c, &mp3_set(&id(1), KIRCHE));
+    play(&c, &id(1), 9_000, 1.0, kept + 1);
+    assert_eq!(sync::get(&c, &kirche_key()).unwrap().unwrap().updated_at, kept + 1);
+}

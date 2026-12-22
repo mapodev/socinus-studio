@@ -7,9 +7,11 @@
 //! - **Position**: from the frames the device played (`clock.rs`), not from what was decoded.
 //! - **Play** resumes at the saved position minus the rewind for the pause (`rewind.rs`; the pause
 //!   started at `paused_at`, or at the last save if the app ended while playing). A finished book
-//!   starts again from the beginning. A seek the user chose clears the pause (no rewind).
+//!   starts again from the beginning. A seek the user chose and a place of another device clear
+//!   the pause (no rewind).
 //! - **Saved** every 5 s while playing and on pause, seek, chapter change, speed change, end and
-//!   quit; the listening statistics are written with every save.
+//!   quit (a book left paused is not saved again: its place would turn newer than another
+//!   device's); the listening statistics are written with every save.
 //! - **Parts** follow each other without a gap (one stretcher and converter across parts).
 //! - **Device loss** (unplugged, output changed) pauses with the error `device-lost`; the next play
 //!   opens the default device again.
@@ -69,6 +71,8 @@ pub struct Saved {
     pub paused_at: Option<i64>,
     pub updated_at: i64,
     pub finished: bool,
+    /// A place of another device (AB4): resumed exactly there, without the rewind after a pause.
+    pub exact: bool,
 }
 
 /// A book loaded for playback.
@@ -176,6 +180,10 @@ pub enum Cmd {
     Sleep(SleepOption, Reply),
     /// Unloads the book (all, or only when it is this one): before a delete or a replace.
     Unload(Option<String>, Reply),
+    /// A newer place of another device for the loaded book `id` (AB4), checked from the position
+    /// `from`: not saved (the next play saves it); refused (`moved`) when the book plays, another
+    /// one is loaded or it left `from` meanwhile (a place the user chose stays).
+    Newer { id: String, saved: Saved, from: u64, reply: Reply },
     Snapshot(Reply),
     Shutdown(Reply),
 }
@@ -265,6 +273,8 @@ pub struct Engine<H: Host> {
     sleep_chapter: Option<usize>,
     error: Option<&'static str>,
     rewound: u64,
+    /// The state changed since the last save (a place chosen at load): unload and quit save it.
+    unsaved: bool,
     last_save: Instant,
     last_position: Instant,
     started_at: i64,
@@ -304,6 +314,7 @@ impl<H: Host> Engine<H> {
             sleep_chapter: None,
             error: None,
             rewound: 0,
+            unsaved: false,
             last_save: Instant::now(),
             last_position: Instant::now(),
             started_at: 0,
@@ -419,6 +430,23 @@ impl<H: Host> Engine<H> {
                 }
                 self.answer(reply, Ok(()));
             }
+            Cmd::Newer { id, saved, from, reply } => {
+                let total = self.book.as_ref().filter(|b| b.id == id).map(|b| b.total_ms);
+                let r = match total {
+                    Some(total) if self.status != Status::Playing && self.position.max(0.0).round() as u64 == from => {
+                        self.take_saved(&saved, total);
+                        // The other device's record holds it: nothing to save until it plays.
+                        self.unsaved = false;
+                        self.rewound = 0;
+                        self.chapter = self.chapter_of(self.position as u64);
+                        self.sleep_chapter = self.chapter;
+                        self.publish();
+                        Ok(())
+                    }
+                    _ => Err("[audiobook:moved] the player moved meanwhile"),
+                };
+                self.answer(reply, r);
+            }
             Cmd::Snapshot(reply) => self.answer(reply, Ok(())),
             Cmd::Shutdown(reply) => {
                 self.stop_for_exit();
@@ -506,6 +534,7 @@ impl<H: Host> Engine<H> {
             self.host.listened(&slices, &books, now);
         }
         self.last_save = Instant::now();
+        self.unsaved = false;
     }
 
     // -------------------------------------------------------------------------------- transitions
@@ -519,14 +548,11 @@ impl<H: Host> Engine<H> {
         }
         let starts: Vec<u64> = book.chapters.iter().map(|c| c.start_ms).collect();
         self.recorder.set_book(Some(BookInfo { book_key: book.book_key.clone(), title: book.title.clone(), author: book.author.clone(), total_ms: book.total_ms }), starts, book.index_map.clone());
-        self.rate = clamp_rate(book.saved.rate);
-        self.position = book.saved.position_ms.min(book.total_ms) as f64;
-        // Without a saved pause (the app ended while playing) the last save counts.
-        self.paused_at = Some(book.saved.paused_at.unwrap_or(book.saved.updated_at));
-        self.status = if book.saved.finished { Status::Finished } else { Status::Paused };
+        self.take_saved(&book.saved, book.total_ms);
         self.error = None;
         self.rewound = 0;
         self.started_at = 0;
+        self.unsaved = at.is_some();
         self.book = Some(book);
         if let Some(at) = at {
             // A chosen place: no rewind, not finished.
@@ -544,6 +570,16 @@ impl<H: Host> Engine<H> {
         }
         self.publish();
         Ok(())
+    }
+
+    /// The saved state the next play resumes from (paused, or finished as saved).
+    fn take_saved(&mut self, saved: &Saved, total_ms: u64) {
+        self.rate = clamp_rate(saved.rate);
+        self.position = saved.position_ms.min(total_ms) as f64;
+        // Without a saved pause (the app ended while playing) the last save counts; a place of
+        // another device resumes exactly.
+        self.paused_at = if saved.exact { None } else { Some(saved.paused_at.unwrap_or(saved.updated_at)) };
+        self.status = if saved.finished { Status::Finished } else { Status::Paused };
     }
 
     fn clear_finished(&self) {
@@ -689,7 +725,9 @@ impl<H: Host> Engine<H> {
     fn unload(&mut self) {
         if self.status == Status::Playing {
             self.pause();
-        } else if self.book.is_some() {
+        } else if self.book.is_some() && self.unsaved {
+            // A paused book was saved as it paused: saving it again would date its old place after
+            // a later place of another device.
             self.save();
         }
         self.pipe = None;
@@ -710,7 +748,7 @@ impl<H: Host> Engine<H> {
     fn stop_for_exit(&mut self) {
         if self.status == Status::Playing {
             self.pause();
-        } else if self.book.is_some() {
+        } else if self.book.is_some() && self.unsaved {
             self.save();
         }
         self.out = None;

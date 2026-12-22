@@ -27,7 +27,7 @@ use serde_json::Value;
 
 use super::canon::{self, Span};
 use super::catalog::Catalog;
-use super::player::engine::{MAX_RATE, MIN_RATE};
+use super::player::engine::clamp_rate;
 use crate::user::audiobooks::{self as db, BookRow};
 use crate::user::{Result, UserError};
 
@@ -80,6 +80,9 @@ const TRIM_MAX: usize = 2;
 /// A trimmed cut matches the duration of a `@<seconds>` key within this (the key's rounding and the
 /// app's ±2 s).
 const TRIM_TOLERANCE_MS: u64 = 2_500;
+/// A received `updatedAt` counts as at most this far past the wall clock (a device's clock ahead
+/// would otherwise win every comparison until that time; cf. SPEC §8.2).
+const CLOCK_SKEW_MS: i64 = 60_000;
 
 /// One `audiobookState` record as stored.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -161,6 +164,12 @@ pub fn put(c: &Connection, r: &Record) -> Result<()> {
     Ok(())
 }
 
+/// The `updatedAt` of a received record (the sync, a backup) as Studio keeps it: at most
+/// [`CLOCK_SKEW_MS`] past its wall clock.
+pub fn received_time(updated_at: i64) -> i64 {
+    updated_at.min(crate::user::now_ms().saturating_add(CLOCK_SKEW_MS))
+}
+
 /// Removes the record of `key` (a tombstone).
 pub fn remove(c: &Connection, key: &str) -> Result<()> {
     c.execute("DELETE FROM audiobook_sync WHERE book_key = ?1", [key])?;
@@ -194,7 +203,7 @@ fn durations(spans: &[Span]) -> Vec<u64> {
 /// The catalogue chapters without at most [`TRIM_MAX`] chapters at either end whose total is
 /// `seconds` (the one such trim; `None` when none or several match).
 pub fn trimmed(catalogue: &[u64], seconds: u64) -> Option<Vec<u64>> {
-    let target = seconds * 1000;
+    let target = seconds.checked_mul(1000)?;
     let n = catalogue.len();
     let mut found: Option<(usize, usize)> = None;
     for head in 0..=TRIM_MAX.min(n) {
@@ -239,7 +248,7 @@ pub fn held_chapters(c: &Connection, b: &BookRow) -> Result<Vec<(Span, String)>>
         .collect())
 }
 
-fn held_spans(c: &Connection, b: &BookRow) -> Result<Vec<Span>> {
+pub(crate) fn held_spans(c: &Connection, b: &BookRow) -> Result<Vec<Span>> {
     let spans: Vec<Span> = held_chapters(c, b)?.into_iter().map(|(s, _)| s).collect();
     Ok(if spans.is_empty() { vec![Span { start_ms: 0, end_ms: b.total_ms }] } else { spans })
 }
@@ -257,7 +266,7 @@ pub fn timeline(c: &Connection, b: &BookRow, key: &str) -> Result<Option<Vec<Spa
         return Ok(None);
     }
     let chapters = Catalog::get().edition(e).map(|x| x.edition.chapter_ms.as_slice()).unwrap_or(&[]);
-    if cut_seconds(key).is_none() && !chapters.is_empty() {
+    if key.strip_prefix("catalog:") == Some(e) && !chapters.is_empty() {
         return Ok(Some(canon::spans_from_durations(chapters)));
     }
     if key == b.delivery_key {
@@ -298,16 +307,26 @@ pub fn remember_cut(c: &Connection, id: &str) -> Result<()> {
 /// A position on the cut `from` carried to the cut `to` as (chapter, offset); `None` when no
 /// chapter of the two matches.
 pub fn convert(position_ms: u64, from: &[Span], to: &[Span]) -> Option<u64> {
+    converter(from, to).map(|f| f(position_ms))
+}
+
+/// [`convert`] for many positions of one pair of cuts (the chapters aligned once).
+pub fn converter<'a>(from: &'a [Span], to: &'a [Span]) -> Option<impl Fn(u64) -> u64 + 'a> {
     let end = to.last().map_or(0, |s| s.end_ms);
     let (a, b) = (durations(from), durations(to));
-    if a == b {
-        return Some(position_ms.min(end));
-    }
-    let alignment = canon::align(&a, &b);
-    if alignment.pairs.is_empty() {
-        return None;
-    }
-    Some(canon::convert(position_ms, from, to, &alignment))
+    let alignment = if a == b {
+        None
+    } else {
+        let x = canon::align(&a, &b);
+        if x.pairs.is_empty() {
+            return None;
+        }
+        Some(x)
+    };
+    Some(move |position_ms: u64| match &alignment {
+        None => position_ms.min(end),
+        Some(x) => canon::convert(position_ms, from, to, x),
+    })
 }
 
 /// The record of reference of a book: `catalog:<id>` on the catalogue cut when Studio can convert
@@ -328,8 +347,9 @@ fn records_of(c: &Connection, b: &BookRow) -> Result<Vec<Record>> {
     match edition_of(&b.book_key) {
         Some(e) => {
             let base = format!("catalog:{e}");
-            let mut stmt = c.prepare(&format!("SELECT {COLUMNS} FROM audiobook_sync WHERE book_key = ?1 OR substr(book_key, 1, ?2) = ?3"))?;
-            let rows = stmt.query_map(params![base, base.len() as i64 + 1, format!("{base}@")], record_row)?;
+            // `length` and `substr` both count characters (an edition id may hold non-ASCII letters)
+            let mut stmt = c.prepare(&format!("SELECT {COLUMNS} FROM audiobook_sync WHERE book_key = ?1 OR substr(book_key, 1, length(?2)) = ?2"))?;
+            let rows = stmt.query_map(params![base, format!("{base}@")], record_row)?;
             for r in rows {
                 let r = r?;
                 if edition_of(&r.book_key) == Some(e) {
@@ -356,9 +376,9 @@ pub fn pct_of(rate: f64) -> u32 {
     if rate.is_finite() { (rate * 100.0).round().clamp(25.0, 400.0) as u32 } else { 100 }
 }
 
-/// The speed Studio plays for a record's `ratePct` (the nearest it has).
+/// The speed Studio plays for a record's `ratePct` (the nearest it has: its range and step).
 pub fn rate_of(rate_pct: u32) -> f64 {
-    (rate_pct as f64 / 100.0).clamp(MIN_RATE, MAX_RATE)
+    clamp_rate(rate_pct as f64 / 100.0)
 }
 
 /// Studio's own state of a book: `None` when it was never played here (the fresh state of an

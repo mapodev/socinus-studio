@@ -12,8 +12,8 @@
 //! - Depth ≤ [`limits::BOX_DEPTH`] (moov = 1), at most [`limits::TOP_LEVEL_BOXES`] resp.
 //!   [`limits::CHILD_BOXES`] boxes per level.
 //!
-//! Chapters: the QuickTime chapter track the audio track names in `tref/chap` (never the audio track
-//! itself), else Nero `chpl` in `moov/udta`, else none. Tags: `moov/udta/meta/ilst` (or `moov/meta`).
+//! Chapters: the QuickTime chapter track (`text`/`sbtl`) the audio track names in `tref/chap` (never
+//! the audio track itself or a track of chapter images), else Nero `chpl` in `moov/udta`, else none. Tags: `moov/udta/meta/ilst` (or `moov/meta`).
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -1077,12 +1077,13 @@ pub fn parse(source: &mut dyn ByteSource) -> Result<Mp4Info> {
         return Err(Mp4Error::NoAudio);
     };
     let audio = read_audio_entry(source, audio_track.stsd)?;
-    let duration_ms = if movie_scale > 0 && movie_duration > 0 {
-        js_round(movie_duration as f64 * 1000.0 / movie_scale as f64)
-    } else if audio_track.timescale > 0 {
-        js_round(audio_track.duration as f64 * 1000.0 / audio_track.timescale as f64)
-    } else {
-        0
+    // The movie lasts as long as its longest track: a chapter track running past the audio would
+    // lengthen the file, so the audio track's own duration caps it.
+    let movie_ms = (movie_scale > 0 && movie_duration > 0).then(|| js_round(movie_duration as f64 * 1000.0 / movie_scale as f64));
+    let audio_ms = (audio_track.timescale > 0 && audio_track.duration > 0).then(|| js_round(audio_track.duration as f64 * 1000.0 / audio_track.timescale as f64));
+    let duration_ms = match (movie_ms, audio_ms) {
+        (Some(movie), Some(audio)) => movie.min(audio),
+        (movie, audio) => movie.or(audio).unwrap_or(0),
     };
     if duration_ms == 0 {
         return Err(Mp4Error::Malformed("no duration (mvhd and mdhd without one)".into()));
@@ -1093,7 +1094,8 @@ pub fn parse(source: &mut dyn ByteSource) -> Result<Mp4Info> {
 
     let mut raw = Vec::new();
     let mut chapter_source = ChapterSource::None;
-    let chapter_track = audio_track.chapter_refs.iter().filter(|&&id| id != audio_track.id).find_map(|&id| tracks.iter().find(|t| t.id == id && &t.handler != b"soun"));
+    // `tref/chap` may also name a track of chapter images (`vide`, JPEG samples): only text counts.
+    let chapter_track = audio_track.chapter_refs.iter().filter(|&&id| id != audio_track.id).find_map(|&id| tracks.iter().find(|t| t.id == id && matches!(&t.handler, b"text" | b"sbtl")));
     if let Some(track) = chapter_track {
         raw = read_track_chapters(source, track)?;
         if !raw.is_empty() {
@@ -1346,10 +1348,35 @@ mod tests {
         assert_eq!(read_cover(&mut MemSource(bytes), &cover).unwrap(), vec![0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
     }
 
-    #[test]
-    fn reads_the_chapter_track_before_chpl() {
-        // Text track 2 with three samples in one chunk; the audio track names it in tref/chap.
-        let samples: Vec<Vec<u8>> = ["Anfang", "Mitte", "\u{feff}Ende"]
+    /// Sample tables of a track whose samples (`sizes`) lie in one chunk at `offset`: an empty
+    /// `stsd`, `stts` from (count, delta) pairs, `stsc`, `stsz`, `stco`.
+    fn sample_table(sizes: &[u32], deltas: &[(u32, u32)], offset: u32) -> Vec<u8> {
+        let mut stts = full(0, &(deltas.len() as u32).to_be_bytes());
+        for (count, delta) in deltas {
+            stts.extend_from_slice(&count.to_be_bytes());
+            stts.extend_from_slice(&delta.to_be_bytes());
+        }
+        let mut stsc = full(0, &1u32.to_be_bytes());
+        for v in [1, sizes.len() as u32, 1] {
+            stsc.extend_from_slice(&v.to_be_bytes());
+        }
+        let mut stsz = full(0, &0u32.to_be_bytes());
+        stsz.extend_from_slice(&(sizes.len() as u32).to_be_bytes());
+        stsz.extend(sizes.iter().flat_map(|s| s.to_be_bytes()));
+        let mut stco = full(0, &1u32.to_be_bytes());
+        stco.extend_from_slice(&offset.to_be_bytes());
+        let mut stbl = bx(b"stsd", &full(0, &0u32.to_be_bytes()));
+        for (kind, payload) in [(b"stts", stts), (b"stsc", stsc), (b"stsz", stsz), (b"stco", stco)] {
+            stbl.extend_from_slice(&bx(kind, &payload));
+        }
+        stbl
+    }
+
+    /// An M4B whose 90 s audio track names `refs` in `tref/chap`: text track 2 with the chapters
+    /// "Anfang" (0 s), "Mitte" (10 s) and "Ende" (30 s), lasting `text_ms`; video track 3 with one
+    /// JPEG chapter image. The movie lasts as long as the longest track.
+    fn chapter_file(refs: &[u32], text_ms: u32) -> Vec<u8> {
+        let titles: Vec<Vec<u8>> = ["Anfang", "Mitte", "\u{feff}Ende"]
             .iter()
             .map(|t| {
                 let mut s = (t.len() as u16).to_be_bytes().to_vec();
@@ -1357,44 +1384,62 @@ mod tests {
                 s
             })
             .collect();
-        let sizes: Vec<u8> = samples.iter().flat_map(|s| (s.len() as u32).to_be_bytes()).collect();
-        let mut stsz = full(0, &0u32.to_be_bytes());
-        stsz.extend_from_slice(&3u32.to_be_bytes());
-        stsz.extend_from_slice(&sizes);
-        let mut stts = full(0, &2u32.to_be_bytes());
-        stts.extend_from_slice(&[0, 0, 0, 1, 0, 0, 0x27, 0x10]); // 1 × 10,000
-        stts.extend_from_slice(&[0, 0, 0, 2, 0, 0, 0x4e, 0x20]); // 2 × 20,000
-        let mut stsc = full(0, &1u32.to_be_bytes());
-        stsc.extend_from_slice(&[0, 0, 0, 1, 0, 0, 0, 3, 0, 0, 0, 1]);
-        // The chunk offset is patched after the layout is known.
-        let stco_payload = |offset: u32| {
-            let mut p = full(0, &1u32.to_be_bytes());
-            p.extend_from_slice(&offset.to_be_bytes());
-            p
-        };
-        let build = |offset: u32| {
-            let mut text_stbl = bx(b"stsd", &full(0, &0u32.to_be_bytes()));
-            text_stbl.extend_from_slice(&bx(b"stts", &stts));
-            text_stbl.extend_from_slice(&bx(b"stsc", &stsc));
-            text_stbl.extend_from_slice(&bx(b"stsz", &stsz));
-            text_stbl.extend_from_slice(&bx(b"stco", &stco_payload(offset)));
-            let mut moov = mvhd(1000, 90_000);
-            moov.extend_from_slice(&trak(1, b"soun", 44100, 90 * 44100, &stsd(&audio_entry(b"mp4a", 44100, &[])), Some(&[2])));
-            moov.extend_from_slice(&trak(2, b"text", 1000, 90_000, &text_stbl, None));
+        let jpeg = [0xff, 0xd8, 0xff, 0xe0, 0, 16, b'J', b'F'];
+        let sizes: Vec<u32> = titles.iter().map(|s| s.len() as u32).collect();
+        let text_bytes: u32 = sizes.iter().sum();
+        // The chunk offsets are patched after the layout is known.
+        let build = |mdat_at: u32| {
+            let mut moov = mvhd(1000, text_ms.max(90_000));
+            moov.extend_from_slice(&trak(1, b"soun", 44100, 90 * 44100, &stsd(&audio_entry(b"mp4a", 44100, &[])), Some(refs)));
+            moov.extend_from_slice(&trak(2, b"text", 1000, text_ms, &sample_table(&sizes, &[(1, 10_000), (2, (text_ms - 10_000) / 2)], mdat_at), None));
+            moov.extend_from_slice(&trak(3, b"vide", 1000, text_ms, &sample_table(&[jpeg.len() as u32], &[(1, text_ms)], mdat_at + text_bytes), None));
             let mut out = ftyp(b"M4B ");
             out.extend_from_slice(&bx(b"moov", &moov));
-            let mdat_payload: Vec<u8> = samples.concat();
             let at = out.len() as u32 + 8;
-            out.extend_from_slice(&bx(b"mdat", &mdat_payload));
+            let mut mdat = titles.concat();
+            mdat.extend_from_slice(&jpeg);
+            out.extend_from_slice(&bx(b"mdat", &mdat));
             (out, at)
         };
         let (_, at) = build(0);
-        let (bytes, _) = build(at);
-        let info = parse_bytes(bytes).unwrap();
+        build(at).0
+    }
+
+    fn chapter_starts(info: &Mp4Info) -> Vec<(u64, &str)> {
+        info.chapters.iter().map(|c| (c.start_ms, c.title.as_str())).collect()
+    }
+
+    #[test]
+    fn reads_the_chapter_track_before_chpl() {
+        // Chapter samples of 10 s, 20 s and 20 s.
+        let info = parse_bytes(chapter_file(&[2], 50_000)).unwrap();
         assert_eq!(info.chapter_source, ChapterSource::Track);
-        let starts: Vec<(u64, &str)> = info.chapters.iter().map(|c| (c.start_ms, c.title.as_str())).collect();
-        assert_eq!(starts, vec![(0, "Anfang"), (10_000, "Mitte"), (30_000, "Ende")]);
+        assert_eq!(chapter_starts(&info), vec![(0, "Anfang"), (10_000, "Mitte"), (30_000, "Ende")]);
         assert_eq!(info.chapters[2].end_ms, 90_000);
+    }
+
+    #[test]
+    fn a_chapter_image_track_named_first_is_not_read_as_titles() {
+        // Its JPEG sample read as a title (length 0xffd8) would refuse the file as damaged.
+        let info = parse_bytes(chapter_file(&[3, 2], 50_000)).unwrap();
+        assert_eq!(info.chapter_source, ChapterSource::Track);
+        assert_eq!(chapter_starts(&info), vec![(0, "Anfang"), (10_000, "Mitte"), (30_000, "Ende")]);
+        // Only an image track: no chapter track (and no chpl).
+        assert_eq!(parse_bytes(chapter_file(&[3], 50_000)).unwrap().chapter_source, ChapterSource::None);
+    }
+
+    #[test]
+    fn a_chapter_track_longer_than_the_audio_does_not_lengthen_the_file() {
+        // The text track (and with it mvhd) runs to 120 s; the audio ends at 90 s.
+        let info = parse_bytes(chapter_file(&[2], 120_000)).unwrap();
+        assert_eq!(info.duration_ms, 90_000);
+        assert_eq!(info.chapters.last().map(|c| c.end_ms), Some(90_000));
+        // The movie header still decides when it is the shorter one (an edit list trims the audio).
+        let mut moov = mvhd(1000, 89_950);
+        moov.extend_from_slice(&trak(1, b"soun", 44100, 90 * 44100, &stsd(&audio_entry(b"mp4a", 44100, &[])), None));
+        let mut bytes = ftyp(b"M4A ");
+        bytes.extend_from_slice(&bx(b"moov", &moov));
+        assert_eq!(parse_bytes(bytes).unwrap().duration_ms, 89_950);
     }
 
     #[test]

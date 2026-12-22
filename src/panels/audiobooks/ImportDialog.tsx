@@ -308,7 +308,9 @@ function StagedRow({ token, book, choice, index, sandboxed, onChange }: { token:
           <p key={i} className="ab-staged-note is-warn">
             <CircleAlert size={12} aria-hidden />{' '}
             {p.kind === 'gap'
-              ? t('audiobooks.problem.gap', { parts: p.missing.join(', ') })
+              ? p.disc != null
+                ? t('audiobooks.problem.gapDisc', { disc: p.disc, parts: p.missing.join(', ') })
+                : t('audiobooks.problem.gap', { parts: p.missing.join(', ') })
               : p.kind === 'duplicate'
                 ? t('audiobooks.problem.duplicate', { track: p.track })
                 : t('audiobooks.problem.version-mismatch')}

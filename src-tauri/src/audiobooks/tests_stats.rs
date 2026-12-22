@@ -166,3 +166,19 @@ fn rows_of_the_library_and_the_statistics_tables_are_read() {
     assert_eq!(s.books.len(), 1);
     assert_eq!((s.books[0].book_key.as_str(), s.books[0].audiobook_id.as_deref(), s.books[0].percent), ("catalog:ueber-die-kirche:de", Some(id(1).as_str()), Some(0)));
 }
+
+#[test]
+fn foreign_amounts_never_overflow_the_sums() {
+    let huge = [row("2026-12-06", "catalog:x:de", 0, i64::MAX, i64::MAX), row("2026-12-07", "catalog:x:de", 0, i64::MAX, i64::MAX)];
+    let s = compute(&huge, &[], View::Total, "2026-12-07");
+    assert_eq!((s.overall.listened_ms, s.summary.content_ms), (i64::MAX, i64::MAX), "saturated, not wrapped");
+    assert_eq!(compute(&huge, &[], View::Year { year: 2026 }, "2026-12-07").bars[11].listened_ms, i64::MAX);
+
+    // read from the table, a row counts at most a day listened and four days of content
+    let c = crate::user::open_memory().unwrap();
+    for day in ["2026-12-06", "2026-12-07"] {
+        c.execute("INSERT INTO listening_day (day, book_key, chapter_idx, listened_ms, content_ms) VALUES (?1, 'catalog:x:de', 0, ?2, ?2)", rusqlite::params![day, i64::MAX]).unwrap();
+    }
+    let s = stats(&c, View::Total, "2026-12-07").unwrap();
+    assert_eq!((s.overall.listened_ms, s.overall.content_ms), (2 * MAX_ROW_LISTENED_MS, 2 * MAX_ROW_CONTENT_MS));
+}

@@ -920,7 +920,7 @@ fn write_audiobook_state(c: &Connection, id: &str, f: &Row) -> R<String> {
         position_ms: n("positionMs"),
         rate_pct: f.get("ratePct").and_then(Value::as_u64).unwrap_or(100).clamp(25, 400) as u32,
         finished_at: f.get("finishedAt").and_then(Value::as_i64),
-        updated_at: f.get("updatedAt").and_then(Value::as_i64).unwrap_or(0),
+        updated_at: crate::audiobooks::sync::received_time(f.get("updatedAt").and_then(Value::as_i64).unwrap_or(0)),
     };
     crate::audiobooks::sync::put(c, &r).map_err(user_pend)?;
     Ok(key.to_string())

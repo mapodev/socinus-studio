@@ -381,6 +381,15 @@ impl UserStore {
         let conn = guard.as_mut().ok_or_else(|| UserError::Unavailable(self.error.clone().unwrap_or_default()))?;
         f(conn)
     }
+
+    /// [`with`](Self::with), unless the store stays held longer than `wait`: then `None`.
+    pub fn try_with<T>(&self, wait: std::time::Duration, f: impl FnOnce(&mut Connection) -> Result<T>) -> Option<Result<T>> {
+        let mut guard = self.conn.try_lock_for(wait)?;
+        Some(match guard.as_mut() {
+            Some(conn) => f(conn),
+            None => Err(UserError::Unavailable(self.error.clone().unwrap_or_default())),
+        })
+    }
 }
 
 #[cfg(test)]

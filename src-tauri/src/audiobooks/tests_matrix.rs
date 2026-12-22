@@ -318,6 +318,126 @@ fn a_file_changed_after_staging_is_not_imported() {
     let _ = fs::remove_dir_all(&src);
 }
 
+#[test]
+fn the_cover_of_a_part_from_an_archive_is_kept() {
+    let env = Env::new("zip-cover");
+    let src = temp("zip-cover-src");
+    let zip_path = src.join("Kapitel.zip");
+    let mut z = zip::ZipWriter::new(fs::File::create(&zip_path).unwrap());
+    z.start_file("chapters.mp3", zip::write::SimpleFileOptions::default()).unwrap();
+    std::io::Write::write_all(&mut z, &fs::read(fixture("chapters.mp3")).unwrap()).unwrap();
+    z.finish().unwrap();
+    let staged = env.stage(std::slice::from_ref(&zip_path));
+    assert_eq!((titles(&staged), staged.books[0].cover), (vec!["Testbuch Kapitelspur"], Some("file")));
+    // The part moves out of the staging folder; its cover is read before.
+    let done = env.commit(&staged, &add_all(&staged));
+    assert_eq!(env.book("Testbuch Kapitelspur").cover.as_deref(), Some("file"));
+    assert!(env.files_of(&done.added[0]).contains(&"cover.jpg".to_string()));
+    let _ = fs::remove_dir_all(&src);
+}
+
+#[test]
+fn a_running_commit_keeps_its_unpacked_files() {
+    let env = Env::new("zip-busy");
+    let staged = env.stage(&[fixture("book.zip")]);
+    let token = staged.token.clone();
+    // The import dialog closing (discard) and another drop (a stage cleans the staging folder)
+    // while the parts move.
+    let emit = |p: Progress| {
+        if p.phase == "copy" {
+            import::discard(&env.root, &token);
+            import::clean_staging(&env.root);
+        }
+    };
+    let done = import::commit(&env.root, &env.store, &staged.token, &add_all(&staged), &emit).unwrap();
+    assert_eq!((done.added.len(), done.failed.len()), (1, 0), "{:?}", done.failed);
+    assert_eq!(env.files_of(&done.added[0]).len(), 3);
+    assert!(fs::read_dir(env.root.join(".staging")).map(|mut d| d.next().is_none()).unwrap_or(true), "staging cleaned");
+}
+
+#[test]
+fn a_failed_replace_keeps_the_cover_in_use() {
+    let env = Env::new("cover-replace");
+    let added = env.stage(&[fixture("teile-komplett.m4b")]);
+    let id = env.commit(&added, &add_all(&added)).added[0].clone();
+    let cover = env.root.join(&id).join("cover.jpg");
+    fs::write(&cover, b"cover in use").unwrap();
+    let before = env.files_of(&id);
+    let src = temp("cover-replace-src");
+    for n in 1..=3 {
+        fs::copy(fixture(&format!("teil-{n}.m4a")), src.join(format!("teil-{n}.m4a"))).unwrap();
+    }
+    let mut png = Vec::new();
+    image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(40, 40, image::Rgb([30, 30, 200]))).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+    fs::write(src.join("Cover.PNG"), &png).unwrap();
+    let parts: Vec<PathBuf> = (1..=3).map(|n| src.join(format!("teil-{n}.m4a"))).collect();
+    let replace = [Choice { index: 0, action: Action::Replace, delivery: 0, keep_in_place: false }];
+
+    env.store.with(|c| Ok(c.execute_batch("CREATE TRIGGER sz_fail BEFORE UPDATE ON audiobook BEGIN SELECT RAISE(ABORT, 'test'); END;")?)).unwrap();
+    let staged = env.stage(&parts);
+    assert!(matches!(&staged.books[0].plan, Plan::Replace { id: r, .. } if *r == id), "{:?}", staged.books[0].plan);
+    let done = env.commit(&staged, &replace);
+    assert_eq!(done.failed.len(), 1);
+    assert_eq!(fs::read(&cover).unwrap(), b"cover in use");
+    assert_eq!(env.files_of(&id), before, "nothing new left behind");
+
+    env.store.with(|c| Ok(c.execute_batch("DROP TRIGGER sz_fail;")?)).unwrap();
+    let staged = env.stage(&parts);
+    assert_eq!(env.commit(&staged, &replace).replaced, vec![id.clone()]);
+    assert_ne!(fs::read(&cover).unwrap(), b"cover in use");
+    let files = env.files_of(&id);
+    assert_eq!((files.len(), files.iter().filter(|f| f.ends_with("cover.jpg")).count()), (4, 1), "{files:?}");
+    let _ = fs::remove_dir_all(&src);
+}
+
+#[test]
+fn a_file_found_twice_is_staged_once() {
+    let env = Env::new("twice");
+    let src = temp("twice-src").join("Briefe");
+    fs::create_dir_all(&src).unwrap();
+    fs::copy(fixture("ohne-tags-1.mp3"), src.join("01.mp3")).unwrap();
+    fs::copy(fixture("ohne-tags-2.mp3"), src.join("02.mp3")).unwrap();
+    // The folder and a file in it (twice).
+    let staged = env.stage(&[src.clone(), src.join("01.mp3"), src.join("01.mp3")]);
+    import::discard(&env.root, &staged.token);
+    assert_eq!(titles(&staged), vec!["Briefe"]);
+    assert_eq!((staged.books[0].deliveries[0].names.clone(), staged.ignored), (vec!["01.mp3".to_string(), "02.mp3".to_string()], 2));
+    // One archive twice.
+    let zips = env.stage(&[fixture("book.zip"), fixture("book.zip")]);
+    import::discard(&env.root, &zips.token);
+    assert_eq!(titles(&zips), vec!["Testbuch MP3-Satz"]);
+    assert_eq!((zips.books[0].deliveries.len(), zips.books[0].deliveries[0].names.len()), (1, 3));
+    assert!(zips.books[0].problems.is_empty(), "{:?}", zips.books[0].problems);
+    let _ = fs::remove_dir_all(src.parent().unwrap());
+}
+
+#[test]
+fn a_commit_that_cannot_create_the_store_stays_staged() {
+    let env = Env::new("no-root");
+    let staged = env.stage(&[fixture("plain.m4a")]);
+    let blocker = env.root.join("a-file");
+    fs::write(&blocker, b"x").unwrap();
+    let e = import::commit(&blocker.join("audiobooks"), &env.store, &staged.token, &add_all(&staged), &|_: Progress| {}).unwrap_err();
+    assert!(e.to_string().contains("[audiobook:io]"), "{e}");
+    assert_eq!(env.commit(&staged, &add_all(&staged)).added.len(), 1, "still staged");
+}
+
+#[test]
+fn a_file_inside_the_store_is_copied_even_when_kept_in_place() {
+    let env = Env::new("inside");
+    let other = "f".repeat(32);
+    fs::create_dir_all(env.root.join(&other)).unwrap();
+    fs::copy(fixture("plain.m4a"), env.root.join(&other).join("a-001.m4a")).unwrap();
+    let staged = env.stage(&[env.root.join(&other).join("a-001.m4a")]);
+    assert!(staged.books[0].can_keep_in_place);
+    let done = env.commit(&staged, &[Choice { index: 0, action: Action::Add, delivery: 0, keep_in_place: true }]);
+    let id = &done.added[0];
+    assert!(env.store.with(|c| db::parts_of(c, id)).unwrap().iter().all(|p| p.stored), "copied into the book's own folder");
+    // Another book's folder going (a replace or delete) does not take this book's file with it.
+    import::delete_files(&env.root, &other);
+    assert!(env.files_of(id).iter().any(|f| f.contains("-001.")), "{:?}", env.files_of(id));
+}
+
 // ---------------------------------------------------------------------------------- real files
 
 /// The matrix over real audiobooks (the owner's deliveries): `SOZZINI_AUDIOBOOK_MATRIX=<folder>`

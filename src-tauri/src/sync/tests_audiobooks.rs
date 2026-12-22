@@ -184,3 +184,36 @@ fn the_first_cycle_after_the_update_keeps_the_newer_place_of_the_phone() {
     assert_eq!(s["audiobookState"][&state_id(&format!("catalog:{EN}"))].f["positionMs"].v, json!(9_000), "Studio's newer place wins");
     assert!(!sync(&mut a, &f, T0 + 6000).wrote, "once only");
 }
+
+#[test]
+fn a_phone_clock_a_year_ahead_does_not_hold_studios_place_back() {
+    let dir = Folder::new("audiobooks-ahead");
+    let f = dir.file();
+    let (mut a, mut p) = (dev("a", None), dev("d", None));
+    add(&mut a.c, &mp3_set(&id(1), KIRCHE));
+    create(&mut a, &f, T0 + 1000);
+    join(&mut p, &f, T0 + 2000);
+    let now = crate::user::now_ms();
+    let ahead = now + 365 * 86_400_000;
+    phone_writes(&mut p, &f, "audiobookState", vec![phone_state(&key(), 7_000, 100, ahead)], T0 + 3000);
+    sync(&mut a, &f, T0 + 4000);
+
+    // Studio keeps the place as of its own clock; the record in the file keeps the phone's value.
+    let kept = ab::get(&a.c, &key()).unwrap().unwrap();
+    assert_eq!(kept.position_ms, 7_000);
+    assert!(kept.updated_at <= crate::user::now_ms() + 60_000, "{}", kept.updated_at);
+    assert_eq!(file_state(&f)["audiobookState"][&state_id(&key())].f["updatedAt"].v, json!(ahead), "not written back");
+    // nor on the next cycle: the projection's snapshot holds the kept value, so it is no local change
+    assert!(!sync(&mut a, &f, T0 + 4500).wrote, "nothing to write");
+    assert_eq!(file_state(&f)["audiobookState"][&state_id(&key())].f["updatedAt"].v, json!(ahead));
+    let mirrored: String = a.c.query_row("SELECT rec FROM sync_record WHERE entity = 'audiobookState' AND id = ?1", [state_id(&key())], |r| r.get(0)).unwrap();
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&mirrored).unwrap()["f"]["updatedAt"]["v"], json!(ahead), "the mirror keeps the phone's value");
+
+    // Studio listens on after that: its place is newer and reaches the file.
+    let later = now + 120_000;
+    abdb::save_state(&a.c, &id(1), 60_000, 1.0, None, Some(later), later).unwrap();
+    assert_eq!(ab::publish(&a.c, &id(1)).unwrap(), 1);
+    sync(&mut a, &f, T0 + 5000);
+    let s = file_state(&f);
+    assert_eq!(s["audiobookState"][&state_id(&key())].f["updatedAt"].v, json!(later));
+}

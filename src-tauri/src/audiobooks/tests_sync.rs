@@ -455,3 +455,52 @@ fn a_delivery_with_the_catalogue_key_still_counts_on_the_catalogue_cut() {
     assert_eq!(timeline(&c, &book, "catalog:ueber-die-kirche:en").unwrap(), None);
     assert_eq!(timeline(&c, &book, "sha256:00").unwrap(), None);
 }
+
+#[test]
+fn a_record_speed_off_studios_step_stays_while_its_nearest_plays() {
+    let mut c = open_memory().unwrap();
+    add(&mut c, &mp3_set(&id(1), KIRCHE));
+    let key = format!("catalog:{KIRCHE}");
+    // The phone plays 1.12: Studio plays its nearest step (1.10) and keeps 112 when it saves.
+    put(&c, &phone_record(&key, KIRCHE, 60_000, 112, T + 1_000)).unwrap();
+    let book = db::get(&c, &id(1)).unwrap();
+    let n = newer(&c, &book, local_time(&c, &book).unwrap()).unwrap().unwrap();
+    assert_eq!(n.rate, 1.1);
+    play(&c, &id(1), 70_000, n.rate, T + 2_000);
+    assert_eq!(get(&c, &key).unwrap().unwrap().rate_pct, 112, "a limit is never written back (§7.2 rule 5)");
+}
+
+#[test]
+fn a_cut_key_with_too_many_seconds_names_no_cut() {
+    assert_eq!(trimmed(&chapters_of(KIRCHE), 100_000_000_000_000_000), None, "no overflow");
+    assert_eq!(trimmed(&chapters_of(KIRCHE), u64::MAX), None);
+    let mut c = open_memory().unwrap();
+    add(&mut c, &mp3_set(&id(1), KIRCHE));
+    let book = db::get(&c, &id(1)).unwrap();
+    // 17 digits parse and overflow in ms; 21 digits do not parse: neither is the catalogue cut
+    for s in ["99999999999999999", "999999999999999999999"] {
+        assert_eq!(timeline(&c, &book, &format!("catalog:{KIRCHE}@{s}")).unwrap(), None, "@{s}");
+    }
+}
+
+#[test]
+fn records_of_an_edition_with_non_ascii_letters_are_found() {
+    let mut c = open_memory().unwrap();
+    let mut b = mp3_set(&id(1), KIRCHE);
+    b.book_key = "catalog:über-die-kirche:de".into();
+    b.delivery_key = "catalog:über-die-kirche:de@20651".into();
+    add(&mut c, &b);
+    put(&c, &phone_record("catalog:über-die-kirche:de@123", KIRCHE, 5_000, 100, T)).unwrap();
+    put(&c, &phone_record("catalog:über-die-kirche:en@123", KIRCHE, 5_000, 100, T)).unwrap();
+    let keys: Vec<String> = records_of(&c, &db::get(&c, &id(1)).unwrap()).unwrap().into_iter().map(|r| r.book_key).collect();
+    assert_eq!(keys, vec!["catalog:über-die-kirche:de@123".to_string()]);
+}
+
+#[test]
+fn a_received_time_is_at_most_a_minute_past_the_wall_clock() {
+    let now = crate::user::now_ms();
+    assert_eq!(received_time(T), T);
+    let far = received_time(now + 365 * 86_400_000);
+    assert!(far >= now + CLOCK_SKEW_MS && far <= crate::user::now_ms() + CLOCK_SKEW_MS, "{far}");
+    assert!(received_time(i64::MAX) < i64::MAX, "no overflow");
+}

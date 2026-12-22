@@ -29,6 +29,8 @@ const MAX_PENDING: i64 = 20_000;
 /// Most statistics rows read from one backup.
 const MAX_DAYS: usize = 500_000;
 const MAX_STAT_BOOKS: usize = 10_000;
+/// Most bookmarks read from one backup (all its books together).
+const MAX_RESTORE_MARKS: usize = 100_000;
 /// A restored bookmark is one already here when it has the same time and lies this close.
 const SAME_BOOKMARK_MS: i64 = 1_000;
 
@@ -171,7 +173,11 @@ pub fn export(c: &Connection) -> Result<Vec<Value>> {
 
 /// The `listening` object of a backup.
 pub fn export_listening(c: &Connection) -> Result<Value> {
-    let mut stmt = c.prepare(&format!("SELECT day, book_key, chapter_idx, listened_ms, content_ms FROM listening_day ORDER BY day, book_key, chapter_idx LIMIT {MAX_DAYS}"))?;
+    // the newest days when there are more
+    let mut stmt = c.prepare(&format!(
+        "SELECT * FROM (SELECT day, book_key, chapter_idx, listened_ms, content_ms FROM listening_day ORDER BY day DESC, book_key, chapter_idx LIMIT {MAX_DAYS})
+         ORDER BY day, book_key, chapter_idx"
+    ))?;
     let days = stmt
         .query_map([], |r| {
             Ok(json!({ "day": r.get::<_, String>(0)?, "bookKey": r.get::<_, String>(1)?, "chapter": r.get::<_, i64>(2)?, "listenedMs": r.get::<_, i64>(3)?, "contentMs": r.get::<_, i64>(4)? }))
@@ -201,8 +207,9 @@ pub fn clear(c: &Connection, audiobooks: bool, listening: bool) -> Result<()> {
     Ok(())
 }
 
-/// Puts a bookmark onto book `b` (position on its delivery) unless it is there already.
-fn place(c: &Connection, b: &BookRow, position_ms: u64, note: Option<&str>, created_at: i64) -> Result<bool> {
+/// Puts a bookmark onto book `b` (position on its delivery): `Some(true)` placed, `Some(false)` there
+/// already, `None` refused (the book holds [`db::MAX_BOOKMARKS`]).
+fn place(c: &Connection, b: &BookRow, position_ms: u64, note: Option<&str>, created_at: i64) -> Result<Option<bool>> {
     let position = position_ms.min(b.total_ms).min(i64::MAX as u64) as i64;
     let there: bool = c.query_row(
         "SELECT EXISTS (SELECT 1 FROM audiobook_bookmark WHERE audiobook_id = ?1 AND created_at = ?2 AND abs(position_ms - ?3) <= ?4)",
@@ -210,29 +217,32 @@ fn place(c: &Connection, b: &BookRow, position_ms: u64, note: Option<&str>, crea
         |r| r.get(0),
     )?;
     let count: i64 = c.query_row("SELECT count(*) FROM audiobook_bookmark WHERE audiobook_id = ?1", [&b.id], |r| r.get(0))?;
-    if there || count >= db::MAX_BOOKMARKS {
-        return Ok(false);
+    if there {
+        return Ok(Some(false));
+    }
+    if count >= db::MAX_BOOKMARKS {
+        return Ok(None);
     }
     c.execute(
         "INSERT INTO audiobook_bookmark (id, audiobook_id, position_ms, note, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
         params![db::new_id(), b.id, position, note, created_at],
     )?;
-    Ok(true)
+    Ok(Some(true))
 }
 
 /// Merges the `audiobooks` list of a backup. An entry this version cannot read is kept
 /// (`user::unread`) and written into every later backup.
 pub fn restore(c: &Connection, entries: &[Value], found: &mut Found) -> Result<Taken> {
     let mut n = Taken::default();
-    let mut pending = c.prepare_cached(
-        "INSERT OR IGNORE INTO audiobook_pending (book_key, position_ms, created_at, title, note)
-         SELECT ?1, ?2, ?3, ?4, ?5 WHERE (SELECT count(*) FROM audiobook_pending) < ?6",
-    )?;
+    let mut pending = c.prepare_cached("INSERT OR IGNORE INTO audiobook_pending (book_key, position_ms, created_at, title, note) VALUES (?1, ?2, ?3, ?4, ?5)")?;
+    let mut waiting: i64 = c.query_row("SELECT count(*) FROM audiobook_pending", [], |r| r.get(0))?;
+    let mut left = MAX_RESTORE_MARKS;
     for v in entries.iter().take(sync::MAX_ROWS as usize) {
-        let Some((record, marks)) = parse_entry(v) else {
+        let Some((mut record, marks)) = parse_entry(v) else {
             found.push("audiobooks", v);
             continue;
         };
+        record.updated_at = sync::received_time(record.updated_at);
         let newer = sync::get(c, &record.book_key)?.is_none_or(|r| r.updated_at < record.updated_at);
         if newer {
             match sync::put(c, &record) {
@@ -245,16 +255,29 @@ pub fn restore(c: &Connection, entries: &[Value], found: &mut Found) -> Result<T
             }
         }
         let book = sync::book_for_key(c, &record.book_key)?;
-        for m in marks {
-            let held = match &book {
-                Some(b) => sync::to_held(c, b, &record.book_key, m.position_ms)?.map(|p| (b, p)),
+        // the chapters of the entry's cut and of the delivery held, aligned once per entry
+        let spans = match &book {
+            Some(b) => match sync::timeline(c, b, &record.book_key)? {
+                Some(from) => Some((b, from, sync::held_spans(c, b)?)),
                 None => None,
-            };
-            let added = match held {
-                Some((b, p)) => place(c, b, p, m.note.as_deref(), m.created_at)?,
-                None => {
-                    pending.execute(params![record.book_key, m.position_ms.min(i64::MAX as u64) as i64, m.created_at, record.title, m.note, MAX_PENDING])? > 0
+            },
+            None => None,
+        };
+        let held = spans.as_ref().and_then(|(b, from, to)| Some((*b, sync::converter(from, to)?)));
+        let take = marks.len().min(left);
+        left -= take;
+        for m in marks.into_iter().take(take) {
+            let added = match &held {
+                Some((b, to_held)) => match place(c, b, to_held(m.position_ms), m.note.as_deref(), m.created_at)? {
+                    Some(added) => added,
+                    None => break,
+                },
+                None if waiting < MAX_PENDING => {
+                    let k = pending.execute(params![record.book_key, m.position_ms.min(i64::MAX as u64) as i64, m.created_at, record.title, m.note])?;
+                    waiting += k as i64;
+                    k > 0
                 }
+                None => break,
             };
             n.bookmarks += usize::from(added);
         }
@@ -313,7 +336,9 @@ pub fn place_pending(c: &Connection, id: &str) -> Result<usize> {
             continue;
         }
         let Some(p) = sync::to_held(c, &b, &key, position.max(0) as u64)? else { continue };
-        n += usize::from(place(c, &b, p, note.as_deref(), created_at)?);
+        // the full book refuses: the bookmark keeps waiting
+        let Some(added) = place(c, &b, p, note.as_deref(), created_at)? else { break };
+        n += usize::from(added);
         c.execute("DELETE FROM audiobook_pending WHERE book_key = ?1 AND position_ms = ?2 AND created_at = ?3", params![key, position, created_at])?;
     }
     Ok(n)

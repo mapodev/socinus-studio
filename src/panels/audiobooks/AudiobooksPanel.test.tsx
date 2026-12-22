@@ -310,7 +310,7 @@ describe('import', () => {
         recognizedBy: 'tags',
         bookKey: 'k9',
         deliveries: [{ kind: 'complete', names: ['racovian.m4b'], totalMs: 3_600_000, sizeBytes: 52_000_000, chapters: 3, chapterSource: 'chpl', containers: ['mp4'], codecs: ['aac'], deliveryKey: 'd9', matchesCatalog: true }],
-        problems: [{ kind: 'gap', missing: [3, 4] }],
+        problems: [{ kind: 'gap', missing: [3, 4] }, { kind: 'gap', missing: [2], disc: 2 }],
         plan: { kind: 'add' },
         cover: 'catalog',
         catalogCover: 'rakower-katechismus-en.jpg',
@@ -332,6 +332,7 @@ describe('import', () => {
     expect(await within(dialog).findByText('Recognized')).toBeTruthy();
     expect(within(dialog).getByText('New')).toBeTruthy();
     expect(within(dialog).getByText('Parts are missing: 3, 4')).toBeTruthy();
+    expect(within(dialog).getByText('Parts of disc 2 are missing: 2')).toBeTruthy();
     expect(within(dialog).getByText(/HE-AAC/)).toBeTruthy();
     const why = within(dialog).getByRole('button', { name: '1 file not imported' });
     expect(why.getAttribute('aria-expanded')).toBe('false');

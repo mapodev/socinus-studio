@@ -47,6 +47,10 @@ pub const SETTLE: Duration = Duration::from_millis(1500);
 const TICK: Duration = Duration::from_millis(400);
 /// A file that never settles into an audiobook is given up after this time.
 const GIVE_UP: Duration = Duration::from_secs(30 * 60);
+/// A "not yet" file unchanged since is looked at again after this wait, doubling up to
+/// [`MAX_RETRY`]: a lock is released without a change (a virus scanner's on Windows).
+const RETRY: Duration = Duration::from_secs(5);
+const MAX_RETRY: Duration = Duration::from_secs(60);
 /// Files followed at once (a burst beyond this is ignored).
 const MAX_CHECKS: usize = 64;
 /// Found files kept until a window takes them.
@@ -86,7 +90,8 @@ pub struct Found {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verdict {
     Found(Found),
-    /// Unreadable as it is (still being written, or damaged): looked at again when it changes.
+    /// Unreadable as it is (still being written, locked, or damaged): looked at again when it
+    /// changes, else after a growing wait.
     NotYet,
     /// Not an audiobook the watch offers.
     No,
@@ -187,8 +192,11 @@ struct Check {
     last: Stat,
     since: Instant,
     first: Instant,
-    /// Classified at `last` without a result ("not yet"): only a change makes it due again.
-    tried: bool,
+    /// Classified at `last` without a result ("not yet"): due again after a change, or at this
+    /// time.
+    retry_at: Option<Instant>,
+    /// The wait before the retry after the next one.
+    backoff: Duration,
 }
 
 /// The files the watch waits on until they settle (no I/O of its own: tests drive the clock).
@@ -206,7 +214,7 @@ impl Tracker {
         if self.checks.len() >= MAX_CHECKS && !self.checks.contains_key(&path) {
             return;
         }
-        self.checks.entry(path).or_insert(Check { last: None, since: now, first: now, tried: false });
+        self.checks.entry(path).or_insert(Check { last: None, since: now, first: now, retry_at: None, backoff: RETRY });
     }
 
     /// Whether files are waiting.
@@ -214,7 +222,8 @@ impl Tracker {
         self.checks.is_empty()
     }
 
-    /// The files that settled since the last call (each once per state of the file).
+    /// The files that settled since the last call (each once per state of the file, and again
+    /// after a growing wait while their verdict is "not yet").
     pub fn due(&mut self, now: Instant, stat: impl Fn(&Path) -> Stat) -> Vec<PathBuf> {
         let mut out = Vec::new();
         let seen = &self.seen;
@@ -230,9 +239,11 @@ impl Tracker {
             if c.last != s {
                 c.last = s;
                 c.since = now;
-                c.tried = false;
-            } else if size > 0 && !c.tried && now.saturating_duration_since(c.since) >= SETTLE {
-                c.tried = true;
+                c.retry_at = None;
+                c.backoff = RETRY;
+            } else if size > 0 && c.retry_at.map_or(now.saturating_duration_since(c.since) >= SETTLE, |at| now >= at) {
+                c.retry_at = Some(now + c.backoff);
+                c.backoff = (c.backoff * 2).min(MAX_RETRY);
                 out.push(path.clone());
             }
             true
@@ -280,13 +291,14 @@ pub fn start(folder: &Path, catalog: &'static Catalog, on_found: impl Fn(Found) 
     watcher.watch(&folder, RecursiveMode::NonRecursive).map_err(|e| e.to_string())?;
     std::thread::Builder::new()
         .name("audiobook-watch".into())
-        .spawn(move || follow(rx, catalog, on_found))
+        .spawn(move || follow(rx, |path| classify(path, catalog), on_found))
         .map_err(|e| e.to_string())?;
     Ok(Running { _watcher: watcher })
 }
 
-/// The watch's thread: collects the events, looks at settled files, ends with the watcher.
-fn follow(rx: mpsc::Receiver<PathBuf>, catalog: &Catalog, on_found: impl Fn(Found)) {
+/// The watch's thread: collects the events, looks at settled files (`look`: [`classify`]), ends
+/// with the watcher.
+fn follow(rx: mpsc::Receiver<PathBuf>, look: impl Fn(&Path) -> Verdict, on_found: impl Fn(Found)) {
     let mut tracker = Tracker::default();
     loop {
         // Idle without waiting files: sleep until the next event.
@@ -300,7 +312,12 @@ fn follow(rx: mpsc::Receiver<PathBuf>, catalog: &Catalog, on_found: impl Fn(Foun
             tracker.note(path, Instant::now());
         }
         for path in tracker.due(Instant::now(), stat) {
-            let verdict = classify(&path, catalog);
+            // A panic in a reader (zip, MP4 boxes) must not end the watch while it still shows as
+            // running: the file counts as no audiobook, and the watch goes on.
+            let verdict = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| look(&path))).unwrap_or_else(|_| {
+                log::error!("audiobook watch: looking at a file panicked; the watch goes on");
+                Verdict::No
+            });
             tracker.settle(&path, &verdict, stat(&path));
             if let Verdict::Found(f) = verdict {
                 on_found(f);
@@ -589,6 +606,68 @@ mod tests {
         let _ = t.due(at(0), |_| Some((0, None)));
         let _ = t.due(GIVE_UP.checked_add(Duration::from_secs(1)).map(|d| t0 + d).unwrap(), |_| Some((0, None)));
         assert!(t.is_empty(), "given up");
+    }
+
+    #[test]
+    fn a_not_yet_file_is_looked_at_again_without_a_change() {
+        // A lock released without a change of size or time (a virus scanner): retried after a
+        // growing wait, at most MAX_RETRY apart.
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        let p = PathBuf::from("/d/locked.m4b");
+        let s = |_: &Path| Some((10u64, None));
+        let mut t = Tracker::default();
+        t.note(p.clone(), at(0));
+        assert!(t.due(at(0), s).is_empty());
+        assert_eq!(t.due(at(1500), s), vec![p.clone()]);
+        t.settle(&p, &Verdict::NotYet, s(&p));
+        assert!(t.due(at(6000), s).is_empty(), "not before the first wait");
+        assert_eq!(t.due(at(6500), s), vec![p.clone()], "after 5 s");
+        t.settle(&p, &Verdict::NotYet, s(&p));
+        assert!(t.due(at(16_000), s).is_empty());
+        assert_eq!(t.due(at(16_500), s), vec![p.clone()], "after 10 s");
+        let mut last = 16_500;
+        for _ in 0..6 {
+            t.settle(&p, &Verdict::NotYet, s(&p));
+            last = (last + 500..=last + 60_000).step_by(500).find(|&ms| !t.due(at(ms), s).is_empty()).expect("retried within a minute");
+        }
+        assert!(t.due(at(last + 59_000), s).is_empty(), "the wait stays at a minute");
+        assert_eq!(t.due(at(last + 60_000), s), vec![p.clone()]);
+        // Readable now: done with.
+        t.settle(&p, &Verdict::No, s(&p));
+        assert!(t.is_empty());
+    }
+
+    /// A reader that panics on one file leaves the watch running for the next.
+    #[test]
+    fn a_panic_while_looking_at_a_file_does_not_end_the_watch() {
+        let d = scratch("panic");
+        let (bad, good) = (d.join("bad.m4b"), d.join("good.m4b"));
+        std::fs::write(&bad, b"bad").unwrap();
+        std::fs::write(&good, b"good").unwrap();
+        let (events, rx) = mpsc::channel();
+        let (looked_tx, looked) = mpsc::channel();
+        let (found_tx, found_rx) = mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            let look = move |path: &Path| {
+                let _ = looked_tx.send(path.to_path_buf());
+                if path.ends_with("bad.m4b") {
+                    panic!("a reader bug");
+                }
+                Verdict::Found(Found { path: path.to_string_lossy().into_owned(), name: display_name(path), catalog_id: None, title: None, author: None })
+            };
+            follow(rx, look, move |f| {
+                let _ = found_tx.send(f);
+            });
+        });
+        events.send(bad.clone()).unwrap();
+        assert_eq!(looked.recv_timeout(Duration::from_secs(10)).unwrap(), bad);
+        let _ = events.send(good.clone());
+        let f = found_rx.recv_timeout(Duration::from_secs(10)).expect("the watch goes on after a panic");
+        assert_eq!(Path::new(&f.path), good);
+        drop(events);
+        thread.join().unwrap();
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

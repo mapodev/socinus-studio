@@ -20,6 +20,7 @@ use crate::audiobooks::listening::{Calendar, LocalCalendar};
 use crate::audiobooks::stats::{self, Stats, View};
 use crate::audiobooks::sync::{self, Offer};
 use crate::audiobooks::import::{self, Choice, CommitResult, Progress, StageResult};
+use crate::audiobooks::media_keys::Action;
 use crate::audiobooks::player::sleep::SleepOption;
 use crate::audiobooks::player::{self, Player, Snapshot};
 use crate::commands::approved;
@@ -397,7 +398,8 @@ async fn on_player(app: AppHandle, make: impl FnOnce(player::Reply) -> player::C
 }
 
 /// Plays a book: `id` loads it (from `at`, else where it was left, a little before after a pause);
-/// without `id` the loaded book goes on (from `at`, if given).
+/// without `id` the loaded book goes on (from `at`, if given, else from a newer place of another
+/// device when there is one).
 #[tauri::command]
 pub async fn audiobook_play(app: AppHandle, id: Option<String>, at: Option<u64>) -> Result<Snapshot> {
     blocking(move || {
@@ -417,7 +419,7 @@ pub async fn audiobook_play(app: AppHandle, id: Option<String>, at: Option<u64>)
                 if let Some(at) = at {
                     player.ask(&app, |reply| player::Cmd::Seek(at, reply))?;
                 }
-                player.ask(&app, player::Cmd::Play)
+                player.press(&app, Action::Play)
             }
         }
     })
@@ -427,12 +429,13 @@ pub async fn audiobook_play(app: AppHandle, id: Option<String>, at: Option<u64>)
 /// Pauses (also what read-aloud calls when it starts); nothing happens when nothing plays.
 #[tauri::command]
 pub async fn audiobook_pause(app: AppHandle) -> Result<Snapshot> {
-    blocking(move || app.state::<Player>().tell(player::Cmd::Pause)).await
+    blocking(move || app.state::<Player>().press(&app, Action::Pause)).await
 }
 
+/// Plays or pauses the loaded book (a paused one goes on from a newer place of another device).
 #[tauri::command]
 pub async fn audiobook_toggle(app: AppHandle) -> Result<Snapshot> {
-    on_player(app, player::Cmd::Toggle).await
+    blocking(move || app.state::<Player>().press(&app, Action::Toggle)).await
 }
 
 /// Jumps to a place of the loaded book (global ms).

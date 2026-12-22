@@ -33,7 +33,7 @@ mod tests;
 #[cfg(test)]
 mod tests_fuzz;
 #[cfg(test)]
-mod tests_limits;
+pub(crate) mod tests_limits;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
