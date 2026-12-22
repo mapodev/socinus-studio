@@ -63,12 +63,22 @@ export function AudiobooksPanel(props: PanelProps) {
     if (nav == null) return;
     const id = typeof p.bookId === 'string' ? p.bookId : null;
     const tab = asSection(p.tab);
+    let nextView = view;
+    let nextBook = bookId;
     if (id) {
+      nextView = 'library';
+      nextBook = id;
       setView('library');
       setBookId(id);
       setSection(tab ?? 'chapters');
       setFocusChapter(typeof p.chapter === 'number' ? p.chapter : null);
-    } else if (VIEWS.includes(p.tab as AudiobooksView)) setView(p.tab as AudiobooksView);
+    } else if (VIEWS.includes(p.tab as AudiobooksView)) {
+      nextView = p.tab as AudiobooksView;
+      setView(nextView);
+    }
+    // The link is used up: the parameters hold the panel's own state again (a link without a book,
+    // such as a drop, keeps the open book), and its chapter and section are not saved with the layout.
+    props.api.updateParameters({ ...p, view: nextView, bookId: nextBook, order, chapter: null, tab: null });
     // Only a new link moves the panel; its own parameter writes do not.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nav]);

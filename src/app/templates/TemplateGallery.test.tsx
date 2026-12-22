@@ -108,7 +108,8 @@ describe('template gallery', () => {
     expect(applied.builtin).toEqual([]);
   });
 
-  it('saves the current workspace, renames it, and deletes it with Undo offered', () => {
+  it('saves the current workspace, renames it, and deletes it with Undo offered', async () => {
+    invoke.mockImplementation((cmd: string) => Promise.resolve(cmd === 'undo_record_ui' ? 41 : undefined));
     show();
     act(() => fireEvent.click(button(/Save current workspace/)));
     const input = screen.getByRole('textbox', { name: 'Template name' }) as HTMLInputElement;
@@ -133,12 +134,47 @@ describe('template gallery', () => {
     expect(listSaved().map((l) => l.name)).toEqual(['Romans study']);
     expect(card('u:Romans study').getAttribute('aria-pressed')).toBe('true');
 
-    act(() => fireEvent.click(button(/^Delete/)));
+    await act(async () => fireEvent.click(button(/^Delete/)));
     expect(listSaved()).toEqual([]);
     const notice = useUi.getState().notice!;
     expect(notice.text).toContain('Romans study');
     expect(notice.action?.label).toBe('Undo');
     expect(card('b:study').getAttribute('aria-pressed')).toBe('true');
+
+    // "Undo" undoes exactly the recorded deletion, not whatever ⌘Z would undo now.
+    invoke.mockClear();
+    await act(async () => notice.action!.run());
+    expect(invoke).toHaveBeenCalledWith('undo_entry', expect.objectContaining({ id: 41 }));
+    expect(invoke.mock.calls.some(([cmd]) => cmd === 'undo_step')).toBe(false);
+  });
+
+  it('offers no Undo for a deletion that was not recorded', async () => {
+    localStorage.setItem('sozzini.layouts', JSON.stringify([{ name: 'Galatians', json }]));
+    invoke.mockImplementation((cmd: string) => (cmd === 'undo_record_ui' ? Promise.reject(new Error('busy')) : Promise.resolve(undefined)));
+    show('u:Galatians');
+    await act(async () => fireEvent.click(button(/^Delete/)));
+    expect(listSaved()).toEqual([]);
+    expect(useUi.getState().notice?.text).toContain('Galatians');
+    expect(useUi.getState().notice?.action).toBeUndefined();
+  });
+
+  it('treats a name that differs only in spaces as taken, and says so when saving fails', () => {
+    localStorage.setItem('sozzini.layouts', JSON.stringify([{ name: 'Romans study', json }, { name: 'Acts', json }]));
+    show('u:Acts');
+    act(() => fireEvent.click(button(/^Rename/)));
+    act(() => fireEvent.change(screen.getByRole('textbox', { name: 'Template name' }), { target: { value: '  Romans   study ' } }));
+    expect(document.querySelector('.tpl-name-hint')!.textContent).toMatch(/another template/i);
+    act(() => fireEvent.submit(screen.getByRole('textbox', { name: 'Template name' }).closest('form')!));
+    expect(listSaved().map((l) => l.name)).toEqual(['Romans study', 'Acts']);
+    act(() => fireEvent.click(button(/^Cancel/)));
+
+    // Nothing open to save: the form says why instead of closing silently.
+    setDockApi({ panels: [], toJSON: () => json } as unknown as DockviewApi);
+    act(() => fireEvent.click(button(/Save current workspace/)));
+    act(() => fireEvent.submit(screen.getByRole('textbox', { name: 'Template name' }).closest('form')!));
+    expect(useUi.getState().notice).toMatchObject({ error: true });
+    expect(useUi.getState().notice?.text).toMatch(/could not be saved/);
+    expect(listSaved().map((l) => l.name)).toEqual(['Romans study', 'Acts']);
   });
 
   it('applies one of my templates by name', () => {

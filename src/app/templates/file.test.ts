@@ -32,7 +32,7 @@ const one = (p: unknown) => ({ kind: 'group', panels: [p] });
 describe('template files', () => {
   it('export and import every built-in unchanged', () => {
     for (const t of TEMPLATES) {
-      const text = templateFileText('Mine', t.tree);
+      const text = templateFileText('Mine', t.tree, KNOWN);
       const back = parseTemplateFile(text, KNOWN);
       expect(back.name).toBe('Mine');
       const strip = (n: TemplateNode): unknown =>
@@ -53,7 +53,7 @@ describe('template files', () => {
         }),
       ]),
     ]);
-    const text = templateFileText('  Römer\u0007 study  ', tree);
+    const text = templateFileText('  Römer\u0007 study  ', tree, KNOWN);
     expect(text).not.toMatch(/documentId|query|Trinität|place|"nav"|"mode": "interlinear"/);
     const parsed = JSON.parse(text);
     expect(parsed).toMatchObject({ format: TEMPLATE_FORMAT, version: 1, name: 'Römer study' });
@@ -163,5 +163,25 @@ describe('template files', () => {
     expect(templateParams('reader', { split: parallel.params!.split }, false)).toMatchObject({
       split: { panes: { p2: { source: 'RNT1630' }, p3: { source: 'KJV' } } },
     });
+  });
+});
+
+describe('template files: export reads back as an import would', () => {
+  it('refuses to export a workspace the import would refuse (too many tabs)', () => {
+    const crowded = group(Array.from({ length: 9 }, () => panel('notes')));
+    expect(() => templateFileText('Crowded', crowded, KNOWN)).toThrowError(expect.objectContaining({ code: 'limits' }));
+  });
+
+  it('never writes a zero size: a sliver of a pane stays importable', () => {
+    const tree = row([group([panel('reader')]), group([panel('notes')])], [0.99996, 0.00004]);
+    const text = templateFileText('Sliver', tree, KNOWN);
+    const sizes = JSON.parse(text).layout.sizes as number[];
+    expect(sizes.every((s) => s > 0)).toBe(true);
+    expect(() => parseTemplateFile(text, KNOWN)).not.toThrow();
+  });
+
+  it('reads a file with a UTF-8 byte order mark', () => {
+    const text = `﻿${file(one({ component: 'reader' }))}`;
+    expect(problem(text)).toBe('none');
   });
 });

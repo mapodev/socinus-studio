@@ -49,6 +49,20 @@ export interface ReportProps {
   onPassage: (canonId: number) => void;
 }
 
+/** A section still loading, or why it failed with "Try again". */
+function Pending({ error, onRetry }: { error: string | undefined; onRetry: () => void }) {
+  const t = useT();
+  if (!error) return <p className="muted">{t('wsReport.loading')}</p>;
+  return (
+    <p className="error" role="alert">
+      {error}{' '}
+      <button type="button" className="wsr-btn" onClick={onRetry}>
+        {t('wsReport.retry')}
+      </button>
+    </p>
+  );
+}
+
 export default function Report({ testament, strong, study, entry, versions, onBack, onPassage }: ReportProps) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
@@ -58,6 +72,16 @@ export default function Report({ testament, strong, study, entry, versions, onBa
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   /** Load errors by section and request key: the section says so, the Markdown file leaves it out. */
   const [failed, setFailed] = useState<Record<string, string>>({});
+  /** "Try again" of a failed section: loads it once more. */
+  const [attempt, setAttempt] = useState(0);
+  /** Forgets a section's error while it loads again (no old error during the new try). */
+  const clearFailed = (key: string) =>
+    setFailed((f) => {
+      if (!(key in f)) return f;
+      const next = { ...f };
+      delete next[key];
+      return next;
+    });
   const [busy, setBusy] = useState(false);
   const label = `${testament === 'OT' ? 'H' : 'G'}${strong}`;
   const wl = worksLang(uiLang);
@@ -66,6 +90,7 @@ export default function Report({ testament, strong, study, entry, versions, onBa
 
   useEffect(() => {
     let live = true;
+    clearFailed(`kwic|${testament === 'OT' ? 'H' : 'G'}${strong}|${edition}`);
     api
       .wordConcordance(testament, strong, edition, { offset: 0, limit: REPORT_KWIC })
       .then((p) => live && setKwic({ key: `${testament === 'OT' ? 'H' : 'G'}${strong}|${edition}`, version: edition, total: p.total, rows: p.rows }))
@@ -73,10 +98,11 @@ export default function Report({ testament, strong, study, entry, versions, onBa
     return () => {
       live = false;
     };
-  }, [testament, strong, edition, t]);
+  }, [testament, strong, edition, t, attempt]);
 
   useEffect(() => {
     let live = true;
+    clearFailed(`works|${testament === 'OT' ? 'H' : 'G'}${strong}|${wl}`);
     api
       .wordWorks(testament, strong, wl)
       .then((res) => live && setWorks({ key: `${testament === 'OT' ? 'H' : 'G'}${strong}|${wl}`, res }))
@@ -84,7 +110,7 @@ export default function Report({ testament, strong, study, entry, versions, onBa
     return () => {
       live = false;
     };
-  }, [testament, strong, wl, t]);
+  }, [testament, strong, wl, t, attempt]);
 
   const titles = useMemo(() => Object.fromEntries([...versions.map((v) => [v.code, v.title]), ['SRC', t('wordstudy.kwic.source')]]), [versions, t]);
   const model: ReportModel = useMemo(
@@ -248,13 +274,13 @@ export default function Report({ testament, strong, study, entry, versions, onBa
             ))}
           </select>
         </label>
-        {!model.kwic ? <p className={kwicError ? 'error' : 'muted'}>{kwicError ?? t('wsReport.loading')}</p> : <KwicLines rows={model.kwic.rows} lang={uiLang} rtl={hebrew && edition === 'SRC'} onPassage={onPassage} />}
+        {!model.kwic ? <Pending error={kwicError} onRetry={() => setAttempt((n) => n + 1)} /> : <KwicLines rows={model.kwic.rows} lang={uiLang} rtl={hebrew && edition === 'SRC'} onPassage={onPassage} />}
       </section>
 
       <section className="wsr-section" data-section="works">
         <h3>{t('wordstudy.section.works')}</h3>
         {!model.works ? (
-          <p className={worksError ? 'error' : 'muted'}>{worksError ?? t('wsReport.loading')}</p>
+          <Pending error={worksError} onRetry={() => setAttempt((n) => n + 1)} />
         ) : model.works.works.length === 0 ? (
           <p className="muted">{t('wordstudy.works.none')}</p>
         ) : (

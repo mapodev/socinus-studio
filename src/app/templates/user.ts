@@ -48,8 +48,9 @@ export function renameTemplate(from: string, to: string): string | null {
   return renameSaved(from, clean) ? clean : null;
 }
 
-export function deleteTemplate(name: string): void {
-  if (listSaved().some((l) => l.name === name)) changeSaved(name, null);
+/** Deletes template `name`; resolves to the undo entry of the deletion, or null when none was recorded. */
+export function deleteTemplate(name: string): Promise<number | null> {
+  return listSaved().some((l) => l.name === name) ? changeSaved(name, null) : Promise.resolve(null);
 }
 
 /** Exports template `name` to a file the user chooses; the path written, or null when cancelled. */
@@ -58,7 +59,7 @@ export async function exportTemplate(name: string): Promise<string | null> {
   if (!saved) return null;
   const tree = fromSerialized(saved.json);
   if (!tree) throw new TemplateFileProblem('layout');
-  const text = templateFileText(saved.name, tree);
+  const text = templateFileText(saved.name, tree, knownPanels());
   const target = await api.pickSaveTarget('json', saved.name);
   if (!target) return null;
   const path = await api.saveTextFile(target.ticket, 'json', text);

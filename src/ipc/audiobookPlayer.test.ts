@@ -2,8 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 
 const invoke = vi.hoisted(() => vi.fn((_cmd: string, _args?: unknown): Promise<unknown> => Promise.resolve(null)));
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
+const listen = vi.hoisted(() => vi.fn((..._a: unknown[]) => Promise.resolve(() => undefined)));
+vi.mock('@tauri-apps/api/event', () => ({ listen, emit: vi.fn(), emitTo: vi.fn() }));
 
-const { audiobookPlayerApi, audiobookErrorKey, AUDIOBOOK_SLEEP_MINUTES } = await import('./audiobooks');
+const { audiobookPlayerApi, audiobookErrorKey, AUDIOBOOK_SLEEP_MINUTES, listenAudiobookState, listenAudiobookPosition, listenAudioOwner } = await import('./audiobooks');
 const { translate } = await import('../app/i18n');
 await import('../panels/audiobooks/texts');
 
@@ -37,6 +39,26 @@ describe('audiobook player commands (plan 1.0.0 AB2)', () => {
       const texts = (['de', 'en', 'pl'] as const).map((lang) => translate(lang, key ?? ''));
       expect(new Set(texts).size, code).toBe(3);
       for (const t of texts) expect(t).not.toContain('audiobooks.err');
+    }
+  });
+});
+
+describe('audiobook player events', () => {
+  it('are heard in this window only: the player sends each window its own copy', async () => {
+    vi.stubGlobal('window', { __TAURI_INTERNALS__: { metadata: { currentWindow: { label: 'w2' } } } });
+    try {
+      listen.mockClear();
+      await listenAudiobookState(() => undefined);
+      await listenAudiobookPosition(() => undefined);
+      await listenAudioOwner(() => undefined);
+      const here = { target: { kind: 'WebviewWindow', label: 'w2' } };
+      expect(listen.mock.calls.map((c) => [c[0], c[2]])).toEqual([
+        ['audiobooks://state', here],
+        ['audiobooks://position', here],
+        ['audio-owner', here],
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 });

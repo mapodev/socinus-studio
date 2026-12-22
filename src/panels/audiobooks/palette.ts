@@ -2,7 +2,7 @@
  * Audiobooks in the one box (plan 1.0.0 §4.3 acceptance 2, AB3): a book by its title or author
  * opens its page; a chapter by its title plays from there and shows the chapter on the book's page.
  * The chapters come from the books' details, read once per book version and kept while the
- * library does not change.
+ * library holds that version (one entry per book: a large library is not read again on each key).
  */
 import { translate } from '../../app/i18n';
 import { fold } from '../../app/palette/intents';
@@ -16,15 +16,20 @@ import '../../app/audio/texts';
 
 /** Chapter titles of a book version (`<id>:<updatedAt>`). */
 const chapterCache = new Map<string, { title: string; startMs: number }[]>();
-const CACHE_MAX = 64;
+const versionOf = (b: AudiobookItem) => `${b.id}:${b.updatedAt}`;
+
+/** Drops the entries of books (or book versions) the library no longer holds. */
+function pruneChapters(books: readonly AudiobookItem[]): void {
+  const live = new Set(books.map(versionOf));
+  for (const key of chapterCache.keys()) if (!live.has(key)) chapterCache.delete(key);
+}
 
 async function chaptersOf(b: AudiobookItem): Promise<{ title: string; startMs: number }[]> {
-  const key = `${b.id}:${b.updatedAt}`;
+  const key = versionOf(b);
   const hit = chapterCache.get(key);
   if (hit) return hit;
   const d = await audiobooksApi.get(b.id);
   const list = d.chapters.map((c) => ({ title: c.title, startMs: c.globalStartMs }));
-  if (chapterCache.size >= CACHE_MAX) chapterCache.delete(chapterCache.keys().next().value!);
   chapterCache.set(key, list);
   return list;
 }
@@ -64,6 +69,7 @@ export default async function audiobookItems(raw: string, signal?: AbortSignal):
       run: () => openAudiobooks({ bookId: b.id }),
     }));
   if (q.length < 3) return items;
+  pruneChapters(books);
   const chapters: PaletteItem[] = [];
   for (const b of books) {
     if (chapters.length >= 6 || signal?.aborted) break;

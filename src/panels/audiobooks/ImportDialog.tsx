@@ -15,6 +15,7 @@ import { useDialogFocus } from '../../app/focusTrap';
 import { plural, useT } from '../../app/i18n';
 import { useSandboxed } from '../../app/sandbox';
 import { useSettings } from '../../app/store';
+import { useUi } from '../../app/ui';
 import { formatBytes, formatDuration, languageName } from '../../app/audio/format';
 import { invalidateLibrary } from '../../app/audio/library';
 import { audioErrorText, useAudioPrefs } from '../../app/audio/store';
@@ -58,6 +59,15 @@ export function ImportDialog({ paths, openWhenDone = false, onClose, onOpenBook 
   const box = useRef<HTMLDivElement>(null);
   /** The preview's token until it was committed or discarded. */
   const token = useRef<string | null>(null);
+  /** A commit under way owns the token: closing the dialog must not discard what it moves. */
+  const committing = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -87,7 +97,9 @@ export function ImportDialog({ paths, openWhenDone = false, onClose, onOpenBook 
     return () => {
       alive = false;
       stopProgress?.();
-      // Closed without importing: the preview's copies and its token go.
+      // Closed without importing: the preview's copies and its token go. While a commit runs they are
+      // its own; if it fails after the dialog went, it discards them itself (`commit`).
+      if (committing.current) return;
       if (token.current) void audiobooksApi.discard(token.current).catch(() => undefined);
       token.current = null;
     };
@@ -105,11 +117,14 @@ export function ImportDialog({ paths, openWhenDone = false, onClose, onOpenBook 
     setProgress(null);
     setCommitError(null);
     setPhase({ kind: 'committing', stage });
+    committing.current = true;
     try {
       const result = await audiobooksApi.commit(stage.token, choices);
       token.current = null;
       invalidateLibrary();
       if (result.added.length > 0) void offerWatchOnce();
+      // The dialog was closed meanwhile (its panel or window): the shelf shows what came in.
+      if (!mounted.current) return;
       const book = openWhenDone ? importedBook(result) : null;
       if (book) {
         onOpenBook(book);
@@ -118,8 +133,18 @@ export function ImportDialog({ paths, openWhenDone = false, onClose, onOpenBook 
       }
       setPhase({ kind: 'done', stage, result });
     } catch (e) {
+      if (!mounted.current) {
+        // No preview left to try again from: its copies go, and the failure is said where it can be seen.
+        const left = token.current;
+        token.current = null;
+        if (left) void audiobooksApi.discard(left).catch(() => undefined);
+        useUi.getState().showNotice({ text: audioErrorText(e), error: true });
+        return;
+      }
       setCommitError(audioErrorText(e));
       setPhase({ kind: 'preview', stage });
+    } finally {
+      committing.current = false;
     }
   };
 

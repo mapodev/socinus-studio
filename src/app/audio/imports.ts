@@ -42,11 +42,17 @@ let seq = 0;
 
 export const useAudioImport = create<{ request: ImportRequest | null }>()(() => ({ request: null }));
 
-/** Hands `paths` to the audiobooks panel (opened, or brought to the front). */
+/**
+ * Hands `paths` to the audiobooks panel (opened, or brought to the front). Paths still waiting (a
+ * preview is open, the next drop waits for it) are kept: the new ones join them.
+ */
 export function requestAudioImport(paths: string[], options: { open?: boolean } = {}): void {
   if (paths.length === 0) return;
   seq += 1;
-  useAudioImport.setState({ request: { paths, seq, ...(options.open ? { open: true } : {}) } });
+  const waiting = useAudioImport.getState().request;
+  const all = waiting ? [...waiting.paths, ...paths.filter((p) => !waiting.paths.includes(p))] : paths;
+  const open = options.open === true || waiting?.open === true;
+  useAudioImport.setState({ request: { paths: all, seq, ...(open ? { open: true } : {}) } });
   openAudiobooks();
 }
 

@@ -8,7 +8,7 @@
  * position, the cross-window audio owner), claims audiobook drops and asks about the audiobooks the
  * Downloads watch found (AB5).
  */
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type CSSProperties, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ChangeEvent, type CSSProperties, type RefObject } from 'react';
 import { BookOpen, Bookmark, ChevronDown, Headphones, Minus, Moon, Pause, Play, Plus, RotateCcw, RotateCw, SkipBack, SkipForward, Square } from 'lucide-react';
 import { actionDef, formatKeys } from '../actions';
 import { Floating, insideAny } from '../floating';
@@ -21,7 +21,7 @@ import { AUDIOBOOK_SLEEP_MINUTES, type AudiobookItem, type AudiobookPlayerState,
 import { formatClock, formatRate, fraction, remainingAt } from './format';
 import { startAudioDrops } from './imports';
 import { libraryList, useCoverSrc } from './library';
-import { addBookmarkHere, audioErrorText, connectAudio, fineRate, openAudiobooks, player, RATE_PRESETS, useAudio, useAudioPrefs, useLivePosition } from './store';
+import { addBookmarkHere, audioErrorText, connectAudio, openAudiobooks, player, RATE_PRESETS, useAudio, useAudioPrefs, useLivePosition } from './store';
 import { startDownloadsWatch } from './watch';
 import './nowPlaying.css';
 import './texts';
@@ -38,14 +38,21 @@ export function NowPlaying() {
     };
   }, []);
   const p = useAudio((s) => s.player);
-  // A failure that stopped playback by itself (a file gone, the output lost) is said once.
+  // A failure that stopped playback by itself (a file gone, the output lost) is said once, when it
+  // happens: the state a new window (or a reload) finds was said already.
   const error = p?.id ? p.error : null;
   const errorKey = error ? `${p?.id}:${error}` : null;
+  const known = p != null;
+  const said = useRef<string | null | undefined>(undefined);
   useEffect(() => {
-    if (error) useUi.getState().showNotice({ text: audioErrorText(`[audiobook:${error}]`), error: true });
+    if (!known) return;
+    const first = said.current === undefined;
+    if (said.current === errorKey) return;
+    said.current = errorKey;
+    if (error && !first) useUi.getState().showNotice({ text: audioErrorText(`[audiobook:${error}]`), error: true });
     // `errorKey` names the book and the failure.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [errorKey]);
+  }, [errorKey, known]);
   if (!p?.id) return null;
   return <Pill p={p} />;
 }
@@ -78,6 +85,7 @@ const sameSleep = (a: AudiobookSleep, b: AudiobookSleep) =>
 
 function Pill({ p }: { p: AudiobookPlayerState }) {
   const t = useT();
+  const textId = useId();
   const prefs = useAudioPrefs();
   const pos = useLivePosition(250);
   const book = useBookItem(p.id!);
@@ -123,8 +131,9 @@ function Pill({ p }: { p: AudiobookPlayerState }) {
           {prefs.skipForwardSec}
         </span>
       </button>
-      <button type="button" className="np-meta" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="dialog" aria-label={t('audio.np.more')} title={t('audio.np.more')}>
-        <span className="np-text">
+      <button type="button" className="np-meta" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="dialog" aria-label={t('audio.np.more')} aria-describedby={textId} title={t('audio.np.more')}>
+        {/* The label names the button; the title and chapter it shows are its description. */}
+        <span className="np-text" id={textId}>
           <span className="np-title">{p.title}</span>
           <span className="np-sub">{sub}</span>
         </span>
@@ -223,13 +232,13 @@ function PlayerPopover({ p, pos, cover, anchor, sleepLeft, onClose }: PopoverPro
         <div className="np-sec-head">
           <span className="np-sec-title">{t('audio.np.speed')}</span>
           <span className="np-stepper">
-            <button type="button" onClick={() => void player.rate(fineRate(p.rate, -1))} aria-label={t('audio.np.slower')} disabled={p.rate <= 0.5}>
+            <button type="button" onClick={() => void player.fineStep(-1)} aria-label={t('audio.np.slower')} disabled={p.rate <= 0.5}>
               <Minus size={13} aria-hidden />
             </button>
             <output className="np-rate" aria-live="polite">
               {formatRate(p.rate, lang)}
             </output>
-            <button type="button" onClick={() => void player.rate(fineRate(p.rate, 1))} aria-label={t('audio.np.faster')} disabled={p.rate >= 3}>
+            <button type="button" onClick={() => void player.fineStep(1)} aria-label={t('audio.np.faster')} disabled={p.rate >= 3}>
               <Plus size={13} aria-hidden />
             </button>
           </span>
@@ -279,21 +288,27 @@ function Scrubber({ p, pos }: { p: AudiobookPlayerState; pos: number }) {
   const t = useT();
   const [drag, setDrag] = useState<number | null>(null);
   const timer = useRef<number | null>(null);
+  /** A key or wheel step's seek waiting for the delay. */
+  const pending = useRef<number | null>(null);
   const chaptered = p.chapterEndMs > p.chapterStartMs;
   const start = chaptered ? p.chapterStartMs : 0;
   const end = chaptered ? p.chapterEndMs : p.totalMs;
   const value = Math.round(drag ?? Math.min(end, Math.max(start, pos)));
   useEffect(() => () => {
     if (timer.current != null) window.clearTimeout(timer.current);
+    // Closed within the delay (Escape right after the arrow keys): the seek still happens.
+    if (pending.current != null) void player.seek(pending.current);
   }, []);
   const send = (v: number) => {
     if (timer.current != null) window.clearTimeout(timer.current);
     timer.current = null;
+    pending.current = null;
     void player.seek(v).finally(() => setDrag(null));
   };
   const onChange = (e: ChangeEvent<HTMLInputElement>) => {
     const v = Number(e.target.value);
     setDrag(v);
+    pending.current = v;
     if (timer.current != null) window.clearTimeout(timer.current);
     // Keys and wheel: one seek after the last step.
     timer.current = window.setTimeout(() => send(v), 350);

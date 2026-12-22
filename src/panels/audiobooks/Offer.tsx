@@ -54,7 +54,8 @@ export function OfferCard({ offer, book, index = 0, onOpenBook }: OfferCardProps
   };
   const go = () =>
     run(async () => {
-      await player.play(offer.audiobookId, offer.positionMs);
+      // A failed start says so itself (the player's notice): no speed change after it, no second notice.
+      if (!(await player.play(offer.audiobookId, offer.positionMs))) return;
       // a book already loaded keeps its speed on a seek: take the other device's
       if (loadedRate != null && Math.abs(loadedRate - offer.rate) > 0.001) await player.rate(offer.rate);
     });

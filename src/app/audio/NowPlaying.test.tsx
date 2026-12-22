@@ -151,11 +151,32 @@ describe('now playing', () => {
     await waitFor(() => expect(screen.queryByRole('group', { name: 'Audiobook playback' })).toBeNull());
   });
 
-  it('says once that a file went missing', async () => {
-    await show(snap({ error: 'missing' }));
+  it('says once that a file went missing, when it happens', async () => {
+    await show(snap());
+    expect(useUi.getState().notice).toBeNull();
+    act(() => applySnapshot(snap({ error: 'missing' })));
     expect(useUi.getState().notice?.text).toMatch(/A file of this audiobook is missing/);
     useUi.setState({ notice: null } as never);
     act(() => applySnapshot(snap({ error: 'missing', positionMs: 1 })));
     expect(useUi.getState().notice).toBeNull();
+  });
+
+  it('does not say an old failure again in a new window or after a reload', async () => {
+    await show(snap({ error: 'missing' }));
+    expect(useUi.getState().notice).toBeNull();
+    // The button's description holds what it shows (the label alone would hide it from screen readers).
+    const more = screen.getByRole('button', { name: 'Playback controls' });
+    expect(document.getElementById(more.getAttribute('aria-describedby')!)?.textContent).toContain('Racovian Catechism');
+  });
+
+  it('seeks to a key step even when the popover closes within the delay', async () => {
+    await show(snap());
+    player.seek.mockResolvedValue(snap({ positionMs: 620_000 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Playback controls' }));
+    const slider = within(screen.getByRole('dialog', { hidden: true })).getByLabelText('Position in the chapter');
+    fireEvent.change(slider, { target: { value: '620000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Playback controls' }));
+    expect(screen.queryByRole('dialog', { hidden: true })).toBeNull();
+    expect(player.seek).toHaveBeenCalledWith(620_000);
   });
 });

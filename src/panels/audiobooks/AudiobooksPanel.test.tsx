@@ -30,7 +30,7 @@ const books = vi.hoisted(() => ({
   declineOffer: vi.fn(),
   listeningStats: vi.fn(),
 }));
-const player = vi.hoisted(() => ({ play: vi.fn(), toggle: vi.fn(), state: vi.fn(), pause: vi.fn() }));
+const player = vi.hoisted(() => ({ play: vi.fn(), toggle: vi.fn(), state: vi.fn(), pause: vi.fn(), rate: vi.fn() }));
 const shop = vi.hoisted(() => ({ mode: vi.fn(), open: vi.fn(), watchState: vi.fn(), setWatch: vi.fn(), offerWatch: vi.fn(), takeFound: vi.fn() }));
 vi.mock('../../ipc/api', async (orig) => {
   const real = await orig<typeof import('../../ipc/api')>();
@@ -228,6 +228,21 @@ describe('book page', () => {
     await waitFor(() => expect(player.play).toHaveBeenCalledWith('b1', 1_800_000));
   });
 
+  it('uses a link up: its chapter and section are not saved, and a link without a book keeps the open one', async () => {
+    const view = props({ bookId: 'b1', chapter: 2, tab: 'bookmarks', nav: 1 });
+    const update = view.api.updateParameters as ReturnType<typeof vi.fn>;
+    const { rerender } = render(<AudiobooksPanel {...view} />);
+    expect(await screen.findByRole('textbox', { name: 'Bookmark note' })).toBeTruthy();
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ view: 'library', bookId: 'b1', chapter: null, tab: null }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Catalogue' }));
+    expect(await screen.findByRole('button', { name: /In your library/ })).toBeTruthy();
+    // A drop or "open the panel" (openAudiobooks()) names no book: the catalogue stays, the book stays saved.
+    update.mockClear();
+    rerender(<AudiobooksPanel {...view} params={{ view: 'catalogue', bookId: null, chapter: null, tab: null, nav: 2 }} />);
+    expect(screen.getByRole('tab', { name: 'Catalogue' }).getAttribute('aria-selected')).toBe('true');
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ view: 'catalogue', bookId: 'b1' }));
+  });
+
   it('edits a bookmark’s note and deletes it with undo', async () => {
     books.setBookmarkNote.mockResolvedValue({});
     books.deleteBookmark.mockResolvedValue(undefined);
@@ -245,6 +260,19 @@ describe('book page', () => {
     notice.action!.run();
     // With the note as shown, even before the book's details have reloaded after the save.
     expect(books.addBookmark).toHaveBeenCalledWith('b1', 700_000, 'Scripture alone');
+  });
+
+  it('saves a bookmark’s note shortly after typing, and when its panel closes without a blur', async () => {
+    books.setBookmarkNote.mockResolvedValue({});
+    const { unmount } = render(<AudiobooksPanel {...props({ bookId: 'b1', tab: 'bookmarks', nav: 1 })} />);
+    const note = await screen.findByRole('textbox', { name: 'Bookmark note' });
+    note.focus();
+    fireEvent.change(note, { target: { value: 'Scripture' } });
+    await waitFor(() => expect(books.setBookmarkNote).toHaveBeenCalledWith('m1', 'Scripture'), { timeout: 2000 });
+    fireEvent.change(note, { target: { value: 'Scripture alone' } });
+    // ⌘W while typing: the textarea goes without a blur event.
+    unmount();
+    expect(books.setBookmarkNote).toHaveBeenLastCalledWith('m1', 'Scripture alone');
   });
 
   it('shows the details of the files, says missing files and deletes only after asking', async () => {
@@ -316,6 +344,24 @@ describe('import', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(books.discard).not.toHaveBeenCalled();
+  });
+
+  it('leaves a running import alone when the panel closes, and says a failure afterwards', async () => {
+    books.stage.mockResolvedValue(stage);
+    let fail!: (e: unknown) => void;
+    books.commit.mockReturnValue(new Promise((_, reject) => (fail = reject)));
+    const { unmount } = render(<AudiobooksPanel {...props()} />);
+    act(() => requestAudioImport(['/m/racovian.m4b']));
+    const dialog = await screen.findByRole('dialog', { name: 'Import audiobooks' });
+    await within(dialog).findByText('Recognized');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Import' }));
+    await waitFor(() => expect(books.commit).toHaveBeenCalledWith('tok', expect.any(Array)));
+    unmount();
+    // The commit moves the preview's files: closing must not delete them under it.
+    expect(books.discard).not.toHaveBeenCalled();
+    await act(async () => fail('disk full'));
+    await waitFor(() => expect(books.discard).toHaveBeenCalledWith('tok'));
+    expect(useUi.getState().notice).toMatchObject({ error: true });
   });
 
   it('discards the preview when cancelled', async () => {
@@ -461,6 +507,18 @@ describe('another device and the listening time (AB4)', () => {
     await waitFor(() => expect(player.play).toHaveBeenCalledWith('b1', 700_000));
     // playing here: the offer goes (this device's place is about to be the newest)
     await waitFor(() => expect(screen.queryByRole('region', { name: 'A newer place from another device' })).toBeNull());
+  });
+
+  it('says a failed start once: no speed change follows it', async () => {
+    books.offers.mockResolvedValue([offer]);
+    player.state.mockResolvedValue({ id: 'b1', status: 'paused', rate: 1 });
+    player.play.mockRejectedValue('[audiobook:missing] gone');
+    render(<AudiobooksPanel {...props()} />);
+    const card = await screen.findByRole('region', { name: 'A newer place from another device' });
+    await waitFor(() => expect(useAudio.getState().player?.id).toBe('b1'));
+    fireEvent.click(within(card).getByRole('button', { name: /Continue there/ }));
+    await waitFor(() => expect(useUi.getState().notice).toMatchObject({ error: true }));
+    expect(player.rate).not.toHaveBeenCalled();
   });
 
   it('shows the offer on the book’s page, not while the book plays here', async () => {

@@ -26,6 +26,7 @@ addTexts({
     'wsReport.saved': 'Gesichert: {path}',
     'wsReport.heldBack': 'Auszüge aus den Werken nur als Verweis ({n}): Ausgaberegel.',
     'wsReport.loading': 'Bericht wird zusammengestellt …',
+    'wsReport.retry': 'Erneut versuchen',
   },
   en: {
     'wsReport.open': 'Report',
@@ -51,6 +52,7 @@ addTexts({
     'wsReport.saved': 'Saved: {path}',
     'wsReport.heldBack': 'Excerpts from the works as references only ({n}): export rule.',
     'wsReport.loading': 'Putting the report together…',
+    'wsReport.retry': 'Try again',
   },
   pl: {
     'wsReport.open': 'Raport',
@@ -76,5 +78,6 @@ addTexts({
     'wsReport.saved': 'Zapisano: {path}',
     'wsReport.heldBack': 'Fragmenty dzieł tylko jako odnośniki ({n}): zasada eksportu.',
     'wsReport.loading': 'Raport jest przygotowywany…',
+    'wsReport.retry': 'Spróbuj ponownie',
   },
 });

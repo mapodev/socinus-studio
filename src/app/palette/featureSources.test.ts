@@ -226,6 +226,21 @@ describe('reading plans', () => {
     expect(calls.open.at(-1)).toEqual(['plans', { planId: paused.id, builder: null }]);
   });
 
+  it('never starts over a plan started meanwhile: the progress is read again before starting', async () => {
+    const plan = PLANS.find((p) => p.id !== 'gospels-30')!;
+    calls.progress = [];
+    skipPlanCache();
+    const items = await planItems(`start plan ${plan.title.en}`);
+    expect(items[0]?.label).toBe(`Leseplan starten: ${plan.title.de}`);
+    // Started in the plans panel (and days ticked) while the item was still on screen.
+    calls.progress = [{ planId: plan.id, startDay: 1, active: true, completed: [1, 2] }];
+    calls.start.length = 0;
+    items[0]!.run();
+    await vi.waitFor(() => expect(calls.open.at(-1)).toEqual(['plans', { planId: plan.id, builder: null }]));
+    expect(calls.start).toEqual([]);
+    expect(calls.resume).not.toContain(plan.id);
+  });
+
   it('only opens plans while the progress is unknown, and asks again next time', async () => {
     const plan = PLANS.find((p) => p.id !== 'gospels-30')!;
     calls.progress = null;

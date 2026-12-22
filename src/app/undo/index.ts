@@ -63,8 +63,11 @@ export function undoSession(): string | null {
 
 // ---- recording -------------------------------------------------------------------------------
 
-/** Records a UI entry in the timeline. Never throws. */
-export function recordUi<P>(a: UiAction<P>): void {
+/**
+ * Records a UI entry in the timeline. Never throws or rejects: resolves to the id of the entry (for
+ * a toast's "Undo" through `undoEntry`), or null when recording failed.
+ */
+export function recordUi<P>(a: UiAction<P>): Promise<number | null> {
   try {
     const entry: UndoUiEntry = {
       type: a.type,
@@ -75,9 +78,13 @@ export function recordUi<P>(a: UiAction<P>): void {
       redo: a.redo,
       coalesceKey: a.coalesceKey ?? null,
     };
-    void undoApi.recordUi(entry).catch(() => undefined);
+    return undoApi.recordUi(entry).then(
+      (id) => (typeof id === 'number' ? id : null),
+      () => null,
+    );
   } catch {
     // Recording is best effort: the change itself has happened.
+    return Promise.resolve(null);
   }
 }
 

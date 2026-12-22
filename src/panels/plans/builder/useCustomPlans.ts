@@ -39,13 +39,14 @@ export function describeAppPlan(plan: AppPlan, t: T): string {
 
 /**
  * Custom plans first, then the plans of Socinus Bible from sync, then the bundled plans; `loaded`
- * once both kinds of own plans are known.
+ * once both kinds of own plans are known. `error`: why one of the two lists could not be read (it
+ * stays not loaded, so no plan's progress is taken for an orphan).
  */
-export function useReadingPlans(): { plans: readonly ReadingPlan[]; loaded: boolean } {
+export function useReadingPlans(): { plans: readonly ReadingPlan[]; loaded: boolean; error: unknown } {
   const t = useT();
   const lang = useSettings((s) => s.uiLang);
-  const { data } = useUserData(() => (inTauri() ? plansApi.customList() : Promise.resolve([])), ['plans'], []);
-  const { data: app } = useUserData(() => (inTauri() ? plansApi.appList() : Promise.resolve([])), ['plans'], []);
+  const { data, error: customError } = useUserData(() => (inTauri() ? plansApi.customList() : Promise.resolve([])), ['plans'], []);
+  const { data: app, error: appError } = useUserData(() => (inTauri() ? plansApi.appList() : Promise.resolve([])), ['plans'], []);
   const plans = useMemo(
     () => [
       ...(data ?? []).map((p) => customReadingPlan(p, describeSpec(p.spec, t, lang))),
@@ -54,5 +55,5 @@ export function useReadingPlans(): { plans: readonly ReadingPlan[]; loaded: bool
     ],
     [data, app, lang, t],
   );
-  return { plans, loaded: data !== undefined && app !== undefined };
+  return { plans, loaded: data !== undefined && app !== undefined, error: customError || appError || null };
 }

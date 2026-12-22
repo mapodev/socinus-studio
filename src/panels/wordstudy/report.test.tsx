@@ -5,7 +5,7 @@
  * every section; the Markdown file carries at most 3 excerpts of at most 300 characters, and only
  * what the export guard returned.
  */
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSettings } from '../../app/store';
 import type { UiLang } from '../../app/i18n';
@@ -153,6 +153,22 @@ async function show(testament: 'OT' | 'NT', strong: number, lang: UiLang) {
 }
 
 describe('report view', () => {
+  it('says a failed section with "Try again", which loads it again without the old error', async () => {
+    wordWorks.mockRejectedValueOnce(new Error('works index busy'));
+    let release!: (v: unknown) => void;
+    wordWorks.mockImplementationOnce(() => new Promise((r) => (release = r)));
+    const { container } = await show('NT', 26, 'en');
+    const section = container.querySelector<HTMLElement>('[data-section="works"]')!;
+    expect(section.querySelector('.error')?.textContent).toContain('works index busy');
+    await act(async () => fireEvent.click(within(section).getByRole('button', { name: 'Try again' })));
+    // Loading again: the old error is gone while the new try runs.
+    expect(section.querySelector('.error')).toBeNull();
+    expect(section.textContent).toContain('Putting the report together');
+    await act(async () => release(works));
+    expect(section.querySelectorAll('.wsr-works > li')).toHaveLength(10);
+    expect(wordWorks).toHaveBeenCalledTimes(2);
+  });
+
   for (const [testament, strong] of [
     ['NT', 26],
     ['OT', 430],

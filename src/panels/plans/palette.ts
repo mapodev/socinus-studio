@@ -74,12 +74,17 @@ async function state(): Promise<{ custom: CustomPlan[]; app: AppPlan[]; progress
 
 const openPlan = (id: string) => openPanel('plans', { planId: id, builder: null }, { reuse: true });
 
-/** Starts (no progress yet) or resumes (paused) a plan, then opens it. */
-async function startOrResume(plan: ReadingPlan, paused: boolean): Promise<void> {
+/**
+ * Starts (no progress yet) or resumes (paused) a plan, then opens it. The item was made from a list
+ * up to seconds old: the progress is read again first, so a plan started meanwhile (with the days
+ * ticked since) is opened, never started over.
+ */
+async function startOrResume(plan: ReadingPlan): Promise<void> {
   cache = null;
   try {
-    if (paused) await userApi.planSetActive(plan.id, true);
-    else await userApi.planStart(plan.id, startDayFor(plan, dayNumber(new Date())));
+    const own = (await userApi.plans()).find((x) => x.planId === plan.id);
+    if (own && !own.active) await userApi.planSetActive(plan.id, true);
+    else if (!own) await userApi.planStart(plan.id, startDayFor(plan, dayNumber(new Date())));
   } catch (e) {
     useUi.getState().showNotice({ text: errorTextNow(e), error: true });
     return;
@@ -116,7 +121,7 @@ export async function planItems(raw: string): Promise<PaletteItem[]> {
       hint: tr('palette.plan'),
       section: 'command' as const,
       fixedScore: 1500 - n,
-      run: () => (kind === 'open' || kind === 'running' ? openPlan(p.id) : void startOrResume(p, kind === 'resume')),
+      run: () => (kind === 'open' || kind === 'running' ? openPlan(p.id) : void startOrResume(p)),
     };
   });
 }

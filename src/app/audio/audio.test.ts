@@ -188,6 +188,38 @@ describe('commands', () => {
   });
 });
 
+describe('answers and events in order', () => {
+  it('keeps a newer state event over an older answer, and counts quick speed steps from the speed asked for', async () => {
+    player.state.mockResolvedValue(snap({ rate: 1 }));
+    const n = events.state.length;
+    const release = store.connectAudio();
+    const onState = events.state[n]!;
+    await vi.waitFor(() => expect(useAudio().getState().player?.rate).toBe(1));
+    let answer!: (s: AudiobookPlayerState) => void;
+    player.rate.mockReturnValueOnce(new Promise<AudiobookPlayerState>((r) => (answer = r))).mockResolvedValueOnce(snap({ rate: 1.5 }));
+    const first = store.player.stepRate(1);
+    const second = store.player.stepRate(1);
+    // The second click counts from the speed the first asked for, not from the state before it.
+    expect(player.rate.mock.calls).toEqual([[1.25], [1.5]]);
+    await second;
+    onState(snap({ rate: 1.5 }));
+    // The first answer arrives last, older than the event: it is not applied over it.
+    answer(snap({ rate: 1.25 }));
+    await first;
+    expect(useAudio().getState().player?.rate).toBe(1.5);
+    release();
+  });
+});
+
+describe('links to the panel', () => {
+  it('name book, chapter and section every time, so a reused panel never applies an earlier link again', () => {
+    store.openAudiobooks({ bookId: 'b2' });
+    expect(workspace.openPanel).toHaveBeenLastCalledWith('audiobooks', expect.objectContaining({ bookId: 'b2', chapter: null, tab: null }), { reuse: true });
+    store.openAudiobooks();
+    expect(workspace.openPanel).toHaveBeenLastCalledWith('audiobooks', expect.objectContaining({ bookId: null, chapter: null, tab: null }), { reuse: true });
+  });
+});
+
 describe('preferences of this device', () => {
   it('records a change for undo and redo', () => {
     store.setAudioPrefs({ skipBackSec: 30 });
@@ -251,6 +283,13 @@ describe('drops and dialogs', () => {
     expect(imports.takeAudioImport()).toBeNull();
     books.pickFiles.mockResolvedValue(null);
     await imports.pickAudiobookFiles();
+    expect(imports.takeAudioImport()).toBeNull();
+  });
+
+  it('keeps files still waiting when more come (drop B while A’s preview is open, then C)', () => {
+    imports.requestAudioImport(['/m/b.m4b']);
+    imports.requestAudioImport(['/m/c.mp3', '/m/b.m4b'], { open: true });
+    expect(imports.takeAudioImport()).toMatchObject({ paths: ['/m/b.m4b', '/m/c.mp3'], open: true });
     expect(imports.takeAudioImport()).toBeNull();
   });
 });

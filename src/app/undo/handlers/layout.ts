@@ -122,12 +122,15 @@ export function putSaved(name: string, layout: SavedLayout | null): void {
 const applySaved = (p: SavedChange) => putSaved(p.name, p.layout);
 registerUndoHandler<SavedChange>('layout.saved', { undo: applySaved, redo: applySaved });
 
-/** Saves or deletes a named layout (`layout` null) as an undoable step (`labelKey`: e.g. an import). */
-export function changeSaved(name: string, layout: SavedLayout | null, labelKey?: string): void {
+/**
+ * Saves or deletes a named layout (`layout` null) as an undoable step (`labelKey`: e.g. an import).
+ * Resolves to the id of that undo entry, or null when none was recorded (too large, or failed).
+ */
+export function changeSaved(name: string, layout: SavedLayout | null, labelKey?: string): Promise<number | null> {
   const before = listSaved().find((l) => l.name === name) ?? null;
   putSaved(name, layout);
-  if (!fits(before, layout)) return;
-  recordUi({
+  if (!fits(before, layout)) return Promise.resolve(null);
+  return recordUi({
     type: 'layout.saved',
     labelKey: labelKey ?? (layout ? 'undo.layout.save' : 'undo.layout.delete'),
     args: { name },

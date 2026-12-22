@@ -78,3 +78,16 @@ describe('audiobooks in the one box', () => {
     expect(matchChapters([{ title: 'x' }], ' ')).toEqual([]);
   });
 });
+
+describe('chapter titles of a large library', () => {
+  it('are read once per book, not again on each key once the library holds more than 64 books', async () => {
+    const many = Array.from({ length: 80 }, (_, i) => book(`m${i}`, `Book ${i}`, 'Someone', 3));
+    books.list.mockReset().mockResolvedValue(many);
+    invalidateLibrary();
+    await audiobookItems('zzzq');
+    expect(books.get).toHaveBeenCalledTimes(80);
+    books.get.mockClear();
+    await audiobookItems('zzzqx');
+    expect(books.get).not.toHaveBeenCalled();
+  });
+});

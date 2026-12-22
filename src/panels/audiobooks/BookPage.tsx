@@ -38,6 +38,8 @@ interface BookPageProps {
 }
 
 const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+/** A bookmark's note saves this long after the last keystroke (and on blur, and when its row goes). */
+export const NOTE_SAVE_DELAY_MS = 800;
 
 export function BookPage({ detail: d, catalog, offer, section, onSection, focusChapter, nav, onBack }: BookPageProps) {
   const t = useT();
@@ -255,10 +257,19 @@ function BookmarkRow({ book, mark, spans, autoFocus, onFocused, onDelete, onErro
   const area = useRef<HTMLTextAreaElement>(null);
   // The stored note: the book's details reload a moment after a save, so `mark` lags behind.
   const stored = useRef(mark.note ?? null);
+  /** The note as typed, for the delayed save and the save when the row goes. */
+  const latest = useRef(note);
+  latest.current = note;
+  /** Deleted from this row: nothing to save any more. */
+  const gone = useRef(false);
   const chapter = spans[chapterAt(spans, mark.positionMs)];
   useEffect(() => {
-    stored.current = mark.note ?? null;
-    setNote(mark.note ?? '');
+    const incoming = mark.note ?? null;
+    // The reload after this row's own save brings back what was saved: it must not reset what is
+    // being typed meanwhile. A change from elsewhere (undo, another window) is shown.
+    if (incoming === stored.current) return;
+    stored.current = incoming;
+    setNote(incoming ?? '');
   }, [mark.note]);
   useEffect(() => {
     if (!autoFocus) return;
@@ -267,19 +278,41 @@ function BookmarkRow({ book, mark, spans, autoFocus, onFocused, onDelete, onErro
     onFocused();
   }, [autoFocus, onFocused]);
   const save = async () => {
-    const next = note.trim() === '' ? null : note;
+    const next = latest.current.trim() === '' ? null : latest.current;
     if (stored.current === next) return;
+    const before = stored.current;
+    stored.current = next;
     setSaving(true);
     try {
       await audiobooksApi.setBookmarkNote(mark.id, next);
-      stored.current = next;
       onError(null);
     } catch (e) {
+      stored.current = before;
       onError(errorText(e, t));
     } finally {
       setSaving(false);
     }
   };
+  // Saved a moment after typing stops, not only on blur.
+  useEffect(() => {
+    if ((note.trim() === '' ? null : note) === stored.current) return;
+    const timer = window.setTimeout(() => void save(), NOTE_SAVE_DELAY_MS);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `save` reads the latest note itself
+  }, [note]);
+  // The row goes while the note is focused (⌘W, the panel or window closes): no blur comes, so the
+  // change is saved here; a failure is said in a notice, the row being gone.
+  useEffect(
+    () => () => {
+      if (gone.current) return;
+      const next = latest.current.trim() === '' ? null : latest.current;
+      if (next === stored.current) return;
+      stored.current = next;
+      void audiobooksApi.setBookmarkNote(mark.id, next).catch((e: unknown) => useUi.getState().showNotice({ text: audioErrorText(e), error: true }));
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one row is one bookmark (keyed by its id)
+    [],
+  );
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
@@ -314,7 +347,10 @@ function BookmarkRow({ book, mark, spans, autoFocus, onFocused, onDelete, onErro
         />
         {left < 200 && <span className="ab-bm-left">{t('audiobooks.bm.left', { n: left })}</span>}
       </div>
-      <button type="button" className="ab-icon" onClick={() => onDelete(note.trim() === '' ? null : note)} aria-label={t('audiobooks.bm.delete')} title={t('audiobooks.bm.delete')}>
+      <button type="button" className="ab-icon" onClick={() => {
+          gone.current = true;
+          onDelete(note.trim() === '' ? null : note);
+        }} aria-label={t('audiobooks.bm.delete')} title={t('audiobooks.bm.delete')}>
         <X size={15} aria-hidden />
       </button>
     </li>

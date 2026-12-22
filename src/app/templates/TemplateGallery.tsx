@@ -14,11 +14,11 @@ import { useDialogFocus } from '../focusTrap';
 import { useT } from '../i18n';
 import { useMenuData } from '../menu/dynamic';
 import { useUi } from '../ui';
-import { undo } from '../undo';
+import { undoEntry } from '../undo';
 import { errorTextNow } from '../userData';
 import { applyTemplate, applyUserTemplate } from './apply';
 import { TEMPLATES, type BuiltinTemplate } from './builtins';
-import { TemplateFileProblem, templateErrorKey } from './file';
+import { cleanName, TemplateFileProblem, templateErrorKey } from './file';
 import { fromSerialized, templatePanels, type TemplateNode } from './model';
 import { useTemplateGallery, type TemplateKey } from './store';
 import { panelIcon, Thumbnail } from './Thumbnail';
@@ -169,21 +169,27 @@ export function TemplateGallery() {
   };
 
   const names = mine.map((m) => m.title);
-  const value = naming?.value.trim() ?? '';
+  // The name as it will be saved (spaces merged, control characters gone): "A  B" is taken by "A B".
+  const value = naming ? (cleanName(naming.value) ?? '') : '';
   const taken = naming ? names.includes(value) && !(naming.mode === 'rename' && naming.from === value) : false;
 
   const submitName = () => {
     if (!naming || value === '') return;
     if (naming.mode === 'save') {
       const name = saveCurrentAsTemplate(value);
-      if (name) {
-        select(`u:${name}`);
-        notify(t('templates.saved', { name }));
+      if (!name) {
+        notify(t('templates.saveFailed'), true);
+        return;
       }
+      select(`u:${name}`);
+      notify(t('templates.saved', { name }));
     } else {
       if (taken) return;
       const name = renameTemplate(naming.from, value);
-      if (!name) return;
+      if (!name) {
+        notify(t('templates.renameFailed'), true);
+        return;
+      }
       select(`u:${name}`);
       notify(t('templates.renamed', { name }));
     }
@@ -222,12 +228,14 @@ export function TemplateGallery() {
     }
   };
 
-  const doDelete = (name: string) => {
+  const doDelete = async (name: string) => {
     const i = mine.findIndex((m) => m.title === name);
-    deleteTemplate(name);
+    const recorded = deleteTemplate(name);
     const next = mine[i + 1] ?? mine[i - 1];
     select(next ? next.key : 'b:study');
-    notify(t('templates.deleted', { name }), false, { label: t('templates.undo'), run: () => void undo() });
+    // "Undo" undoes exactly this deletion (not whatever ⌘Z would undo now); without an entry there is none.
+    const entry = await recorded;
+    notify(t('templates.deleted', { name }), false, entry != null ? { label: t('templates.undo'), run: () => void undoEntry(entry) } : undefined);
   };
 
   const panels = templatePanels(current.tree);
@@ -380,7 +388,7 @@ export function TemplateGallery() {
                     <button type="button" onClick={() => void doExport(current.title)} disabled={busy}>
                       <Download size={13} aria-hidden /> {t('templates.export')}
                     </button>
-                    <button type="button" className="danger" onClick={() => doDelete(current.title)} disabled={busy}>
+                    <button type="button" className="danger" onClick={() => void doDelete(current.title)} disabled={busy}>
                       <Trash2 size={13} aria-hidden /> {t('templates.delete')}
                     </button>
                   </span>

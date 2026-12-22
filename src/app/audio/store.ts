@@ -125,12 +125,31 @@ export function connectAudio(): () => void {
   };
 }
 
+/**
+ * State events received in this window. Every command that changes the player publishes a state
+ * event before it answers, and events arrive in order; an answer (or the first query) arrives on
+ * another path and may be older than an event received meanwhile: then the events stand.
+ */
+let stateEvents = 0;
+
+/** Applies an answer asked for when `asked` events had arrived, unless a newer event came since. */
+function applyAnswer(s: AudiobookPlayerState, asked: number): void {
+  if (stateEvents === asked) applySnapshot(s);
+}
+
 function start(): () => void {
   if (!inTauri()) return () => undefined;
-  const offs = [listenAudiobookState(applySnapshot), listenAudiobookPosition(applyPosition)];
+  const offs = [
+    listenAudiobookState((s) => {
+      stateEvents += 1;
+      applySnapshot(s);
+    }),
+    listenAudiobookPosition(applyPosition),
+  ];
+  const asked = stateEvents;
   void audiobookPlayerApi
     .state()
-    .then(applySnapshot)
+    .then((s) => applyAnswer(s, asked))
     .catch(() => undefined);
   const stopOwner = startAudioOwner();
   return () => {
@@ -157,9 +176,10 @@ function notify(e: unknown): void {
 
 async function run(f: () => Promise<AudiobookPlayerState>): Promise<AudiobookPlayerState | null> {
   if (!inTauri()) return null;
+  const asked = stateEvents;
   try {
     const s = await f();
-    applySnapshot(s);
+    applyAnswer(s, asked);
     return s;
   } catch (e) {
     notify(e);
@@ -184,6 +204,18 @@ export function fineRate(rate: number, dir: 1 | -1): number {
   return Number(clampRate(rate + dir * AUDIOBOOK_RATE.step).toFixed(2));
 }
 
+/** The speed last asked for until its answer: quick steps count from it, not from the older state. */
+let askedRate: number | null = null;
+
+function setRate(rate: number): Promise<AudiobookPlayerState | null> {
+  askedRate = rate;
+  return run(() => audiobookPlayerApi.rate(rate)).finally(() => {
+    if (askedRate === rate) askedRate = null;
+  });
+}
+
+const baseRate = () => askedRate ?? useAudio.getState().player?.rate ?? 1;
+
 export const player = {
   /** Plays book `id` (from `atMs`, else where it was left), or the loaded book. */
   play: (id?: string | null, atMs?: number | null) => run(() => audiobookPlayerApi.play(id, atMs)),
@@ -194,16 +226,22 @@ export const player = {
   skipForward: () => run(() => audiobookPlayerApi.skip(useAudioPrefs.getState().skipForwardSec * 1000)),
   chapter: (index: number) => run(() => audiobookPlayerApi.chapter(index)),
   chapterStep: (forward: boolean) => run(() => audiobookPlayerApi.chapterStep(forward)),
-  rate: (rate: number) => run(() => audiobookPlayerApi.rate(clampRate(rate))),
+  rate: (rate: number) => setRate(clampRate(rate)),
   /** One preset faster or slower. */
-  stepRate: (dir: 1 | -1) => run(() => audiobookPlayerApi.rate(nextRate(useAudio.getState().player?.rate ?? 1, dir))),
+  stepRate: (dir: 1 | -1) => setRate(nextRate(baseRate(), dir)),
+  /** One fine step (0.05) faster or slower. */
+  fineStep: (dir: 1 | -1) => setRate(fineRate(baseRate(), dir)),
   sleep: (option: AudiobookSleep) => run(() => audiobookPlayerApi.sleep(option)),
   stop: () => run(() => audiobookPlayerApi.stop()),
 };
 
-/** Opens the audiobooks panel (at a book, optionally scrolled to a chapter). */
+/**
+ * Opens the audiobooks panel (at a book, optionally scrolled to a chapter). A reused panel merges
+ * these into its parameters, so every link names all three: an earlier link's book, chapter or
+ * section is never applied again (book B does not open at book A's chapter 12).
+ */
 export function openAudiobooks(params: { bookId?: string | null; chapter?: number | null; tab?: string } = {}): void {
-  openPanel('audiobooks', { ...params, nav: Date.now() }, { reuse: true });
+  openPanel('audiobooks', { bookId: null, chapter: null, tab: null, ...params, nav: Date.now() }, { reuse: true });
 }
 
 /** A bookmark at the playing place of the loaded book; the notice offers to show it. */

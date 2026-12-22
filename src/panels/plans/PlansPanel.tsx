@@ -10,6 +10,7 @@ import { useT, type UiLang } from '../../app/i18n';
 import { useLinks, useSettings } from '../../app/store';
 import { openPanel, openWork } from '../../app/workspaceApi';
 import { errorText, useUserData } from '../../app/userData';
+import { useUi } from '../../app/ui';
 import { PanelHeader } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import { dateOfDay, dayLabel, dueDay, dayNumber, isOwnPlanId, notStarted, planById, planDayDate, planStatus, planToday, readingLabel, readingPassage, startDayFor, type PlanDay, type ReadingPlan } from './plans';
@@ -303,8 +304,9 @@ export function PlansPanel(props: PanelProps) {
   const builder = typeof props.params.builder === 'string' ? props.params.builder : null;
   const setPlan = (id: string | null) => props.api.updateParameters({ ...props.params, planId: id, builder: null });
   const setBuilder = (b: string | null) => props.api.updateParameters({ ...props.params, builder: b });
-  const { plans, loaded } = useReadingPlans();
-  const { data: progress, error } = useUserData(() => (inTauri() ? userApi.plans() : Promise.resolve([])), ['plans'], []);
+  const { plans, loaded, error: plansError } = useReadingPlans();
+  const { data: progress, error: progressError } = useUserData(() => (inTauri() ? userApi.plans() : Promise.resolve([])), ['plans'], []);
+  const error = progressError || plansError;
   const today = dayNumber(new Date());
   const running = (progress ?? []).filter((p) => planById(p.planId, plans));
   // Progress without a plan: a bundled plan this version lacks, or an own plan that is gone
@@ -362,7 +364,9 @@ export function PlansPanel(props: PanelProps) {
                       // Studio's plan: a row this version cannot read is deleted with its progress, otherwise only the
                       // progress is left. A plan of Socinus Bible (gone, or sync unlinked): only its progress is here.
                       onClick={() =>
-                        void (p.planId.startsWith('u-') ? plansApi.customDelete(p.planId).catch(() => userApi.planRemove(p.planId)) : userApi.planRemove(p.planId))
+                        void (p.planId.startsWith('u-') ? plansApi.customDelete(p.planId).catch(() => userApi.planRemove(p.planId)) : userApi.planRemove(p.planId)).catch(
+                          (e: unknown) => useUi.getState().showNotice({ text: errorText(e, t) || t('plans.unavailable'), error: true }),
+                        )
                       }
                     >
                       {t('plans.remove')}

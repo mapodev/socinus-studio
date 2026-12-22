@@ -8,6 +8,7 @@
  * books use the bundled `/audiobooks/covers/<file>`).
  */
 import { invoke } from './invoke';
+import { listenHere } from './windows';
 
 export type AudiobookContainer = 'mp4' | 'mp3' | 'flac' | 'ogg' | 'wav' | 'matroska';
 export type AudiobookCodec = 'aac' | 'he-aac' | 'alac' | 'mp3' | 'flac' | 'vorbis' | 'opus' | 'pcm';
@@ -359,22 +360,23 @@ export const audiobookPlayerApi = {
   state: () => invoke<AudiobookPlayerState>('audiobook_player_state'),
 };
 
+// The player sends its state, position and owner events to each workspace window by name
+// (`audiobooks/player::emit_workspaces`): each window listens to its own copy only, or it would
+// handle every event once per open window.
+
 /** Subscribes to the player's state; resolves to the unsubscribe function. */
-export async function listenAudiobookState(cb: (s: AudiobookPlayerState) => void): Promise<() => void> {
-  const { listen } = await import('@tauri-apps/api/event');
-  return listen<AudiobookPlayerState>(AUDIOBOOK_STATE, (e) => cb(e.payload));
+export function listenAudiobookState(cb: (s: AudiobookPlayerState) => void): Promise<() => void> {
+  return listenHere<AudiobookPlayerState>(AUDIOBOOK_STATE, (e) => cb(e.payload));
 }
 
 /** Subscribes to the position while playing. */
-export async function listenAudiobookPosition(cb: (p: AudiobookPosition) => void): Promise<() => void> {
-  const { listen } = await import('@tauri-apps/api/event');
-  return listen<AudiobookPosition>(AUDIOBOOK_POSITION, (e) => cb(e.payload));
+export function listenAudiobookPosition(cb: (p: AudiobookPosition) => void): Promise<() => void> {
+  return listenHere<AudiobookPosition>(AUDIOBOOK_POSITION, (e) => cb(e.payload));
 }
 
 /** Subscribes to "another player took the audio" (the audiobook player started). */
-export async function listenAudioOwner(cb: (owner: string) => void): Promise<() => void> {
-  const { listen } = await import('@tauri-apps/api/event');
-  return listen<string>(AUDIO_OWNER, (e) => cb(e.payload));
+export function listenAudioOwner(cb: (owner: string) => void): Promise<() => void> {
+  return listenHere<string>(AUDIO_OWNER, (e) => cb(e.payload));
 }
 
 /** Subscribes to the progress of a stage or commit (AB3's import dialog). */

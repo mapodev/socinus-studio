@@ -144,13 +144,20 @@ export function templateTree(tree: TemplateNode): TemplateNode {
   return { ...tree, children: tree.children.map(templateTree) };
 }
 
-/** The text of a template file for `tree` named `name`. */
-export function templateFileText(name: string, tree: TemplateNode): string {
+/**
+ * The text of a template file for `tree` named `name`. `known`: the panel kinds of this app; the text
+ * is read back as an import would (`parseTemplateFile`), so a workspace the import refuses (too many
+ * tabs, panels or levels) throws that problem instead of becoming a file no one can import.
+ */
+export function templateFileText(name: string, tree: TemplateNode, known: ReadonlySet<string>): string {
   const n = normalizeTree(templateTree(tree));
   if (!n) throw new TemplateFileProblem('layout');
+  // Four places, never 0 (a file with a zero size is refused): a sliver stays a sliver.
   const sizes = (node: TemplateNode): TemplateNode =>
-    node.kind === 'group' ? node : { ...node, sizes: node.sizes.map((s) => Math.round(s * 10000) / 10000), children: node.children.map(sizes) };
-  return `${JSON.stringify({ format: TEMPLATE_FORMAT, version: TEMPLATE_VERSION, name: cleanName(name) ?? 'Template', layout: sizes(n) }, null, 2)}\n`;
+    node.kind === 'group' ? node : { ...node, sizes: node.sizes.map((s) => Math.max(0.0001, Math.round(s * 10000) / 10000)), children: node.children.map(sizes) };
+  const text = `${JSON.stringify({ format: TEMPLATE_FORMAT, version: TEMPLATE_VERSION, name: cleanName(name) ?? 'Template', layout: sizes(n) }, null, 2)}\n`;
+  parseTemplateFile(text, known);
+  return text;
 }
 
 export interface TemplateFile {
@@ -166,7 +173,8 @@ export function parseTemplateFile(text: string, known: ReadonlySet<string>): Tem
   if (new TextEncoder().encode(text).length > MAX_TEMPLATE_FILE_BYTES) fail('size');
   let raw: unknown;
   try {
-    raw = JSON.parse(text);
+    // A byte order mark (editors on Windows write one) is not part of the JSON.
+    raw = JSON.parse(text.replace(/^\uFEFF/, ''));
   } catch {
     return fail('json');
   }
