@@ -10,6 +10,7 @@ import { workQuotable } from '../../app/cite/copy';
 import { citeChildren, copyAs } from '../../app/contextmenu/citeItems';
 import { copyLink } from '../../app/deeplinks';
 import { openBlockEchoes } from '../echoes/open';
+import './live'; // "Show on stream" / "Add to run sheet" for a paragraph (Live package S6)
 
 const openNew = (workId: number, blockId: number, window: boolean) => {
   openPanel('work', { workId, blockId, sectionId: null, nav: Date.now() });

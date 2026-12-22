@@ -183,6 +183,19 @@ In the real app (debug build with the QA hook, record-only (K) or two local `ffm
 2. Extract a frame of each file (`ffmpeg -ss 3 -i … -frames:v 1 x.png`): 16:9 shows the band across the bottom, 9:16 its own layout (more lines, above the apps' captions), both text sharp at the file's size (no stretched or blurred letters).
 3. Switch the editor between 16:9 and 9:16 while recording: nothing is repainted and neither file changes.
 
+## Teaching cards (package S6, PLAN §13.15)
+
+Automated: `npx vitest run src/live/content/cards/teaching.test.ts src/live/content/run.test.ts src/live/content/OnAirButton.test.tsx src/panels/work/live.test.ts src/panels/wordstudy/live.test.ts src/panels/compare/live.test.ts` (quote, word and compare cards inside the safe area of 16:9, 9:16 and 1:1 in every slot; quote pages at sentence ends with author and work from the guard on every page, never built ahead, re-taken without asking the guard again, a refusal changes nothing, the attribution painted whole beside a long quote; word fields G26/H430, the Hebrew lemma right to left in its face, the licence line whole in every slot; compare only with two free editions, word marks against the first edition in its language, side by side in a wide box and stacked in a tall one; the "On air" button sends, says so and refuses an empty entry; the panels' entries).
+
+Release flow `scripts/release/flows/livecards.mjs` ("teaching cards on air (S6)", macOS, QA build; snapshots into `SOZZINI_LIVECARDS_SHOTS`): word cards G26 and H430 from the word study, John 1:1 in LUT1912 · RNT1630 · KJV from the compare panel and a work paragraph from its menu go on air; the quote's first take raises `qa_guard_units`, paging, clearing and sending it again do not; the quote text is nowhere in the Live Studio's DOM.
+
+In the real app (debug build with the QA hook, fresh identifier, no stream keys):
+1. Word study G26 › On air › Show on stream: the Live Studio opens with the word card in the side slot (lemma, transliteration, gloss, meaning, licence line); 16:9 and 9:16 each clear of the zones. H430: the lemma right to left in the Hebrew face.
+2. Compare panel John 1:1–3, On air menu: tick LUT1912, RNT1630, KJV; Show on stream: one page per verse, side by side in 16:9, stacked in 9:16; RNT1630's differing words in the rubric colour, KJV unmarked; PageDown steps through the verses.
+3. A long paragraph of a work › Show on stream: pages of at most 280 characters ending at sentence ends, "author, work" under each; the session log names only author and work. Add to run sheet: the entry waits unpainted until taken.
+4. Studio mode: cue the quote in the preview, take it, step back: nothing is asked of the guard again (`qa_guard_units`).
+5. Light and dark: the On air button in the word study and compare heads, a pulse after a send, a red dot while live; with reduced motion no animation.
+
 ## Recording (package K, `RECORDING.md`)
 
 Automated: `cargo test --lib -- live::fmp4 live::record live::session live::exit commands::live_record`, `npx vitest run src/live/ui/SessionPanel.test.tsx` (close and quit hand over the last batches), `cargo test --lib live::ffmpeg_tests -- --ignored --nocapture` (fMP4 through `ffprobe`/`ffmpeg`, crash copy) and `npx vitest run src/live/record.test.ts src/live/LiveStudio.record.test.tsx src/live/broadcast.test.ts` (an output stopped while recording).

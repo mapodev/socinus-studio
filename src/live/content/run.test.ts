@@ -22,6 +22,8 @@ const { BibleLayers, runSheetOf, withRunSheet } = await import('../sources/bible
 const { contentStateOf } = await import('./cards');
 await import('./cards/point');
 await import('./cards/text');
+// S6's quote card (it replaces S3's plain one in the app).
+await import('./cards/quote');
 const { startContent } = await import('./run');
 const { quoteCache } = await import('./quotes');
 const { bridgeState, startPublisher } = await import('./publish');
@@ -246,7 +248,31 @@ describe('work quotes', () => {
     await bible.goRun('point-1');
     await bible.goRun('quote-1');
     expect(fetched).toBe(1);
-    expect(card()!.pages.map((p) => p.main).join(' ')).toContain(SECRET);
+    expect(JSON.stringify(card()!.pages)).toContain(SECRET);
+  });
+
+  it('pages a long quote and takes it again without asking the guard again (S6)', async () => {
+    let asked = 0;
+    const long = startContent(live, { say: () => undefined, fail: (e) => void said.push(`fail:${String(e)}`), t: (k) => k, uiLang: () => 'de' }, {
+      quotes: quoteCache(async () => {
+        asked++;
+        return { text: `${SECRET}, sed et alia multa dicenda sunt. `.repeat(14), workTitle: 'De Jesu Christo servatore', author: 'Faustus Socinus', lang: 'la', truncated: true };
+      }),
+    });
+    content.dispose();
+    content = long;
+    await bible.goRun('quote-1');
+    const pages = card()!.pages.length;
+    expect(pages).toBeGreaterThan(2);
+    for (let i = 1; i < pages; i++) expect(await content.next()).toBe(true);
+    expect(card()!.page).toBe(pages - 1);
+    expect(await content.prev()).toBe(true);
+    content.clear();
+    await bible.goRun('quote-1');
+    expect(card()!.page).toBe(0);
+    expect(asked).toBe(1);
+    // Author and work from the guard's answer on every page.
+    expect(card()!.pages.every((p) => p.author === 'Faustus Socinus' && p.work === 'De Jesu Christo servatore')).toBe(true);
   });
 
   it('never fetches a protected entry ahead', async () => {
@@ -269,7 +295,7 @@ describe('work quotes', () => {
     const recorder = new SessionRecorder(Date.now());
     live.setState({ recorder, phase: 'live' });
     await bible.goRun('quote-1');
-    expect(card()!.pages.some((p) => String(p.main).includes(SECRET))).toBe(true);
+    expect(card()!.pages.some((p) => String(p.text).includes(SECRET))).toBe(true);
     const saved = checkShow(JSON.parse(JSON.stringify(live.getState().show)));
     expect(saved.ok).toBe(true);
     expect(JSON.stringify(saved.ok && saved.show)).not.toContain('PROTECTED');

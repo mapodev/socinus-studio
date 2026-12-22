@@ -209,7 +209,7 @@ Open for later packages:
 - **I** (studio mode, landed): a take puts its slot into the **program** scene in both modes (`slots.ts` `slotSceneId`), so a run entry goes on air at once and the preview stays the user's to edit. A card source in the preview scene shows the same picture (one picture per source, like D's and E's). When the program goes to a scene without the card's slot, the card goes off; the next take adds the slot to that scene.
 - **S4** (landed, see "Sermon, notes and books on air" below): the Presenter dock (S8) reads `contentStateOf`, `nextId()`, `onAirId()` and the entry's notes (`notesOf` in `ui/ContentPanel.tsx`: its own, else its group's first).
 - **S5**: `provideTaker('slide', …)`, `providePainter('slide', …)`, `provideMessageHandler('slide', …)`; clear: watch `contentStateOf(store).clears`.
-- **S6**: `provideCard('quote' | 'word' | 'compare', …)`; `quote` replaces S3's plain card.
+- **S6** (landed, see "Teaching cards" below): `provideCard('quote' | 'word' | 'compare', …)`; `quote` replaces S3's plain card.
 - **SW** (done): card painters run once per painted format, each with the format it paints for (`ProvidedPaintEnv.format`, `layout`, `unit`); the 9:16 card keeps clear of that format's platform zones. PLAN §13.11.
 - **N** (templates): `slotLayout(placement, format, destinations)` gives a slot's natural box; `applyStyleToAll(show, style)` the look.
 
@@ -265,6 +265,27 @@ await sendToLive({ type: 'items', verb: 'queue', entries: deckEntries(deck) }, t
 - **Presenter dock** (`ui/PresenterPanel.tsx`, model `content/presenter.ts`): on air and next, the notes of the entry on air (else of its cue's first entry), the run clock of its cue (`group.docId` + `cueId`, an entry without a group on its own) against `group.plannedS`, the overrun in carmine, and big Back, Next and Blank buttons. The clock starts when an entry of another cue goes on air; a clear between two entries keeps it running. The dock is for the speaker's eyes only: notes and the clock never reach a painter or the worker (the take path builds pages from payload fields), and no source shows the dock. Do not capture the Live Studio window with a screen source (the system picker cannot hide it, O6).
 - **Clicker keys** go through L's hotkey map: PageDown and PageUp run `run-next` and `run-prev`; `presenter-blank` (default keys B and ".") takes everything of the content off (`ContentController.showing`: an aside card, a Verse-panel verse, a take still waiting) and, pressed again, puts exactly that back (`blankOf`); when something else went on air and off since, the entry at the run's position. The dock's buttons name their keys from the window's map (`title`, `aria-keyshortcuts`). Bare keys act only while the Live Studio has the focus (never while typing); system-wide keys need a modifier (`cleanMap` refuses others).
 - **Prompter live line:** the workspace turns `live:state` into `{ onAir, next, live }` labels (`from/ids.ts` `liveLineOf`); the prompter panel and the second-screen window show them above the text, with a red dot while the stream is live. The prompter already follows takes (package S4).
+
+## Teaching cards (package S6)
+
+Quote, word and compare cards (`content/cards/{quote,word,compare}.ts`, PLAN §13.15), painted on E's card code like every card (a panel in side and full slots, S3's band in a lower third; one picture per painted format, so 16:9 and 9:16 each get their own layout) and sent from the workspace with the panels' "On air" button (`content/OnAirButton.tsx`: "Show on stream", "Add to run sheet", the panel's own entries; a pulse confirms the send, a red dot shows while the stream is live):
+
+| Card | Entry from | Slot | What it shows |
+|---|---|---|---|
+| `quote` | paragraph menu of the work reader (`panels/work/live.ts`, `contribute` on `workBlock`): the whole block by reference, author and work as labels | side (lower third for a known range up to 220 characters) | a hanging quotation mark, the quote in pages of at most `MAX_SLIDE_CHARS` at sentence ends ("2/3"), then the rule with author and work **from the guard's answer** and "…" when the guard cut the text |
+| `word` | word study head (`panels/wordstudy/live.tsx`): `get_strong` in the interface language → `from/word.ts` `wordEntry` | side | "Word study · G26", the lemma in its script and direction (Hebrew right to left in the Hebrew face), transliteration, gloss, the meaning cut at a sentence end (260 characters), the licence line ("Strong's Dictionary; STEPBible.org, CC BY 4.0", with the machine-translation note for German and Polish explanations) |
+| `compare` | compare head (`panels/compare/live.tsx`): the passage as canon ids and two or three free editions, chosen in the button's menu (panel parameter `liveEditions`; default: the base of "Mark differences against …", then the panel's order) | full | one page per verse: the reference, the editions side by side in a wide box and stacked in a tall one (9:16, side slots), the words that differ from the first edition in the rubric colour (`src/core/diff/`, word by word for editions in its language), the legend "Differences from … marked" and "2/5" |
+
+- **Protection:** the quote card is `protected` (never built ahead, pages kept only while on air, session-log mark "author, work" from the labels). Its text comes only through `TakeContext.quote` (`live_quote`, the window's quote cache): the first take in a window session is one export action, paging, a re-take and a recording cost nothing more; a refusal shows the guard's reason and changes nothing on air. The attribution block is laid out before the quote and never shrinks or is cut (panel: below the quote after the rule; band: the never-cut kicker); the card source's properties have nothing to hide it. Word and compare cards are free: the word's fields come resolved from the workspace, the compare card reads its verses in the Live Studio with `getChapter` and refuses with fewer than two installed free editions (E's `isFreeEdition`; imported modules and protected editions are left out).
+- **Never-cut lines:** `CardText.footAttribution` (S6) makes a band's foot a wrapped, never-cut licence or credit line (the word card's licence in a lower third), like `attribution` does for the kicker.
+- **Differences in the Live Studio:** editions in another language than the base would need the reader's Strong links, which the Live Studio cannot read; they stay unmarked and the legend appears only when something was compared.
+
+```ts
+import { OnAirButton } from '../../live/content/OnAirButton';
+<OnAirButton build={() => [entry]} extras={() => [{ id, label, checked, enabled, run }]} disabled={!entry} />
+import { sendEntries } from '../../live/content/OnAirButton'; // from a menu: builds, sends, says so
+await sendEntries(() => [quoteEntry(target, works)], 'show');
+```
 
 ## Templates (package N)
 

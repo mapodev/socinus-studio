@@ -52,5 +52,6 @@ export const FLOW_FILES = [
   'split-view.mjs',
   'livefilters.mjs',
   'livestudio.mjs',
+  'livecards.mjs',
   'session.mjs',
 ];

@@ -11,7 +11,8 @@
  *
  * Text keeps clear of the parts of the box the vertical-video apps cover (`env.clear`, from
  * `safe.ts`); ground and strip may run underneath. A kicker that is an attribution (a quote's
- * author and work) is never cut or shrunk: the main text gives way first (PLAN §13.4 no. 4).
+ * author and work) and a foot that is a licence or credit line (word, picture and person cards)
+ * are never cut or shrunk: the main text gives way first (PLAN §13.4 no. 4).
  * Painted on a canvas only, never put into the DOM (PLAN §3 no. 4). Each function returns the
  * boxes of the text it set (box pixels), for the safe-zone tests.
  */
@@ -48,6 +49,8 @@ export interface CardText {
   title?: boolean;
   /** The kicker is an attribution: wrapped, never cut, set before the main text gives way. */
   attribution?: boolean;
+  /** The foot is a licence or credit line (S6, S7): wrapped, never cut, set before the main text gives way. */
+  footAttribution?: boolean;
 }
 
 export const NO_CLEAR: EdgePixels = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -133,8 +136,14 @@ export function layoutBand(card: CardText, box: Size, clear: EdgePixels, unit: n
     if (card.attribution) return wrapText(card.kicker, inner, f, measure).slice(0, MAX_KICKER_LINES);
     return [measure(card.kicker, f) > inner ? ellipsize(card.kicker, inner, f, measure) : card.kicker];
   };
-  const heightOf = (size: number, kicker: number, lines: number) =>
-    Math.ceil(2 * pad + kicker * kickerFont(size).size * KICKER_LINE + lines * size * lineK + (card.foot ? footFont(size).size * FOOT_LINE : 0));
+  const footLines = (size: number): string[] => {
+    if (!card.foot) return [];
+    const f = footFont(size);
+    if (card.footAttribution) return wrapText(card.foot, inner, f, measure).slice(0, MAX_KICKER_LINES);
+    return [measure(card.foot, f) > inner ? ellipsize(card.foot, inner, f, measure) : card.foot];
+  };
+  const heightOf = (size: number, kicker: number, lines: number, foot = footLines(size).length) =>
+    Math.ceil(2 * pad + kicker * kickerFont(size).size * KICKER_LINE + lines * size * lineK + foot * footFont(size).size * FOOT_LINE);
 
   let size = steps[steps.length - 1]! * unit;
   let lines: string[] = [];
@@ -167,10 +176,8 @@ export function layoutBand(card: CardText, box: Size, clear: EdgePixels, unit: n
   for (const k of kick) place(k, kf, KICKER_LINE, 'rubric');
   const mf = mainFont(size);
   for (const l of lines) place(l, mf, lineK, 'text');
-  if (card.foot) {
-    const ff = footFont(size);
-    place(measure(card.foot, ff) > inner ? ellipsize(card.foot, inner, ff, measure) : card.foot, ff, FOOT_LINE, 'secondary');
-  }
+  const ff = footFont(size);
+  for (const f of footLines(size)) place(f, ff, FOOT_LINE, 'secondary');
   return { band, lines: out };
 }
 

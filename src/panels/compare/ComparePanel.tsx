@@ -20,6 +20,7 @@ import { sortByLanguage } from '../../core/editions';
 import { useLinks, useSettings } from '../../app/store';
 import { useT } from '../../app/i18n';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
+import { CompareOnAir } from './live';
 import type { PanelProps } from '../registry';
 import { refLabel } from '../crossrefs/CrossrefsPanel';
 import { buildTokens, diffTokens } from './rntDiff';
@@ -128,6 +129,7 @@ export function ComparePanel(props: PanelProps) {
     <div className="panel compare">
       <PanelHeader props={props}>
         <span className="panel-title">{t('panel.compare')}</span>
+        <CompareOnAir from={from} to={to} columns={columns} base={diffBase} chosen={props.params.liveEditions} onChoose={(liveEditions) => setParams({ liveEditions })} />
       </PanelHeader>
       <div className="cmp-body" {...FIND_ROOT}>
         <div className="cmp-tools">

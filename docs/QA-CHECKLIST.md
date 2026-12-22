@@ -261,3 +261,13 @@ The release flow `scripts/release/flows/livestudio.mjs` (macOS, QA build; alone 
 - [ ] Stats while live to two local servers (dual output): CPU, frame time and frame rate move every second, each output shows its measured bitrate near its target, each destination its bitrate, queue and reconnects; pull the network cable: the destination turns amber, then green again. Stats while recording only: average bitrate and size grow.
 - [ ] "Like the app" in the popover follows the workspace scheme (light, cream, dark, evening) including tab strips, sashes and scrollbars; "Dark studio" brings the dark window back. No light tab strip or scrollbar anywhere in the dark studio (also on Windows).
 - [ ] Windows 11 (WebView2): dragging tabs with the mouse and with touch, floating groups, `live_cpu` shows the load; Linux has no Live Studio (unsupported notice).
+
+## Live: teaching cards on air (Live package S6)
+
+The release flow `scripts/release/flows/livecards.mjs`, flow "teaching cards on air (S6)" (macOS, QA build; alone with `SOZZINI_UI_FLOW=teaching`), sends word cards G26 and H430, the comparison John 1:1 and a work paragraph to the Live Studio and checks the guard's units and the Live Studio's DOM; with `SOZZINI_LIVECARDS_SHOTS=<folder>` it writes snapshots of 16:9 and 9:16 and of the On air buttons, light and dark. The items below are the eye checks.
+
+- [ ] Word study G26 › On air (radio icon in the head) › Show on stream: a notice says it was sent, the button pulses once, the Live Studio shows the word card (lemma, transliteration, gloss, meaning, "Strong's Dictionary; STEPBible.org, CC BY 4.0"). H430: Hebrew right to left. German or Polish interface: the licence line adds the machine-translation note.
+- [ ] Compare panel John 1:1: the On air menu lists the editions with check marks (two to three); KJV and a German pair: side by side in 16:9, stacked in 9:16, German differences in the rubric colour with the legend "Differences from LUT1912 marked".
+- [ ] A work paragraph's menu (right click) › Show on stream / Add to run sheet: the quote with author and work, long paragraphs in pages ("2/3"); a protected edition's quote never appears in the run sheet or the session log as text.
+- [ ] While streaming (or a test destination): the On air buttons show a red dot; off air it goes.
+- [ ] Light and dark theme, reduced motion: button colours from the theme, no pulse with reduced motion.

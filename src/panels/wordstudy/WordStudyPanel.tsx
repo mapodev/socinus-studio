@@ -20,6 +20,7 @@ import { plural, useT, type UiLang } from '../../app/i18n';
 import { openPanel, openWork } from '../../app/workspaceApi';
 import { bookAbbr, formatReference, fromCanonId } from '../../core/bibleref';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
+import { WordStudyOnAir } from './live';
 import type { PanelProps } from '../registry';
 import { entryText } from '../lexicon/entryText';
 import { LangBadge } from '../lexicon/LangBadge';
@@ -194,6 +195,7 @@ export function WordStudyPanel(props: PanelProps) {
           <FileText size={14} aria-hidden /> {t('wsReport.open')}
         </button>
         <PresentButton context={wantTestament && wantStrong ? { kind: 'word', testament: wantTestament, number: wantStrong, canonId: word?.canonId ?? null } : null} />
+        <WordStudyOnAir testament={wantTestament} strong={wantStrong} />
       </PanelHeader>
       <div className={`ws-body${stale ? ' ws-stale' : ''}`} aria-busy={stale || undefined}>
         {!word && <p className="muted">{t('wordstudy.empty')}</p>}
