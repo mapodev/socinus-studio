@@ -167,14 +167,17 @@ impl LiveCue {
 }
 
 /// Where the session stands. `Starting` is set under the lock before `live_start` connects, so a
-/// second start is refused; `live_stop` or closing the window meanwhile marks it cancelled. A
-/// running session carries its pushes for the [`watchdog`].
+/// second start is refused; `live_stop`, closing the window or a reload meanwhile marks it
+/// cancelled, and a new start may take a cancelled slot over (the old start can hang in a keychain
+/// dialog). `token` names the start that holds the slot ([`StartGuard`]). A running session
+/// carries its pushes for the [`watchdog`].
 #[derive(Default)]
 pub enum Slot {
     #[default]
     Idle,
     Starting {
         cancelled: bool,
+        token: u64,
     },
     Live(session::Session, watchdog::PushClock),
 }
@@ -194,6 +197,8 @@ pub struct LiveState {
     pub quit: exit::QuitHold,
     /// Numbers the installed sessions ([`watchdog::PushClock::generation`]).
     generations: AtomicU64,
+    /// Numbers the starts ([`Slot::Starting`]).
+    starts: AtomicU64,
     /// Starts the watchdog of each installed session, with its generation (set when the Live
     /// Studio's page first loads, [`watchdog::on_page_load`]; unset in unit tests).
     watchdog: OnceLock<Box<dyn Fn(u64) + Send + Sync>>,
@@ -203,19 +208,25 @@ pub struct LiveState {
 }
 
 /// A reserved start ([`LiveState::begin_start`]). Dropped without [`StartGuard::finish`] (an
-/// error before the session existed), it frees the slot again.
+/// error before the session existed), it frees the slot again, unless a newer start took it over.
 pub struct StartGuard<'a> {
     state: &'a LiveState,
+    token: u64,
     done: bool,
 }
 
 impl StartGuard<'_> {
+    /// The start was cancelled meanwhile (a stop, a reload) or taken over: it connects nothing.
+    pub fn cancelled(&self) -> bool {
+        self.cancelled_in(&self.state.session.lock())
+    }
+
     /// Installs the started session. If the start was cancelled meanwhile, the session is stopped
-    /// and the start fails.
+    /// and the start fails; a slot a newer start took over stays that start's.
     pub fn finish(mut self, session: session::Session) -> Result<(), LiveError> {
         self.done = true;
         let mut slot = self.state.session.lock();
-        if matches!(*slot, Slot::Starting { cancelled: false }) {
+        if !self.cancelled_in(&slot) {
             let generation = self.state.generations.fetch_add(1, Ordering::SeqCst) + 1;
             *slot = Slot::Live(session, watchdog::PushClock::new(generation, Instant::now()));
             *self.state.ended.lock() = None;
@@ -225,10 +236,21 @@ impl StartGuard<'_> {
             }
             return Ok(());
         }
-        *slot = Slot::Idle;
+        if self.holds(&slot) {
+            *slot = Slot::Idle;
+        }
         drop(slot);
         session.stop();
         Err(LiveError::Config("start cancelled".into()))
+    }
+
+    fn cancelled_in(&self, slot: &Slot) -> bool {
+        !matches!(*slot, Slot::Starting { cancelled: false, token } if token == self.token)
+    }
+
+    /// The slot is still this start's (cancelled or not).
+    fn holds(&self, slot: &Slot) -> bool {
+        matches!(*slot, Slot::Starting { token, .. } if token == self.token)
     }
 }
 
@@ -236,7 +258,7 @@ impl Drop for StartGuard<'_> {
     fn drop(&mut self) {
         if !self.done {
             let mut slot = self.state.session.lock();
-            if matches!(*slot, Slot::Starting { .. }) {
+            if self.holds(&slot) {
                 *slot = Slot::Idle;
             }
         }
@@ -244,15 +266,18 @@ impl Drop for StartGuard<'_> {
 }
 
 impl LiveState {
-    /// Reserves the slot for a start; fails when a session runs or another start is under way.
+    /// Reserves the slot for a start; fails when a session runs or another start is under way. A
+    /// cancelled start's slot is taken over: that start may still hang (a keychain dialog), and
+    /// when it ends it stops its session and leaves this start's slot alone.
     pub fn begin_start(&self) -> Result<StartGuard<'_>, LiveError> {
         let mut slot = self.session.lock();
         match *slot {
-            Slot::Idle => {
-                *slot = Slot::Starting { cancelled: false };
-                Ok(StartGuard { state: self, done: false })
+            Slot::Idle | Slot::Starting { cancelled: true, .. } => {
+                let token = self.starts.fetch_add(1, Ordering::SeqCst) + 1;
+                *slot = Slot::Starting { cancelled: false, token };
+                Ok(StartGuard { state: self, token, done: false })
             }
-            Slot::Starting { .. } | Slot::Live(..) => Err(LiveError::Config("already live".into())),
+            Slot::Starting { cancelled: false, .. } | Slot::Live(..) => Err(LiveError::Config("already live".into())),
         }
     }
 
@@ -261,8 +286,8 @@ impl LiveState {
         let mut slot = self.session.lock();
         match std::mem::take(&mut *slot) {
             Slot::Live(s, _) => Some(s),
-            Slot::Starting { .. } => {
-                *slot = Slot::Starting { cancelled: true };
+            Slot::Starting { token, .. } => {
+                *slot = Slot::Starting { cancelled: true, token };
                 None
             }
             Slot::Idle => None,
@@ -309,8 +334,8 @@ impl LiveState {
                 self.end_taken(slot, session, watchdog::EndReason::Reload);
                 true
             }
-            Slot::Starting { .. } => {
-                *slot = Slot::Starting { cancelled: true };
+            Slot::Starting { token, .. } => {
+                *slot = Slot::Starting { cancelled: true, token };
                 false
             }
             Slot::Idle => false,
@@ -397,8 +422,8 @@ impl LiveState {
                     _ => None,
                 }
             }
-            Slot::Starting { .. } => {
-                *slot = Slot::Starting { cancelled: true };
+            Slot::Starting { cancelled, .. } => {
+                *cancelled = true;
                 None
             }
             Slot::Idle => None,
@@ -513,6 +538,32 @@ mod tests {
         assert!(!state.is_active());
         state.shutdown(crate::budget::scaled(session::STOP_WAIT + std::time::Duration::from_millis(500)));
         assert!(state.stopping.lock().is_empty(), "the stop ran in the background and was waited for");
+    }
+
+    /// QA2 #1: the old start may hang (a keychain dialog) after a reload cancelled it; the
+    /// reloaded page's start takes the slot over, and the old start, when it ends, neither
+    /// installs its session nor frees the new start's slot.
+    #[test]
+    fn a_start_after_a_cancelled_one_takes_the_slot_over() {
+        let state = LiveState::default();
+        let old = state.begin_start().unwrap();
+        assert!(!state.end_for_reload(), "the start under way is cancelled");
+        let new = state.begin_start().expect("a cancelled start does not lock the reloaded page out");
+        assert!(state.begin_start().is_err(), "a start that is not cancelled still holds the slot");
+        assert!(old.finish(idle_session()).is_err(), "the old start's session is stopped");
+        assert!(state.is_active(), "the new start keeps its slot");
+        assert!(state.begin_start().is_err());
+        new.finish(idle_session()).unwrap();
+        assert!(state.with_session(|_| ()).is_some(), "the new session is installed");
+        state.take().unwrap().stop();
+        // An old start that fails early (dropped) frees nothing of a newer start either.
+        let old = state.begin_start().unwrap();
+        assert!(state.take().is_none(), "a stop cancels the start under way");
+        let new = state.begin_start().unwrap();
+        drop(old);
+        assert!(state.is_active(), "the newer start still holds the slot");
+        drop(new);
+        assert!(!state.is_active());
     }
 
     #[test]

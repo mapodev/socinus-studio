@@ -50,6 +50,15 @@ describe('parseCube', () => {
     ];
     for (const [text, reason] of bad) expect(() => parseCube(text), text).toThrow(reason);
   });
+
+  // QA2 security #5: only the first five tokens of a line are split off; lines with more are
+  // refused (or ignored, for keywords of other tools) as before.
+  it('judges long lines by their first tokens', () => {
+    expect(() => parseCube(`LUT_1D_SIZE 2\n${'0.5 '.repeat(200_000)}\n1 1 1\n`)).toThrow(/three numbers/);
+    expect(() => parseCube('LUT_1D_SIZE 2 2 2 2 2\n')).toThrow(/out of range/);
+    expect(() => parseCube('DOMAIN_MIN 0 0 0 0 0 0\nLUT_1D_SIZE 2\n')).toThrow(/three numbers/);
+    expect(parseCube(`TITLE ${'"long title" '.repeat(1_000)}\nLUT_1D_SIZE 2\n0 0 0\n1 1 1\n`).kind).toBe('1d');
+  });
 });
 
 describe('lookUp and lutTexture', () => {

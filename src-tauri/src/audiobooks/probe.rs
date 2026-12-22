@@ -428,33 +428,57 @@ fn metadata_revisions(reader: &mut dyn FormatReader) -> Vec<MetadataRevision> {
     out
 }
 
+/// The CRC table of the Ogg polynomial (0x04c11db7, not reflected).
+const OGG_CRC_TABLE: [u32; 256] = {
+    let mut table = [0u32; 256];
+    let mut i = 0;
+    while i < 256 {
+        let mut crc = (i as u32) << 24;
+        let mut bit = 0;
+        while bit < 8 {
+            crc = if crc & 0x8000_0000 != 0 { (crc << 1) ^ 0x04c1_1db7 } else { crc << 1 };
+            bit += 1;
+        }
+        table[i] = crc;
+        i += 1;
+    }
+    table
+};
+
 /// CRC of an Ogg page (polynomial 0x04c11db7, not reflected, over the page with its CRC field as
-/// zeros).
+/// zeros), a table lookup per byte.
 fn ogg_crc(page: &[u8]) -> u32 {
+    #[cfg(test)]
+    tests::CRC_BYTES.with(|n| n.set(n.get() + page.len()));
     let mut crc = 0u32;
     for (i, &b) in page.iter().enumerate() {
-        crc ^= u32::from(if (22..26).contains(&i) { 0 } else { b }) << 24;
-        for _ in 0..8 {
-            crc = if crc & 0x8000_0000 != 0 { (crc << 1) ^ 0x04c1_1db7 } else { crc << 1 };
-        }
+        let b = if (22..26).contains(&i) { 0 } else { b };
+        crc = (crc << 8) ^ OGG_CRC_TABLE[usize::from((crc >> 24) as u8 ^ b)];
     }
     crc
 }
 
 /// The Ogg page at the start of `bytes`, if one lies there whole: capture pattern, version 0, its
 /// segment table and body inside `bytes`, and a matching CRC (the bytes "OggS" inside audio data
-/// are no page). Returns its stream's serial, whether it is the stream's first page, its length.
-fn ogg_page(bytes: &[u8]) -> Option<(u32, bool, usize)> {
+/// are no page). Returns its stream's serial, whether it is the stream's first page, its length;
+/// for no page, the bytes the CRC went over for nothing.
+fn ogg_page(bytes: &[u8]) -> Result<(u32, bool, usize), usize> {
     if bytes.len() < 27 || !bytes.starts_with(b"OggS") || bytes[4] != 0 {
-        return None;
+        return Err(0);
     }
-    let table = bytes.get(27..27 + bytes[26] as usize)?;
-    let page = bytes.get(..27 + table.len() + table.iter().map(|&s| s as usize).sum::<usize>())?;
+    let table = bytes.get(27..27 + bytes[26] as usize).ok_or(0usize)?;
+    let page = bytes.get(..27 + table.len() + table.iter().map(|&s| s as usize).sum::<usize>()).ok_or(0usize)?;
     if ogg_crc(page) != u32::from_le_bytes([page[22], page[23], page[24], page[25]]) {
-        return None;
+        return Err(page.len());
     }
-    Some((u32::from_le_bytes([page[14], page[15], page[16], page[17]]), page[5] & 0x02 != 0, page.len()))
+    Ok((u32::from_le_bytes([page[14], page[15], page[16], page[17]]), page[5] & 0x02 != 0, page.len()))
 }
+
+/// CRC work the tail scan spends on capture patterns that are no page before it gives up and the
+/// file is accepted (QA2 #9: a crafted tail repeating "OggS" every few bytes cost about 90 MB of
+/// CRC, up to a second per probe). A real tail needs a fraction: at most a page of false patterns
+/// before the first real page.
+const OGG_FALSE_PAGE_BYTES: usize = 1 << 20;
 
 /// Whether an Ogg file chains streams one after another. symphonia reads only the first chain, so
 /// the import would measure and the player play only that part, losing the rest silently.
@@ -469,7 +493,7 @@ fn ogg_chained(source: &mut dyn ByteSource) -> bool {
     let Ok(head) = source.read_at(0, OGG_SCAN_BYTES.min(size) as usize) else { return false };
     let mut serials = Vec::new();
     let (mut at, mut in_stream) = (0, false);
-    while let Some((serial, first, len)) = ogg_page(&head[at..]) {
+    while let Ok((serial, first, len)) = ogg_page(&head[at..]) {
         if first && in_stream {
             return true;
         }
@@ -484,17 +508,27 @@ fn ogg_chained(source: &mut dyn ByteSource) -> bool {
     }
     let tail_at = size.saturating_sub(OGG_SCAN_BYTES);
     let Ok(tail) = source.read_at(tail_at, (size - tail_at) as usize) else { return false };
-    let (mut at, mut in_stream) = (0, false);
+    let (mut at, mut in_stream, mut wasted) = (0, false, 0usize);
     while at + 27 <= tail.len() {
         match ogg_page(&tail[at..]) {
-            Some((serial, first, len)) => {
+            Ok((serial, first, len)) => {
                 if !serials.contains(&serial) || (first && in_stream) {
                     return true;
                 }
                 in_stream |= !first;
                 at += len;
             }
-            None => at += 1,
+            Err(cost) => {
+                wasted += cost;
+                if wasted > OGG_FALSE_PAGE_BYTES {
+                    return false;
+                }
+                // On to the next capture pattern.
+                match tail[at + 1..].windows(4).position(|w| w == b"OggS") {
+                    Some(i) => at += 1 + i,
+                    None => break,
+                }
+            }
         }
     }
     false
@@ -730,6 +764,50 @@ mod tests {
         assert!(ogg_chained(&mut MemSource([chain(1, 50), chain(2, 50)].concat())));
         // In the middle with the same serial: unseen (the middle is never read), accepted.
         assert!(!ogg_chained(&mut MemSource([chain(1, 50), chain(1, 50)].concat())));
+    }
+
+    thread_local! {
+        /// Bytes the CRC went over on this thread (the cost of a scan).
+        pub(super) static CRC_BYTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    /// QA2 #9: a tail that repeats "OggS" every few bytes, each a candidate of several KiB, costs
+    /// a bounded amount of CRC work (it was about 90 MB, 0.5–1 s per probe).
+    #[test]
+    fn a_tail_full_of_capture_patterns_is_scanned_in_bounded_time() {
+        let mut bytes = ogg_page_bytes(1, true, 0);
+        bytes.extend(b"OggS\0".iter().copied().cycle().take(OGG_SCAN_BYTES as usize));
+        CRC_BYTES.with(|n| n.set(0));
+        assert!(!ogg_chained(&mut MemSource(bytes)), "in doubt the file is accepted");
+        let crc = CRC_BYTES.with(|n| n.get());
+        assert!(crc <= 2 << 20, "CRC over {crc} bytes");
+        // A real stream still costs about its tail once.
+        let mut stream = ogg_page_bytes(1, true, 0);
+        for _ in 0..50 {
+            stream.extend(ogg_page_bytes(1, false, 4000));
+        }
+        CRC_BYTES.with(|n| n.set(0));
+        assert!(!ogg_chained(&mut MemSource(stream)));
+        assert!(CRC_BYTES.with(|n| n.get()) <= 4 * OGG_SCAN_BYTES as usize);
+    }
+
+    /// The table-driven CRC is the one of the Ogg specification (bitwise reference).
+    #[test]
+    fn the_ogg_crc_matches_the_bitwise_reference() {
+        let bitwise = |page: &[u8]| {
+            let mut crc = 0u32;
+            for (i, &b) in page.iter().enumerate() {
+                crc ^= u32::from(if (22..26).contains(&i) { 0 } else { b }) << 24;
+                for _ in 0..8 {
+                    crc = if crc & 0x8000_0000 != 0 { (crc << 1) ^ 0x04c1_1db7 } else { crc << 1 };
+                }
+            }
+            crc
+        };
+        for (size, seed) in [(0, 1), (27, 2), (300, 3), (4_096, 4), (65_307, 5)] {
+            let data = lcg(size, seed);
+            assert_eq!(ogg_crc(&data), bitwise(&data), "{size}");
+        }
     }
 
     fn lcg(size: usize, seed: u32) -> Vec<u8> {

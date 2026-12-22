@@ -409,6 +409,11 @@ pub async fn live_start(app: AppHandle, webview: Webview, request: StartRequest)
         // Reserved under the lock until the session is installed (or the start fails).
         let start = state.begin_start()?;
         let specs = destination_specs(&dir, &id, &request.destinations)?;
+        // Cancelled while the keychain was asked (a stop, a reload whose page may already have
+        // started again): connect nothing.
+        if start.cancelled() {
+            return Err(crate::live::LiveError::Config("start cancelled".into()).into());
+        }
         let emitter = handle.clone();
         let hooks = Hooks::network(Box::new(move || {
             let _ = emitter.emit_to(WINDOW_LABEL, EV_KEYFRAME, ());

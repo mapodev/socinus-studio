@@ -563,6 +563,12 @@ impl Pending {
     }
 }
 
+/// Microseconds of `units` at `scale` per second, saturating: one huge timestamp gap (a broken page;
+/// batches allow up to i64::MAX / 2 µs) cuts the fragment instead of overflowing (QA2 #8).
+fn span_us(units: u64, scale: u32) -> i64 {
+    (u128::from(units) * 1_000_000 / u128::from(scale.max(1))).min(i64::MAX as u128) as i64
+}
+
 /// An open part (file) of a recorded output.
 struct Part {
     /// Adjusted microseconds of decode time 0.
@@ -844,7 +850,7 @@ impl FileRecorder {
             p.v_delta = u32::try_from(dts - last).unwrap_or(p.v_delta).max(1);
             p.v.reach(dts);
         }
-        let long = p.v.span() as i64 * 1_000_000 / i64::from(VIDEO_TIMESCALE) >= MAX_FRAGMENT_US || p.v.data.len() >= MAX_FRAGMENT_BYTES;
+        let long = span_us(p.v.span(), VIDEO_TIMESCALE) >= MAX_FRAGMENT_US || p.v.data.len() >= MAX_FRAGMENT_BYTES;
         let cut = !p.v.samples.is_empty() && (key || long);
         if cut {
             self.flush();
@@ -894,7 +900,7 @@ impl FileRecorder {
         }
         p.a.push(dts, data, true);
         // No video for a while (the output was stopped): the sound goes on in its own fragments.
-        let long = p.a.span() as i64 * 1_000_000 / i64::from(rate.max(1)) >= MAX_FRAGMENT_US;
+        let long = span_us(p.a.span(), rate) >= MAX_FRAGMENT_US;
         if long {
             self.flush();
         }
@@ -1550,6 +1556,23 @@ mod tests {
         // Far ahead of the timeline (a repeated frame): dropped.
         r.feed(&[e(TRACK_AUDIO, 0, 200_000, &[0x21, 0x10, 0x04])]);
         assert_eq!(r.files[0].part.as_ref().unwrap().a.samples.len(), 40);
+        drop(r);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// QA2 #8: one huge timestamp gap (only a broken page sends one; batches allow up to
+    /// i64::MAX / 2 µs) cuts the fragment instead of overflowing the span's microseconds.
+    #[test]
+    fn a_huge_timestamp_gap_cuts_the_fragment_without_overflow() {
+        let dir = temp_dir("gap");
+        let mut r = Recording::new(spec(&dir, 1)).unwrap();
+        configs(&mut r, &[TRACK_VIDEO_LANDSCAPE]);
+        r.feed(&[e(TRACK_VIDEO_LANDSCAPE, FLAG_KEY, 0, &[0, 0, 0, 2, 0x65, 0x88])]);
+        r.feed(&[e(TRACK_AUDIO, 0, 0, &[0x21, 0x10, 0x04])]);
+        r.feed(&[e(TRACK_AUDIO, 0, i64::MAX / 2, &[0x21, 0x10, 0x04])]);
+        r.feed(&[e(TRACK_VIDEO_LANDSCAPE, 0, i64::MAX / 2, &[0, 0, 0, 2, 0x41, 0x9A])]);
+        let part = r.files[0].part.as_ref().unwrap();
+        assert!(part.v.samples.len() <= 1 && part.a.samples.is_empty(), "the gap cut the fragments");
         drop(r);
         let _ = std::fs::remove_dir_all(&dir);
     }

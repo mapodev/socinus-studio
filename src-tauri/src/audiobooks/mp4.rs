@@ -356,6 +356,8 @@ struct Track {
     handler: [u8; 4],
     timescale: u32,
     duration: u64,
+    /// `mdhd` version 0: the duration has 32 bits (it may have wrapped, [`audio_duration`]).
+    short_duration: bool,
     stbl: Option<BoxHeader>,
     stsd: Option<BoxHeader>,
     chapter_refs: Vec<u32>,
@@ -369,6 +371,33 @@ fn timescale_and_duration(payload: &[u8]) -> Result<(u32, u64)> {
     } else {
         let duration = r.u32(16)?;
         Ok((r.u32(12)?, if duration == u32::MAX { 0 } else { duration as u64 }))
+    }
+}
+
+/// Sum of the sample durations of an `stts` table; none when it is malformed.
+fn stts_total(stts: &[u8]) -> Option<u64> {
+    let r = Reader::new(stts, "stts");
+    let entries = r.u32(4).ok()? as usize;
+    if entries.checked_mul(8)?.checked_add(8)? > r.len() {
+        return None;
+    }
+    (0..entries).try_fold(0u64, |sum, i| sum.checked_add(u64::from(r.u32(8 + i * 8).ok()?) * u64::from(r.u32(12 + i * 8).ok()?)))
+}
+
+/// The audio track's duration in its time scale. mp4v2 writes `mdhd` as version 0 unless the file
+/// was created with its 64-bit flag, whatever the length (`MP4MdhdAtom::Generate`), so a book of
+/// more than 2³² samples (27 h at 44.1 kHz) has its duration wrapped there while `mvhd`
+/// (milliseconds) holds it (QA2 #6). When the movie does not fit 32 bits in the audio's units, the
+/// sample table decides: its sum, when longer and the same modulo 2³², is the audio's length.
+fn audio_duration(source: &mut dyn ByteSource, track: &Track, movie_scale: u32, movie_duration: u64) -> u64 {
+    let movie_units = (movie_scale > 0).then(|| u128::from(movie_duration) * u128::from(track.timescale) / u128::from(movie_scale));
+    if !track.short_duration || movie_units.is_none_or(|m| m <= u128::from(u32::MAX)) {
+        return track.duration;
+    }
+    let stts = track.stbl.and_then(|stbl| read_children(source, &stbl, 0).ok()).and_then(|tables| find(&tables, b"stts").copied());
+    match stts.and_then(|b| table(source, &b).ok()).and_then(|t| stts_total(&t)) {
+        Some(total) if total > track.duration && total % (1 << 32) == track.duration => total,
+        _ => track.duration,
     }
 }
 
@@ -396,7 +425,9 @@ fn read_track(source: &mut dyn ByteSource, trak: &BoxHeader) -> Result<Track> {
     let (Some(mdhd), Some(hdlr)) = (find(&media, b"mdhd").copied(), find(&media, b"hdlr").copied()) else {
         return Err(Mp4Error::Malformed(format!("track {id} without mdhd or hdlr")));
     };
-    let (timescale, duration) = timescale_and_duration(&small(source, &mdhd)?)?;
+    let mdhd_payload = small(source, &mdhd)?;
+    let short_duration = Reader::new(&mdhd_payload, "mdhd").u8(0)? != 1;
+    let (timescale, duration) = timescale_and_duration(&mdhd_payload)?;
     let hdlr_payload = small(source, &hdlr)?;
     let handler = Reader::new(&hdlr_payload, "hdlr").fourcc(8)?;
     let mut stbl = None;
@@ -407,7 +438,7 @@ fn read_track(source: &mut dyn ByteSource, trak: &BoxHeader) -> Result<Track> {
             stsd = find(&read_children(source, &table, 0)?, b"stsd").copied();
         }
     }
-    Ok(Track { id, handler, timescale, duration, stbl, stsd, chapter_refs })
+    Ok(Track { id, handler, timescale, duration, short_duration, stbl, stsd, chapter_refs })
 }
 
 /// Codec and format of the audio track's sample description.
@@ -1080,7 +1111,8 @@ pub fn parse(source: &mut dyn ByteSource) -> Result<Mp4Info> {
     // The movie lasts as long as its longest track: a chapter track running past the audio would
     // lengthen the file, so the audio track's own duration caps it.
     let movie_ms = (movie_scale > 0 && movie_duration > 0).then(|| js_round(movie_duration as f64 * 1000.0 / movie_scale as f64));
-    let audio_ms = (audio_track.timescale > 0 && audio_track.duration > 0).then(|| js_round(audio_track.duration as f64 * 1000.0 / audio_track.timescale as f64));
+    let audio_units = audio_duration(source, audio_track, movie_scale, movie_duration);
+    let audio_ms = (audio_track.timescale > 0 && audio_units > 0).then(|| js_round(audio_units as f64 * 1000.0 / audio_track.timescale as f64));
     let duration_ms = match (movie_ms, audio_ms) {
         (Some(movie), Some(audio)) => movie.min(audio),
         (movie, audio) => movie.or(audio).unwrap_or(0),
@@ -1440,6 +1472,44 @@ mod tests {
         let mut bytes = ftyp(b"M4A ");
         bytes.extend_from_slice(&bx(b"moov", &moov));
         assert_eq!(parse_bytes(bytes).unwrap().duration_ms, 89_950);
+    }
+
+    /// QA2 #6: mp4v2 writes `mdhd` as version 0 unless the file was created with its 64-bit flag,
+    /// whatever the duration (`MP4MdhdAtom::Generate`), so a book longer than 2³² samples
+    /// (27 h at 44.1 kHz) gets its duration wrapped there, while `mvhd` (milliseconds) holds it.
+    /// The sample table (`stts`) tells the audio's real length.
+    #[test]
+    fn a_wrapped_32_bit_audio_duration_does_not_shorten_a_long_book() {
+        let long = |movie_ms: u32, audio_samples: u64, chapter_ms: Option<u32>| {
+            let mut moov = mvhd(1000, movie_ms);
+            // AAC frames of 1024 samples, the last one shorter.
+            let (frames, rest) = ((audio_samples / 1024) as u32, (audio_samples % 1024) as u32);
+            let mut times = full(0, &2u32.to_be_bytes());
+            for (count, delta) in [(frames, 1024u32), (1, rest)] {
+                times.extend_from_slice(&count.to_be_bytes());
+                times.extend_from_slice(&delta.to_be_bytes());
+            }
+            let mut table = stsd(&audio_entry(b"mp4a", 44100, &esds(&LC_44100_STEREO)));
+            table.extend_from_slice(&bx(b"stts", &times));
+            moov.extend_from_slice(&trak(1, b"soun", 44100, audio_samples as u32, &table, None));
+            if let Some(ms) = chapter_ms {
+                moov.extend_from_slice(&trak(2, b"text", 1000, ms, &[], None));
+            }
+            let mut bytes = ftyp(b"M4B ");
+            bytes.extend_from_slice(&bx(b"moov", &moov));
+            parse_bytes(bytes).unwrap().duration_ms
+        };
+        let hours = |h: u64| h * 3_600_000;
+        // 30 h: 4,762,800,000 samples, wrapped to 467,832,704 (2 h 57 min).
+        assert_eq!(long(hours(30) as u32, 30 * 3600 * 44100, None), hours(30));
+        // An edit list trims the priming samples: the movie is a little shorter than the audio.
+        assert_eq!(long(hours(30) as u32 - 46, 30 * 3600 * 44100, None), hours(30) - 46);
+        // A chapter track a little longer than the audio lengthens the movie, not the book.
+        assert_eq!(long(hours(30) as u32 + 5_000, 30 * 3600 * 44100, Some(hours(30) as u32 + 5_000)), hours(30));
+        // 60 h wrap twice.
+        assert_eq!(long(hours(60) as u32, 60 * 3600 * 44100, None), hours(60));
+        // A short audio track in a long movie that fits 32 bits stays as it is.
+        assert_eq!(long(hours(30) as u32, 2 * 3600 * 44100, Some(hours(30) as u32)), hours(2));
     }
 
     #[test]

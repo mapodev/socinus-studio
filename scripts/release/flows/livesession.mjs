@@ -87,6 +87,9 @@ function recordings(ctx) {
   return existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.mp4')).map((f) => join(dir, f)) : [];
 }
 
+/** Recordings of earlier flows of the run (live-studio records one for its stats dock). */
+let earlier = new Set();
+
 /** Top-level MP4 boxes of `file`, or null when they do not fill the file exactly. */
 function boxes(file) {
   const b = readFileSync(file);
@@ -115,6 +118,7 @@ export default {
         {
           name: 'a recording without a stream runs, the Live window reloads',
           async run(ctx) {
+            earlier = new Set(recordings(ctx));
             await ctx.page(`await runAction('live-studio'); return true;`);
             ctx.check('the recording starts', (await live(ctx, RECORD, 120000)) === true);
             await sleep(6000);
@@ -142,7 +146,7 @@ export default {
           name: 'the recording is finished and a new one starts at once',
           async run(ctx) {
             await sleep(3000);
-            const files = recordings(ctx);
+            const files = recordings(ctx).filter((f) => !earlier.has(f));
             ctx.check('one recording file', files.length === 1, { files: files.length });
             const list = files.length ? boxes(files[0]) : null;
             ctx.check('the file is whole fragments and ends with its index (mfra)', !!list && list.includes('moov') && list.includes('moof') && list.at(-1) === 'mfra', { boxes: list?.slice(-3) });

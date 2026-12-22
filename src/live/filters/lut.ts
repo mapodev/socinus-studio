@@ -55,7 +55,10 @@ export function parseCube(text: string): CubeLut {
   for (const raw of lines) {
     const line = raw.trim();
     if (line === '' || line.startsWith('#')) continue;
-    const tokens = line.split(/\s+/);
+    // No valid line has more than four tokens (a keyword and three numbers): a fifth only says
+    // there are too many, and the rest of a long line is never split (a 16 MB line of numbers
+    // was millions of strings).
+    const tokens = line.split(/\s+/, 5);
     const head = tokens[0]!;
     if (/^[A-Za-z]/.test(head)) {
       if (data && count > 0) throw new Error(`LUT keyword after the data: ${head.slice(0, 32)}`);

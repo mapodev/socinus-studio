@@ -122,6 +122,9 @@ pub struct Snapshot {
     pub rewound_ms: u64,
     /// Why playback stopped by itself: `missing`, `unreadable`, `no-output`, `device-lost`.
     pub error: Option<&'static str>,
+    /// Counts the player's saves and the places it took ([`Cmd::Newer`] compares it); not for the UI.
+    #[serde(skip)]
+    pub changes: u64,
 }
 
 /// The throttled position (about 10 per second while playing).
@@ -180,10 +183,11 @@ pub enum Cmd {
     Sleep(SleepOption, Reply),
     /// Unloads the book (all, or only when it is this one): before a delete or a replace.
     Unload(Option<String>, Reply),
-    /// A newer place of another device for the loaded book `id` (AB4), checked from the position
-    /// `from`: not saved (the next play saves it); refused (`moved`) when the book plays, another
-    /// one is loaded or it left `from` meanwhile (a place the user chose stays).
-    Newer { id: String, saved: Saved, from: u64, reply: Reply },
+    /// A newer place of another device for the loaded book `id` (AB4), checked at the state whose
+    /// [`Snapshot::changes`] was `changes`: not saved (the next play saves it); refused (`moved`)
+    /// when the book plays, another one is loaded or anything was saved or taken meanwhile (a place,
+    /// a speed or a seek the user chose stays, also one to the same place).
+    Newer { id: String, saved: Saved, changes: u64, reply: Reply },
     Snapshot(Reply),
     Shutdown(Reply),
 }
@@ -207,6 +211,7 @@ pub fn idle_snapshot() -> Snapshot {
         sleep_remaining_ms: None,
         rewound_ms: 0,
         error: None,
+        changes: 0,
     }
 }
 
@@ -278,6 +283,13 @@ pub struct Engine<H: Host> {
     last_save: Instant,
     last_position: Instant,
     started_at: i64,
+    /// Saves and places taken so far ([`Snapshot::changes`]).
+    changes: u64,
+    /// Saves are dated at least here: just after the time of a place of another device the player
+    /// took, whose clock may run up to a minute ahead (`sync::received_time`). Dated by this
+    /// device's clock, the saves after it would stay older than that place for up to a minute:
+    /// the sync would not publish them, and the next Play would take the old place again.
+    save_floor: i64,
 }
 
 /// The state's error code of a part that cannot play (logged with the decoder's reason: the
@@ -318,6 +330,8 @@ impl<H: Host> Engine<H> {
             last_save: Instant::now(),
             last_position: Instant::now(),
             started_at: 0,
+            changes: 0,
+            save_floor: 0,
         }
     }
 
@@ -430,10 +444,10 @@ impl<H: Host> Engine<H> {
                 }
                 self.answer(reply, Ok(()));
             }
-            Cmd::Newer { id, saved, from, reply } => {
+            Cmd::Newer { id, saved, changes, reply } => {
                 let total = self.book.as_ref().filter(|b| b.id == id).map(|b| b.total_ms);
                 let r = match total {
-                    Some(total) if self.status != Status::Playing && self.position.max(0.0).round() as u64 == from => {
+                    Some(total) if self.status != Status::Playing && self.changes == changes => {
                         self.take_saved(&saved, total);
                         // The other device's record holds it: nothing to save until it plays.
                         self.unsaved = false;
@@ -506,6 +520,7 @@ impl<H: Host> Engine<H> {
             sleep_remaining_ms: remaining,
             rewound_ms: self.rewound,
             error: self.error,
+            changes: self.changes,
         }
     }
 
@@ -528,7 +543,13 @@ impl<H: Host> Engine<H> {
         let now = self.host.now();
         let position_ms = self.current_position();
         let last_played_at = (self.started_at > 0).then_some(now);
-        self.host.save(&id, &StateSave { position_ms, rate: self.rate, paused_at: self.paused_at, last_played_at, at: now });
+        let at = now.max(self.save_floor);
+        if self.save_floor > now {
+            // Still behind the place taken: each save after the one before.
+            self.save_floor = at.saturating_add(1);
+        }
+        self.changes += 1;
+        self.host.save(&id, &StateSave { position_ms, rate: self.rate, paused_at: self.paused_at, last_played_at, at });
         let (slices, books) = self.recorder.take();
         if !slices.is_empty() {
             self.host.listened(&slices, &books, now);
@@ -574,6 +595,8 @@ impl<H: Host> Engine<H> {
 
     /// The saved state the next play resumes from (paused, or finished as saved).
     fn take_saved(&mut self, saved: &Saved, total_ms: u64) {
+        self.changes += 1;
+        self.save_floor = if saved.exact { saved.updated_at.saturating_add(1) } else { 0 };
         self.rate = clamp_rate(saved.rate);
         self.position = saved.position_ms.min(total_ms) as f64;
         // Without a saved pause (the app ended while playing) the last save counts; a place of

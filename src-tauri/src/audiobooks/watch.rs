@@ -22,7 +22,7 @@
 //! instead when it is set (QA runs never touch the real Downloads folder).
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{Duration, Instant, SystemTime};
@@ -151,8 +151,14 @@ fn classify_m4b(path: &Path, catalog: &Catalog) -> Verdict {
 }
 
 fn classify_zip(path: &Path, catalog: &Catalog) -> Verdict {
-    let Ok(file) = std::fs::File::open(path) else { return Verdict::NotYet };
-    // Without its central directory (at the end) the archive is not complete yet.
+    let Ok(mut file) = std::fs::File::open(path) else { return Verdict::NotYet };
+    // Without its central directory (at the end) the archive is not complete yet; one too large
+    // for the watch is never parsed.
+    match zip_directory_fits(&mut file) {
+        None => return Verdict::NotYet,
+        Some(false) => return Verdict::No,
+        Some(true) => {}
+    }
     let Ok(mut zip) = zip::ZipArchive::new(file) else { return Verdict::NotYet };
     if zip.len() > limits::FILES {
         return Verdict::No;
@@ -178,6 +184,68 @@ fn classify_zip(path: &Path, catalog: &Catalog) -> Verdict {
         Some(tags) if catalog.match_tags(&tags).is_some() => Verdict::Found(found(path, &tags, catalog)),
         _ => Verdict::No,
     }
+}
+
+/// The largest central directory the watch reads: on average 2 KiB per entry (name, extra field and
+/// comment) for the most entries it looks at.
+const ZIP_DIRECTORY_BYTES: u64 = limits::FILES as u64 * 2048;
+
+/// Whether a ZIP's central directory is small enough to parse, read from its end record (and the
+/// ZIP64 one) before `zip` parses it, which keeps every entry in memory (QA2 security #4: a
+/// download of tiny records was tens of millions of entries and several GB in the background
+/// watch). It must name at most `limits::FILES` entries in at most [`ZIP_DIRECTORY_BYTES`], and
+/// each of its records must lie inside it. `None`: no end record (still being written).
+fn zip_directory_fits(file: &mut std::fs::File) -> Option<bool> {
+    const END: [u8; 4] = [0x50, 0x4b, 0x05, 0x06];
+    const END64: [u8; 4] = [0x50, 0x4b, 0x06, 0x06];
+    const LOCATOR64: [u8; 4] = [0x50, 0x4b, 0x06, 0x07];
+    const RECORD: [u8; 4] = [0x50, 0x4b, 0x01, 0x02];
+    let u16_at = |b: &[u8], at: usize| u16::from_le_bytes([b[at], b[at + 1]]);
+    let u32_at = |b: &[u8], at: usize| u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
+    let u64_at = |b: &[u8], at: usize| u64::from_le_bytes(b[at..at + 8].try_into().expect("8 bytes"));
+    let size = file.metadata().ok()?.len();
+    let tail_at = size.saturating_sub(22 + u64::from(u16::MAX));
+    let tail = read_at(file, tail_at, (size - tail_at) as usize)?;
+    // The last end record whose comment ends inside the file.
+    let end = (0..=tail.len().checked_sub(22)?).rev().find(|&p| tail[p..p + 4] == END && p + 22 + usize::from(u16_at(&tail, p + 20)) <= tail.len())?;
+    let end_at = tail_at + end as u64;
+    let r = &tail[end..];
+    let mut entries = u64::from(u16_at(r, 8).max(u16_at(r, 10)));
+    let mut directory_size = u64::from(u32_at(r, 12));
+    let mut directory_end = end_at;
+    if u16_at(r, 8) == u16::MAX || u16_at(r, 10) == u16::MAX || u32_at(r, 12) == u32::MAX || u32_at(r, 16) == u32::MAX {
+        // ZIP64: the locator just before the end record names the ZIP64 end record.
+        let Some(locator) = end_at.checked_sub(20).and_then(|at| read_at(file, at, 20)).filter(|l| l[..4] == LOCATOR64) else { return Some(false) };
+        let named = u64_at(&locator, 8);
+        let found = [Some(named), end_at.checked_sub(20 + 56)].into_iter().flatten().find_map(|at| read_at(file, at, 56).filter(|r| r[..4] == END64).map(|r| (at, r)));
+        let Some((at, record)) = found else { return Some(false) };
+        entries = u64_at(&record, 24).max(u64_at(&record, 32));
+        directory_size = u64_at(&record, 40);
+        directory_end = at;
+    }
+    if entries > limits::FILES as u64 || directory_size > ZIP_DIRECTORY_BYTES {
+        return Some(false);
+    }
+    // The directory lies just before its end record; each record (46 bytes, then its name, extra
+    // field and comment) inside it.
+    let Some(directory) = directory_end.checked_sub(directory_size).and_then(|at| read_at(file, at, directory_size as usize)) else { return Some(false) };
+    let mut at = 0usize;
+    for _ in 0..entries {
+        let Some(h) = directory.get(at..at + 46).filter(|h| h[..4] == RECORD) else { return Some(false) };
+        at += 46 + usize::from(u16_at(h, 28)) + usize::from(u16_at(h, 30)) + usize::from(u16_at(h, 32));
+        if at > directory.len() {
+            return Some(false);
+        }
+    }
+    Some(true)
+}
+
+/// `len` bytes of `file` from `at`; none when they are not all there.
+fn read_at(file: &mut std::fs::File, at: u64, len: usize) -> Option<Vec<u8>> {
+    file.seek(SeekFrom::Start(at)).ok()?;
+    let mut buf = vec![0u8; len];
+    file.read_exact(&mut buf).ok()?;
+    Some(buf)
 }
 
 /// Size and modification time of a file (`None`: gone, or not a file).
@@ -556,6 +624,42 @@ mod tests {
         let zip = std::fs::read(fixture("book.zip")).unwrap();
         std::fs::write(d.join("half.zip"), &zip[..zip.len() / 2]).unwrap();
         assert_eq!(classify(&d.join("half.zip"), shop), Verdict::NotYet, "no central directory yet");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// QA2 security #4: the central directory's size is checked from the archive's end record
+    /// before the directory is parsed. One of more entries than the watch looks at, or larger
+    /// than they need, is never read into memory (tens of millions of tiny records were several
+    /// GB in the background watch).
+    #[test]
+    fn a_zip_directory_too_large_for_the_watch_is_refused_before_it_is_read() {
+        let shop = catalog_with_mp3_set();
+        let d = scratch("zip-directory");
+        let zip = std::fs::read(fixture("book.zip")).unwrap();
+        let end = zip.windows(4).rposition(|w| w == [0x50, 0x4b, 0x05, 0x06]).expect("end record");
+        let with = |at: usize, value: &[u8]| {
+            let mut z = zip.clone();
+            z[end + at..end + at + value.len()].copy_from_slice(value);
+            z
+        };
+        let cases = [
+            ("many.zip", with(8, &[[0xD1, 0x07], [0xD1, 0x07]].concat())),
+            ("large.zip", with(12, &(64u32 << 20).to_le_bytes())),
+            ("zip64.zip", with(8, &[0xFF; 12])),
+        ];
+        for (name, bytes) in &cases {
+            std::fs::write(d.join(name), bytes).unwrap();
+            assert_eq!(classify(&d.join(name), shop), Verdict::No, "{name}");
+        }
+        // A record that runs past the directory's declared size (a name of 60 KiB) is no
+        // directory either.
+        let first = end - u32::from_le_bytes(zip[end + 12..end + 16].try_into().unwrap()) as usize;
+        assert_eq!(zip[first..first + 4], [0x50, 0x4b, 0x01, 0x02], "the directory lies before its end record");
+        let mut long_name = zip.clone();
+        long_name[first + 28..first + 30].copy_from_slice(&60_000u16.to_le_bytes());
+        std::fs::write(d.join("long-name.zip"), &long_name).unwrap();
+        assert_eq!(classify(&d.join("long-name.zip"), shop), Verdict::No);
+        assert!(matches!(classify(&fixture("book.zip"), shop), Verdict::Found(_)));
         let _ = std::fs::remove_dir_all(&d);
     }
 

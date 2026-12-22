@@ -400,14 +400,24 @@ impl Target {
     }
 }
 
-/// Replaces every occurrence of the stream key in a message (server texts may echo it).
+/// Replaces every occurrence of the stream key in a message (server texts may echo it). Red5 and
+/// Ant Media echo the stream name alone: the key without its query string and without an
+/// `mp4:`/`f4v:` prefix (`StreamService.publish`), which is hidden as well.
 pub fn redact(text: &str, key: &str) -> String {
     let key = key.trim();
-    if key.len() < 4 {
-        return text.to_string();
+    let name = key.split('?').next().unwrap_or(key);
+    let bare = name.strip_prefix("mp4:").or_else(|| name.strip_prefix("f4v:")).unwrap_or(name);
+    let mut out = text.to_string();
+    for part in [key, name, bare] {
+        if part.len() >= 4 {
+            out = out.replace(part, REDACTED);
+        }
     }
-    text.replace(key, "•••")
+    out
 }
+
+/// What [`redact`] puts in place of the key.
+const REDACTED: &str = "•••";
 
 /// Whether a refusal (the text of [`LiveError::Rejected`], `code: description`) says that the
 /// stream key is in use rather than wrong: `NetStream.Publish.BadName` means "already being
@@ -418,15 +428,18 @@ pub fn redact(text: &str, key: &str) -> String {
 ///
 /// Red5 and Ant Media answer a wrong key with BadName too ("You are not allowed to publish the
 /// stream."), so a description that refuses wins, and a bare BadName counts only without a
-/// description; otherwise a wrong key was retried for ten minutes. Only the description is looked
-/// at for refusals: codes like `NetStream.Publish.Denied` also carry "stream name already in use".
+/// description; otherwise a wrong key was retried for ten minutes. Their "in use" is BadName with
+/// the stream name as the description, which [`redact`] hid: a description that is only the
+/// redacted key counts as none (QA2 #2). Only the description is looked at for refusals: codes like
+/// `NetStream.Publish.Denied` also carry "stream name already in use".
 pub fn in_use(refusal: &str) -> bool {
     let text = refusal.to_ascii_lowercase();
     let (code, description) = text.split_once(": ").unwrap_or((&text, ""));
     if ["not allowed", "auth", "denied", "unauthori", "invalid", "expired", "forbidden"].iter().any(|m| description.contains(m)) {
         return false;
     }
-    (code == "netstream.publish.badname" && description.is_empty()) || ["already publish", "in use", "busy"].iter().any(|m| text.contains(m))
+    let only_the_key = description.replace(REDACTED, "").trim_matches(|c: char| c.is_whitespace() || c.is_ascii_punctuation()).is_empty();
+    (code == "netstream.publish.badname" && only_the_key) || ["already publish", "in use", "busy"].iter().any(|m| text.contains(m))
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -1026,6 +1039,11 @@ pub(crate) mod tests {
         InUse,
         /// Refuses the publish for a wrong key.
         Unauthorized,
+        /// Refuses the publish as Red5 and Ant Media do while the name is still published
+        /// (`StreamService.publish`: `sendNSFailed(conn, NS_PUBLISH_BADNAME, name, name, …)`): the
+        /// description is the stream name, which Red5 takes without the query string and without
+        /// an `mp4:`/`f4v:` prefix.
+        Red5InUse,
         /// Answers `createStream` only after this long, then takes the stream.
         SlowCreateStream(Duration),
     }
@@ -1104,6 +1122,10 @@ pub(crate) mod tests {
                                     Mode::RejectPublish => ("error", "NetStream.Publish.BadName", format!("Publishing {key}.")),
                                     Mode::InUse => ("error", "NetStream.Publish.BadName", "Already publishing".to_string()),
                                     Mode::Unauthorized => ("error", "NetStream.Publish.Rejected", format!("Authentication failed for {key}")),
+                                    Mode::Red5InUse => {
+                                        let name = key.split('?').next().unwrap_or_default();
+                                        ("error", "NetStream.Publish.BadName", name.replace("mp4:", "").replace("f4v:", ""))
+                                    }
                                 };
                                 let body = amf0::encode_all(&[
                                     Amf0::str("onStatus"),
@@ -1223,6 +1245,26 @@ pub(crate) mod tests {
         ] {
             assert!(!in_use(text), "{text}");
         }
+    }
+
+    /// QA2 #2: Red5 and Ant Media say "in use" as BadName with the stream name as the description.
+    /// The name is redacted (also the part before a query string, which Red5 echoes alone) and
+    /// the answer counts as "in use", not as a refusal of the key.
+    #[test]
+    fn a_red5_in_use_answer_is_in_use_and_hides_the_name() {
+        for key in ["red5-name-4711", "fb-name-4711?s_bl=1&a=token-0815", "mp4:vod-name-4711"] {
+            let (port, server) = mock_server(Mode::Red5InUse);
+            let target = Target::new(&format!("rtmp://127.0.0.1:{port}/live"), key).unwrap();
+            let Err(LiveError::Rejected(text)) = connect(&target, crate::budget::scaled(Duration::from_secs(5)), &AtomicBool::new(false)) else {
+                panic!("the publish must be refused")
+            };
+            assert!(text.starts_with("NetStream.Publish.BadName"), "{text}");
+            assert!(!text.contains("name-4711"), "the stream name stays hidden: {text}");
+            assert!(in_use(&text), "{key}: {text}");
+            drop(server);
+        }
+        // A refusal that names the key stays a refusal.
+        assert!(!in_use(&redact("NetStream.Publish.BadName: You are not allowed to publish red5-name-4711.", "red5-name-4711")));
     }
 
     #[test]

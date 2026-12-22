@@ -192,6 +192,14 @@ fn cube_number(token: &str) -> Option<f64> {
     token.parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
+/// The tokens of a `.cube` line that count: no valid line has more than four (a keyword and three
+/// numbers), so a fifth only tells that there are too many, and the rest of a long line is never
+/// collected (QA2 security #5: a 16 MB line of numbers was millions of slices). Every rule checks
+/// exact counts up to four, so the verdicts are the same as with all tokens.
+fn cube_tokens(line: &str) -> Vec<&str> {
+    line.split_whitespace().take(5).collect()
+}
+
 /// Whether `text` is a `.cube` table by the rules of `src/live/filters/lut.ts` (`parseCube`):
 /// keywords before the data, one `LUT_1D_SIZE` (2–4096) or `LUT_3D_SIZE` (2–65), domains with a
 /// positive span, then exactly size (1D) or size³ (3D) lines of three numbers.
@@ -212,7 +220,7 @@ pub fn check_cube(text: &str) -> bool {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        let tokens: Vec<&str> = line.split_whitespace().collect();
+        let tokens = cube_tokens(line);
         let head = tokens[0];
         let args = &tokens[1..];
         if head.as_bytes()[0].is_ascii_alphabetic() {
@@ -1237,6 +1245,18 @@ mod tests {
             }
         }
         t
+    }
+
+    /// QA2 security #5: a long line is judged by its first tokens, with the same verdicts.
+    #[test]
+    fn a_long_cube_line_is_judged_by_its_first_tokens() {
+        let long = "0.5 ".repeat(2_000_000);
+        assert_eq!(cube_tokens(&long).len(), 5, "the rest of the line is not collected");
+        assert!(!check_cube(&format!("LUT_1D_SIZE 2\n{long}\n1 1 1\n")));
+        assert!(!check_cube("LUT_1D_SIZE 2 2 2 2 2\n0 0 0\n1 1 1\n"));
+        assert!(!check_cube("DOMAIN_MIN 0 0 0 0 0 0\nLUT_1D_SIZE 2\n0 0 0\n1 1 1\n"));
+        assert!(!check_cube("LUT_1D_SIZE 2\n0 0 0 0 0 0\n1 1 1\n"));
+        assert!(check_cube(&format!("TITLE {}\nLUT_1D_SIZE 2\n0 0 0\n1 1 1\n", "\"long title\" ".repeat(1_000))));
     }
 
     #[test]

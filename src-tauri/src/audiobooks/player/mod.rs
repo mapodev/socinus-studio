@@ -22,6 +22,7 @@ mod tests;
 
 use std::cell::RefCell;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TrySendError};
 use std::time::Duration;
 
@@ -58,6 +59,12 @@ const SAVE_WAIT: Duration = Duration::from_secs(5);
 /// Longest wait of Play for its saves and for the user store before it checks for a newer place of
 /// another device (skipped when they take longer).
 const CHECK_WAIT: Duration = Duration::from_millis(250);
+/// Longest wait of a UI Play, Pause or Toggle for its turn on the keys' lane and the player's
+/// answer: behind earlier presses, each bounded by `CHECK_WAIT` and `ANSWER_WAIT` (a hung player
+/// answers "busy" instead of holding a blocking thread for good).
+const PRESS_WAIT: Duration = Duration::from_secs(30);
+/// Media key presses waiting on the keys' lane at most; more are dropped (a hung player).
+const KEYS_WAITING: usize = 8;
 
 /// The player service (Tauri state).
 #[derive(Default)]
@@ -218,18 +225,15 @@ impl Player {
     /// Play, Pause or Toggle of the UI, in one order with the media keys (their lane): a Pause
     /// pressed after a Play never runs before it (`press`). Pause starts no player.
     pub fn press(&self, app: &AppHandle, action: Action) -> Result<Snapshot> {
-        let (done, answer) = sync_channel(1);
         let app = app.clone();
-        KEYS.run(move || {
+        on_lane(&KEYS, PRESS_WAIT, move || {
             let player = app.state::<Player>();
-            let r = match (action, player.running()) {
+            match (action, player.running()) {
                 (Action::Pause, None) => Ok(engine::idle_snapshot()),
                 (Action::Pause, Some(tx)) => press(&app, &tx, action),
                 _ => press(&app, &player.start(&app), action),
-            };
-            let _ = done.send(r);
-        });
-        answer.recv().map_err(|_| unavailable())?
+            }
+        })
     }
 
     /// Unloads whatever book the player has, its place saved and written before this returns:
@@ -241,6 +245,37 @@ impl Player {
         }
         Ok(())
     }
+}
+
+/// Runs `job` on `lane` in its turn and waits for its answer, at most `wait`: then "busy" (the job
+/// still runs in its turn).
+fn on_lane(lane: &userlane::Lane, wait: Duration, job: impl FnOnce() -> Result<Snapshot> + Send + 'static) -> Result<Snapshot> {
+    let (done, answer) = sync_channel(1);
+    lane.run(move || {
+        let _ = done.send(job());
+    });
+    answer.recv_timeout(wait).map_err(|_| unavailable())?
+}
+
+/// Queues `job` on `lane` unless `KEYS_WAITING` jobs counted by `waiting` are queued and not run
+/// yet (a hung player): the system's controls never pile up work. False when it was dropped.
+fn queue_key(lane: &userlane::Lane, waiting: &'static AtomicUsize, job: impl FnOnce() + Send + 'static) -> bool {
+    if waiting.fetch_add(1, Ordering::SeqCst) >= KEYS_WAITING {
+        waiting.fetch_sub(1, Ordering::SeqCst);
+        return false;
+    }
+    /// Counts the job as run also when it panics (the lane goes on).
+    struct Ran(&'static AtomicUsize);
+    impl Drop for Ran {
+        fn drop(&mut self) {
+            self.0.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+    lane.run(move || {
+        let _ran = Ran(waiting);
+        job();
+    });
+    true
 }
 
 /// Waits for the player's saves queued on the user-db lane (bounded); call it off the lane only.
@@ -387,7 +422,7 @@ fn play_on(
 /// another device (`newer`, by book id) is taken, as a load takes it, with its end mark (`end`).
 /// Else the old place it holds would play and be saved over the other device's. Skipped while the
 /// player's saves stay queued longer than `CHECK_WAIT` (its own place may be newer); nothing is
-/// taken when the player moved meanwhile (a place the user chose stays).
+/// taken when the player saved anything meanwhile (a place or speed the user chose stays).
 fn take_newer(
     tx: &SyncSender<Cmd>,
     s: Snapshot,
@@ -399,7 +434,7 @@ fn take_newer(
         return Ok(());
     }
     let Some((saved, finished_at)) = newer(&id)? else { return Ok(()) };
-    match ask(tx, |reply| Cmd::Newer { id: id.clone(), saved, from: s.position_ms, reply }) {
+    match ask(tx, |reply| Cmd::Newer { id: id.clone(), saved, changes: s.changes, reply }) {
         Ok(_) => end(&id, finished_at),
         // refused: the player moved meanwhile
         Err(UserError::Invalid(_)) => Ok(()),
@@ -527,6 +562,8 @@ struct Media {
 
 /// The media keys and the UI's Play, Pause and Toggle, in their order off the system's thread.
 static KEYS: userlane::Lane = userlane::Lane::new("audiobook-keys");
+/// Media key presses queued on `KEYS` and not run yet (`queue_key`).
+static KEYS_QUEUED: AtomicUsize = AtomicUsize::new(0);
 
 thread_local! {
     /// The system's controls; touched on the main thread only.
@@ -559,14 +596,17 @@ fn show_media(app: &AppHandle, np: Option<NowPlaying>) {
                         let app = handle.clone();
                         m.controls = media_keys::Controls::new(window, move |action| {
                             // To the running player (also one started again), in one order with the
-                            // UI's presses on their lane: never blocks the system's thread; a full
-                            // queue drops the key press.
+                            // UI's presses on their lane: never blocks the system's thread; with
+                            // `KEYS_WAITING` presses queued already, or a full player queue, the key
+                            // press is dropped.
                             let app = app.clone();
-                            KEYS.run(move || {
+                            if !queue_key(&KEYS, &KEYS_QUEUED, move || {
                                 if let Some(tx) = app.state::<Player>().running() {
                                     let _ = press(&app, &tx, action);
                                 }
-                            });
+                            }) {
+                                log::warn!("audiobook: media key dropped, the player is busy");
+                            }
                         });
                     }
                     if let Some(c) = m.controls.as_mut() {

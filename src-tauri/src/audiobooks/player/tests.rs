@@ -645,20 +645,21 @@ fn a_newer_place_is_taken_only_by_the_loaded_book_while_it_stays_where_it_was_ch
     let id = long_book(saved(0)).id;
     load(&r, long_book(saved(2_000)), false, None).unwrap();
     let phone = |position_ms, finished| Saved { position_ms, rate: 1.5, paused_at: None, updated_at: T0 + MIN, finished, exact: true };
-    let newer = |id: &str, saved: Saved, from: u64| r.ask(|reply| Cmd::Newer { id: id.into(), saved, from, reply });
-    assert!(newer(&"f".repeat(32), phone(9_000, false), 2_000).unwrap_err().contains("[audiobook:moved]"), "another book's place");
-    assert!(newer(&id, phone(9_000, false), 2_500).is_err(), "the player left the checked position");
+    let newer = |id: &str, saved: Saved, changes: u64| r.ask(|reply| Cmd::Newer { id: id.into(), saved, changes, reply });
+    let checked = r.state();
+    assert!(newer(&"f".repeat(32), phone(9_000, false), checked.changes).unwrap_err().contains("[audiobook:moved]"), "another book's place");
+    assert!(newer(&id, phone(9_000, false), checked.changes - 1).is_err(), "the player changed since the check");
     assert_eq!(r.state().position_ms, 2_000);
-    let s = newer(&id, phone(9_000, false), 2_000).unwrap();
+    let s = newer(&id, phone(9_000, false), checked.changes).unwrap();
     assert_eq!((s.status, s.position_ms, s.rate, s.chapter_index), (Status::Paused, 9_000, 1.5, Some(0)));
     assert!(host.log().saves.is_empty(), "not saved before it plays");
     let s = r.ask(Cmd::Play).unwrap();
     assert_eq!(s.rewound_ms, 0);
     assert!(s.position_ms.abs_diff(9_000) < 100, "{}", s.position_ms);
-    assert!(newer(&id, phone(1_000, false), s.position_ms).is_err(), "nothing is taken while it plays");
+    assert!(newer(&id, phone(1_000, false), s.changes).is_err(), "nothing is taken while it plays");
     // Heard to its end there: finished here too, the next play starts over.
     let s = r.ask(Cmd::Pause).unwrap();
-    let s = newer(&id, phone(12_000, true), s.position_ms).unwrap();
+    let s = newer(&id, phone(12_000, true), s.changes).unwrap();
     assert_eq!((s.status, s.position_ms), (Status::Finished, 12_000));
     let s = r.ask(Cmd::Play).unwrap();
     assert!(s.status == Status::Playing && s.position_ms < 200, "{s:?}");
@@ -758,6 +759,75 @@ fn play_on_a_paused_book_takes_the_newer_place_of_another_device_first() {
     assert_eq!((s.status, s.position_ms), (Status::Paused, 1_000));
 }
 
+/// QA2 #3: the place of a device whose clock runs ahead (the sync keeps such a time up to a
+/// minute ahead) is taken once. Studio's saves after it are dated after it: the phone gets
+/// Studio's place, and the next Play does not take the phone's old place again.
+#[test]
+fn a_place_dated_ahead_is_taken_once_and_the_saves_after_it_win() {
+    use crate::audiobooks::sync::{self, tests::{add, id, mp3_set, phone_record, play, KIRCHE}};
+    use crate::user::audiobooks as db;
+    let mut c = crate::user::open_memory().unwrap();
+    add(&mut c, &mp3_set(&id(1), KIRCHE));
+    let host = TestHost::new(1.0);
+    let now = host.now();
+    play(&c, &id(1), 2_000, 1.0, now - MIN);
+    let r = Running::start(&host);
+    load(&r, Book { id: id(1), ..long_book(saved(2_000)) }, false, None).unwrap();
+    // Left at 9 s on the phone, whose clock is 50 s ahead.
+    let key = format!("catalog:{KIRCHE}");
+    let ahead = now + 50_000;
+    sync::put(&c, &phone_record(&key, KIRCHE, 9_000, 100, ahead)).unwrap();
+    let check = |c: &rusqlite::Connection| super::take_newer(&r.tx, r.state(), |id| super::newer_place(c, &db::get(c, id)?), |id, end| super::take_end_mark(c, id, end)).unwrap();
+    // The app's host: each save of the player into the store, then its publish.
+    let store = |c: &rusqlite::Connection| {
+        let saves = std::mem::take(&mut host.log().saves);
+        for (book, s) in saves {
+            db::save_state(c, &book, s.position_ms, s.rate, s.paused_at, s.last_played_at, s.at).unwrap();
+            sync::publish(c, &book).unwrap();
+        }
+    };
+    check(&c);
+    let taken = r.state().position_ms;
+    assert_ne!(taken, 2_000, "the phone's place is taken");
+    r.ask(Cmd::Play).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    let paused = r.ask(Cmd::Pause).unwrap();
+    let saves: Vec<i64> = host.log().saves.iter().map(|(_, s)| s.at).collect();
+    assert!(saves.len() == 2 && saves[0] > ahead && saves[1] > saves[0], "dated after the place taken: {saves:?} vs {ahead}");
+    store(&c);
+    assert!(sync::get(&c, &key).unwrap().is_some_and(|r| r.updated_at > ahead), "the phone gets Studio's place");
+    // Pressed again: the old place of the phone is not taken a second time.
+    check(&c);
+    assert_eq!(r.state().position_ms, paused.position_ms);
+    // The same for a place taken at the load.
+    let r2 = Running::start(&host);
+    load(&r2, long_book(Saved { position_ms: 9_000, rate: 1.0, paused_at: None, updated_at: ahead, finished: false, exact: true }), false, None).unwrap();
+    r2.ask(|x| Cmd::Seek(3_000, x)).unwrap();
+    assert!(host.log().saves.last().is_some_and(|(_, s)| s.at > ahead), "{:?}", host.log().saves.last());
+}
+
+/// QA2 #10: a speed change or a seek to the same place while the place of another device is
+/// checked is a choice of the user; the other device's place and speed are not taken over it.
+#[test]
+fn a_speed_change_or_a_seek_in_place_during_the_check_keeps_the_users_choice() {
+    let host = TestHost::new(1.0);
+    let r = Running::start(&host);
+    let id = long_book(saved(0)).id;
+    load(&r, long_book(saved(2_000)), false, None).unwrap();
+    let phone = Saved { position_ms: 9_000, rate: 1.5, paused_at: None, updated_at: T0 + MIN, finished: false, exact: true };
+    let newer = |checked: &Snapshot| r.ask(|reply| Cmd::Newer { id: id.clone(), saved: phone.clone(), changes: checked.changes, reply });
+    let checked = r.state();
+    r.ask(|x| Cmd::Rate(2.0, x)).unwrap();
+    assert!(newer(&checked).is_err(), "the speed changed during the check");
+    assert_eq!((r.state().position_ms, r.state().rate), (2_000, 2.0));
+    let checked = r.state();
+    r.ask(|x| Cmd::Seek(2_000, x)).unwrap();
+    assert!(newer(&checked).is_err(), "sought to the same place during the check");
+    assert_eq!((r.state().position_ms, r.state().rate), (2_000, 2.0));
+    let s = newer(&r.state()).unwrap();
+    assert_eq!((s.position_ms, s.rate), (9_000, 1.5), "nothing changed meanwhile: taken");
+}
+
 #[test]
 fn toggle_pauses_a_playing_book_unchecked_and_a_later_pause_is_not_overtaken() {
     let host = TestHost::new(1.0);
@@ -786,6 +856,37 @@ fn toggle_pauses_a_playing_book_unchecked_and_a_later_pause_is_not_overtaken() {
     }
     assert_eq!(got, [Status::Playing, Status::Paused]);
     assert_eq!(r.state().status, Status::Paused);
+}
+
+/// QA2 #5: a UI press behind a press that hangs (a player that does not answer) says "busy"
+/// after its wait instead of blocking for good, and media keys pile up no work on the lane.
+#[test]
+fn presses_behind_a_hung_one_answer_busy_and_media_keys_do_not_pile_up() {
+    use std::sync::atomic::AtomicUsize;
+    static LANE: crate::commands::userlane::Lane = crate::commands::userlane::Lane::new("test-audiobook-keys-hung");
+    static WAITING: AtomicUsize = AtomicUsize::new(0);
+    let (release, hung) = sync_channel::<()>(0);
+    LANE.run(move || {
+        let _ = hung.recv();
+    });
+    let t = Instant::now();
+    let e = super::on_lane(&LANE, Duration::from_millis(200), || Ok(engine::idle_snapshot())).unwrap_err();
+    assert!(e.to_string().contains("[audiobook:busy]") && t.elapsed() < Duration::from_secs(5), "{e} after {:?}", t.elapsed());
+    let ran = Arc::new(AtomicUsize::new(0));
+    let queued: Vec<bool> = (0..super::KEYS_WAITING + 3)
+        .map(|_| {
+            let ran = ran.clone();
+            super::queue_key(&LANE, &WAITING, move || {
+                ran.fetch_add(1, Ordering::SeqCst);
+            })
+        })
+        .collect();
+    assert_eq!(queued.iter().filter(|q| **q).count(), super::KEYS_WAITING, "the presses beyond the limit are dropped");
+    drop(release);
+    assert!(LANE.drain(Duration::from_secs(10)));
+    assert_eq!((ran.load(Ordering::SeqCst), WAITING.load(Ordering::SeqCst)), (super::KEYS_WAITING, 0));
+    assert!(super::queue_key(&LANE, &WAITING, || {}), "taken again once the lane moves");
+    assert!(LANE.drain(Duration::from_secs(10)));
 }
 
 #[test]

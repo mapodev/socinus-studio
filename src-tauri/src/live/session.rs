@@ -374,12 +374,13 @@ struct Dest {
 }
 
 impl Dest {
-    /// A stopped destination never becomes live: the stop is read under the stats lock, so a
-    /// [`Session::halt_destination`] (stop, then state and error under this lock) never has its
-    /// state or error overwritten by a worker that went on just before the stop.
+    /// A stopped destination never becomes live, connecting or reconnecting again: the stop is read
+    /// under the stats lock, so a [`Session::halt_destination`] or [`Session::stop_destination`]
+    /// (stop, then state and error under this lock) never has its state overwritten by a worker
+    /// that went on just before the stop.
     fn set_state(&self, state: DestState) {
         let mut s = self.stats.lock();
-        if state == DestState::Live && self.stop.load(Ordering::SeqCst) {
+        if matches!(state, DestState::Live | DestState::Connecting | DestState::Reconnecting) && self.stop.load(Ordering::SeqCst) {
             return;
         }
         s.state = state;
@@ -391,12 +392,18 @@ impl Dest {
         }
     }
 
-    fn fail(&self, e: &LiveError) {
+    /// Records a failed attempt; false (nothing recorded) once the destination was stopped: a halt
+    /// keeps its own reason (the stop is read under the stats lock, as in [`Dest::set_state`]).
+    fn fail(&self, e: &LiveError) -> bool {
         let text = rtmp::redact(&e.to_string(), &self.spec.target.stream);
-        log::warn!("live: destination {} ({}): {text}", self.spec.id, self.spec.target.host);
         let mut s = self.stats.lock();
+        if self.stop.load(Ordering::SeqCst) {
+            return false;
+        }
+        log::warn!("live: destination {} ({}): {text}", self.spec.id, self.spec.target.host);
         s.error = Some(text);
         s.live_since = None;
+        true
     }
 
     fn status(&self) -> DestStatus {
@@ -489,6 +496,10 @@ pub struct Session {
     recording: Option<Recording>,
 }
 
+/// A meter without input for longer than this reports what came in its window (falling to 0),
+/// not the rate of its last full window.
+const RATE_STALE: Duration = Duration::from_secs(2);
+
 /// Bytes per second over a sliding one-second window.
 #[derive(Debug)]
 struct RateMeter {
@@ -510,6 +521,18 @@ impl RateMeter {
             self.bytes = 0;
             self.window_start = Instant::now();
         }
+    }
+
+    /// The rate now: the last full window's, or once the meter has had no input for
+    /// [`RATE_STALE`], the bytes of its open window over its length (an output whose video
+    /// stalled while audio keeps the session fed shows the stall).
+    fn current(&self) -> u32 {
+        let elapsed = self.window_start.elapsed();
+        if elapsed <= RATE_STALE {
+            return self.kbps;
+        }
+        // bits per millisecond = kbit/s
+        (self.bytes.saturating_mul(8) / (elapsed.as_millis() as u64).max(1)).min(u64::from(u32::MAX)) as u32
     }
 }
 
@@ -742,9 +765,9 @@ impl Session {
             uptime_s: self.started.elapsed().as_secs(),
             video_frames: self.video_frames,
             audio_frames: self.audio_frames,
-            input_kbps: self.rate.kbps,
+            input_kbps: self.rate.current(),
             destinations: self.dests.iter().map(|d| d.status()).collect(),
-            outputs: self.outputs.iter().zip(&self.out_rates).map(|(f, r)| OutputRate { format: f.as_str().to_owned(), kbps: r.kbps }).collect(),
+            outputs: self.outputs.iter().zip(&self.out_rates).map(|(f, r)| OutputRate { format: f.as_str().to_owned(), kbps: r.current() }).collect(),
         }
     }
 
@@ -999,7 +1022,10 @@ fn after_failure(dest: &Dest, e: &LiveError, rejections: &mut u32, failing_since
         return false;
     }
     *rejections = if counts_as_refusal(e) { *rejections + 1 } else { 0 };
-    dest.fail(e);
+    // Stopped since the check: the halt's reason stays.
+    if !dest.fail(e) {
+        return false;
+    }
     if gives_up(*rejections, failing_since.elapsed()) {
         log::warn!("live: destination {} gives up after {} s without a connection", dest.spec.id, failing_since.elapsed().as_secs());
         dest.queue.close();
@@ -1732,6 +1758,25 @@ mod tests {
         assert_eq!((s.state, s.error.as_deref(), s.uptime_s), (DestState::Stopped, Some("refused"), 0));
     }
 
+    /// QA2 #7: a halt that lands between the worker's stop check and its record of a failed
+    /// attempt keeps its own reason and state: the worker's connection error and its
+    /// "reconnecting" come after the stop and change nothing.
+    #[test]
+    fn a_halt_keeps_its_reason_against_the_workers_late_failure() {
+        let stats = DestStats { state: DestState::Connecting, error: None, bytes_sent: 0, kbps: 0, reconnects: 0, live_since: None };
+        let mut session = offline_session(Box::new(|| {}));
+        let dest = Dest { spec: spec("s", "rtmp://127.0.0.1:1/live", "k"), queue: Queue::default(), stats: Mutex::new(stats), stop: AtomicBool::new(false), off: AtomicBool::new(false), dropped_before: 0 };
+        // The worker found the destination running (its check of `stop`), then the halt came.
+        session.dests.push(Arc::new(dest));
+        assert!(session.halt_destination("s", "no stream key for the new server"));
+        let dest = session.dests.last().unwrap().clone();
+        dest.fail(&LiveError::Connect("connection refused".into()));
+        dest.set_state(DestState::Reconnecting);
+        let s = dest.status();
+        assert_eq!((s.state, s.error.as_deref()), (DestState::Stopped, Some("no stream key for the new server")));
+        session.stop();
+    }
+
     #[test]
     fn an_overflowing_queue_asks_for_a_key_frame_at_most_once_a_second() {
         let keys = Arc::new(std::sync::atomic::AtomicU32::new(0));
@@ -1972,6 +2017,28 @@ mod tests {
         assert_eq!(got[0].0, "landscape");
         assert!((7..=9).contains(&got[0].1), "about 8 kbit for 1000 bytes in a second: {got:?}");
         assert_eq!(got[1], ("square".to_string(), 0), "nothing on the other output");
+        session.stop();
+    }
+
+    /// QA2 #4: an output whose video stopped (an encoder stall) while audio keeps the session fed
+    /// shows its bitrate falling, not the last value it had.
+    #[test]
+    fn a_stalled_output_and_input_show_no_stale_bitrate() {
+        let mut session = Session::start_encoding(&[landscape()], offline_hooks(Box::new(|| {}))).unwrap();
+        for r in session.out_rates.iter_mut().chain(std::iter::once(&mut session.rate)) {
+            r.window_start -= Duration::from_millis(1000);
+        }
+        let mut b = Vec::new();
+        entry(&mut b, TRACK_VIDEO_LANDSCAPE, FLAG_CONFIG, 1000, &AVCC);
+        entry(&mut b, TRACK_VIDEO_LANDSCAPE, FLAG_KEY, 1000, &[0u8; 1000]);
+        session.push_batch(&b).unwrap();
+        assert!(session.status().outputs[0].kbps > 0 && session.status().input_kbps > 0);
+        // Three seconds later nothing more came on that output (nor at all).
+        for r in session.out_rates.iter_mut().chain(std::iter::once(&mut session.rate)) {
+            r.window_start -= Duration::from_secs(3);
+        }
+        let s = session.status();
+        assert_eq!((s.outputs[0].kbps, s.input_kbps), (0, 0), "{s:?}");
         session.stop();
     }
 
