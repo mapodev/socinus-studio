@@ -19,6 +19,7 @@ import type { PanelProps } from '../registry';
 import { readingLabel } from '../plans/plans';
 import { FULL_VIEW, LEVANT_VIEW, LON_SCALE, fitAspect, fitPoints, labelThreshold, panView, placeLabels, project, zoomView, type View } from '../openviews/model';
 import { Attribution, Missing, RefLink, openPassage, useFiltered } from '../openviews/shared';
+import { AtlasOnAir } from './live';
 
 /** A view resting this long re-places markers and labels (gestures move only the view box). */
 const SETTLE_MS = 120;
@@ -349,6 +350,7 @@ export function AtlasPanel(props: PanelProps) {
         <MapPin size={15} aria-hidden />
         <span className="panel-title">{t('panel.atlas')}</span>
         <input className="ov-search" type="search" value={query} placeholder={t('atlas.search')} aria-label={t('atlas.search')} onChange={(e) => setQuery(e.target.value)} />
+        <AtlasOnAir svg={svg} caption={soc?.name || detail?.name || label || t('panel.atlas')} credit={t('atlas.attribution')} disabled={!mapShown || !map} />
       </PanelHeader>
       <div className="ov-toolbar">
         <label className="ov-check">

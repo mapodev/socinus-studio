@@ -310,3 +310,15 @@ The release flow `scripts/release/flows/onair.mjs` (QA build; alone with `--only
 - [ ] Change the server URL of a destination that has a stream key: the key shows as missing and must be entered again; changing it back to the old server does not bring the old key back. While on air, the destination stops with "entered for another server" (or "no stream key") and its retry button, instead of streaming on to the old server; entering the key restarts it.
 - [ ] Local RTMP listener (`ffmpeg -listen 1 -i rtmp://127.0.0.1:1935/live/test -c copy -f null -`) as a custom destination: stop and restart the listener while on air; the destination shows reconnecting, then live again (no permanent "refused"). Never test this against a real platform.
 - [ ] Switch a destination on air to a format that is not broadcast: it stops with the error shown (not "off" without a reason).
+
+## Live: reference cards on air (Live package S7)
+
+The release flow `scripts/release/flows/livecards.mjs`, flow "reference cards on air (S7)" (macOS, QA build; alone with `SOZZINI_UI_FLOW=reference`), sends person, timeline, map, dossier and plan cards from their panels and checks the media id of a repeated map and the guard's counters; `SOZZINI_LIVECARDS_SHOTS=<folder>` writes snapshots of 16:9 and 9:16 and of the On air buttons, light and dark. The items below are the eye checks.
+
+- [ ] History panel › Fausto Sozzini › On air (radio icon in the head) › Show on stream: portrait in a ring, "1539–1604", the role, "Portrait: Rijksmuseum Amsterdam (public domain)"; Andrzej Wiszowaty: the monogram "AW".
+- [ ] On air › "Life on the stream as a timeline": up to seven events, across in 16:9, down in 9:16, the middle one emphasised; nothing overlaps the vertical apps' zones in 9:16.
+- [ ] Timeline panel on John 1:1 › On air: "John 1:1 through the centuries" with church fathers and Socinian authors, no excerpt text.
+- [ ] Atlas: zoom to Galilee, On air › Show on stream: the picture matches the panel (sea, land, places, labels) in light and in dark theme, the credit line under it; Show again: the Live Studio's media library lists the map once.
+- [ ] Dossier John 1:1 › On air › Add to run sheet: queued without a notice of the guard; taken, title, question and passage show.
+- [ ] Plans with a running plan › On air › Show on stream: the plan card; "Add today's readings": the card and each reading as a verse entry in the run sheet, in the default edition.
+

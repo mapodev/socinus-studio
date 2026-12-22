@@ -29,6 +29,7 @@ import { refAttrs } from '../../app/RefHoverCard';
 import { instantAttrs } from '../../app/instantTargets';
 import { useDossierReadAloud } from './ReadAloud';
 import { dossierSections } from './speech';
+import { DossierOnAir } from './live';
 
 export function openRange(canonFrom: number, canonTo: number): void {
   useLinks.getState().setPassage('A', passageOf(canonFrom, canonTo));
@@ -273,6 +274,7 @@ export function DossierPanel(props: PanelProps) {
       <PanelHeader props={props}>
         <Scale size={15} aria-hidden />
         <span className="panel-title">{t('panel.dossier')}</span>
+        <DossierOnAir id={id} />
       </PanelHeader>
       <div className="ds-scroll" {...FIND_ROOT}>
         <div className="ds-wrap">

@@ -23,6 +23,7 @@ import './plans.css';
 import { MeasuredList } from '../../app/virtual/MeasuredList';
 import { openReading } from './openReading';
 import { FIND_ROOT } from '../../app/find/registry';
+import { PlansOnAir } from './live';
 
 /** Language of the works paired with a day (the works exist in DE and EN). */
 const worksLang = (lang: UiLang) => (lang === 'de' ? 'de' : 'en');
@@ -321,6 +322,7 @@ export function PlansPanel(props: PanelProps) {
       <PanelHeader props={props}>
         <BookOpen size={15} aria-hidden />
         <span className="panel-title">{t('panel.plans')}</span>
+        <PlansOnAir progress={progress ?? []} plans={plans} planId={detail?.id ?? null} />
       </PanelHeader>
       <div className="plans-scroll" {...FIND_ROOT}>
         <div className="plans-page">

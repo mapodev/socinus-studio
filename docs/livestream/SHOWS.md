@@ -210,6 +210,7 @@ Open for later packages:
 - **S4** (landed, see "Sermon, notes and books on air" below): the Presenter dock (S8) reads `contentStateOf`, `nextId()`, `onAirId()` and the entry's notes (`notesOf` in `ui/ContentPanel.tsx`: its own, else its group's first).
 - **S5**: `provideTaker('slide', …)`, `providePainter('slide', …)`, `provideMessageHandler('slide', …)`; clear: watch `contentStateOf(store).clears`.
 - **S6** (landed, see "Teaching cards" below): `provideCard('quote' | 'word' | 'compare', …)`; `quote` replaces S3's plain card.
+- **S7** (landed, see "Reference cards" below): `provideCard('person' | 'timeline' | 'picture' | 'plan', …)`; the `dossier` card is S4's.
 - **SW** (done): card painters run once per painted format, each with the format it paints for (`ProvidedPaintEnv.format`, `layout`, `unit`); the 9:16 card keeps clear of that format's platform zones. PLAN §13.11.
 - **N** (templates): `slotLayout(placement, format, destinations)` gives a slot's natural box; `applyStyleToAll(show, style)` the look.
 
@@ -286,6 +287,22 @@ import { OnAirButton } from '../../live/content/OnAirButton';
 import { sendEntries } from '../../live/content/OnAirButton'; // from a menu: builds, sends, says so
 await sendEntries(() => [quoteEntry(target, works)], 'show');
 ```
+
+## Reference cards (package S7)
+
+Person, timeline, picture and plan cards (`content/cards/{person,timeline,picture,plan}.ts`, PLAN §13.17) and the "On air" button in the history, timeline, atlas, dossier and plans panels (`panels/<panel>/live.tsx`, one mount line in each head). All are free data of the app: built ahead, painted per format like every card.
+
+| Card | Entry from | Slot | What it shows |
+|---|---|---|---|
+| `person` | history panel, a person's page (`persons/live.tsx` `personEntry`): name, life dates, the summary as the role, the portrait id when one is shipped | side | portrait (`/history/<id>.jpg`, cover in a rubric ring) or a monogram ("FS"), name, dates, role; under a portrait its credit (Rijksmuseum Amsterdam, public domain), never cut. A lower third gets the band (dates · role, the name as the title). |
+| `timeline` | history panel menu "Life on the stream as a timeline" (the person's events), timeline panel (`timeline/live.tsx`: fathers by author and year, Socinian voices by author and work, focus on the first Socinian voice; labels only, never an excerpt or a father's quote) | full | at most 7 events around the focus (`timelineWindow`), across in a wide box and down in a tall one (`horizontal`): years on a ruled axis, a dot per event, the focus larger in the rubric colour with a ring; labels wrapped to their share, cut only when nothing smaller fits |
+| `picture` | atlas (`atlas/live.tsx`): the map as shown, snapshot to PNG and `live_media_put` (content-addressed: the same view is stored once); caption = the selected place or the linked passage; credit = `atlas.attribution` | full | the picture whole (never cropped) in the panel column, the caption (two lines at most), the credit after the rule, never cut; a picture no longer in the library refuses the take |
+| `plan` | plans panel (`plans/live.tsx`): today's reading of each running plan, or of the open plan | lower third up to 3 readings, else side | "Reading plan", "<plan>, day <n>", the readings as references; "Add today's readings" queues the plan card and then each reading as a verse entry in the default edition |
+| `dossier` | dossier page (`dossier/live.tsx` `dossierEntry`): title, question, passage | side | S4's card (O9): the excerpt comes through the guard when taken; sending or queueing costs nothing |
+
+- **Pictures in cards:** `cards/images.ts` decodes a card's picture while its pages are built (`loadPicture`: `fetch` + `createImageBitmap`, same origin or `livemedia:`) and keeps at most 12 for the synchronous painters (`pictureOf`); a person whose portrait cannot be loaded gets the monogram.
+- **Dragging:** the history, timeline, dossier and plans panels carry S9's grip (`LiveDragHandle`) next to "On air"; the atlas does not (its snapshot is uploaded before it can be an entry).
+- **Map snapshot:** every presentation property the stylesheet gives the map's elements is written inline with its computed value (the theme's `--c-*` colours as they are now), the `@font-face` files of the label font are embedded as data URLs, and the copy is drawn at 1920 px on its longer side (`svgToPng`), keeping the panel's proportions of strokes and labels.
 
 ## Templates (package N)
 

@@ -21,6 +21,7 @@ import { canonOfPassage } from '../context/rail';
 import { excerptSegments } from '../guide/excerpt';
 import { refLabel } from '../work/refs';
 import { datedVoices, groupFathers, type VoiceDate } from './model';
+import { TimelineOnAir } from './live';
 import { FIND_ROOT } from '../../app/find/registry';
 
 function Cite({ c }: { c: FatherCite }) {
@@ -112,6 +113,7 @@ export function TimelinePanel(props: PanelProps) {
             {refLabel(canonId, canonId, uiLang)}
           </span>
         )}
+        <TimelineOnAir view={view} />
       </PanelHeader>
       <div className="tl-body" {...FIND_ROOT}>
         {canonId == null && <p className="tl-explain">{t('timeline.pick')}</p>}

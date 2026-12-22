@@ -208,6 +208,20 @@ In the real app (debug build with the QA hook, fresh identifier, no stream keys)
 4. Studio mode: cue the quote in the preview, take it, step back: nothing is asked of the guard again (`qa_guard_units`).
 5. Light and dark: the On air button in the word study and compare heads, a pulse after a send, a red dot while live; with reduced motion no animation.
 
+## Reference cards (package S7, PLAN §13.17)
+
+Automated: `npx vitest run src/live/content/cards/reference.test.ts src/panels/persons/live.test.ts src/panels/timeline/live.test.ts src/panels/atlas/live.test.ts src/panels/dossier/live.test.ts src/panels/plans/live.test.ts` (person, timeline, picture and plan cards inside the safe area of 16:9 and 9:16 in every slot; portrait with its credit or a monogram, the credit whole under a long role; at most seven events around the focus, years in one row across 16:9 and in one column down 9:16, the focus larger; a picture whole in its aspect with caption and credit, a missing one refused; plan readings as references, lower third up to three; the panels' entries carry free fields only, the timeline never an excerpt or a father's quote; the atlas's inline styles, embedded fonts and snapshot size).
+
+Release flow `scripts/release/flows/livecards.mjs` ("reference cards on air (S7)", macOS, QA build; snapshots into `SOZZINI_LIVECARDS_SHOTS`): Sozzini (portrait) and Wiszowaty (monogram) from the history panel, Sozzini's life and John 1:1's voices as timelines, the atlas view as a picture (sent and queued: the same media id), the dossier John 1:1 queued without a change of `qa_guard_units`, a running plan's card and "Add today's readings" (the plan card, then verse entries).
+The Live window's snapshots show its docks only while the window is on a lit display: a hidden or covered window lays out no docks (package P), and its snapshot then shows empty dock frames. The checks themselves (on air, painted without an error, media stored once, counters) do not depend on it.
+
+In the real app (debug build with the QA hook, fresh identifier, no stream keys):
+1. History panel › Fausto Sozzini › On air › Show on stream: portrait in its ring, dates, role, the credit line; a person without a portrait shows the monogram.
+2. On air › "Life on the stream as a timeline": across in 16:9, down in 9:16, the focus in the rubric colour; the timeline panel on John 1:1 sends "John 1:1 through the centuries" (authors and works only).
+3. Atlas on John 2 (Cana): On air › Show on stream: the map as in the panel (colours of the theme, labels in Inter), whole, with the places credit; send it again: the media library holds one picture.
+4. Dossier John 1:1 › Add to run sheet: `qa_guard_units` unchanged; taking it shows title, question and passage (and the excerpt through the guard, O9).
+5. Plans: a running plan › On air › Show on stream: plan, day and readings; "Add today's readings" queues the card and the readings as verses.
+
 ## Recording (package K, `RECORDING.md`)
 
 Automated: `cargo test --lib -- live::fmp4 live::record live::session live::exit commands::live_record`, `npx vitest run src/live/ui/SessionPanel.test.tsx` (close and quit hand over the last batches), `cargo test --lib live::ffmpeg_tests -- --ignored --nocapture` (fMP4 through `ffprobe`/`ffmpeg`, crash copy) and `npx vitest run src/live/record.test.ts src/live/LiveStudio.record.test.tsx src/live/broadcast.test.ts` (an output stopped while recording).
