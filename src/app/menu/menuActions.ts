@@ -239,6 +239,8 @@ export function installMenuActions(): void {
   for (const m of ['read', 'parallel', 'interlinear'] as const) menuAction(`reader-mode-${m}`, () => undefined, { hidden: true });
   menuAction('reader-mode-interlinear-toggle', () => undefined, { item: 'view-interlinear', hidden: true });
   menuAction('reader-witness-toggle', () => undefined, { item: 'view-witnesses', hidden: true });
+  // 1.0.0 features: differences in the reader (CW1b); the active reader toggles them (`panels/reader/diffMarks.ts`).
+  menuAction('reader-diff-toggle', () => undefined, { item: 'view-differences', keywords: 'differences compare diff unterschiede vergleich abweichungen różnice porównanie parallel split' });
   // Read aloud (V030 F3): runs in the active reader (`panels/reader/ReadAloud.tsx`).
   menuAction('read-aloud', runReadAloud, { item: 'view-read-aloud', keywords: 'read aloud tts speech vorlesen sprechen czytaj na głos mowa' });
   // 1.0.0 features: split view (PC3); the active reader runs them on its active pane (`panels/reader/split/useSplitHost.tsx`).

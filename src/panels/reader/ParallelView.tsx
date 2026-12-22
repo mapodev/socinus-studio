@@ -1,7 +1,8 @@
 /**
  * Parallel mode: up to six versions as columns, aligned verse by verse over canon IDs
  * (`verse_map`). One grid, so all columns scroll together. Highlights (stored for all editions)
- * show in every column; one click on a highlighted verse removes its newest mark.
+ * show in every column; one click on a highlighted verse removes its newest mark. With a base column
+ * chosen, the other columns mark their differing words (`diffMarks.ts`, CW1b).
  */
 import { memo, useMemo, useRef, type MouseEvent as ReactMouseEvent } from 'react';
 import type { MappedVerse, VersionColumn } from '../../ipc/reader';
@@ -12,6 +13,8 @@ import { alignParallel } from './parallel';
 import { useT } from '../../app/i18n';
 import { LIKELY_CONFIDENCE } from './words';
 import { parallelConfidence } from './hover';
+import { useParallelDiff, type ReaderDiff } from './diffMarks';
+import { DiffBadge, DiffMenuButton, DiffNote } from './DiffBadge';
 
 interface Props {
   panelId: string;
@@ -25,6 +28,9 @@ interface Props {
   onMark?: (mark: VerseMark) => void;
   /** A word with Strong numbers was hovered (`null`: the mouse left it) or clicked. */
   onWord?: (hit: ParallelWord | null, click: boolean) => void;
+  /** Differences against a base column (CW1b) and the columns' "Mark differences" menu. */
+  diff?: ReaderDiff | null;
+  onDiffMenu?: (version: string, el: HTMLElement) => void;
 }
 
 export interface ParallelWord {
@@ -91,8 +97,10 @@ function PlainText({ v }: { v: MappedVerse }) {
   return <>{parts.map((p, i) => (typeof p === 'string' ? p : <i key={i}>{p.it}</i>))}</>;
 }
 
-export const ParallelView = memo(function ParallelView({ panelId, columns, chapter, selectedCanon, focusedCanon, onVerse, highlights = [], onMark, onWord }: Props) {
+export const ParallelView = memo(function ParallelView({ panelId, columns, chapter, selectedCanon, focusedCanon, onVerse, highlights = [], onMark, onWord, diff = null, onDiffMenu }: Props) {
   const t = useT();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const diffStatus = useParallelDiff(rootRef, panelId, columns, diff);
   const rows = useMemo(() => alignParallel(columns.map((c) => c.verses)), [columns]);
   const marks = useMemo(() => {
     const out = new Map<string, VerseMark>();
@@ -135,6 +143,7 @@ export const ParallelView = memo(function ParallelView({ panelId, columns, chapt
   return (
     // a11y-ignore: word hover/click is a mouse shortcut (as in ChapterView); verses stay keyboard-selectable
     <div
+      ref={rootRef}
       data-ctx="chapter"
       className="rd-parallel"
       style={{ gridTemplateColumns: template }}
@@ -145,9 +154,12 @@ export const ParallelView = memo(function ParallelView({ panelId, columns, chapt
             } : undefined}
       onClick={onWord && byKey.size > 0 ? onClick : undefined}
     >
+      {diff && diffStatus && <DiffNote statuses={diffStatus} base={diff.base} />}
       {columns.map((c) => (
         <div key={c.version} className="rd-par-head" title={c.title}>
           {c.version}
+          {diff && <DiffBadge status={diffStatus?.get(c.version)} base={diff.base} code={c.version} />}
+          {onDiffMenu && <DiffMenuButton onOpen={(el) => onDiffMenu(c.version, el)} />}
         </div>
       ))}
       {rows.map((row) => {

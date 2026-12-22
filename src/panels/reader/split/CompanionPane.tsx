@@ -43,6 +43,7 @@ import { InterlinearSection } from './InterlinearSection';
 import { paneKeyboardHit, paneTarget, type PaneSection } from './paneTarget';
 import type { PaneMode } from './state';
 import { usePaneFind } from './usePaneFind';
+import { useDiffPane, type ReaderDiff } from '../diffMarks';
 
 /** A pane's own navigation target. */
 export interface PaneJump {
@@ -78,6 +79,8 @@ export interface CompanionPaneProps {
   /** Raised by the split view when ⌘F should open this pane's find bar. */
   findTick: number;
   ariaLabel: string;
+  /** "Mark differences against …" of the panel (CW1b). */
+  diff: ReaderDiff | null;
 }
 
 const FALLBACK: ChapterRef = { book: 1, chapter: 1 };
@@ -87,7 +90,7 @@ const noSave = () => undefined;
 const NO_LOOKUPS = buildLookups([], []);
 
 export const CompanionPane = memo(function CompanionPane(props: CompanionPaneProps) {
-  const { id, panelId, source, mode, lang, center, jump, group, grammarFilters, onCenter, onBooks, register, go, ctxHost, findTick, ariaLabel } = props;
+  const { id, panelId, source, mode, lang, center, jump, group, grammarFilters, onCenter, onBooks, register, go, ctxHost, findTick, ariaLabel, diff } = props;
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const fontSize = useSettings((s) => s.fontSize);
@@ -200,6 +203,9 @@ export const CompanionPane = memo(function CompanionPane(props: CompanionPanePro
   const own = useMemo(() => marksByVerse(centerDrawn?.verses ?? [], ownAt.links.links, ownAt.hits), [centerDrawn, ownAt.links, ownAt.hits]);
 
   usePaneSympathetic({ scrollRef, source: hoverSource, sections, versePerLine });
+  // Differences against the base pane (CW1b): this pane's chapter window, published for the others too.
+  const diffText = useMemo(() => ({ source, lang, sections }), [source, lang, sections]);
+  useDiffPane({ panelId, paneId: id, scope: scrollRef, text: diffText, diff });
 
   const latest = useRef({ group, setWord, source, go, hoverSource });
   latest.current = { group, setWord, source, go, hoverSource };

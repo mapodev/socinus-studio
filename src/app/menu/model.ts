@@ -260,6 +260,8 @@ export const MENUS: readonly TopMenu[] = [
       item('toggle-sympathetic', ['Entsprechende Wörter hervorheben', 'Highlight Corresponding Words', 'Podświetlaj odpowiadające słowa'], { check: 'set:sympathetic' }),
       item('view-interlinear', ['Interlinear', 'Interlinear', 'Interlinearny'], { action: 'reader-mode-interlinear-toggle', check: 'mode:interlinear', enabled: 'reader', keys: 'mod+shift+i' }),
       item('view-witnesses', ['Textzeugen markieren', 'Mark Text Witnesses', 'Zaznacz świadków tekstu'], { action: 'reader-witness-toggle', enabled: 'reader' }),
+      // 1.0.0 features: differences in the reader (CW1b), against the primary edition; column and pane menus pick another base.
+      item('view-differences', ['Unterschiede markieren', 'Mark Differences', 'Zaznacz różnice'], { action: 'reader-diff-toggle', check: 'reader:diff', enabled: 'reader' }),
       item('view-read-aloud', ['Vorlesen', 'Read Aloud', 'Czytaj na głos'], { action: 'read-aloud', enabled: 'reader', keys: 'mod+alt+r' }),
       // 1.0.0 features: split view of the reader (PC3); the active reader runs these on its active pane.
       sub('split-view', ['Geteilte Ansicht', 'Split View', 'Widok dzielony'], [

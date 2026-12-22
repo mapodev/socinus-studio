@@ -15,6 +15,7 @@ import { popupMenu } from '../../../app/contextmenu/open';
 import { paneIds } from '../../../core/split/layoutTree';
 import { versionLabel } from '../../../ipc/modules';
 import type { Mode } from '../readerModel';
+import { diffPatch, type DiffChange, type ReaderDiff } from '../diffMarks';
 import { isSplitAction, splitCommand, type SplitCommand } from './actions';
 import { splitButtonMenu } from './menus';
 import { sourceCandidates } from './model';
@@ -42,6 +43,8 @@ export interface SplitHostInput {
   ctxHost: () => ReaderHost;
   /** The reader's title (the main pane's label adds its place in the split view). */
   title: string;
+  /** "Mark differences against …" of the panel (CW1b), set from the pane menus. */
+  diff: ReaderDiff | null;
 }
 
 export function useSplitHost(input: SplitHostInput) {
@@ -111,11 +114,12 @@ export function useSplitHost(input: SplitHostInput) {
     </button>
   );
 
-  const { panelId, group, scrollRef, version, mode, passage, versions, books, go, grammarFilters } = input;
+  const { panelId, group, scrollRef, version, mode, passage, versions, books, go, grammarFilters, diff } = input;
   const ctxHost = useCallback(() => latest.current.input.ctxHost(), []);
+  const setDiff = useCallback((c: DiffChange) => setParams(diffPatch(latest.current.input.diff, c)), [setParams]);
   const host = useMemo<SplitHost>(
-    () => ({ panelId, group, scrollRef, bodyRef, version, mode, passage, versions, books, go, ownScroll, save, grammarFilters, ctxHost, activePane, command }),
-    [panelId, group, scrollRef, version, mode, passage, versions, books, go, save, grammarFilters, ctxHost],
+    () => ({ panelId, group, scrollRef, bodyRef, version, mode, passage, versions, books, go, ownScroll, save, grammarFilters, ctxHost, activePane, command, diff, setDiff }),
+    [panelId, group, scrollRef, version, mode, passage, versions, books, go, save, grammarFilters, ctxHost, diff, setDiff],
   );
   const view = state ? <SplitView state={state} host={host} /> : null;
   // The main pane's label for screen readers: "Main pane, pane 1 of 3, LUT1912, coupled — John 3".

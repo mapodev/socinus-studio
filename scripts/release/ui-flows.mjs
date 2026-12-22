@@ -7,6 +7,8 @@
  *
  *   node scripts/release/ui-flows.mjs <debug binary of sozzini-studio> [--only <area>[,<area>…]]
  *
+ * SOZZINI_UI_FLOW=<text> runs only the flows whose name contains it (one flow of a long area).
+ *
  * Build the binary with `npx tauri build --debug --no-bundle` (the frontend is embedded; release
  * builds have no QA hook). The app runs with a throw-away HOME (macOS, Linux) or with the debug
  * build's own folders moved aside (Windows), so it never sees the user's data; SOZZINI_CONTENT_DIR
@@ -32,6 +34,7 @@ const argv = process.argv.slice(2);
 const onlyAt = argv.indexOf('--only');
 const only = onlyAt >= 0 ? (argv[onlyAt + 1] ?? '').split(',') : null;
 const bin = argv.find((a, i) => !a.startsWith('--') && (onlyAt < 0 || i !== onlyAt + 1));
+const flowFilter = process.env.SOZZINI_UI_FLOW?.toLowerCase() || null;
 if (!bin || !existsSync(bin)) {
   console.error('ui-flows: node scripts/release/ui-flows.mjs <debug binary> [--only <area>,…]');
   process.exit(2);
@@ -157,6 +160,7 @@ if (!started) await finish();
 for (const file of files) {
   if (only && !only.includes(file.area)) continue;
   for (const flow of file.flows) {
+    if (flowFilter && !flow.name.toLowerCase().includes(flowFilter)) continue;
     const r = { area: file.area, flow: flow.name, status: 'pass', checks: 0, failed: [], facts: new Map(), why: '' };
     results.push(r);
     if (flow.platforms && !flow.platforms.includes(process.platform)) {

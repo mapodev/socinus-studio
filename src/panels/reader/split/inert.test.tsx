@@ -59,6 +59,7 @@ function Reader({ raw, chapter }: { raw: unknown; chapter: number }) {
     grammarFilters: undefined,
     ctxHost,
     title: `John ${chapter}`,
+    diff: null,
   };
   const split = useSplitHost(input);
   return (

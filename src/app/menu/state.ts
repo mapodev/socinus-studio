@@ -32,6 +32,8 @@ export interface MenuContext {
   readerMode: ReaderMode | null;
   readerVersion: string | null;
   readerSelection: boolean;
+  /** The active reader marks differences against a base edition (CW1b). */
+  readerDiff: boolean;
   canBack: boolean;
   canForward: boolean;
   /** The active document panel shows a document (not its list). */
@@ -49,6 +51,7 @@ export const EMPTY_CONTEXT: MenuContext = {
   readerMode: null,
   readerVersion: null,
   readerSelection: false,
+  readerDiff: false,
   canBack: false,
   canForward: false,
   docOpen: false,

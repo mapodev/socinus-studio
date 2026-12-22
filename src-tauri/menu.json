@@ -1006,6 +1006,16 @@
     },
     {
      "kind": "item",
+     "id": "view-differences",
+     "label": [
+      "Unterschiede markieren",
+      "Mark Differences",
+      "Zaznacz różnice"
+     ],
+     "check": true
+    },
+    {
+     "kind": "item",
      "id": "view-read-aloud",
      "label": [
       "Vorlesen",

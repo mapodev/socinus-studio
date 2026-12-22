@@ -16,6 +16,11 @@
  *  - decoupling, "Synchronise all panes", leader rules, primary-pane ownership, labels and
  *    announcements, the aligned parallel grid as primary pane, a commentary pane.
  *  - persistence: the split state survives a restart.
+ *  - differences (plan 1.0.0 §5.3 acceptance 2, CW1b): LUT1912 | ELB1905 | RNT1630 with LUT1912 as base
+ *    marks the other panes word by word (all three are German); another language (KJV) marks by
+ *    original word; the options, the pane menu and View › Mark Differences change it; the aligned
+ *    parallel mode marks its columns the same way; screenshots light and dark. Run this flow alone
+ *    with SOZZINI_UI_FLOW=differences.
  *
  * Measurements are printed (`split-view: …` lines) with the load average of the machine.
  */
@@ -239,6 +244,46 @@ const SV = String.raw`
     }
     return out;
   };
+`;
+
+/** Page helpers of the differences flow (CW1b), after SV. */
+const DIFF = String.raw`
+  /** The difference badge in a pane's bar, or a parallel column's head. */
+  const badge = (id) => paneEl(id)?.querySelector('.sv-bar .rd-diff-badge')?.textContent ?? null;
+  const headBadge = (code) => document.querySelector('.rd-par-head .rd-diff-badge') && [...document.querySelectorAll('.rd-par-head')].find((h) => h.firstChild?.textContent === code)?.querySelector('.rd-diff-badge')?.textContent;
+  const countOf = (b) => Number((/^≠ (\d+)$/.exec(b ?? '') || [])[1] ?? NaN);
+  /** The painted marks: text, kind, and where (pane id; parallel column). */
+  const marked = () => {
+    const out = [];
+    for (const [name, kind] of [['sz-diff-word', 'word'], ['sz-diff-lemma', 'lemma']]) {
+      const h = CSS.highlights.get(name);
+      if (!h) continue;
+      for (const r of h) {
+        const el = r.startContainer.parentElement;
+        const pane = el?.closest('.sv-pane[data-pane]')?.dataset.pane ?? (mainScroll()?.contains(el) ? 'main' : null);
+        out.push({ kind, text: r.toString(), pane, column: el?.closest('.rd-par-cell')?.dataset.version ?? null, inVerse: !!el?.closest('[data-ctx="verse"]') });
+      }
+    }
+    return out;
+  };
+  const summary = (list, by) => {
+    const out = {};
+    for (const m of list) {
+      const k = (m[by] ?? '?') + ':' + m.kind;
+      (out[k] ??= []).push(m.text);
+    }
+    return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, { n: v.length, first: v.slice(0, 6) }]));
+  };
+  /** Clicks the HTML menu entry whose text starts with the label. */
+  const pick = async (label) => {
+    const menu = await waitFor(() => document.querySelector('[role="menu"]'), 8000, 'the menu');
+    await sleep(250);
+    const item = [...menu.querySelectorAll('[role^="menuitem"]')].find((e) => (e.textContent || '').trim().startsWith(label));
+    if (!item) throw new Error('no menu entry ' + label + ' in ' + [...menu.querySelectorAll('[role^="menuitem"]')].map((e) => e.textContent).join(' | '));
+    click(item);
+    await sleep(600);
+  };
+  const paramsOf = async (id) => (await qa()).panels().find((p) => p.id === id)?.params ?? {};
 `;
 
 /** The number of panes and coupled follower ids of a layout. */
@@ -900,6 +945,170 @@ export default {
             const same = JSON.stringify(canonical(JSON.parse(after.split))) === JSON.stringify(canonical(parsed));
             ctx.check('the split state is the same after the restart', same, { before, after: after.split });
             ctx.check('the decoupled pane shows its own place after the restart', /4$/.test(after.p2 ?? ''), after.p2);
+          },
+        },
+      ],
+    },
+    {
+      // Plan 1.0.0 §5.3 acceptance 2 (CW1b).
+      name: 'differences against a base pane and column (CW1b)',
+      platforms: MAC,
+      steps: [
+        {
+          name: 'split view LUT1912 | ELB1905 | RNT1630 with LUT1912 as base marks the other panes',
+          async run(ctx) {
+            const r = await ctx.page(
+              `${SV}${DIFF}
+              const id = await openReader(${JSON.stringify({ passage: { book: 43, chapter: 1 }, version: 'LUT1912', diffBase: 'LUT1912', split: { tree: split('row', [pane('main'), pane('p2'), pane('p3')]), panes: panes([['p2', 'ELB1905'], ['p3', 'RNT1630']]) } })}, 3);
+              await waitFor(() => badge('main') && badge('p2') && badge('p3'), 20000, 'the difference badges');
+              await sleep(1000);
+              const list = marked();
+              const p3 = paneEl('p3').querySelector('.sv-bar .rd-diff-badge');
+              return { id, badges: { main: badge('main'), p2: badge('p2'), p3: badge('p3') }, p3Kind: p3?.className ?? null, p3Title: p3?.getAttribute('title') ?? null, marks: summary(list, 'pane'), outside: list.filter((m) => !m.inVerse || !m.pane).length, base: (await paramsOf(id)).diffBase ?? null };
+            `,
+              180000,
+            );
+            report('differences in the split view', { badges: r.badges, marks: r.marks, p3: r.p3Kind });
+            const m = (k) => r.marks[k]?.n ?? 0;
+            ctx.check('the base pane says it is the base', r.badges.main === 'base', r.badges);
+            ctx.check('ELB1905 marks words that differ from LUT1912', /^≠ \d+$/.test(r.badges.p2 ?? '') && m('p2:word') > 0, { badge: r.badges.p2, marks: r.marks['p2:word'] });
+            // RNT1630 is the German Racovian New Testament: the same language, compared word by word.
+            ctx.check('RNT1630 marks words that differ from LUT1912', /\bword\b/.test(r.p3Kind ?? '') && m('p3:word') > 0, { badge: r.badges.p3, kind: r.p3Kind, title: r.p3Title, marks: r.marks['p3:word'] });
+            ctx.check('nothing is marked in the base pane', m('main:word') + m('main:lemma') === 0, r.marks);
+            ctx.check('every mark lies inside a verse of a pane', r.outside === 0, r.outside);
+            ctx.check('the base is saved in the panel parameters', r.base === 'LUT1912', r.base);
+            ctx.shared.diffReader = r.id;
+          },
+        },
+        {
+          name: 'the options change the marks; the pane menu picks another base; View › Mark Differences toggles it',
+          async run(ctx) {
+            const r = await ctx.page(
+              `${SV}${DIFF}
+              const q = await qa();
+              const id = ${JSON.stringify(ctx.shared.diffReader ?? null)} ?? q.panels().find((p) => p.kind === 'reader')?.id;
+              q.activate(id);
+              const loose = countOf(badge('p2'));
+              q.updateParams(id, { diffOptions: { ignoreCase: false, ignorePunct: false, ignoreAccents: false, byLemma: false } });
+              await waitFor(() => countOf(badge('p2')) !== loose, 8000, 'the count with case and punctuation');
+              const strict = countOf(badge('p2'));
+              q.updateParams(id, { diffOptions: undefined });
+              await waitFor(() => countOf(badge('p2')) === loose, 8000, 'the count back');
+              // The pane menu (HTML: a native menu would block the window).
+              q.htmlMenus(true);
+              click(paneEl('p2').querySelector('.sv-bar button[aria-label="Pane menu"]'));
+              await pick('Mark differences against ELB1905');
+              await waitFor(() => badge('p2') === 'base', 8000, 'ELB1905 as base');
+              await sleep(600);
+              const swapped = { base: (await paramsOf(id)).diffBase, main: badge('main'), p2: badge('p2'), marks: summary(marked(), 'pane') };
+              q.htmlMenus(false);
+              q.run('reader-diff-toggle');
+              await waitFor(() => !document.querySelector('.rd-diff-badge'), 8000, 'marking off');
+              await sleep(300);
+              const off = { base: (await paramsOf(id)).diffBase ?? null, marks: marked().length };
+              q.run('reader-diff-toggle');
+              await waitFor(() => badge('main') === 'base', 8000, 'marking on against the primary edition');
+              await sleep(600);
+              const on = { base: (await paramsOf(id)).diffBase ?? null, p2: badge('p2'), marks: marked().length };
+              return { loose, strict, swapped, off, on };
+            `,
+              120000,
+            );
+            report('differences: options and menus', r);
+            ctx.check('case and punctuation count when not ignored', r.strict > r.loose, { loose: r.loose, strict: r.strict });
+            ctx.check('the pane menu makes ELB1905 the base', r.swapped.base === 'ELB1905' && r.swapped.p2 === 'base' && /^≠ \d+$/.test(r.swapped.main ?? '') && (r.swapped.marks['main:word']?.n ?? 0) > 0, r.swapped);
+            ctx.check('View › Mark Differences switches the marking off', r.off.base === null && r.off.marks === 0, r.off);
+            ctx.check('and on again, against the primary edition', r.on.base === 'LUT1912' && /^≠ \d+$/.test(r.on.p2 ?? '') && r.on.marks > 0, r.on);
+          },
+        },
+        {
+          name: 'the aligned parallel mode marks its columns against a base column',
+          async run(ctx) {
+            const r = await ctx.page(
+              `${SV}${DIFF}
+              const q = await qa();
+              const id = await openReader(${JSON.stringify({ passage: { book: 43, chapter: 1 }, version: 'LUT1912', mode: 'parallel', parallel: ['LUT1912', 'ELB1905', 'RNT1630'], diffBase: 'LUT1912' })}, 1);
+              await waitFor(() => document.querySelectorAll('.rd-par-head .rd-diff-badge').length === 3, 20000, 'three column badges');
+              await sleep(1000);
+              const heads = { LUT1912: headBadge('LUT1912'), ELB1905: headBadge('ELB1905'), RNT1630: headBadge('RNT1630') };
+              const before = summary(marked(), 'column');
+              q.htmlMenus(true);
+              const head = [...document.querySelectorAll('.rd-par-head')].find((h) => h.firstChild?.textContent === 'ELB1905');
+              click(head.querySelector('.rd-diff-btn'));
+              await pick('Mark differences against ELB1905');
+              await waitFor(() => headBadge('ELB1905') === 'base', 8000, 'ELB1905 as base');
+              await sleep(600);
+              q.htmlMenus(false);
+              const after = { heads: { LUT1912: headBadge('LUT1912'), ELB1905: headBadge('ELB1905') }, marks: summary(marked(), 'column'), base: (await paramsOf(id)).diffBase };
+              q.updateParams(id, { diffBase: 'LUT1912' });
+              await waitFor(() => headBadge('LUT1912') === 'base', 8000, 'LUT1912 as base again');
+              return { heads, before, after };
+            `,
+              120000,
+            );
+            report('differences in the parallel mode', r);
+            const n = (k) => r.before[k]?.n ?? 0;
+            ctx.check('the base column says it is the base', r.heads.LUT1912 === 'base', r.heads);
+            ctx.check('ELB1905 marks words that differ from LUT1912', /^≠ \d+$/.test(r.heads.ELB1905 ?? '') && n('ELB1905:word') > 0, { head: r.heads.ELB1905, marks: r.before['ELB1905:word'] });
+            ctx.check('RNT1630 marks words that differ from LUT1912', /^≠ \d+$/.test(r.heads.RNT1630 ?? '') && n('RNT1630:word') > 0, { head: r.heads.RNT1630, marks: r.before['RNT1630:word'] });
+            ctx.check('nothing is marked in the base column', n('LUT1912:word') + n('LUT1912:lemma') === 0, r.before);
+            ctx.check('the column menu makes ELB1905 the base', r.after.base === 'ELB1905' && r.after.heads.ELB1905 === 'base' && (r.after.marks['LUT1912:word']?.n ?? 0) > 0, r.after);
+          },
+        },
+        {
+          name: 'another language (KJV against LUT1912) marks by original word, in a pane and a column',
+          async run(ctx) {
+            const r = await ctx.page(
+              `${SV}${DIFF}
+              await openReader(${JSON.stringify({ passage: { book: 43, chapter: 1 }, version: 'LUT1912', diffBase: 'LUT1912', split: { tree: split('row', [pane('main'), pane('p2')]), panes: panes([['p2', 'KJV']]) } })}, 2);
+              await waitFor(() => badge('p2'), 20000, 'the KJV badge');
+              await sleep(1000);
+              const pane = { badge: badge('p2'), kind: paneEl('p2').querySelector('.sv-bar .rd-diff-badge')?.className ?? null, marks: summary(marked(), 'pane') };
+              await openReader(${JSON.stringify({ passage: { book: 43, chapter: 1 }, version: 'LUT1912', mode: 'parallel', parallel: ['LUT1912', 'KJV'], diffBase: 'LUT1912' })}, 1);
+              await waitFor(() => headBadge('KJV'), 20000, 'the KJV column badge');
+              await sleep(1000);
+              return { pane, column: { badge: headBadge('KJV'), marks: summary(marked(), 'column') } };
+            `,
+              120000,
+            );
+            report('differences across languages', r);
+            ctx.check('a KJV pane marks by original word against LUT1912', /\blemma\b/.test(r.pane.kind ?? '') && (r.pane.marks['p2:lemma']?.n ?? 0) > 0 && !r.pane.marks['p2:word'], r.pane);
+            ctx.check('a KJV column marks by original word against LUT1912', /^≠ \d+$/.test(r.column.badge ?? '') && (r.column.marks['KJV:lemma']?.n ?? 0) > 0 && !r.column.marks['KJV:word'], r.column);
+          },
+        },
+        {
+          name: 'screenshots, light and dark (split view and parallel mode)',
+          async run(ctx) {
+            const shot = async (theme, params, count, name) => {
+              await ctx.page(
+                `${SV}${DIFF}
+                const q = await qa();
+                q.run('theme-${theme}');
+                await openReader(${JSON.stringify(params)}, ${count});
+                await waitFor(() => document.querySelectorAll('.rd-diff-badge').length >= 3, 20000, 'the difference badges');
+                // Screenshots only: a hidden window keeps animations at their first frame.
+                const st = document.createElement('style');
+                st.id = 'qa-no-motion';
+                st.textContent = '*, *::before, *::after { animation: none !important; transition: none !important; }';
+                document.head.appendChild(st);
+                await sleep(1200);
+                return true;
+              `,
+                120000,
+              );
+              const file = await snap(ctx, `${name}-${theme}`);
+              await ctx.page(`document.getElementById('qa-no-motion')?.remove(); return true;`);
+              return file;
+            };
+            const splitParams = { passage: { book: 43, chapter: 1 }, version: 'LUT1912', diffBase: 'LUT1912', split: { tree: split('row', [pane('main'), pane('p2'), pane('p3')]), panes: panes([['p2', 'ELB1905'], ['p3', 'RNT1630']]) } };
+            const parallelParams = { passage: { book: 43, chapter: 1 }, version: 'LUT1912', mode: 'parallel', parallel: ['LUT1912', 'ELB1905', 'RNT1630'], diffBase: 'LUT1912' };
+            const files = {};
+            for (const theme of ['light', 'dark']) {
+              files[`split-${theme}`] = await shot(theme, splitParams, 3, 'differences-split');
+              files[`parallel-${theme}`] = await shot(theme, parallelParams, 1, 'differences-parallel');
+            }
+            if (Object.values(files).some(Boolean)) report('difference screenshots', files);
+            await ctx.page(`(await qa()).run('theme-light'); return true;`);
           },
         },
       ],

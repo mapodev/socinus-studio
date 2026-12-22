@@ -204,6 +204,36 @@
 .rd-par-cell.focused { background: color-mix(in srgb, var(--c-highlight) 60%, transparent); }
 .rd-par-cell.selected { background: var(--c-accent-surface); }
 
+/* ---- Differences against a base edition (CW1b, diffMarks.ts) ------------------------------ */
+/* Painted as CSS Custom Highlights (the React DOM stays untouched); solid = differing word, dashed = other original word, as in the compare panel. */
+::highlight(sz-diff-word) {
+  color: var(--c-difference); background-color: color-mix(in srgb, var(--c-difference) 14%, transparent);
+  text-decoration: underline 1.5px var(--c-difference);
+}
+/* WebKit paints no text decoration in highlights: the lemma mark also differs by a fainter tint. */
+::highlight(sz-diff-lemma) {
+  color: var(--c-difference); background-color: color-mix(in srgb, var(--c-difference) 6%, transparent);
+  text-decoration: underline dashed 1.5px var(--c-difference);
+}
+.rd-par-head { display: flex; align-items: center; gap: 6px; }
+.rd-par-head .rd-diff-btn { margin-left: auto; padding: 2px; opacity: 0.55; transition: opacity 0.15s ease; }
+.rd-par-head:hover .rd-diff-btn, .rd-par-head .rd-diff-btn:focus-visible { opacity: 1; }
+.rd-diff-badge {
+  display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; white-space: nowrap;
+  font-family: var(--font-small); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; line-height: 1.5;
+  color: var(--c-difference); background: color-mix(in srgb, var(--c-difference) 12%, transparent);
+  animation: rd-diff-in 0.2s ease;
+}
+.rd-diff-badge.lemma { background: none; border: 1px dashed color-mix(in srgb, var(--c-difference) 60%, transparent); }
+.rd-diff-badge.base { color: var(--c-accent); background: var(--c-accent-surface); }
+.rd-diff-badge.none, .rd-diff-badge.absent, .rd-diff-badge.unsupported { color: var(--c-text-secondary); background: none; border: 1px solid var(--c-separator); font-weight: 500; }
+.rd-diff-note { grid-column: 1 / -1; margin: 0.7em 0 0; font-family: var(--font-small); font-size: 12px; color: var(--c-text-secondary); }
+@keyframes rd-diff-in { from { opacity: 0; transform: scale(0.92); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .rd-diff-badge { animation: none; }
+  .rd-par-head .rd-diff-btn { transition: none; }
+}
+
 /* ---- Floating --------------------------------------------------------------------------- */
 .rd-tooltip, .rd-popover {
   position: fixed; z-index: 1000; background: var(--c-sheet); border: 1px solid var(--c-separator); border-radius: 10px;

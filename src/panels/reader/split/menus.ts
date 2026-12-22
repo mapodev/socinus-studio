@@ -4,6 +4,7 @@
  * with the keyboard and screen readers.
  */
 import type { MenuNode } from '../../../app/contextmenu/types';
+import type { DiffChange } from '../diffMarks';
 import { MAX_PANES, PRESETS, countPanes, parentPath, type PresetName } from '../../../core/split/layoutTree';
 import { isCommentary } from './commentary';
 import { MAIN, type SplitState } from './state';
@@ -18,7 +19,9 @@ export type SplitAction =
   | { kind: 'maximise'; pane: string | null }
   | { kind: 'mode'; pane: string; mode: 'read' | 'interlinear' }
   | { kind: 'close'; pane: string }
-  | { kind: 'closeAll' };
+  | { kind: 'closeAll' }
+  /** "Mark differences against …" (CW1b): runs on the reader's parameters, not the split state. */
+  | { kind: 'diff'; change: DiffChange };
 
 type T = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -46,8 +49,8 @@ export function splitButtonMenu(state: SplitState | null, t: T): { nodes: MenuNo
   return { nodes, actions };
 }
 
-/** Entries of a pane's ⋯ menu. */
-export function paneMenu(state: SplitState, pane: string, maxed: string | null, t: T): { nodes: MenuNode[]; actions: Map<string, SplitAction> } {
+/** Entries of a pane's ⋯ menu (`diff`: the pane's "Mark differences" entries, `diffMenu`). */
+export function paneMenu(state: SplitState, pane: string, maxed: string | null, t: T, diff?: { nodes: MenuNode[]; changes: Map<string, DiffChange> }): { nodes: MenuNode[]; actions: Map<string, SplitAction> } {
   const actions = new Map<string, SplitAction>();
   const nodes: MenuNode[] = [];
   const add = (id: string, label: string, a: SplitAction, enabled = true, checked?: boolean) => {
@@ -70,6 +73,10 @@ export function paneMenu(state: SplitState, pane: string, maxed: string | null, 
     nodes.push(sep);
     add('mode-read', t('split.mode.read'), { kind: 'mode', pane, mode: 'read' }, true, cfg.mode === 'read');
     add('mode-interlinear', t('split.mode.interlinear'), { kind: 'mode', pane, mode: 'interlinear' }, true, cfg.mode === 'interlinear');
+  }
+  if (diff) {
+    nodes.push(sep, ...diff.nodes);
+    for (const [id, change] of diff.changes) actions.set(id, { kind: 'diff', change });
   }
   nodes.push(sep);
   if (cfg) add('close', t('split.closePane'), { kind: 'close', pane });

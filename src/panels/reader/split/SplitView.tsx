@@ -50,6 +50,8 @@ import { BAR_PX, minPaneSize, sourceCandidates } from './model';
 import { Sash } from './Sash';
 import { MAIN, addPane, applyPreset, coupleAll, equalizeAround, equalizeSplit, nextSource, removePane, resizeSash, rotateAround, setPane, type SplitState } from './state';
 import { chapterOfKey, translateChapter } from './translate';
+import { diffMenu, useDiffStatuses, type DiffChange, type ReaderDiff } from '../diffMarks';
+import { DiffBadge } from '../DiffBadge';
 
 /** What the split view needs of the reader panel. */
 export interface SplitHost {
@@ -78,6 +80,9 @@ export interface SplitHost {
   activePane: MutableRefObject<string | null>;
   /** Set by the view: runs a split command of the reader panel's actions. */
   command: MutableRefObject<((c: SplitCommand) => void) | null>;
+  /** "Mark differences against …" (CW1b): the base edition and options, and a change from a pane menu. */
+  diff: ReaderDiff | null;
+  setDiff: (c: DiffChange) => void;
 }
 
 const sameRef = (a: ChapterRef | null | undefined, b: ChapterRef | null | undefined) => a?.book === b?.book && a?.chapter === b?.chapter;
@@ -447,6 +452,10 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
         setMaxed(a.pane);
         return;
       }
+      if (a.kind === 'diff') {
+        h.setDiff(a.change);
+        return;
+      }
       if (a.kind === 'syncAll' || a.kind === 'syncThis') {
         // Coupling again forgets the own place and aligns once (coupler.setCoupled / alignAll).
         browserClock.frame(() => coupler.alignAll());
@@ -459,7 +468,9 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
     [candidates, coupler, maxed, announceSync],
   );
   const openMenu = (id: string, el: HTMLElement) => {
-    const { nodes, actions } = paneMenu(state, id, maxed, t);
+    const cfg = state.panes[id];
+    const code = id === MAIN ? version : cfg && !isCommentary(cfg.source) ? cfg.source : null;
+    const { nodes, actions } = paneMenu(state, id, maxed, t, code ? diffMenu(host.diff, code, t) : undefined);
     const r = el.getBoundingClientRect();
     void popupMenu(nodes, (n) => {
       const a = actions.get(n.id);
@@ -570,6 +581,7 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
   toggleNow.current = toggleCoupled;
 
   // ---- Render -------------------------------------------------------------------------------
+  const diffStatuses = useDiffStatuses(host.panelId);
   const total = order.length;
   const editionOf = (id: string) => {
     const code = id === MAIN ? version : (state.panes[id]?.source ?? '');
@@ -647,6 +659,7 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
                 ) : (
                   <span className="sv-place">{placeOf(id)}</span>
                 )}
+                {host.diff && <DiffBadge status={diffStatuses.get(id)} base={host.diff.base} code={id === MAIN ? version : (cfg?.source ?? '')} />}
                 <span className="sv-spacer" />
                 {cfg && (
                   <>
@@ -728,6 +741,7 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
                       ctxHost={ctxHost}
                       findTick={findTicks[id] ?? 0}
                       ariaLabel={labelOf(id)}
+                      diff={host.diff}
                     />
                   )}
                 </div>

@@ -204,3 +204,17 @@ The release flow `scripts/release/flows/readaloud.mjs` (macOS, QA build, voice a
 - [ ] Settings › Reading › Read Aloud › "Highlight spoken words": off marks only the verse, at once also in a reader that is reading; on again marks words. A voice that reports no words (try an Eloquence or a novelty voice on macOS) is named under the switch after a few verses, and reading keeps the verse marking.
 - [ ] Windows 11: with a local voice (Microsoft Hedda/Katja, David/Zira), the word is marked as on macOS; if a voice sends no boundaries, the verse is marked and the voice is named under the switch. Online "Natural" voices are never offered.
 - [ ] Linux: with WebKitGTK without speech synthesis there is no Read aloud button (as before); where it has voices (libspiel), the word is marked or the verse, as on the other systems.
+
+## Differences in the reader (parallel mode and split view)
+
+The release flow `scripts/release/flows/split-view.mjs`, flow "differences against a base pane and column (CW1b)" (macOS, QA build; alone with `SOZZINI_UI_FLOW=differences`), checks LUT1912 | ELB1905 | RNT1630 with LUT1912 as base in the split view and in the aligned parallel mode, the options, the pane and column menus and View › Mark Differences, with screenshots light and dark. By hand:
+
+- [ ] Split view John 1, LUT1912 | ELB1905 | RNT1630: pane ⋯ › "Mark differences against LUT1912". The LUT1912 bar says "base", ELB1905 and RNT1630 (both German) show "≠ n" and tint their differing words in the difference colour; a KJV pane marks, more faintly, the words whose original word LUT1912's verse lacks; hovering a badge explains how it compares.
+- [ ] Scroll a coupled pane into John 2 and back: the marks follow (the base's neighbouring chapters load with it); a decoupled pane elsewhere shows no marks there.
+- [ ] Pane ⋯ › Comparison options: "Ignore case" and "Ignore punctuation" off raise the count, "Ignore accents" matters for Greek panes (NES1904 | TR1550); "By original word" compares ELB1905 with LUT1912 by Strong number where both link.
+- [ ] A pane in another language without Strong links (e.g. an imported module): "not marked", and the badge's note says why. Change the base pane's edition: the other panes say "base hidden".
+- [ ] Parallel mode (LUT1912 · ELB1905 · RNT1630): the ± button in a column head offers the same menu; the base column says "base", the others count their marks; a column without links gets the note above the columns.
+- [ ] View › Mark Differences (⌘K "differences"): toggles the marking against the primary edition, with a check mark while it is on; in the plain read mode it explains that a parallel mode or split view is needed.
+- [ ] The marking and its options survive closing and reopening the app (panel parameters) and a saved layout.
+- [ ] Find on page (⌘F) and Read aloud over marked words: their highlights stay on top of the difference marks.
+- [ ] Windows 11 (WebView2) and Linux (WebKitGTK): marks show as on macOS; an older web view without the highlight API says "not available" instead of marking.

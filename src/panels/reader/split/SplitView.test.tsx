@@ -93,6 +93,8 @@ function setup(chapter: number, st: SplitState = state) {
     ctxHost: () => mainHost,
     activePane,
     command,
+    diff: null,
+    setDiff: vi.fn(),
   });
   const ownScroll = { current: null as string | null };
   const h = host(chapter);

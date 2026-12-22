@@ -92,6 +92,8 @@ import { useOwnAt } from '../../app/crosslinks/OwnLinks';
 import { marksByVerse } from '../../app/crosslinks/model';
 // Split view: several panes in one panel (ADR 0012).
 import { useSplitHost } from './split/useSplitHost';
+import { MAIN } from './split/state';
+import { diffPatch, openDiffMenu, useDiffPane, useReaderDiff } from './diffMarks';
 
 export function ReaderPanel(props: PanelProps) {
   const t = useT();
@@ -189,6 +191,8 @@ export function ReaderPanel(props: PanelProps) {
         : drawnColumns.map((c) => (isHebrew(c.lang) ? { ...c, verses: c.verses.map((v) => ({ ...v, text: hebrewDisplay(v.text, hebrewOpts) })) } : c)),
     [drawnColumns, plainHebrew, hebrewOpts],
   );
+  // "Mark differences against …" (CW1b): parallel columns and split panes against a base edition.
+  const diff = useReaderDiff(props.params, versions);
 
   // Menu entries and global shortcuts arrive as actions (`sozzini:action`); only the active reader
   // reacts. The handler is set further down, once everything it calls exists.
@@ -1008,6 +1012,12 @@ export function ReaderPanel(props: PanelProps) {
       case 'reader-witness-toggle':
         setParams({ witness: witnessKind ? null : 'all', mode: mode === 'parallel' ? 'read' : mode });
         break;
+      case 'reader-diff-toggle':
+        // On: against the primary edition (the first column); a column's or pane's menu picks another base.
+        if (diff) setParams({ diffBase: undefined });
+        else if (mode === 'parallel' || split.active) setParams({ diffBase: mode === 'parallel' ? (parallelVersions[0] ?? version) : version });
+        else setToast({ text: t('reader.diff.needsTwo') });
+        break;
       case 'copy-cited':
         copySelection(false);
         break;
@@ -1027,8 +1037,9 @@ export function ReaderPanel(props: PanelProps) {
       readerSelection: toolVerses.length > 0,
       canBack: history.past.length > 0,
       canForward: history.future.length > 0,
+      readerDiff: diff != null,
     });
-  }, [isActive, patchMenu, mode, version, parallelVersions, toolVerses.length, history]);
+  }, [isActive, patchMenu, mode, version, parallelVersions, toolVerses.length, history, diff]);
 
   // Last-read place: the topmost visible verse, recorded once scrolling settles.
   const recordTimer = useRef<number | undefined>(undefined);
@@ -1091,8 +1102,15 @@ export function ReaderPanel(props: PanelProps) {
   const empty = rowsReady && (mode === 'parallel' ? columns.every((c) => c.verses.length === 0) : data!.verses.length === 0);
   const split = useSplitHost({
     raw: props.params.split, panelId: props.api.id, group, scrollRef, version: booksVersion, mode, passage, versions, books, go, setParams,
-    isActive: () => props.api.isActive, grammarFilters: props.params.grammarFilters, ctxHost, title,
+    isActive: () => props.api.isActive, grammarFilters: props.params.grammarFilters, ctxHost, title, diff,
   });
+  // The primary pane's chapter window for the split view's difference marks (read and interlinear mode).
+  const mainDiffText = useMemo(
+    () => (split.active && shownData && (mode === 'read' || mode === 'interlinear') ? { source: version, lang: versionLang, sections: (contOn ? [beforeShown, shownData, afterShown] : [shownData]).flatMap((d) => (d ? [{ data: d }] : [])) } : null),
+    [split.active, shownData, beforeShown, afterShown, contOn, mode, version, versionLang],
+  );
+  useDiffPane({ panelId: props.api.id, paneId: MAIN, scope: scrollRef, text: mainDiffText, diff: split.active ? diff : null });
+  const onParallelDiffMenu = useCallback((code: string, el: HTMLElement) => openDiffMenu(diff, code, el, t, (c) => setParams(diffPatch(diff, c))), [diff, t, setParams]);
 
   return (
     <div ref={rootRef} className="panel reader rd-panel" onKeyDown={onKeyDown}>
@@ -1312,6 +1330,8 @@ export function ReaderPanel(props: PanelProps) {
             highlights={highlights}
             onMark={onParallelMark}
             onWord={onParallelWord}
+            diff={diff}
+            onDiffMenu={onParallelDiffMenu}
           />
         )}
       </div>
