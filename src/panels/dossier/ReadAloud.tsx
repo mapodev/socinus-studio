@@ -5,6 +5,8 @@
  * element) and keeps it in view. It starts only once the page has loaded (the dossier and the
  * passage), and stops when the page changes (another dossier, another language), when another panel
  * starts reading (`claimSpeech`) and when the panel closes. No request is made: see `speech.ts`.
+ * Where the voice reports words, the word being spoken is painted in its part (AB8,
+ * `app/speech/wordHighlight`); the section marking steps back meanwhile and stays the fallback.
  */
 import '../../app/speech/speech.css';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
@@ -15,7 +17,9 @@ import { useUi } from '../../app/ui';
 import { claimSpeech, languageName, pickVoice, releaseSpeech, speechLang, useLocalVoices, webSynth, type SpeechOwner } from '../../app/speech/engine';
 import { SpeechQueue, type PlayState } from '../../app/speech/queue';
 import { RATES, setRate, useSpeech } from '../../app/speech/store';
-import { speechItems, type SpeakSection } from './speech';
+import { paintSpeechWord, type SpokenWord } from '../../app/speech/wordHighlight';
+import { textRange } from '../../app/textRanges';
+import { dossierPartElement, speechItems, type SpeakSection } from './speech';
 
 export interface DossierReadAloud {
   /** The button for the page's actions; null without any system voice. */
@@ -55,13 +59,40 @@ export function useDossierReadAloud({ sections, lang, ready, rootRef }: DossierR
     voices != null && voice == null ? t('speech.noVoiceFor', { lang: languageName(lang, uiLang) }) : !ready ? t('dossier.speech.notReady') : null;
   const active = state !== 'idle';
 
-  const latest = useRef({ voice, lang });
+  const latest = useRef({ voice, lang, sections });
   useLayoutEffect(() => {
-    latest.current = { voice, lang };
+    latest.current = { voice, lang, sections };
   });
+  // Word highlighting on or off: the render that follows paints or clears the word.
+  useSpeech((s) => s.highlightWords);
 
   const queueRef = useRef<SpeechQueue | null>(null);
   const [owner] = useState<SpeechOwner>(() => ({ stop: () => queueRef.current?.stop() }));
+
+  // The word being spoken (AB8): painted on each word event and again after every render.
+  const wordRef = useRef<SpokenWord | null>(null);
+  const wordSection = useRef<HTMLElement | null>(null);
+  const paintWord = () => {
+    const w = useSpeech.getState().highlightWords ? wordRef.current : null;
+    const part = w ? latest.current.sections[w.verse - 1]?.parts[w.part] : undefined;
+    const root = rootRef.current;
+    const el = part && root ? dossierPartElement(root, part.key) : null;
+    const painted = paintSpeechWord(owner, el && w ? textRange([el], el.textContent ?? '', w.from, w.to) : null);
+    const section = painted ? (el?.closest<HTMLElement>('[data-speak-section]') ?? null) : null;
+    if (wordSection.current !== section) wordSection.current?.classList.remove('sp-word');
+    wordSection.current = section;
+    section?.classList.add('sp-word');
+  };
+  const wordEvent = useRef((w: SpokenWord | null) => {
+    wordRef.current = w;
+    paintWord();
+  });
+  useLayoutEffect(() => {
+    wordEvent.current = (w) => {
+      wordRef.current = w;
+      paintWord();
+    };
+  });
   const stop = useCallback(() => {
     owner.stop();
     releaseSpeech(owner);
@@ -74,7 +105,7 @@ export function useDossierReadAloud({ sections, lang, ready, rootRef }: DossierR
     queueRef.current = new SpeechQueue(
       synth,
       () => ({ voice: latest.current.voice, lang: speechLang(latest.current.lang), rate: useSpeech.getState().rate }),
-      { onVerse: setSection, onState: setState, onEnd: () => stop() },
+      { onVerse: setSection, onState: setState, onEnd: () => stop(), onWord: (w) => wordEvent.current(w) },
     );
     return queueRef.current;
   };
@@ -123,8 +154,9 @@ export function useDossierReadAloud({ sections, lang, ready, rootRef }: DossierR
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root) return;
-    for (const el of root.querySelectorAll('[data-speak-section].is-speaking')) el.classList.remove('is-speaking');
+    for (const el of root.querySelectorAll('[data-speak-section].is-speaking, [data-speak-section].sp-word')) el.classList.remove('is-speaking', 'sp-word');
     if (current) root.querySelector(`[data-speak-section="${CSS.escape(current)}"]`)?.classList.add('is-speaking');
+    paintWord();
   });
   useEffect(() => {
     const el = current ? rootRef.current?.querySelector<HTMLElement>(`[data-speak-section="${CSS.escape(current)}"]`) : null;

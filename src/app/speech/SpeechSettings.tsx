@@ -1,6 +1,6 @@
 /**
  * Settings › Reading › Read Aloud (V030 F3): voice per language of the installed editions, speed,
- * continuing with the next chapter and headings. Offline OS voices only.
+ * continuing with the next chapter, headings and word highlighting (AB8). Offline OS voices only.
  */
 import { useEffect, useState, type ReactNode } from 'react';
 import { api, inTauri } from '../../ipc/api';
@@ -8,6 +8,7 @@ import { translate, useT, type UiLang } from '../i18n';
 import { useSettings } from '../store';
 import { claimSpeech, languageName, pickVoice, releaseSpeech, speechLang, useLocalVoices, voicesFor, webSynth, type SpeechOwner } from './engine';
 import { RATES, setRate, setSpeech, setVoice, useSpeech } from './store';
+import { silentVoices, useVoiceWordsVersion } from './wordHighlight';
 import './texts';
 import './speech.css';
 
@@ -52,6 +53,9 @@ export function SpeechSettings() {
   const voices = useLocalVoices();
   const prefs = useSpeech();
   const langs = useEditionLangs(uiLang).filter((l) => voices != null && voicesFor(l, voices).length > 0);
+  // Voices heard this session without word boundaries (AB8): they keep the verse marking.
+  useVoiceWordsVersion();
+  const silent = silentVoices().map((uri) => voices?.find((v) => v.voiceURI === uri)?.name ?? uri);
 
   /** "Test": a sample sentence; whoever was reading aloud stops first. */
   const test = (lang: UiLang) => {
@@ -107,6 +111,9 @@ export function SpeechSettings() {
           </Row>
           <Row label={t('speech.headings')} hint={t('speech.headingsHint')}>
             <Switch label={t('speech.headings')} checked={prefs.headings} onChange={(v) => setSpeech('undo.speech.headings', { headings: v })} />
+          </Row>
+          <Row label={t('speech.words')} hint={silent.length > 0 ? `${t('speech.wordsHint')} ${t('speech.wordsSilent', { voices: silent.join(', ') })}` : t('speech.wordsHint')}>
+            <Switch label={t('speech.words')} checked={prefs.highlightWords} onChange={(v) => setSpeech('undo.speech.words', { highlightWords: v })} />
           </Row>
         </>
       )}

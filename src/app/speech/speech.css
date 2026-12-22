@@ -8,6 +8,24 @@
 }
 .rd-il-verse.is-speaking { background: color-mix(in srgb, var(--c-accent) 12%, transparent); border-radius: 6px; }
 
+/* The word being spoken (AB8, CSS Custom Highlight API). While a word is marked, the verse or dossier
+   section steps back to a quiet wash, so the eye follows the word; the marks fade in. */
+::highlight(sz-speech-word) {
+  background-color: color-mix(in srgb, var(--c-accent) 34%, transparent);
+  color: var(--c-text);
+  text-decoration-line: underline;
+  text-decoration-color: var(--c-accent);
+  text-decoration-thickness: 2px;
+}
+.rd-verse.is-speaking, .rd-il-verse.is-speaking, [data-speak-section].is-speaking {
+  transition: background-color 220ms ease-out, box-shadow 220ms ease-out;
+}
+.rd-verse.is-speaking.sp-word { background: color-mix(in srgb, var(--c-accent) 7%, transparent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--c-accent) 7%, transparent); }
+.rd-il-verse.is-speaking.sp-word { background: color-mix(in srgb, var(--c-accent) 6%, transparent); }
+@media (prefers-reduced-motion: reduce) {
+  .rd-verse.is-speaking, .rd-il-verse.is-speaking, [data-speak-section].is-speaking { transition: none; }
+}
+
 .sp-bar {
   display: flex; align-items: center; gap: 2px; flex-shrink: 0; min-height: 38px; padding: 3px 10px;
   border-top: 1px solid var(--c-separator); background: var(--c-surface); color: var(--c-text);

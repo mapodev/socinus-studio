@@ -138,14 +138,14 @@ describe('dossier sections', () => {
     const page = PAGE('en').dossier;
     const s = dossierSections({ title: 'T', question: 'Q?' }, [{ canonId: 1, text: 'V ¶' }], page, t);
     expect(s.map((x) => x.key)).toEqual(['head', 'verse', 'terms', 'common', 'socinian', 'background']);
-    expect(s.find((x) => x.key === 'verse')!.parts).toEqual([{ key: 'verse.1', text: 'V' }]);
+    expect(s.find((x) => x.key === 'verse')!.parts).toEqual([{ key: 'verse.1', text: 'V', offsets: [0] }]);
     expect(s.find((x) => x.key === 'common')!.parts.map((p) => p.text)).toEqual(['<dossier.common>', 'Common summary.', '<dossier.kind.grammar>', 'Common argument one.']);
     expect(s.find((x) => x.key === 'terms')!.parts.map((p) => p.key)).toEqual(['terms.h', 'terms.0.translit', 'terms.0.gloss', 'terms.0.note']);
     expect(speechItems(s).map((i) => i.verse)).toEqual([1, 2, 3, 4, 5, 6]);
   });
 
   it('reads only the head and the passage before the full text is there', () => {
-    expect(dossierSections({ title: 'T', question: '' }, [], null, t)).toEqual([{ key: 'head', parts: [{ key: 'head.title', text: 'T' }] }]);
+    expect(dossierSections({ title: 'T', question: '' }, [], null, t)).toEqual([{ key: 'head', parts: [{ key: 'head.title', text: 'T', offsets: [0] }] }]);
   });
 });
 
@@ -261,5 +261,51 @@ describe('read aloud on the dossier page', () => {
     expect(b.getAttribute('aria-disabled')).toBe('true');
     await act(async () => fireEvent.click(b));
     expect(spoken).toEqual([]);
+  });
+});
+
+describe('word highlighting on the dossier page (AB8)', () => {
+  const painted = new Map<string, { ranges: Range[] }>();
+  class FakeHighlight {
+    ranges: Range[];
+    constructor(...r: Range[]) {
+      this.ranges = r;
+    }
+    add(r: Range) {
+      this.ranges.push(r);
+    }
+  }
+  beforeEach(() => {
+    painted.clear();
+    vi.stubGlobal('Highlight', FakeHighlight);
+    vi.stubGlobal('CSS', {
+      escape: (s: string) => s.replace(/["\\]/g, '\\$&'),
+      highlights: { set: (k: string, v: { ranges: Range[] }) => painted.set(k, v), delete: (k: string) => painted.delete(k) },
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const word = () => painted.get('sz-speech-word')?.ranges[0] ?? null;
+  const boundary = (charIndex: number) =>
+    act(() => {
+      (queue[0] as unknown as { onboundary?: (e: { name: string; charIndex: number }) => void }).onboundary?.({ name: 'word', charIndex });
+    });
+
+  it('paints the spoken word inside its part, mapped back over removed signs', async () => {
+    await openPage();
+    await act(async () => fireEvent.click(screen.getByTestId('dossier-read-aloud')));
+    await finishCurrent();
+    await finishCurrent();
+    expect(spoken[2]!.text).toBe('Verse text one.');
+    // "one" comes after the pilcrow, which is not spoken: the range lies in the element's own text.
+    boundary(11);
+    const r = word()!;
+    expect(r.toString()).toBe('one');
+    expect((r.startContainer.parentElement as HTMLElement).dataset.speakPart).toBe('verse.43001001');
+    expect(document.querySelector('[data-speak-section="verse"]')!.classList.contains('sp-word')).toBe(true);
+    await finishCurrent();
+    expect(word()).toBeNull();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Stop' })));
+    expect(document.querySelector('.sp-word')).toBeNull();
   });
 });

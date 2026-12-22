@@ -12,14 +12,13 @@
  * free Bible edition). Reading aloud makes no request, so it is no new dossier read and is not
  * charged again; nothing is recorded or written.
  *
- * Hook for word highlighting (AB8): every part is the text of one element of the page that carries
+ * Word highlighting (AB8): every part is the text of one element of the page that carries
  * `data-speak-part="<part key>"` inside the element `data-speak-section="<section key>"`, and the
- * spoken text is `speakable(element.textContent)` (`dossierPartElement`). A character offset in an
- * utterance is an offset in that spoken text: where `speakable` removed signs or spaces, AB8 maps it
- * back to the element's text. Still to come with AB8: the queue reports only the section (not the
- * part being spoken), and the synthesizer passes on no word boundaries.
+ * spoken text is `speakable(element.textContent)` (`dossierPartElement`). Each part keeps the offset
+ * map of `speakableMap` back to that text, so the queue reports the word being spoken in the
+ * element's own offsets and `ReadAloud.tsx` paints it.
  */
-import { speakable, type SpeechItem } from '../../app/speech/queue';
+import { speakableMap, type SpeechItem } from '../../app/speech/queue';
 import type { Dossier } from '../../ipc/dossier';
 
 export interface SpeakPart {
@@ -27,6 +26,8 @@ export interface SpeakPart {
   key: string;
   /** The text as spoken (`speakable`), never empty. */
   text: string;
+  /** Offset in the element's text of each character of `text` (`speakableMap`, AB8). */
+  offsets: number[];
 }
 
 export interface SpeakSection {
@@ -47,8 +48,8 @@ export function dossierSections(head: PageHead, verses: readonly { canonId: numb
   const out: SpeakSection[] = [];
   const add = (key: string, parts: [string, string | null | undefined][]) => {
     const list = parts.flatMap(([k, raw]) => {
-      const text = speakable(raw ?? '');
-      return text ? [{ key: k, text }] : [];
+      const { text, offsets } = speakableMap(raw ?? '');
+      return text ? [{ key: k, text, offsets }] : [];
     });
     if (list.length > 0) out.push({ key, parts: list });
   };
@@ -100,7 +101,7 @@ export function dossierSections(head: PageHead, verses: readonly { canonId: numb
 
 /** Queue items: item `n + 1` is section `n` (the queue reports it as its "verse"). */
 export function speechItems(sections: readonly SpeakSection[]): SpeechItem[] {
-  return sections.map((s, i) => ({ verse: i + 1, parts: s.parts.map((p) => p.text) }));
+  return sections.map((s, i) => ({ verse: i + 1, parts: s.parts.map((p) => p.text), offsets: s.parts.map((p) => p.offsets) }));
 }
 
 /** The element of a part on the page (`root`: the dossier page), for word highlighting (AB8). */

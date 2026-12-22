@@ -191,3 +191,16 @@ The release flow `scripts/release/flows/templates.mjs` applies all seven built-i
 - [ ] My templates: "Save current workspace…" proposes "My workspace n"; a taken name says it will replace; Rename refuses a taken name; Delete shows Undo in the notice; the templates appear in View › Layouts and in ⌘K as before.
 - [ ] Export… writes a small `.json` file (no notes, searches or places in it, open it in a text editor); Import… of that file on another computer or user adds it (numbered when the name exists). A file from elsewhere (a large file, an image renamed to `.json`, a hand-edited file with an unknown panel or an extra field) is refused with a clear message and changes nothing.
 - [ ] An old workspace or a saved layout from 0.5 with three Bible panels (the former "Parallel" preset) still opens as it was.
+
+## Read aloud: spoken word highlighted (system voice)
+
+The release flow `scripts/release/flows/readaloud.mjs` (macOS, QA build, voice at volume 0) checks that WKWebView sends word boundaries for the system voice and that the highlight follows them in the read, continuous and interlinear views, in a split view's primary pane and on a dossier page, that the setting turns it off, and takes light and dark screenshots. By hand:
+
+- [ ] macOS: Read aloud John 1 in Luther 1912 (Anna) and in KJV (Samantha or another English voice) with sound: the marked word keeps pace with the voice at 0.5×, 1× and 2×; the verse behind it is only a faint wash; Pause keeps the word marked, Resume reads the verse (or poetry line) again from its start; Stop clears it.
+- [ ] A long verse in a large font (A↑ a few times, narrow panel): when reading runs below the bottom edge, the reader scrolls the line up; scrolling away by hand while it reads is not undone until the next verse.
+- [ ] Continuous scroll: verse 1 of the neighbouring chapters is never marked while verse 1 of the current chapter is read; reading on into the next chapter marks there.
+- [ ] Interlinear (KJV): the word is marked in the English row, never in the Greek/Hebrew lines; a psalm title or a heading read aloud marks only the verse (no word).
+- [ ] Dossier page › Read aloud: the word is marked in the question, the passage, the key terms and both readings; work passages are never read.
+- [ ] Settings › Reading › Read Aloud › "Highlight spoken words": off marks only the verse, at once also in a reader that is reading; on again marks words. A voice that reports no words (try an Eloquence or a novelty voice on macOS) is named under the switch after a few verses, and reading keeps the verse marking.
+- [ ] Windows 11: with a local voice (Microsoft Hedda/Katja, David/Zira), the word is marked as on macOS; if a voice sends no boundaries, the verse is marked and the voice is named under the switch. Online "Natural" voices are never offered.
+- [ ] Linux: with WebKitGTK without speech synthesis there is no Read aloud button (as before); where it has voices (libspiel), the word is marked or the verse, as on the other systems.

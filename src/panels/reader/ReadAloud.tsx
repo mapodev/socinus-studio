@@ -3,7 +3,12 @@
  * on screen from the selected or first visible verse, marks the current verse (`.is-speaking`) and
  * keeps it in view; continues with the next chapter (option) and stops when the user navigates
  * away, switches edition, switches to the parallel view or closes the panel. Offline OS voices
- * only (`app/speech/engine`).
+ * only (`app/speech/engine`). In a split view it reads the primary pane (ADR 0012).
+ *
+ * Word highlighting (AB8): where the voice reports words, the word being spoken is painted in the
+ * read, continuous and interlinear views (`app/speech/wordHighlight`), imperatively and without a
+ * React render per word; the verse marking steps back to a wash meanwhile and stays the fallback for
+ * voices without word boundaries, for headings and where the setting is off.
  *
  * Protected editions (`ChapterData.protected`): every start is charged to the export rule first
  * (`api.speechCharge`, same limits as copying) and only the granted verses are spoken; a refusal
@@ -21,6 +26,8 @@ import { actionDef, formatKeys } from '../../app/actions';
 import { claimSpeech, languageName, pickVoice, releaseSpeech, speechLang, useLocalVoices, voicesFor, webSynth, type SpeechOwner } from '../../app/speech/engine';
 import { SpeechQueue, chapterItems, startIndex, type PlayState } from '../../app/speech/queue';
 import { RATES, setRate, setVoice, useSpeech } from '../../app/speech/store';
+import { paintSpeechWord, type SpokenWord } from '../../app/speech/wordHighlight';
+import { textRange } from '../../app/textRanges';
 import { errorText } from '../../app/userData';
 import { api } from '../../ipc/api';
 
@@ -83,6 +90,20 @@ function firstVisibleVerse(root: HTMLElement | null, panelId: string): number | 
 
 const placeOf = (version: string, p: Place) => `${version}|${p.book}|${p.chapter}`;
 
+/**
+ * The elements of a verse of the chapter the reader shows: its first piece carries the id, the other
+ * pieces (paragraphs, poetry lines) share its `data-verse` in the same page. Neighbouring chapters of
+ * the continuous scroll are pages of their own with the same verse numbers, and are left out.
+ */
+export function verseElements(panelId: string, verse: number): HTMLElement[] {
+  const first = document.getElementById(`${panelId}-v${verse}`);
+  if (!first) return [];
+  const page = first.closest('article');
+  return page ? [...page.querySelectorAll<HTMLElement>(`[data-verse="${verse}"]`)] : [first];
+}
+
+const smooth = (): ScrollBehavior => (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
+
 /** Whether reading `data` aloud must be charged to the export rule. */
 export const isGuarded = (data: ChapterData): boolean => data.protected;
 
@@ -98,6 +119,8 @@ export function useReadAloud(input: ReadAloudInput): { button: ReactNode; bar: R
   const voices = useLocalVoices();
   const prefVoices = useSpeech((s) => s.voices);
   const rate = useSpeech((s) => s.rate);
+  // Word highlighting on or off: the render that follows paints or clears the word.
+  useSpeech((s) => s.highlightWords);
   const [state, setState] = useState<PlayState>('idle');
   const [verse, setVerse] = useState<number | null>(null);
   // Continuation: the place (`version|book|chapter`) whose chapter we wait for.
@@ -152,6 +175,42 @@ export function useReadAloud(input: ReadAloudInput): { button: ReactNode; bar: R
 
   const items = (data: ChapterData) => chapterItems(data, { headings: useSpeech.getState().headings });
 
+  // The word being spoken (AB8): painted on each word event and again after every render.
+  const wordRef = useRef<SpokenWord | null>(null);
+  /** Whether the last painted word was in view (a word leaving the view below is followed). */
+  const wordSeen = useRef(false);
+  /** The verse elements that carry `.sp-word` (the verse steps back while its word is marked). */
+  const wordEls = useRef<HTMLElement[]>([]);
+  const paintWord = (follow: boolean): boolean => {
+    const { input: i } = latest.current;
+    const w = useSpeech.getState().highlightWords ? wordRef.current : null;
+    const source = w ? i.data?.verses.find((v) => v.verse === w.verse)?.text : undefined;
+    const els = w ? verseElements(i.panelId, w.verse) : [];
+    const range = w && source != null ? textRange(els, source, w.from, w.to) : null;
+    const painted = paintSpeechWord(owner, range);
+    for (const el of wordEls.current) if (!painted || !els.includes(el)) el.classList.remove('sp-word');
+    wordEls.current = painted ? els : [];
+    for (const el of wordEls.current) el.classList.add('sp-word');
+    const root = i.scrollRef.current;
+    if (!painted || !range || !root || typeof range.getBoundingClientRect !== 'function') {
+      wordSeen.current = false;
+      return painted;
+    }
+    const box = root.getBoundingClientRect();
+    const r = range.getBoundingClientRect();
+    const seen = r.bottom > box.top && r.top < box.bottom - 24;
+    if (follow && !seen && wordSeen.current && r.top >= box.bottom - 24) {
+      // Reading runs past the bottom (a long verse): bring the line up to a third of the view.
+      root.scrollTo({ top: root.scrollTop + r.top - box.top - box.height / 3, behavior: smooth() });
+      wordSeen.current = true;
+    } else wordSeen.current = seen;
+    return painted;
+  };
+  const onWord = (w: SpokenWord | null) => {
+    wordRef.current = w;
+    paintWord(true);
+  };
+
   /** End of a chapter (also an empty one): continue with the next chapter or stop. */
   const endOfChapter = () => {
     const { input: i, t: tr } = latest.current;
@@ -170,8 +229,10 @@ export function useReadAloud(input: ReadAloudInput): { button: ReactNode; bar: R
     } else stop();
   };
   const endRef = useRef(endOfChapter);
+  const wordEvent = useRef(onWord);
   useLayoutEffect(() => {
     endRef.current = endOfChapter;
+    wordEvent.current = onWord;
   });
 
   const queue = (): SpeechQueue | null => {
@@ -181,7 +242,7 @@ export function useReadAloud(input: ReadAloudInput): { button: ReactNode; bar: R
     queueRef.current = new SpeechQueue(
       synth,
       () => ({ voice: latest.current.voice, lang: speechLang(latest.current.input.lang), rate: useSpeech.getState().rate }),
-      { onVerse: setVerse, onState: setState, onEnd: () => endRef.current() },
+      { onVerse: setVerse, onState: setState, onEnd: () => endRef.current(), onWord: (w) => wordEvent.current(w) },
     );
     return queueRef.current;
   };
@@ -307,13 +368,14 @@ export function useReadAloud(input: ReadAloudInput): { button: ReactNode; bar: R
   }, [active, voice, voices, stop]);
   useEffect(() => () => stop(), [stop]);
 
-  // Mark the verse being read; re-applied after every render (React resets the class names).
+  // Mark the verse being read and the word being spoken; re-applied after every render (React
+  // resets the class names and may replace text nodes) and so also when the setting changes.
   useLayoutEffect(() => {
     const root = input.scrollRef.current;
     if (!root) return;
-    for (const el of root.querySelectorAll('.is-speaking')) el.classList.remove('is-speaking');
-    if (verse == null) return;
-    for (const el of root.querySelectorAll(`[data-verse="${verse}"]`)) el.classList.add('is-speaking');
+    for (const el of root.querySelectorAll('.is-speaking, .sp-word')) el.classList.remove('is-speaking', 'sp-word');
+    if (verse != null) for (const el of verseElements(input.panelId, verse)) el.classList.add('is-speaking');
+    paintWord(false);
   });
   useEffect(() => {
     const root = input.scrollRef.current;

@@ -120,6 +120,11 @@
 .ds-page .ds-reading.socinian.is-speaking {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--c-accent) 45%, transparent), inset 3px 0 0 var(--c-reference);
 }
+/* While the spoken word is marked (AB8), the section's wash steps back. */
+.ds-page [data-speak-section].is-speaking.sp-word { background: color-mix(in srgb, var(--c-accent) 5%, transparent); }
+.ds-page .ds-head.is-speaking.sp-word, .ds-page .ds-verse.is-speaking.sp-word, .ds-page .ds-sec.is-speaking.sp-word {
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--c-accent) 5%, transparent);
+}
 .ds-btn.active { border-color: var(--c-accent); color: var(--c-accent); }
 .ds-btn[aria-disabled='true'] { opacity: 0.5; cursor: default; }
 .ds-bar-slot { flex-shrink: 0; }

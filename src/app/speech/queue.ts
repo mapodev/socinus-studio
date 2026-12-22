@@ -7,26 +7,69 @@
  *   split a verse into parts, which are spoken as separate utterances (a short pause between them).
  * - `SpeechQueue` plays the items through a `Synth`, one part at a time, and reports the current
  *   verse. Stale end events (after cancel, next, previous) are ignored by a generation counter.
+ * - Word highlighting (AB8): each verse part carries an offset map into the verse text
+ *   (`speakableMap`); the queue turns the voice's word starts into words of the verse text
+ *   (`onWord`), which the reader paints (`wordHighlight.ts`).
  *
  * Content protection: the items come from the chapter already on screen (it passed the read
  * brake); nothing is recorded or written, and no command returns text for speech.
  */
 import type { ChapterData, HeadingKind } from '../../ipc/reader';
 import type { SpeakOptions, Synth } from './engine';
+import { wordAt, type SpokenWord } from './wordHighlight';
 
 export interface SpeechItem {
   /** Local verse number (the reader's `${panelId}-v${verse}` element). */
   verse: number;
   /** Utterances; a pause falls between two parts. */
   parts: string[];
+  /**
+   * Word highlighting (AB8): per part, the offset in the source text (the verse text) of every
+   * character of the spoken part (`speakableMap`); null for a part whose words are not marked (a
+   * heading). Without it no words are reported.
+   */
+  offsets?: (readonly number[] | null)[];
 }
 
 /** Characters that are layout or apparatus, never words (pilcrow, text-critical brackets). */
-const NOT_SPOKEN = /[¶⸀⸁⸂⸃⸄⸅⟦⟧[\]]/g;
+const NOT_SPOKEN = /[¶⸀⸁⸂⸃⸄⸅⟦⟧[\]]/;
+const SPACE = /\s/;
+
+/** Spoken text with the source offset of each of its characters. */
+export interface Spoken {
+  text: string;
+  /** `offsets[i]` = offset in the source of `text[i]`; a collapsed gap maps to its first character. */
+  offsets: number[];
+}
+
+/**
+ * `speakable` with an offset map back to the source (AB8): apparatus signs count as spaces, every run
+ * of spaces becomes one, none at the ends. `base` is added to every offset (a part cut from a verse).
+ */
+export function speakableMap(text: string, base = 0): Spoken {
+  let out = '';
+  const offsets: number[] = [];
+  let gap = -1;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]!;
+    if (SPACE.test(ch) || NOT_SPOKEN.test(ch)) {
+      if (gap < 0) gap = i;
+      continue;
+    }
+    if (gap >= 0 && out.length > 0) {
+      out += ' ';
+      offsets.push(base + gap);
+    }
+    gap = -1;
+    out += ch;
+    offsets.push(base + i);
+  }
+  return { text: out, offsets };
+}
 
 /** Text as it should be spoken: apparatus signs removed, whitespace collapsed. */
 export function speakable(text: string): string {
-  return text.replace(NOT_SPOKEN, ' ').replace(/\s+/g, ' ').trim();
+  return speakableMap(text).text;
 }
 
 /** Psalm titles (`d`) are Bible text and always read; parallel-passage lines (`r`) never. */
@@ -47,12 +90,21 @@ export function chapterItems(data: Pick<ChapterData, 'verses' | 'headings' | 'la
     for (const h of heads) cuts.add(Math.min(h.offset, len));
     const points = [...cuts].sort((a, b) => a - b);
     const parts: string[] = [];
+    const offsets: (number[] | null)[] = [];
+    const add = (text: string, at: number[] | null) => {
+      if (text.length === 0) return;
+      parts.push(text);
+      offsets.push(at);
+    };
     points.forEach((p, i) => {
-      for (const h of heads) if (Math.min(h.offset, len) === p) parts.push(speakable(h.text));
+      for (const h of heads) if (Math.min(h.offset, len) === p) add(speakable(h.text), null);
       const end = points[i + 1];
-      if (end != null) parts.push(speakable(v.text.slice(p, end)));
+      if (end != null) {
+        const s = speakableMap(v.text.slice(p, end), p);
+        add(s.text, s.offsets);
+      }
     });
-    return { verse: v.verse, parts: parts.filter((s) => s.length > 0) };
+    return { verse: v.verse, parts, offsets };
   });
 }
 
@@ -77,6 +129,11 @@ export interface QueueEvents {
   onState(state: PlayState): void;
   /** The last item has been spoken (chapter continuation is the caller's choice). */
   onEnd(): void;
+  /**
+   * The word being spoken, in source offsets (AB8): only for parts with an offset map and voices
+   * that report words; null at the start of each part and when reading stops. Pausing keeps it.
+   */
+  onWord?(word: SpokenWord | null): void;
 }
 
 export class SpeechQueue {
@@ -86,6 +143,8 @@ export class SpeechQueue {
   private gen = 0;
   /** The verse last reported through `onVerse`. */
   private shown: number | null = null;
+  /** The word last reported through `onWord`. */
+  private spokenWord: SpokenWord | null = null;
   private playState: PlayState = 'idle';
 
   constructor(
@@ -128,6 +187,7 @@ export class SpeechQueue {
     if (this.playState === 'idle') return;
     if (this.playState === 'playing') this.synth.cancel();
     this.setState('idle');
+    this.word(null);
     this.report(null);
   }
 
@@ -172,20 +232,33 @@ export class SpeechQueue {
       this.finish();
       return;
     }
-    this.report(this.items[this.idx]!.verse);
+    const item = this.items[this.idx]!;
+    this.report(item.verse);
+    this.word(null);
     const g = this.gen;
-    const text = this.items[this.idx]!.parts[this.part]!;
-    this.synth.speak(text, this.options(), (ok) => {
-      if (g !== this.gen) return;
-      // A new generation for each utterance: a late event of this one cannot advance twice.
-      this.gen += 1;
-      if (!ok) {
-        this.stop();
-        return;
-      }
-      this.part += 1;
-      this.speak();
-    });
+    const part = this.part;
+    const text = item.parts[part]!;
+    const at = item.offsets?.[part] ?? null;
+    this.synth.speak(
+      text,
+      this.options(),
+      (ok) => {
+        if (g !== this.gen) return;
+        // A new generation for each utterance: a late event of this one cannot advance twice.
+        this.gen += 1;
+        if (!ok) {
+          this.stop();
+          return;
+        }
+        this.part += 1;
+        this.speak();
+      },
+      (charIndex) => {
+        if (g !== this.gen || !at || at.length !== text.length) return;
+        const w = wordAt(text, charIndex);
+        if (w) this.word({ verse: item.verse, part, from: at[w.start]!, to: at[w.end - 1]! + 1 });
+      },
+    );
   }
 
   private report(verse: number | null): void {
@@ -194,12 +267,20 @@ export class SpeechQueue {
     this.events.onVerse(verse);
   }
 
+  private word(w: SpokenWord | null): void {
+    const was = this.spokenWord;
+    if (was === w || (was && w && was.verse === w.verse && was.part === w.part && was.from === w.from && was.to === w.to)) return;
+    this.spokenWord = w;
+    this.events.onWord?.(w);
+  }
+
   private finish(): void {
     this.gen += 1;
     // "Next" on the last verse: the current utterance must not go on.
     if (this.playState === 'playing') this.synth.cancel();
     const wasActive = this.playState !== 'idle';
     this.setState('idle');
+    this.word(null);
     this.report(null);
     if (wasActive) this.events.onEnd();
   }

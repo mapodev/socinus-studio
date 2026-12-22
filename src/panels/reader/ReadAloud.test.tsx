@@ -450,3 +450,109 @@ describe('read aloud of a protected edition', () => {
     expect(charges()).toHaveLength(0);
   });
 });
+
+// ---- word highlighting (AB8) ---------------------------------------------------------------------
+
+describe('word highlighting', () => {
+  const painted = new Map<string, { ranges: Range[] }>();
+  class FakeHighlight {
+    ranges: Range[];
+    constructor(...r: Range[]) {
+      this.ranges = r;
+    }
+    add(r: Range) {
+      this.ranges.push(r);
+    }
+  }
+  beforeEach(() => {
+    painted.clear();
+    vi.stubGlobal('Highlight', FakeHighlight);
+    vi.stubGlobal('CSS', {
+      escape: (s: string) => s,
+      highlights: { set: (k: string, v: { ranges: Range[] }) => painted.set(k, v), delete: (k: string) => painted.delete(k) },
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const word = () => painted.get('sz-speech-word')?.ranges[0]?.toString() ?? null;
+  const boundary = (charIndex: number) =>
+    act(() => {
+      (queue[0] as unknown as { onboundary?: (e: { name: string; charIndex: number }) => void }).onboundary?.({ name: 'word', charIndex });
+    });
+
+  /** The reader's pages: the current chapter and, in continuous scroll, its neighbour with the same verse numbers. */
+  function Pages({ data, neighbour }: { data: ChapterData; neighbour?: ChapterData }) {
+    const scrollRef = useRef<HTMLDivElement>(null);
+    const aloud = useReadAloud({ panelId: 'p1', isActive: () => true, data, lang: 'de', version: 'LUT1912', book: 43, chapter: 1, scrollRef, selected: new Set(), next: null, goTo: () => undefined, announce: () => undefined });
+    return (
+      <div>
+        <div data-testid="header">{aloud.button}</div>
+        <div ref={scrollRef}>
+          <article>
+            {data.verses.map((v) => (
+              <span key={v.verse} id={`p1-v${v.verse}`} data-verse={v.verse} className="rd-verse" data-testid={`v${v.verse}`}>
+                <button className="rd-vnum">{v.verse}</button>
+                {v.text}{' '}
+              </span>
+            ))}
+          </article>
+          {neighbour && (
+            <article>
+              {neighbour.verses.map((v) => (
+                <span key={v.verse} id={`p1-c43-2-v${v.verse}`} data-verse={v.verse} className="rd-verse" data-testid={`n${v.verse}`}>
+                  {v.text}{' '}
+                </span>
+              ))}
+            </article>
+          )}
+        </div>
+        {aloud.bar}
+      </div>
+    );
+  }
+
+  it('paints the word the voice reports, in the verse on screen, and steps the verse marking back', async () => {
+    render(<Pages data={chapterData(1, ['Im  Anfang war ¶ das Wort.', 'Dasselbe war im Anfang bei Gott.'])} neighbour={chapterData(2, ['Andere Worte.'])} />);
+    await settle();
+    fireEvent.click(button()!);
+    expect(spoken[0]!.text).toBe('Im Anfang war das Wort.');
+    boundary(3);
+    expect(word()).toBe('Anfang');
+    expect(screen.getByTestId('v1').classList.contains('sp-word')).toBe(true);
+    boundary(14);
+    expect(word()).toBe('das');
+    // The neighbouring chapter's verse 1 is a different verse: never marked.
+    expect(screen.getByTestId('n1').classList.contains('is-speaking')).toBe(false);
+    finishCurrent();
+    expect(word()).toBeNull();
+    expect(screen.getByTestId('v2').classList.contains('is-speaking')).toBe(true);
+    expect(screen.getByTestId('v1').classList.contains('sp-word')).toBe(false);
+    boundary(9);
+    expect(word()).toBe('war');
+    fireEvent.click(screen.getByRole('button', { name: 'Beenden' }));
+    expect(word()).toBeNull();
+    expect(screen.getByTestId('v2').classList.contains('sp-word')).toBe(false);
+  });
+
+  it('marks only the verse when the setting is off, and paints again when it is turned on', async () => {
+    useSpeech.setState({ highlightWords: false });
+    render(<Pages data={chapterData(1, ['Im Anfang war das Wort.'])} />);
+    await settle();
+    fireEvent.click(button()!);
+    boundary(3);
+    expect(word()).toBeNull();
+    expect(screen.getByTestId('v1').classList.contains('is-speaking')).toBe(true);
+    act(() => useSpeech.setState({ highlightWords: true }));
+    expect(word()).toBe('Anfang');
+  });
+
+  it('another speaker taking over clears the word', async () => {
+    render(<Pages data={chapterData(1, ['Im Anfang war das Wort.'])} />);
+    await settle();
+    fireEvent.click(button()!);
+    boundary(0);
+    expect(word()).toBe('Im');
+    act(() => claimSpeech({ stop: () => undefined }));
+    expect(word()).toBeNull();
+  });
+});

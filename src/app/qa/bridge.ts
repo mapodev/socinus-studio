@@ -20,6 +20,7 @@ import { PANELS, type PanelParams } from '../../panels/registry';
 import { resetWordHover } from '../../panels/reader/hover';
 import { escBlockers } from '../appearance/focusMode';
 import { setHtmlMenus } from '../contextmenu/open';
+import { speechQa, silentVoices, type SpeechProbeEvent } from '../speech/wordHighlight';
 
 export interface QaPanel {
   id: string;
@@ -80,9 +81,19 @@ export interface QaBridge {
   settingsTab(): string | null;
   /** Context menus as the HTML menu instead of the native one (a native menu would block the window). */
   htmlMenus(on: boolean): void;
+  /** Read aloud (AB8): boundary events, utterance ends and painted words since the last clear, with times in ms. */
+  speechLog(clear?: boolean): (SpeechProbeEvent & { t: number })[];
+  /** Utterance volume 0–1 for silent checks (null = the system's); voices heard without word boundaries. */
+  speechVolume(v: number | null): void;
+  speechSilentVoices(): string[];
 }
 
 export function installQaBridge(): QaBridge {
+  const speechLog: (SpeechProbeEvent & { t: number })[] = [];
+  speechQa.probe = (e) => {
+    speechLog.push({ ...e, t: Math.round(performance.now()) });
+    if (speechLog.length > 2000) speechLog.shift();
+  };
   const bridge: QaBridge = {
     panelKinds: () => PANELS.map((p) => p.id),
     panels: () => {
@@ -137,6 +148,15 @@ export function installQaBridge(): QaBridge {
     palette: () => ({ ...useUi.getState().palette }),
     settingsTab: () => useUi.getState().settings,
     htmlMenus: (on) => setHtmlMenus(on),
+    speechLog: (clear = false) => {
+      const out = speechLog.map((e) => ({ ...e }));
+      if (clear) speechLog.length = 0;
+      return out;
+    },
+    speechVolume: (v) => {
+      speechQa.volume = v == null ? null : Math.min(1, Math.max(0, v));
+    },
+    speechSilentVoices: () => silentVoices(),
   };
   (window as unknown as { __sozziniQa?: QaBridge }).__sozziniQa = bridge;
   return bridge;

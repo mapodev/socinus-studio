@@ -1,6 +1,6 @@
 /**
  * Read aloud settings (V030 F3), persisted on their own as `sozzini.speech`: voice per language,
- * rate, continuing with the next chapter, headings. Every user change is one undo entry
+ * rate, continuing with the next chapter, headings, word highlighting (AB8). Every user change is one undo entry
  * (`speech.settings`, scope settings); slider-like changes coalesce.
  */
 import { create } from 'zustand';
@@ -20,9 +20,11 @@ export interface SpeechPrefs {
   continueChapters: boolean;
   /** Read section headings (psalm titles are always read). */
   headings: boolean;
+  /** Mark the word being spoken where the voice reports words (AB8); else only the verse. */
+  highlightWords: boolean;
 }
 
-export const SPEECH_DEFAULTS: SpeechPrefs = { voices: {}, rate: 1, continueChapters: true, headings: false };
+export const SPEECH_DEFAULTS: SpeechPrefs = { voices: {}, rate: 1, continueChapters: true, headings: false, highlightWords: true };
 
 export const clampRate = (r: unknown): number => (typeof r === 'number' && Number.isFinite(r) ? Math.min(RATE_MAX, Math.max(RATE_MIN, r)) : 1);
 
@@ -37,6 +39,7 @@ export const useSpeech = create<SpeechPrefs>()(
         rate: clampRate(p.rate ?? current.rate),
         continueChapters: typeof p.continueChapters === 'boolean' ? p.continueChapters : current.continueChapters,
         headings: typeof p.headings === 'boolean' ? p.headings : current.headings,
+        highlightWords: typeof p.highlightWords === 'boolean' ? p.highlightWords : current.highlightWords,
       };
     },
   }),

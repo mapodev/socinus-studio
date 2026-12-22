@@ -47,6 +47,7 @@ export const FLOW_FILES = [
   'audiobookshop.mjs',
   'audiobooks.mjs',
   'audiobooksync.mjs',
+  'readaloud.mjs',
   'split-view.mjs',
   'session.mjs',
 ];
