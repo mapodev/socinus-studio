@@ -145,6 +145,89 @@ Test: `navlock::tests::the_release_csp_closes_base_forms_and_plugins`.
   needs it (docs/RELEASE.md "Dependency audit", wiring test `scripts/release/audit.test.mjs`).
   Record the result of the first release run in the next audit.
 
+## Live Studio follow-up (QA1 review, 2026-12-22)
+
+Review of the Live Studio packages (`cadf4c1..8d91bfd`, Rust and IPC). No critical or high
+findings.
+
+| # | Severity | Where | Status |
+|---|----------|-------|--------|
+| L4 | Low | `live/config.rs` (`store`), `live/keys.rs`, `commands/live.rs` (`key_for`, `stored_keys`, `live_key_set`) | **fixed** |
+| I3 | Info | `commands/live.rs` (`dossier_on_air`), `guard/mod.rs` | **fixed** |
+| I4 | Info | `commands/live_bridge.rs` (`live_media_put`) | **kept, gated** (S7 map snapshots) |
+| I5 | Info | `src-tauri/tauri.conf.json` (release CSP `'wasm-unsafe-eval'`) | **accepted** (no per-window CSP in Tauri 2) |
+| I6 | Info | `live/bridge.rs` (`walk`), `commands/bible.rs` (`get_chapter`) | **fixed** |
+
+### L4: a stored stream key followed a changed server URL (low)
+
+Keys are stored per destination id. Pointing the `youtube` destination at another host (the user,
+or a compromised Live Studio page through `live_settings_set`) sent the YouTube key there.
+
+Fix: every key is bound to what it was entered for, the destination's server endpoint
+(`rtmp[s]://host:port`) and platform preset (`keys::KeyBinding`, file `live-keys.json` next to
+`live.json`, written only by Rust). A save that changes the endpoint or preset deletes the key
+(`keys::follow_destination`); if the keychain refuses the delete, the old binding stays. Connecting
+checks the binding before the key is read (`key_for`: "entered for another server; enter it
+again"), so a `live.json` changed behind the key's back sends nothing either. The settings list a
+key with a binding that does not match as missing (`keys` of `live_settings`), which is what makes
+the Live Studio ask for it again. `live_key_set` binds the key to the destination as it is and
+refuses an unknown destination. Migration: a key stored before bindings existed is bound to its
+destination's server as saved in `live.json` on its first read (settings or connect); a save that
+moves the server compares with the server before the save. No re-entry for existing users. A
+removed destination whose key the keychain would not delete keeps its binding, so the same id
+added again with another server does not get the key. While on air, a destination whose saved
+settings it cannot run with (its key was dropped or bound elsewhere, no server, a format not on
+air) stops instead of streaming on to the old server: `Session::halt_destination`, status
+"stopped" with the error, which the Live Studio shows with a retry; entering the key again
+restarts it.
+
+Tests: `config::tests::a_key_stays_with_the_server_it_was_entered_for`,
+`a_key_from_before_bindings_is_bound_to_its_server_on_first_read`,
+`a_key_that_could_not_be_deleted_is_still_refused_for_the_new_server`,
+`a_key_left_behind_by_a_removed_destination_stays_with_its_server`,
+`commands::live::tests::connecting_refuses_a_key_entered_for_another_server`,
+`a_destination_that_cannot_restart_after_a_settings_change_stops_with_its_error`.
+
+### I3: a dossier on air was charged in three separate steps (info)
+
+The read throttle, the dossier export pot and the export budget were three commits: a refusal by
+the third had already charged the first two. Fix: `guard::check_dossier_on_air` checks all three
+under one lock and records them together; same limits, same error order. Test:
+`guard::tests::a_dossier_on_air_counts_all_or_nothing`.
+
+### I4: `live_media_put` without a caller yet (info)
+
+Kept: package S7 (map snapshots, livestream PLAN §13.3 "Pictures" and §13.5) is its caller. Checked
+gate: only workspace windows (`main`, `win-<n>`; `require_workspace` and `command_allowed`, test
+`live_bridge::tests::bridge_commands_check_the_window`), which is what the plan names; the Live
+Studio and every other window are refused. Bounds: raw body of at most 16 MB, PNG or JPEG by
+content, at most 8192 pixels per side from the header, 10 pictures per minute and 60 per hour, and
+the library's own limits (2,000 items, 20 GB); the same picture is stored once. No change was
+needed. A workspace window can call every command anyway, so the command adds no reach beyond
+writing pictures into the media library.
+
+### I5: `'wasm-unsafe-eval'` in the release CSP of every window (info, accepted)
+
+The live window's noise suppression (RNNoise) is WebAssembly, which needs `'wasm-unsafe-eval'` in
+`script-src`. It allows compiling and instantiating WebAssembly only; `eval`, `new Function` and
+string timers stay blocked (no `'unsafe-eval'`). Tauri 2 has one app-wide CSP
+(`app.security.csp`; window configs have no CSP field, checked in tauri-utils 2.11), and a
+`<meta>` CSP in one page could only tighten it. So it cannot be limited to the live window. Residual
+risk: injected script in any window could compile WebAssembly it brings along, which gives it
+nothing that plain script does not have; script injection itself stays closed by `script-src
+'self'`.
+
+### I6: protected text over the bridge relied on the sender's flags (info)
+
+`check_message` dropped `text` only from objects flagged by the sender (kind `quote`,
+`protected: true`), and the Live Studio's `get_chapter` had no check of its own. No exposure today
+(no Bible edition is protected). Fix: Rust decides by the edition. `verse` objects and `compare`
+columns lose their `text` unless their edition (`source.version`, `version` or `edition`) is free
+by `policy::version_protection`; no edition or an unknown one is never free. `get_chapter` from the
+Live Studio refuses an edition that is not free (`bridge::check_chapter_read`). Tests:
+`live::bridge::tests::verse_and_compare_text_of_editions_that_are_not_free_is_dropped_whatever_the_flags`,
+`the_live_studio_reads_no_chapter_of_an_edition_that_is_not_free`.
+
 ## Checked and found sound
 
 ### MCP server

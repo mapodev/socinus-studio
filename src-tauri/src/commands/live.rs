@@ -136,9 +136,9 @@ pub struct LiveSettings {
     pub moved_keys: Vec<String>,
 }
 
-fn settings_of(app: &AppHandle, config: LiveConfig, moved_keys: Vec<String>) -> LiveSettings {
+fn settings_of(app: &AppHandle, dir: &std::path::Path, config: LiveConfig, moved_keys: Vec<String>) -> LiveSettings {
     let id = identifier(app);
-    let keys = stored_keys(&config, &Keychain, &id);
+    let keys = stored_keys(dir, &config, &Keychain, &id);
     let presets = Preset::ALL.into_iter().map(|p| PresetInfo { preset: p, server: p.default_server() }).collect();
     LiveSettings { config, keys, presets, platform: platform(), moved_keys }
 }
@@ -149,7 +149,7 @@ pub async fn live_settings(app: AppHandle, webview: Webview) -> Result<LiveSetti
     let dir = data_dir(&app)?;
     crate::commands::blocking(move || {
         let cfg = config::load(&dir, &Keychain, &identifier(&app));
-        Ok(settings_of(&app, cfg, Vec::new()))
+        Ok(settings_of(&app, &dir, cfg, Vec::new()))
     })
     .await
 }
@@ -165,29 +165,29 @@ pub async fn live_settings_set(app: AppHandle, webview: Webview, config: LiveCon
         let id = identifier(&app);
         let previous = config::load(&dir, &Keychain, &id);
         let (cfg, moved) = config::store(&dir, config, &previous, &Keychain, &id)?;
-        sync_session(&app.state::<LiveState>(), &previous, &cfg, &id);
-        Ok(settings_of(&app, cfg, moved))
+        sync_session(&app.state::<LiveState>(), &dir, &Keychain, &previous, &cfg, &id);
+        Ok(settings_of(&app, &dir, cfg, moved))
     })
     .await
 }
 
-/// Stores the stream key of a destination in the keychain (write-only). While live, an enabled
-/// destination of the session that is not turned off reconnects with the new key (a refused key
-/// is fixed without ending the stream).
+/// Stores the stream key of a destination in the keychain (write-only), bound to the server and
+/// preset the destination has now (`keys::KeyBinding`). While live, an enabled destination of the
+/// session that is not turned off reconnects with the new key (a refused key is fixed without
+/// ending the stream).
 #[tauri::command]
 pub async fn live_key_set(app: AppHandle, webview: Webview, destination: String, key: String) -> Result<()> {
     require_live(&webview)?;
     let dir = data_dir(&app)?;
     let id = identifier(&app);
     crate::commands::blocking(move || {
-        keys::store_key(&Keychain, &id, &destination, &key)?;
+        let cfg = config::load(&dir, &Keychain, &id);
+        let d = cfg.destinations.iter().find(|d| d.id == destination).ok_or_else(|| other("[live] settings: no such destination"))?;
+        keys::store_bound_key(&Keychain, &dir, &id, d, &key)?;
         let state = app.state::<LiveState>();
         let in_session = state.with_session(|s| s.destination_states().iter().any(|(d, st)| *d == destination && *st != DestState::Off));
-        if in_session == Some(true) {
-            let cfg = config::load(&dir, &Keychain, &id);
-            if let Some(d) = cfg.destinations.iter().find(|d| d.id == destination && d.enabled) {
-                start_in_session(&state, d, &id);
-            }
+        if in_session == Some(true) && d.enabled {
+            start_in_session(&state, &dir, &Keychain, d, &id);
         }
         Ok(())
     })
@@ -225,10 +225,12 @@ pub fn session_changes(previous: &LiveConfig, next: &LiveConfig, running: &[(Str
     out
 }
 
-/// The destinations with a stored key. Only existence is checked (no dialog on macOS, also for
-/// keys another build wrote); a keychain that cannot tell counts as "no key" (logged).
-fn stored_keys(config: &LiveConfig, secrets: &dyn keys::SecretStore, id: &str) -> Vec<String> {
-    let has = |d: &config::Destination| match keys::has_key(secrets, id, &d.id) {
+/// The destinations with a usable stored key. Only existence is checked (no dialog on macOS, also
+/// for keys another build wrote); a keychain that cannot tell counts as "no key" (logged). A key
+/// entered for another server or preset is left out too (`keys::binding_holds`): the Live Studio
+/// shows "no key" and asks for it again.
+fn stored_keys(dir: &std::path::Path, config: &LiveConfig, secrets: &dyn keys::SecretStore, id: &str) -> Vec<String> {
+    let has = |d: &config::Destination| match keys::has_key(secrets, id, &d.id).and_then(|has| Ok(has && keys::binding_holds(dir, d)?)) {
         Ok(has) => has,
         Err(e) => {
             log::warn!("live: the keychain did not say whether {} has a key: {e}", d.id);
@@ -239,8 +241,12 @@ fn stored_keys(config: &LiveConfig, secrets: &dyn keys::SecretStore, id: &str) -
 }
 
 /// The key of destination `d` for connecting: none stored and a keychain that did not give it
-/// (refused or cancelled dialog, locked) are different errors for the UI.
-fn key_for(secrets: &dyn keys::SecretStore, id: &str, d: &config::Destination) -> Result<String> {
+/// (refused or cancelled dialog, locked) are different errors for the UI. A key entered for
+/// another server endpoint or preset is never read, let alone sent (`keys::binding_holds`).
+fn key_for(dir: &std::path::Path, secrets: &dyn keys::SecretStore, id: &str, d: &config::Destination) -> Result<String> {
+    if !keys::binding_holds(dir, d)? {
+        return Err(other(format!("[live] {}: the stream key was entered for another server; enter it again", d.name)));
+    }
     match keys::load_key(secrets, id, &d.id) {
         Ok(Some(key)) => Ok(key),
         Ok(None) => Err(other(format!("[live] {}: no stream key", d.name))),
@@ -259,19 +265,24 @@ fn key_for(secrets: &dyn keys::SecretStore, id: &str, d: &config::Destination) -
 
 /// (Re)starts one destination in the running session. Its key is read before the session is
 /// locked; without a server or key, or when its format is not on air, it stays out (logged; the
-/// Live Studio shows why from the settings).
-fn start_in_session(state: &LiveState, d: &config::Destination, identifier: &str) {
+/// Live Studio shows why from the settings). A destination of the session that cannot restart
+/// with its new settings (no key for its new server, no server, a format that is not on air)
+/// stops instead of going on with the old ones; its status carries the error.
+fn start_in_session(state: &LiveState, dir: &std::path::Path, secrets: &dyn keys::SecretStore, d: &config::Destination, identifier: &str) {
+    let halt = |e: &str| {
+        log::warn!("live: destination {} not started: {e}", d.id);
+        state.with_session(|s| s.halt_destination(&d.id, e));
+    };
     if d.server.is_empty() {
-        log::warn!("live: destination {} not started: no server URL", d.id);
-        return;
+        return halt(&format!("[live] {}: no server URL", d.name));
     }
-    let key = match key_for(&Keychain, identifier, d) {
+    let key = match key_for(dir, secrets, identifier, d) {
         Ok(key) => key,
-        Err(e) => return log::warn!("live: destination {} not started: {e}", d.id),
+        Err(e) => return halt(&e.to_string()),
     };
     let target = match Target::new(&d.server, &key) {
         Ok(t) => t,
-        Err(e) => return log::warn!("live: destination {} not started: {}", d.id, crate::live::rtmp::redact(&e.to_string(), &key)),
+        Err(e) => return halt(&crate::live::rtmp::redact(&e.to_string(), &key)),
     };
     let spec = DestinationSpec { id: d.id.clone(), output: d.output.clone(), target };
     if let Some(Err(e)) = state.with_session(|s| s.start_destination(spec)) {
@@ -281,7 +292,7 @@ fn start_in_session(state: &LiveState, d: &config::Destination, identifier: &str
 
 /// Applies [`session_changes`] to the running session (nothing when not live; a session that only
 /// records stays off air).
-fn sync_session(state: &LiveState, previous: &LiveConfig, next: &LiveConfig, identifier: &str) {
+fn sync_session(state: &LiveState, dir: &std::path::Path, secrets: &dyn keys::SecretStore, previous: &LiveConfig, next: &LiveConfig, identifier: &str) {
     let Some(running) = state.with_session(|s| s.streaming().then(|| s.destination_states())).flatten() else { return };
     for change in session_changes(previous, next, &running) {
         match change {
@@ -290,7 +301,7 @@ fn sync_session(state: &LiveState, previous: &LiveConfig, next: &LiveConfig, ide
             }
             SessionChange::Start(id) => {
                 if let Some(d) = next.destinations.iter().find(|d| d.id == id) {
-                    start_in_session(state, d, identifier);
+                    start_in_session(state, dir, secrets, d, identifier);
                 }
             }
         }
@@ -420,7 +431,7 @@ fn destination_specs_in(dir: &std::path::Path, secrets: &dyn keys::SecretStore, 
         if d.server.is_empty() {
             return Err(other(format!("[live] {}: no server URL", d.name)));
         }
-        let key = key_for(secrets, id, d)?;
+        let key = key_for(dir, secrets, id, d)?;
         specs.push(DestinationSpec { id: d.id.clone(), output: d.output.clone(), target: Target::new(&d.server, &key)? });
     }
     if specs.is_empty() {
@@ -436,8 +447,17 @@ pub async fn live_push(webview: Webview, state: State<'_, LiveState>, request: t
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err(other("[live] live_push expects raw bytes"));
     };
-    state.with_session(|session| session.push_batch(bytes)).ok_or_else(|| other("[live] not live"))??;
+    // Also stamps the push for the session's watchdog (`live::watchdog`).
+    state.push(bytes).ok_or_else(|| other("[live] not live"))??;
     Ok(())
+}
+
+/// Why the last session ended without the window (`live::watchdog`: page reloaded, no batches),
+/// once: the reloaded Live Studio missed `live://session-ended` while it loaded.
+#[tauri::command]
+pub fn live_take_ended(webview: Webview, state: State<'_, LiveState>) -> Result<Option<crate::live::watchdog::SessionEnded>> {
+    require_live(&webview)?;
+    Ok(state.take_ended().map(|reason| crate::live::watchdog::SessionEnded { reason }))
 }
 
 /// Stops streaming (clean unpublish on every destination). While recording, only the stream ends:
@@ -588,11 +608,8 @@ pub(crate) fn dossier_on_air(store: &crate::content::ContentStore, id: &str, lan
     if excerpt.is_empty() {
         return Ok(out);
     }
-    // The read throttle first, then the smaller pot: a refusal there leaves the export units alone.
-    let chars = excerpt.chars().count();
-    crate::guard::check_dossier(id, lang)?;
-    crate::guard::check_dossier_export(chars)?;
-    crate::guard::check_export_chars(chars)?;
+    // All three checked before any is counted: a refusal by one leaves the others alone.
+    crate::guard::check_dossier_on_air(id, lang, excerpt.chars().count())?;
     out.excerpt = Some(excerpt);
     out.truncated = truncated;
     Ok(out)
@@ -746,8 +763,68 @@ mod tests {
         let missing = missing.to_string();
         assert!(missing.contains("[live] yt: no stream key"), "{missing}");
         // The settings show the refused key as stored: entering it again is not what is needed.
-        assert_eq!(stored_keys(&c, &Keychainish { refuse: true }, "app"), vec!["yt".to_string()]);
-        assert!(stored_keys(&c, &Keychainish { refuse: false }, "app").is_empty());
+        assert_eq!(stored_keys(&dir, &c, &Keychainish { refuse: true }, "app"), vec!["yt".to_string()]);
+        assert!(stored_keys(&dir, &c, &Keychainish { refuse: false }, "app").is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// QA1 L4: connecting checks the key's binding itself, also when the settings were changed
+    /// behind the key's back (a `live.json` pointing elsewhere than the key was entered for).
+    #[test]
+    fn connecting_refuses_a_key_entered_for_another_server() {
+        let dir = std::env::temp_dir().join(format!("socinus-live-keybind-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let secrets = keys::MemoryStore::default();
+        let youtube = cfg(vec![dest("yt", "rtmps://a.rtmps.youtube.com/live2", true)]);
+        config::save(&dir, &youtube).unwrap();
+        keys::store_bound_key(&secrets, &dir, "app", &youtube.destinations[0], "yt-key").unwrap();
+        let ids = vec!["yt".to_string()];
+        let specs = destination_specs_in(&dir, &secrets, "app", &ids).unwrap();
+        assert_eq!((specs[0].target.host.as_str(), specs[0].target.stream.as_str()), ("a.rtmps.youtube.com", "yt-key"));
+        assert_eq!(stored_keys(&dir, &youtube, &secrets, "app"), vec!["yt".to_string()]);
+        let evil = cfg(vec![dest("yt", "rtmp://ingest.example.net/live", true)]);
+        config::save(&dir, &evil).unwrap();
+        let Err(refused) = destination_specs_in(&dir, &secrets, "app", &ids) else { panic!("the key must not go to another host") };
+        assert!(refused.to_string().contains("entered for another server"), "{refused}");
+        assert!(stored_keys(&dir, &evil, &secrets, "app").is_empty(), "the settings ask for the key again");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A destination on air that cannot restart with its saved settings (its key was entered for
+    /// the old server, or it has none) does not stream on to the old server: its run stops and
+    /// its status says why, as stopped (the Live Studio shows the error and a retry).
+    #[test]
+    fn a_destination_that_cannot_restart_after_a_settings_change_stops_with_its_error() {
+        let dir = std::env::temp_dir().join(format!("socinus-live-halt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let secrets = keys::MemoryStore::default();
+        let before = cfg(vec![dest("yt", "rtmp://127.0.0.1:1/live", true), dest("b", "rtmp://127.0.0.1:1/live", true)]);
+        config::save(&dir, &before).unwrap();
+        keys::store_bound_key(&secrets, &dir, "app", &before.destinations[0], "yt-key").unwrap();
+        let state = LiveState::default();
+        let meta = StreamMeta { width: 1280, height: 720, fps: 30.0, video_kbps: 4500, audio_kbps: 160, sample_rate: 48_000, channels: 2 };
+        let outputs = [OutputSpec { format: OutputFormat::Landscape, track: 0, meta }];
+        let spec = |id: &str| DestinationSpec { id: id.into(), output: OutputFormat::Landscape, target: Target::new("rtmp://127.0.0.1:1/live", "old-key").unwrap() };
+        let hooks = Hooks { connect: Box::new(|_, _| Err(crate::live::LiveError::Closed)), request_key: Box::new(|| {}) };
+        state.begin_start().unwrap().finish(Session::start(&outputs, vec![spec("yt"), spec("b")], hooks).unwrap()).unwrap();
+        // "yt" points elsewhere than its key was entered for; "b" gets a new server and has no key.
+        let after = cfg(vec![dest("yt", "rtmp://ingest.example.net/live", true), dest("b", "rtmp://127.0.0.2:1/live", true)]);
+        sync_session(&state, &dir, &secrets, &before, &after, "app");
+        let until = std::time::Instant::now() + crate::budget::scaled(std::time::Duration::from_secs(5));
+        let status = loop {
+            let s = state.with_session(|s| s.status()).unwrap();
+            if s.destinations.iter().all(|d| d.state == DestState::Stopped) || std::time::Instant::now() > until {
+                break s;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        };
+        let of = |id: &str| status.destinations.iter().find(|d| d.id == id).cloned().unwrap();
+        assert_eq!(of("yt").state, DestState::Stopped, "the old run to the old server ends");
+        assert!(of("yt").error.as_deref().is_some_and(|e| e.contains("entered for another server")), "{:?}", of("yt").error);
+        assert_eq!(of("b").state, DestState::Stopped);
+        assert!(of("b").error.as_deref().is_some_and(|e| e.contains("no stream key")), "{:?}", of("b").error);
+        assert!(status.destinations.iter().all(|d| d.error.as_deref().is_some_and(|e| !e.contains("old-key"))), "no key in an error");
+        state.take().unwrap().stop();
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -59,6 +59,7 @@ import { ReportHint } from './log/ReportHint';
 import { ForumHint } from './forum/ForumHint';
 import { SyncIndicator } from './sync/SyncIndicator';
 import { NowPlaying } from './audio/NowPlaying';
+import { startLiveEndedNotice } from './liveEnded';
 import { CrashHost } from './crash/CrashReportDialog';
 import { CrashNotice } from './crash/CrashNotice';
 import { pinDockViews } from './dockScroll';
@@ -115,6 +116,7 @@ export function App() {
   const { maximized, fullscreen } = useWindowState();
   const workspace = useRef<HTMLElement>(null);
   useEffect(() => (workspace.current ? pinDockViews(workspace.current) : undefined), []);
+  useEffect(() => startLiveEndedNotice(), []);
 
   useEffect(() => applyTheme(scheme, document.documentElement, true), [scheme]);
   // "Automatic (System)" follows the OS appearance live; "Automatic (time of day)" the local clock:

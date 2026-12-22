@@ -2,8 +2,8 @@
 //! batches ([`parse_batch`]), become FLV tag bodies and go to every destination of their output.
 //! Each destination has its own thread, connection and bounded queue; when a queue overflows it
 //! drops until the next key frame, so one slow destination never blocks the encoder or the
-//! others. A lost connection reconnects with backoff (1 s → 30 s), resends metadata and sequence
-//! headers and resumes at a key frame.
+//! others. A queue takes packets only while its connection is up. A lost connection reconnects
+//! with backoff (1 s → 30 s), resends metadata and sequence headers and resumes at a key frame.
 //!
 //! Outputs: one per active canvas format of the show (dual output: YouTube 16:9 and TikTok 9:16
 //! in one session). Each carries its video on its own batch track ([`OutputSpec`]); destinations
@@ -25,6 +25,7 @@ use parking_lot::{Condvar, Mutex};
 use serde::{Deserialize, Serialize};
 
 use super::flv::{self, StreamMeta};
+use super::fmp4;
 use super::record::{RecordStatus, Recording};
 use super::rtmp::{self, Publisher, Target, MSG_AUDIO, MSG_DATA_AMF0, MSG_VIDEO};
 use super::LiveError;
@@ -61,7 +62,8 @@ const BACKOFF_MAX: Duration = Duration::from_secs(30);
 /// A destination that has not been live for this long stops retrying (PLAN W9: up to 10 min).
 const RETRY_TOTAL: Duration = Duration::from_secs(10 * 60);
 /// A server that refuses the stream this many times in a row (wrong or expired stream key) is not
-/// asked again: the destination stops and keeps the error for the UI.
+/// asked again: the destination stops and keeps the error for the UI. "Stream key in use"
+/// ([`rtmp::in_use`]) is no refusal in this sense: it is retried like a lost connection.
 const MAX_REJECTIONS: u32 = 3;
 /// A connection counts as working once it stayed live this long: only then do the backoff and the
 /// give-up clock start again. A server that takes the stream and drops it at once (a full ingest,
@@ -70,6 +72,8 @@ const MAX_REJECTIONS: u32 = 3;
 const STABLE_LIVE: Duration = Duration::from_secs(10);
 /// Overflowing destination queues ask the encoder for a key frame at most this often.
 const KEY_REQUEST_EVERY: Duration = Duration::from_secs(1);
+/// Skipped batch entries are logged at most this often.
+const SKIP_LOG_EVERY: Duration = Duration::from_secs(10);
 
 /// One entry of a batch: `[track u8, flags u8, ts_us i64 LE, len u32 LE, bytes…]`.
 #[derive(Debug, Clone, PartialEq)]
@@ -80,7 +84,21 @@ pub struct Entry<'a> {
     pub data: &'a [u8],
 }
 
-/// Parses a batch; every length is bounded and checked against the buffer.
+impl Entry<'_> {
+    /// Track and time within range. An entry that fails is skipped on its own, not its batch.
+    pub fn check(&self) -> Result<(), LiveError> {
+        if self.track >= MAX_TRACKS {
+            return Err(LiveError::Protocol(format!("unknown track {}", self.track)));
+        }
+        if !(0..=i64::MAX / 2).contains(&self.ts_us) {
+            return Err(LiveError::Protocol("timestamp out of range".into()));
+        }
+        Ok(())
+    }
+}
+
+/// Parses the framing of a batch; every length is bounded and checked against the buffer. Track
+/// and time are checked per entry ([`Entry::check`]).
 pub fn parse_batch(bytes: &[u8]) -> Result<Vec<Entry<'_>>, LiveError> {
     if bytes.len() > MAX_BATCH_BYTES {
         return Err(LiveError::Protocol("batch too large".into()));
@@ -98,12 +116,6 @@ pub fn parse_batch(bytes: &[u8]) -> Result<Vec<Entry<'_>>, LiveError> {
         let len = u32::from_le_bytes(h[10..14].try_into().expect("4 bytes")) as usize;
         if len == 0 || len > MAX_ENTRY_BYTES {
             return Err(LiveError::Protocol(format!("batch entry of {len} bytes")));
-        }
-        if track >= MAX_TRACKS {
-            return Err(LiveError::Protocol(format!("unknown track {track}")));
-        }
-        if !(0..=i64::MAX / 2).contains(&ts_us) {
-            return Err(LiveError::Protocol("timestamp out of range".into()));
         }
         pos += ENTRY_HEADER;
         let data = bytes.get(pos..pos + len).ok_or_else(|| LiveError::Protocol("batch entry data truncated".into()))?;
@@ -170,9 +182,11 @@ pub struct Packet {
     pub body: Vec<u8>,
 }
 
-/// What a converted batch entry is: a frame, or a sequence header to keep for reconnects.
+/// What a converted batch entry is: a frame, or a header to keep for reconnects.
 enum Kind {
     Frame,
+    /// New metadata of output `n` (its picture size changed).
+    Meta(usize),
     /// AVC sequence header of output `n` (index into the session's outputs).
     Avc(usize),
     Aac,
@@ -197,6 +211,9 @@ struct OutputHeaders {
 struct QueueState {
     items: VecDeque<Arc<Packet>>,
     bytes: usize,
+    /// The destination's connection is up ([`Queue::restart`] after it published, until
+    /// [`Queue::disconnect`]): only then does the queue take packets.
+    connected: bool,
     waiting_key: bool,
     dropped: u64,
     closed: bool,
@@ -211,10 +228,13 @@ pub struct Queue {
 
 impl Queue {
     /// Queues a packet; true when the queue overflowed and now waits for a key frame (the caller
-    /// asks the encoder for one).
+    /// asks the encoder for one). Without a connection nothing is queued and nothing overflows: a
+    /// destination that (re)connects gets the latest headers from the session's [`HeaderSet`] and
+    /// starts at the next key frame. Queues of connecting destinations used to overflow every 3 s
+    /// and force a key frame on every encoder for up to [`RETRY_TOTAL`] (QA1 #5).
     pub fn push(&self, p: Arc<Packet>) -> bool {
         let mut s = self.state.lock();
-        if s.closed {
+        if s.closed || !s.connected {
             return false;
         }
         if s.waiting_key && !p.header {
@@ -250,7 +270,8 @@ impl Queue {
         Some(p)
     }
 
-    /// After a (re)connect: forget what is queued and start again at the next key frame.
+    /// After a (re)connect: forget what is queued, take packets from now on and start at the next
+    /// key frame.
     pub fn restart(&self) {
         let mut s = self.state.lock();
         let n = s.items.len() as u64;
@@ -258,6 +279,17 @@ impl Queue {
         s.bytes = 0;
         s.dropped += n;
         s.waiting_key = true;
+        s.connected = true;
+    }
+
+    /// The connection ended: what is queued is lost, and nothing is queued until the next
+    /// [`Queue::restart`].
+    pub fn disconnect(&self) {
+        let mut s = self.state.lock();
+        s.dropped += s.items.len() as u64;
+        s.items.clear();
+        s.bytes = 0;
+        s.connected = false;
     }
 
     pub fn close(&self) {
@@ -380,7 +412,8 @@ impl Dest {
 
 /// How a session connects and asks for key frames (replaced in tests).
 pub struct Hooks {
-    pub connect: Box<dyn Fn(&Target) -> Result<Publisher, LiveError> + Send + Sync>,
+    /// Connects and publishes; the flag is the destination's stop: once set, it does not publish.
+    pub connect: Box<dyn Fn(&Target, &AtomicBool) -> Result<Publisher, LiveError> + Send + Sync>,
     pub request_key: Box<dyn Fn() + Send + Sync>,
 }
 
@@ -388,7 +421,7 @@ impl Hooks {
     /// Network connection (TCP/TLS) with the given key-frame request.
     pub fn network(request_key: Box<dyn Fn() + Send + Sync>) -> Hooks {
         Hooks {
-            connect: Box::new(|target| rtmp::connect(target, CONNECT_TIMEOUT)),
+            connect: Box::new(|target, stop| rtmp::connect(target, CONNECT_TIMEOUT, stop)),
             request_key,
         }
     }
@@ -421,6 +454,8 @@ pub struct Session {
     outputs: Vec<OutputFormat>,
     /// Batch track of each output's video (same order as `outputs`).
     tracks: Vec<u8>,
+    /// What each output's `onMetaData` announces (same order as `outputs`).
+    metas: Vec<StreamMeta>,
     headers: Arc<Mutex<HeaderSet>>,
     dests: Vec<Arc<Dest>>,
     workers: Vec<JoinHandle<()>>,
@@ -436,6 +471,9 @@ pub struct Session {
     /// Video bytes per output (same order as `outputs`).
     out_rates: Vec<RateMeter>,
     reorder_warned: bool,
+    /// Batch entries skipped as unusable ([`Session::push_batch`]), and when that was last logged.
+    skipped: u64,
+    skip_logged: Option<Instant>,
     /// On air: started with destinations or joined by [`Session::join_stream`]; false for a
     /// recording alone (and after [`Session::end_stream`]).
     streaming: bool,
@@ -504,6 +542,7 @@ impl Session {
         let mut session = Session {
             outputs: formats,
             tracks: outputs.iter().map(|o| o.track).collect(),
+            metas: outputs.iter().map(|o| o.meta.clone()).collect(),
             headers: headers.clone(),
             dests: Vec::new(),
             workers: Vec::new(),
@@ -517,6 +556,8 @@ impl Session {
             rate: RateMeter::new(),
             out_rates: outputs.iter().map(|_| RateMeter::new()).collect(),
             reorder_warned: false,
+            skipped: 0,
+            skip_logged: None,
             streaming: !destinations.is_empty(),
             configs: Vec::new(),
             recording: None,
@@ -530,7 +571,6 @@ impl Session {
                 off: AtomicBool::new(false),
                 dropped_before: 0,
             });
-            dest.queue.restart();
             let (d, h, k) = (dest.clone(), headers.clone(), hooks.clone());
             // On failure `session` drops here and stops the destinations already running.
             let worker = std::thread::Builder::new().name(format!("live-{}", dest.spec.id)).spawn(move || run_destination(&d, &h, &k)).map_err(LiveError::Io)?;
@@ -563,57 +603,42 @@ impl Session {
         (self.hooks.request_key)();
     }
 
-    /// Takes one batch from the worker. Every entry is converted before any is queued: a bad entry
-    /// rejects the whole batch, so no destination gets half of it (frames without their headers).
+    /// Takes one batch from the worker. A batch whose framing is broken is refused whole. An entry
+    /// that cannot be used (unknown track, time out of range, a description that does not parse,
+    /// video of an output that is not running) is skipped on its own and counted: one bad entry
+    /// used to cost the whole batch, a new avcC in it included, which the worker never sends again
+    /// (QA1 #11).
     pub fn push_batch(&mut self, bytes: &[u8]) -> Result<(), LiveError> {
         let mut entries = parse_batch(bytes)?;
         // Interleave audio and video by time; configs keep their place before their frame.
         entries.sort_by_key(|e| e.ts_us);
-        let mut start_us = self.start_us;
-        let mut last_ts = self.last_ts;
-        let mut reordered = false;
+        let mut kept = Vec::with_capacity(entries.len());
         let mut planned: Vec<(Option<usize>, Kind, Packet)> = Vec::with_capacity(entries.len());
-        for e in &entries {
-            let start = *start_us.get_or_insert(e.ts_us);
-            let ms = ((e.ts_us - start).max(0) / 1000).min(i64::from(u32::MAX)) as u32;
-            let track = usize::from(e.track);
-            let ts_ms = ms.max(last_ts[track]);
-            last_ts[track] = ts_ms;
-            let config = e.flags & FLAG_CONFIG != 0;
-            if e.track == TRACK_AUDIO {
-                if config {
-                    let asc = flv::audio_specific_config(e.data)?;
-                    planned.push((None, Kind::Aac, Packet { type_id: MSG_AUDIO, ts_ms, key: false, header: true, body: flv::aac_sequence_header(&asc) }));
-                } else {
-                    planned.push((None, Kind::Frame, Packet { type_id: MSG_AUDIO, ts_ms, key: false, header: false, body: flv::aac_frame(e.data) }));
+        let mut reordered = false;
+        let mut skipped: Option<(u64, LiveError)> = None;
+        for e in entries {
+            match self.plan(&e, &mut planned) {
+                Ok(backwards) => {
+                    reordered |= backwards;
+                    kept.push(e);
                 }
-                continue;
-            }
-            match self.tracks.iter().position(|&t| t == e.track) {
-                Some(output) => {
-                    if config {
-                        planned.push((Some(output), Kind::Avc(output), Packet { type_id: MSG_VIDEO, ts_ms, key: true, header: true, body: flv::avc_sequence_header(e.data)? }));
-                    } else {
-                        // WebCodecs hands out frames in decode order with presentation times and
-                        // never a decode time. The H.264 encoders of WebKit and Chromium do not
-                        // reorder (no B-frames: VideoToolbox runs with AllowFrameReordering off,
-                        // Media Foundation's output is matched to input order), so decode time ==
-                        // presentation time and the composition time is 0. A time going backwards
-                        // would mean reordering: the frame keeps the clamped time and it is logged.
-                        reordered |= ms < ts_ms;
-                        let key = e.flags & FLAG_KEY != 0;
-                        planned.push((Some(output), Kind::Frame, Packet { type_id: MSG_VIDEO, ts_ms, key, header: false, body: flv::avc_frame(e.data, key, 0) }));
-                    }
-                }
-                None => return Err(LiveError::Protocol("video for an output that is not running".into())),
+                Err(err) => match &mut skipped {
+                    Some((n, _)) => *n += 1,
+                    None => skipped = Some((1, err)),
+                },
             }
         }
-        self.start_us = start_us;
-        self.last_ts = last_ts;
         self.rate.add(bytes.len());
         if reordered && !self.reorder_warned {
             self.reorder_warned = true;
             log::warn!("live: video timestamps go backwards (encoder reorders frames); composition time 0 is wrong for this encoder");
+        }
+        if let Some((n, first)) = skipped {
+            self.skipped += n;
+            if self.skip_logged.is_none_or(|t| t.elapsed() >= SKIP_LOG_EVERY) {
+                self.skip_logged = Some(Instant::now());
+                log::warn!("live: skipped {n} unusable batch entries ({first}); {} in this session", self.skipped);
+            }
         }
         let mut overflowed = false;
         for (output, kind, p) in planned {
@@ -626,6 +651,7 @@ impl Session {
                     }
                 }
                 Kind::Frame => self.audio_frames += 1,
+                Kind::Meta(output) => self.headers.lock().video[output].meta = p.clone(),
                 Kind::Avc(output) => self.headers.lock().video[output].avc = Some(p.clone()),
                 Kind::Aac => self.headers.lock().aac = Some(p.clone()),
             }
@@ -634,17 +660,74 @@ impl Session {
         if overflowed {
             self.request_key();
         }
-        for e in entries.iter().filter(|e| e.flags & FLAG_CONFIG != 0) {
+        for e in kept.iter().filter(|e| e.flags & FLAG_CONFIG != 0) {
             match self.configs.iter_mut().find(|(t, _)| *t == e.track) {
                 Some((_, data)) => *data = e.data.to_vec(),
                 None => self.configs.push((e.track, e.data.to_vec())),
             }
         }
-        // The same packets, unconverted, to the recording (the batch was accepted as a whole).
+        // The same packets, unconverted, to the recording (the entries that were kept).
         if let Some(r) = &mut self.recording {
-            r.feed(&entries);
+            r.feed(&kept);
         }
         Ok(())
+    }
+
+    /// Converts one entry into the packets it becomes; on failure nothing changes (the entry is
+    /// skipped). True when a video time went backwards.
+    fn plan(&mut self, e: &Entry, planned: &mut Vec<(Option<usize>, Kind, Packet)>) -> Result<bool, LiveError> {
+        e.check()?;
+        let config = e.flags & FLAG_CONFIG != 0;
+        let key = e.flags & FLAG_KEY != 0;
+        let output = match e.track {
+            TRACK_AUDIO => None,
+            track => Some(self.tracks.iter().position(|&t| t == track).ok_or_else(|| LiveError::Protocol("video for an output that is not running".into()))?),
+        };
+        // WebCodecs hands out frames in decode order with presentation times and never a decode
+        // time. The H.264 encoders of WebKit and Chromium do not reorder (no B-frames:
+        // VideoToolbox runs with AllowFrameReordering off, Media Foundation's output is matched to
+        // input order), so decode time == presentation time and the composition time is 0. A time
+        // going backwards would mean reordering: the frame keeps the clamped time and it is logged.
+        let body = match (output, config) {
+            (None, true) => flv::aac_sequence_header(&flv::audio_specific_config(e.data)?),
+            (None, false) => flv::aac_frame(e.data),
+            (Some(_), true) => flv::avc_sequence_header(e.data)?,
+            (Some(_), false) => flv::avc_frame(e.data, key, 0),
+        };
+        let start = *self.start_us.get_or_insert(e.ts_us);
+        let ms = ((e.ts_us - start).max(0) / 1000).min(i64::from(u32::MAX)) as u32;
+        let track = usize::from(e.track);
+        let ts_ms = ms.max(self.last_ts[track]);
+        self.last_ts[track] = ts_ms;
+        match output {
+            None => planned.push((None, if config { Kind::Aac } else { Kind::Frame }, Packet { type_id: MSG_AUDIO, ts_ms, key: false, header: config, body })),
+            Some(n) if config => {
+                if let Some(meta) = self.resized(n, e.data) {
+                    planned.push((Some(n), Kind::Meta(n), Packet { type_id: MSG_DATA_AMF0, ts_ms, key: false, header: true, body: flv::set_data_frame(&meta) }));
+                }
+                planned.push((Some(n), Kind::Avc(n), Packet { type_id: MSG_VIDEO, ts_ms, key: true, header: true, body }));
+            }
+            Some(n) => {
+                planned.push((Some(n), Kind::Frame, Packet { type_id: MSG_VIDEO, ts_ms, key, header: false, body }));
+                return Ok(ms < ts_ms);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Output `n`'s metadata with the picture size of a new avcC, when that differs from what was
+    /// announced: the lag fallback reconfigures a running encoder to a smaller size. FLV allows
+    /// `onMetaData` again at any point of a stream and ingests keep the latest, so destinations get
+    /// it before the new sequence header and reconnects resend it.
+    fn resized(&mut self, n: usize, avcc: &[u8]) -> Option<StreamMeta> {
+        let (width, height) = fmp4::avcc_size(avcc)?;
+        let meta = &mut self.metas[n];
+        if (meta.width, meta.height) == (width, height) {
+            return None;
+        }
+        meta.width = width;
+        meta.height = height;
+        Some(meta.clone())
     }
 
     pub fn status(&self) -> SessionStatus {
@@ -714,6 +797,23 @@ impl Session {
         true
     }
 
+    /// Stops a destination whose restart with new settings failed (no key for its new server, a
+    /// format that is not on air, …): its earlier run must not go on with the old settings. It
+    /// stays in the status as [`DestState::Stopped`] with `error` (the Live Studio shows the error
+    /// and a retry; a key entered again restarts it). False when the session has no such id.
+    pub fn halt_destination(&mut self, id: &str, error: &str) -> bool {
+        let Some(d) = self.dests.iter().find(|d| d.spec.id == id) else { return false };
+        // Not "off": its worker, if it still runs, ends as stopped and keeps the error.
+        d.off.store(false, Ordering::SeqCst);
+        d.stop.store(true, Ordering::SeqCst);
+        d.queue.close();
+        d.set_state(DestState::Stopped);
+        let text = rtmp::redact(error, &d.spec.target.stream);
+        log::warn!("live: destination {id} stopped: {text}");
+        d.stats.lock().error = Some(text);
+        true
+    }
+
     /// Starts a destination while live, or restarts the one with this id (turned on again, new
     /// key or server, retry after giving up). A restarted destination keeps its counters. It
     /// connects at once, gets the stream headers and resumes at the next key frame.
@@ -723,7 +823,11 @@ impl Session {
             return Err(LiveError::Config("not live".into()));
         }
         if !self.outputs.contains(&spec.output) {
-            return Err(LiveError::Config(format!("destination {} has no output of its format", spec.id)));
+            let e = LiveError::Config(format!("destination {} has no output of its format", spec.id));
+            // A running destination moved to a format that is not on air: its earlier run must not
+            // go on in the old format. It stops and its status says why.
+            self.halt_destination(&spec.id, &e.to_string());
+            return Err(e);
         }
         let old = self.dests.iter().position(|d| d.spec.id == spec.id);
         if old.is_none() && self.dests.len() >= MAX_SESSION_DESTINATIONS {
@@ -741,7 +845,6 @@ impl Session {
             dropped_before = prev.dropped_before + prev.queue.dropped();
         }
         let dest = Arc::new(Dest { spec, queue: Queue::default(), stats: Mutex::new(stats), stop: AtomicBool::new(false), off: AtomicBool::new(false), dropped_before });
-        dest.queue.restart();
         let (d, h, k) = (dest.clone(), self.headers.clone(), self.hooks.clone());
         let worker = std::thread::Builder::new().name(format!("live-{}", dest.spec.id)).spawn(move || run_destination(&d, &h, &k)).map_err(LiveError::Io)?;
         log::info!("live: destination {} {}", dest.spec.id, if old.is_some() { "restarted" } else { "added" });
@@ -876,7 +979,8 @@ fn sleep_unless_stopped(dest: &Dest, total: Duration) {
 }
 
 /// Whether a destination stops retrying: the server refused the stream [`MAX_REJECTIONS`] times
-/// in a row, or it has not been live for [`RETRY_TOTAL`].
+/// in a row ("in use" not counted, [`counts_as_refusal`]), or it has not been live for
+/// [`RETRY_TOTAL`].
 fn gives_up(rejections: u32, failing_for: Duration) -> bool {
     rejections >= MAX_REJECTIONS || failing_for >= RETRY_TOTAL
 }
@@ -884,7 +988,11 @@ fn gives_up(rejections: u32, failing_for: Duration) -> bool {
 /// Records a failed attempt and waits out the backoff; false when the destination gives up (it
 /// stays stopped with its error, its queue closed).
 fn after_failure(dest: &Dest, e: &LiveError, rejections: &mut u32, failing_since: Instant, backoff: &mut Duration) -> bool {
-    *rejections = if matches!(e, LiveError::Rejected(_)) { *rejections + 1 } else { 0 };
+    // Stopped meanwhile (turned off, halted with its own error, session end): nothing to record.
+    if dest.stop.load(Ordering::SeqCst) {
+        return false;
+    }
+    *rejections = if counts_as_refusal(e) { *rejections + 1 } else { 0 };
     dest.fail(e);
     if gives_up(*rejections, failing_since.elapsed()) {
         log::warn!("live: destination {} gives up after {} s without a connection", dest.spec.id, failing_since.elapsed().as_secs());
@@ -894,6 +1002,13 @@ fn after_failure(dest: &Dest, e: &LiveError, rejections: &mut u32, failing_since
     sleep_unless_stopped(dest, *backoff);
     *backoff = (*backoff * 2).min(BACKOFF_MAX);
     true
+}
+
+/// A refusal of the stream key. "Stream key in use" is none: after a key or settings restart the
+/// ingest may still hold the earlier stream, and three such answers in a few seconds stopped the
+/// destination for good (QA1 #10); it is retried like a lost connection, within [`RETRY_TOTAL`].
+fn counts_as_refusal(e: &LiveError) -> bool {
+    matches!(e, LiveError::Rejected(text) if !rtmp::in_use(text))
 }
 
 fn run_destination(dest: &Dest, headers: &Mutex<HeaderSet>, hooks: &Hooks) {
@@ -908,8 +1023,14 @@ fn run_destination(dest: &Dest, headers: &Mutex<HeaderSet>, hooks: &Hooks) {
             dest.stats.lock().reconnects += 1;
         }
         first = false;
-        let mut publisher = match (hooks.connect)(&dest.spec.target) {
+        let mut publisher = match (hooks.connect)(&dest.spec.target, &dest.stop) {
+            // Turned off while it connected: no headers, no key frame, no "live" (QA1 #18).
+            Ok(p) if dest.stop.load(Ordering::SeqCst) => {
+                p.close();
+                break;
+            }
             Ok(p) => p,
+            Err(_) if dest.stop.load(Ordering::SeqCst) => break,
             Err(e) => {
                 if !after_failure(dest, &e, &mut rejections, failing_since, &mut backoff) {
                     break;
@@ -935,6 +1056,7 @@ fn run_destination(dest: &Dest, headers: &Mutex<HeaderSet>, hooks: &Hooks) {
                 break;
             }
             Err(e) => {
+                dest.queue.disconnect();
                 if live_since.is_some_and(|t: Instant| t.elapsed() >= STABLE_LIVE) {
                     failing_since = Instant::now();
                     rejections = 0;
@@ -1052,15 +1174,16 @@ mod tests {
         ]);
         assert!(parse_batch(&b[..b.len() - 1]).is_err(), "data truncated");
         assert!(parse_batch(&b[..5]).is_err(), "header truncated");
+        // Track and time are checked per entry, so one bad entry does not cost its batch.
         let mut bad = Vec::new();
         entry(&mut bad, MAX_TRACKS, 0, 0, &[1]);
-        assert!(parse_batch(&bad).is_err(), "unknown track");
+        assert!(parse_batch(&bad).unwrap()[0].check().is_err(), "unknown track");
         let mut other = Vec::new();
         entry(&mut other, 3, 0, 0, &[1]);
         assert_eq!(parse_batch(&other).unwrap()[0].track, 3, "a third format's track");
         let mut bad = Vec::new();
         entry(&mut bad, 0, 0, -5, &[1]);
-        assert!(parse_batch(&bad).is_err(), "negative timestamp");
+        assert!(parse_batch(&bad).unwrap()[0].check().is_err(), "negative timestamp");
         let mut huge = vec![0u8, 0];
         huge.extend_from_slice(&0i64.to_le_bytes());
         huge.extend_from_slice(&u32::MAX.to_le_bytes());
@@ -1089,6 +1212,7 @@ mod tests {
     #[test]
     fn overflowing_queue_drops_to_the_next_key_frame_but_keeps_headers() {
         let q = Queue::default();
+        q.restart();
         q.push(pkt(MSG_VIDEO, 0, true, false));
         q.push(pkt(MSG_AUDIO, 0, false, true));
         for i in 1..=100u32 {
@@ -1206,7 +1330,7 @@ mod tests {
 
     #[test]
     fn failing_destination_reconnects_and_reports_without_the_key() {
-        let hooks = Hooks { connect: Box::new(|_| Err(LiveError::Rejected("NetStream.Publish.BadName: hidden-key-77".into()))), request_key: Box::new(|| {}) };
+        let hooks = Hooks { connect: Box::new(|_, _| Err(LiveError::Rejected("NetStream.Publish.BadName: hidden-key-77".into()))), request_key: Box::new(|| {}) };
         let target = Target::new("rtmp://127.0.0.1:1/live", "hidden-key-77").unwrap();
         let session = Session::start(&[landscape()], vec![DestinationSpec { id: "x".into(), output: OutputFormat::Landscape, target }], hooks).unwrap();
         let until = Instant::now() + scaled(Duration::from_secs(5));
@@ -1260,7 +1384,7 @@ mod tests {
     fn stop_does_not_wait_for_a_hanging_connect() {
         let hang = stop_wait() * 3;
         let hooks = Hooks {
-            connect: Box::new(move |_| {
+            connect: Box::new(move |_, _| {
                 std::thread::sleep(hang);
                 Err(LiveError::Timeout("connection".into()))
             }),
@@ -1279,7 +1403,7 @@ mod tests {
         let attempts = Arc::new(std::sync::atomic::AtomicU32::new(0));
         let a = attempts.clone();
         let hooks = Hooks {
-            connect: Box::new(move |_| {
+            connect: Box::new(move |_, _| {
                 a.fetch_add(1, Ordering::SeqCst);
                 Err(LiveError::Closed)
             }),
@@ -1299,33 +1423,92 @@ mod tests {
         assert_eq!(attempts.load(Ordering::SeqCst), after_drop);
     }
 
-    fn counting_rejecting_hooks(attempts: Arc<std::sync::atomic::AtomicU32>) -> Hooks {
-        Hooks {
-            connect: Box::new(move |_| {
-                attempts.fetch_add(1, Ordering::SeqCst);
-                Err(LiveError::Rejected("NetStream.Publish.BadName: secret-key-9".into()))
-            }),
-            request_key: Box::new(|| {}),
-        }
+    /// A fake RTMP ingest that serves its `n`-th connection (from 0) in `mode(n)`; counts them.
+    fn ingest(mode: impl Fn(u32) -> Mode + Send + 'static) -> (u16, Arc<std::sync::atomic::AtomicU32>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let accepted = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let a = accepted.clone();
+        std::thread::spawn(move || {
+            for s in listener.incoming() {
+                let Ok(s) = s else { return };
+                let m = mode(a.fetch_add(1, Ordering::SeqCst));
+                std::thread::spawn(move || crate::live::rtmp::tests::serve(s, m));
+            }
+        });
+        (port, accepted)
     }
 
     #[test]
     fn a_refused_stream_key_stops_the_destination_and_keeps_the_error() {
-        let attempts = Arc::new(std::sync::atomic::AtomicU32::new(0));
-        let target = Target::new("rtmp://127.0.0.1:1/live", "secret-key-9").unwrap();
-        let session = Session::start(&[landscape()], vec![DestinationSpec { id: "r".into(), output: OutputFormat::Landscape, target }], counting_rejecting_hooks(attempts.clone())).unwrap();
+        let (port, accepted) = ingest(|_| Mode::Unauthorized);
+        let url = format!("rtmp://127.0.0.1:{port}/live");
+        let session = Session::start(&[landscape()], vec![spec("r", &url, "secret-key-9")], Hooks::network(Box::new(|| {}))).unwrap();
         // Backoff 1 s + 2 s between the three attempts.
-        let until = Instant::now() + scaled(Duration::from_secs(8));
-        while session.status().destinations[0].state != DestState::Stopped {
-            assert!(Instant::now() < until, "destination kept retrying: {:?}", session.status().destinations[0]);
+        let d = wait_for(&session, "r", "stopped", |d| d.state == DestState::Stopped);
+        assert_eq!(accepted.load(Ordering::SeqCst), MAX_REJECTIONS);
+        let err = d.error.clone().expect("the error stays for the UI");
+        assert!(err.contains("NetStream.Publish.Rejected") && !err.contains("secret-key-9"), "{err}");
+        std::thread::sleep(Duration::from_millis(1200));
+        assert_eq!(accepted.load(Ordering::SeqCst), MAX_REJECTIONS, "no attempt after giving up");
+        session.stop();
+    }
+
+    /// QA1 #10: after a key or settings restart the ingest may still hold the earlier stream and
+    /// answer "already publishing"; three such answers used to stop the destination for good.
+    #[test]
+    fn a_key_still_in_use_is_retried_until_the_ingest_takes_the_stream() {
+        let (port, accepted) = ingest(|n| if n < MAX_REJECTIONS { Mode::InUse } else { Mode::Accept });
+        let url = format!("rtmp://127.0.0.1:{port}/live");
+        let session = Session::start(&[landscape()], vec![spec("busy", &url, "busy-key")], Hooks::network(Box::new(|| {}))).unwrap();
+        // Backoffs of 1 s, 2 s and 4 s before the fourth attempt.
+        let until = Instant::now() + scaled(Duration::from_secs(14));
+        loop {
+            let d = session.status().destinations[0].clone();
+            if d.state == DestState::Live {
+                break;
+            }
+            assert!(d.state != DestState::Stopped, "gave up: {d:?}");
+            assert!(Instant::now() < until, "not live: {d:?}");
             std::thread::sleep(Duration::from_millis(20));
         }
-        let d = &session.status().destinations[0];
-        assert_eq!(attempts.load(Ordering::SeqCst), MAX_REJECTIONS);
-        let err = d.error.clone().expect("the error stays for the UI");
-        assert!(err.contains("BadName") && !err.contains("secret-key-9"), "{err}");
-        std::thread::sleep(Duration::from_millis(1200));
-        assert_eq!(attempts.load(Ordering::SeqCst), MAX_REJECTIONS, "no attempt after giving up");
+        assert_eq!(accepted.load(Ordering::SeqCst), MAX_REJECTIONS + 1);
+        assert!(counts_as_refusal(&LiveError::Rejected("NetStream.Publish.Rejected: auth".into())));
+        assert!(!counts_as_refusal(&LiveError::Rejected("NetStream.Publish.BadName: Already publishing".into())));
+        session.stop();
+    }
+
+    /// QA1 #18: turned off while connecting, a destination neither publishes nor goes live nor
+    /// asks the encoders for a key frame.
+    #[test]
+    fn a_destination_turned_off_while_connecting_never_goes_live() {
+        let (port, server) = mock_server(Mode::SlowCreateStream(Duration::from_millis(400)));
+        let keys = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let started = Arc::new(AtomicBool::new(false));
+        let (k, st) = (keys.clone(), started.clone());
+        let hooks = Hooks {
+            connect: Box::new(move |target, stop| {
+                st.store(true, Ordering::SeqCst);
+                rtmp::connect(target, scaled(CONNECT_TIMEOUT), stop)
+            }),
+            request_key: Box::new(move || {
+                k.fetch_add(1, Ordering::SeqCst);
+            }),
+        };
+        let mut session = Session::start(&[landscape()], vec![spec("o", &format!("rtmp://127.0.0.1:{port}/live"), "off-key")], hooks).unwrap();
+        let until = Instant::now() + scaled(Duration::from_secs(5));
+        while !started.load(Ordering::SeqCst) {
+            assert!(Instant::now() < until, "never connected");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(session.stop_destination("o"));
+        let seen = server.join().unwrap();
+        let names: Vec<&str> = seen.commands.iter().map(|c| c[0].as_str().unwrap()).collect();
+        assert!(!names.contains(&"publish") && seen.media.is_empty(), "{names:?}");
+        let d = wait_for(&session, "o", "off", |d| d.state == DestState::Off);
+        assert_eq!((d.bytes_sent, d.error), (0, None), "nothing was streamed and no error kept");
+        assert_eq!(keys.load(Ordering::SeqCst), 0);
         session.stop();
     }
 
@@ -1341,7 +1524,7 @@ mod tests {
     /// Hooks whose destinations never connect, so nothing leaves their queues.
     fn offline_hooks(request_key: Box<dyn Fn() + Send + Sync>) -> Hooks {
         Hooks {
-            connect: Box::new(|_| {
+            connect: Box::new(|_, _| {
                 std::thread::sleep(Duration::from_millis(200));
                 Err(LiveError::Closed)
             }),
@@ -1354,23 +1537,93 @@ mod tests {
         Session::start(&[landscape()], vec![DestinationSpec { id: "q".into(), output: OutputFormat::Landscape, target }], offline_hooks(request_key)).unwrap()
     }
 
+    /// Marks every destination's connection as up, so its queue takes packets (the offline hooks
+    /// never connect).
+    fn connected(session: &Session) {
+        for d in &session.dests {
+            d.queue.restart();
+        }
+    }
+
+    /// QA1 #11: an unusable entry is skipped on its own; the configs and frames around it stay.
     #[test]
-    fn a_bad_entry_rejects_the_whole_batch() {
+    fn a_bad_entry_is_skipped_and_the_rest_of_the_batch_kept() {
         let mut session = offline_session(Box::new(|| {}));
+        connected(&session);
         let mut b = Vec::new();
+        entry(&mut b, TRACK_VIDEO_LANDSCAPE, 0, -5, &[1]); // time out of range
+        entry(&mut b, TRACK_AUDIO, FLAG_CONFIG, 500, &[0x03]); // broken AAC description
         entry(&mut b, TRACK_VIDEO_LANDSCAPE, FLAG_CONFIG, 1000, &AVCC);
         entry(&mut b, TRACK_VIDEO_LANDSCAPE, FLAG_KEY, 1000, &[0, 0, 0, 2, 0x65, 0x88]);
-        entry(&mut b, TRACK_AUDIO, FLAG_CONFIG, 2000, &[0x03]);
-        assert!(session.push_batch(&b).is_err());
-        assert_eq!(session.dests[0].queue.state.lock().items.len(), 0, "nothing of the batch was queued");
-        assert!(session.headers.lock().video[0].avc.is_none(), "its header was not kept either");
-        assert_eq!((session.status().video_frames, session.start_us), (0, None));
-        // A good batch afterwards goes through whole.
-        let mut b = Vec::new();
-        entry(&mut b, TRACK_VIDEO_LANDSCAPE, FLAG_CONFIG, 1000, &AVCC);
-        entry(&mut b, TRACK_VIDEO_LANDSCAPE, FLAG_KEY, 1000, &[0, 0, 0, 2, 0x65, 0x88]);
+        entry(&mut b, TRACK_VIDEO_PORTRAIT, FLAG_KEY, 1000, &[0, 0, 0, 2, 0x65, 0x88]); // no such output
+        entry(&mut b, MAX_TRACKS, 0, 1000, &[1]); // unknown track
+        entry(&mut b, TRACK_VIDEO_LANDSCAPE, 0, 34_333, &[0, 0, 0, 2, 0x41, 0x9A]);
         session.push_batch(&b).unwrap();
-        assert_eq!(session.dests[0].queue.state.lock().items.len(), 2);
+        let queued = |session: &Session| -> Vec<(u32, bool)> { session.dests[0].queue.state.lock().items.iter().map(|p| (p.ts_ms, p.header)).collect() };
+        assert_eq!(queued(&session), [(0, true), (0, false), (33, false)], "the AVC header and both frames");
+        assert!(session.headers.lock().video[0].avc.is_some(), "the new avcC is kept for reconnects");
+        assert_eq!(session.configs, vec![(TRACK_VIDEO_LANDSCAPE, AVCC.to_vec())]);
+        assert_eq!((session.status().video_frames, session.start_us, session.skipped), (2, Some(1000), 4), "skipped entries do not start the clock");
+        // Broken framing still refuses the whole batch.
+        assert!(session.push_batch(&b[..b.len() - 1]).is_err());
+        assert_eq!(queued(&session).len(), 3);
+        session.stop();
+    }
+
+    /// QA1 #5: a destination that is not connected queues nothing; its queue used to overflow
+    /// after 3 s and force a key frame on every encoder, again and again while it reconnected.
+    #[test]
+    fn a_destination_without_a_connection_queues_nothing_and_asks_for_no_key_frame() {
+        let keys = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let k = keys.clone();
+        let mut session = offline_session(Box::new(move || {
+            k.fetch_add(1, Ordering::SeqCst);
+        }));
+        let mut b = Vec::new();
+        entry(&mut b, TRACK_VIDEO_LANDSCAPE, FLAG_CONFIG, 0, &AVCC);
+        entry(&mut b, TRACK_VIDEO_LANDSCAPE, FLAG_KEY, 0, &[0, 0, 0, 2, 0x65, 0x88]);
+        for i in 1..=120i64 {
+            entry(&mut b, TRACK_VIDEO_LANDSCAPE, 0, i * 33_333, &[0, 0, 0, 2, 0x41, 0x9A]);
+        }
+        session.push_batch(&b).unwrap();
+        assert_eq!(keys.load(Ordering::SeqCst), 0, "no key frame forced");
+        let q = &session.dests[0].queue;
+        assert!(q.state.lock().items.is_empty() && q.dropped() == 0, "nothing queued, nothing counted as dropped");
+        assert!(session.headers.lock().video[0].avc.is_some(), "the header waits in the session for the connection");
+        // Connected, it starts at the next key frame; a lost connection empties it again.
+        q.restart();
+        q.push(Arc::new(Packet { type_id: MSG_VIDEO, ts_ms: 4100, key: true, header: false, body: vec![0; 10] }));
+        q.disconnect();
+        assert!(q.pop(Duration::ZERO).is_none() && q.dropped() == 1);
+        assert!(!q.push(Arc::new(Packet { type_id: MSG_VIDEO, ts_ms: 4133, key: true, header: false, body: vec![0; 10] })));
+        assert!(q.pop(Duration::ZERO).is_none());
+        session.stop();
+    }
+
+    /// Open question of QA1: the lag fallback gives a running encoder a smaller size; its new avcC
+    /// comes with `onMetaData` of that size, and a reconnect announces it too.
+    #[test]
+    fn a_new_picture_size_resends_the_metadata() {
+        let hd = OutputSpec { meta: StreamMeta { width: 1920, height: 1080, ..meta() }, ..landscape() };
+        let mut session = Session::start(&[hd], vec![spec("m", "rtmp://127.0.0.1:1/live", "k")], offline_hooks(Box::new(|| {}))).unwrap();
+        connected(&session);
+        let small = flv::set_data_frame(&meta()); // 1280×720, the size in AVCC's SPS
+        let push = |session: &mut Session, ts: i64| {
+            let mut b = Vec::new();
+            entry(&mut b, TRACK_VIDEO_LANDSCAPE, FLAG_CONFIG, ts, &AVCC);
+            entry(&mut b, TRACK_VIDEO_LANDSCAPE, FLAG_KEY, ts, &[0, 0, 0, 2, 0x65, 0x88]);
+            session.push_batch(&b).unwrap();
+        };
+        push(&mut session, 1000);
+        let items: Vec<Arc<Packet>> = session.dests[0].queue.state.lock().items.iter().cloned().collect();
+        let kinds: Vec<(u8, bool)> = items.iter().map(|p| (p.type_id, p.header)).collect();
+        assert_eq!(kinds, [(MSG_DATA_AMF0, true), (MSG_VIDEO, true), (MSG_VIDEO, false)], "metadata before the new sequence header");
+        assert_eq!(items[0].body, small);
+        assert_eq!(session.headers.lock().video[0].meta.body, small, "a reconnect announces the new size");
+        // The same size again: no new metadata.
+        push(&mut session, 34_000);
+        let data = session.dests[0].queue.state.lock().items.iter().filter(|p| p.type_id == MSG_DATA_AMF0).count();
+        assert_eq!(data, 1);
         session.stop();
     }
 
@@ -1381,6 +1634,7 @@ mod tests {
         let mut session = offline_session(Box::new(move || {
             k.fetch_add(1, Ordering::SeqCst);
         }));
+        connected(&session);
         let overflow = |session: &mut Session, from_ms: i64| {
             let mut b = Vec::new();
             entry(&mut b, TRACK_VIDEO_LANDSCAPE, FLAG_KEY, from_ms * 1000, &[0, 0, 0, 2, 0x65, 0x88]);
@@ -1400,7 +1654,7 @@ mod tests {
     #[test]
     fn portrait_destination_needs_a_portrait_output() {
         let target = Target::new("rtmp://127.0.0.1:1/live", "k").unwrap();
-        let hooks = Hooks { connect: Box::new(|_| Err(LiveError::Closed)), request_key: Box::new(|| {}) };
+        let hooks = Hooks { connect: Box::new(|_, _| Err(LiveError::Closed)), request_key: Box::new(|| {}) };
         let r = Session::start(&[landscape()], vec![DestinationSpec { id: "v".into(), output: OutputFormat::Portrait, target }], hooks);
         assert!(r.is_err());
     }
@@ -1408,11 +1662,11 @@ mod tests {
     /// Hooks that publish to the mock servers, except with the stream key `refused`.
     fn routed_hooks() -> Hooks {
         Hooks {
-            connect: Box::new(|target| {
+            connect: Box::new(|target, stop| {
                 if target.stream == "refused" {
-                    Err(LiveError::Rejected("NetStream.Publish.BadName".into()))
+                    Err(LiveError::Rejected("NetStream.Publish.Rejected".into()))
                 } else {
-                    rtmp::connect(target, scaled(CONNECT_TIMEOUT))
+                    rtmp::connect(target, scaled(CONNECT_TIMEOUT), stop)
                 }
             }),
             request_key: Box::new(|| {}),
@@ -1506,8 +1760,19 @@ mod tests {
     fn starting_a_destination_needs_its_output_and_room() {
         let mut session = offline_session(Box::new(|| {}));
         let portrait = DestinationSpec { id: "v".into(), output: OutputFormat::Portrait, target: Target::new("rtmp://127.0.0.1:1/live", "k").unwrap() };
-        assert!(session.start_destination(portrait).is_err(), "no portrait output in this session");
-        for i in 1..MAX_SESSION_DESTINATIONS {
+        assert!(session.start_destination(portrait.clone()).is_err(), "no portrait output in this session");
+        assert!(session.status().destinations.iter().all(|d| d.id != "v"), "a new destination without its output stays out");
+        // QA1 #16: a running destination switched to a format that is not on air stops (it does
+        // not go on in the old format) and its status says why: stopped, not off, so the Live
+        // Studio shows the error and a retry.
+        session.start_destination(DestinationSpec { output: OutputFormat::Landscape, ..portrait.clone() }).unwrap();
+        assert!(session.start_destination(portrait).is_err());
+        let v = session.status().destinations.into_iter().find(|d| d.id == "v").expect("still listed");
+        assert_eq!(v.state, DestState::Stopped);
+        assert!(v.error.as_deref().is_some_and(|e| e.contains("no output of its format")), "{:?}", v.error);
+        let v = wait_for(&session, "v", "the old run ended as stopped", |d| d.state == DestState::Stopped);
+        assert!(v.error.is_some(), "the error stays");
+        for i in 2..MAX_SESSION_DESTINATIONS {
             session.start_destination(spec(&format!("d{i}"), "rtmp://127.0.0.1:1/live", "k")).unwrap();
         }
         assert_eq!(session.status().destinations.len(), MAX_SESSION_DESTINATIONS);
@@ -1545,13 +1810,15 @@ mod tests {
     fn each_destination_gets_its_outputs_video_and_the_shared_audio() {
         let target = || Target::new("rtmp://127.0.0.1:1/live", "k").unwrap();
         let square = OutputFormat::new("square").unwrap();
-        let outputs = [landscape(), OutputSpec { format: square.clone(), track: 3, meta: StreamMeta { width: 1080, height: 1080, ..meta() } }];
+        // The square output at 1280×720 (the size in AVCC), so no new metadata comes with it.
+        let outputs = [landscape(), OutputSpec { format: square.clone(), track: 3, meta: StreamMeta { video_kbps: 3000, ..meta() } }];
         let dests = vec![
             DestinationSpec { id: "yt".into(), output: OutputFormat::Landscape, target: target() },
             DestinationSpec { id: "ig".into(), output: square, target: target() },
             DestinationSpec { id: "yt2".into(), output: OutputFormat::Landscape, target: target() },
         ];
         let mut session = Session::start(&outputs, dests, offline_hooks(Box::new(|| {}))).unwrap();
+        connected(&session);
         let mut b = Vec::new();
         entry(&mut b, TRACK_VIDEO_LANDSCAPE, FLAG_CONFIG, 1000, &AVCC);
         entry(&mut b, TRACK_VIDEO_LANDSCAPE, FLAG_KEY, 1000, &[0, 0, 0, 2, 0x65, 0x88]);
@@ -1569,12 +1836,13 @@ mod tests {
         let set = session.headers.lock().clone();
         assert_eq!(set.video.iter().map(|h| h.format.as_str()).collect::<Vec<_>>(), ["landscape", "square"]);
         assert!(set.video.iter().all(|h| h.avc.is_some()));
-        assert_ne!(set.video[0].meta.body, set.video[1].meta.body, "1280×720 and 1080×1080 metadata");
+        assert_ne!(set.video[0].meta.body, set.video[1].meta.body, "each output's own metadata");
         assert_eq!(session.status().video_frames, 3);
-        // Video on a track no output runs on rejects the batch.
+        // Video on a track no output runs on is skipped.
         let mut b = Vec::new();
         entry(&mut b, TRACK_VIDEO_PORTRAIT, FLAG_KEY, 50_000, &[0, 0, 0, 2, 0x65, 0x88]);
-        assert!(session.push_batch(&b).is_err());
+        session.push_batch(&b).unwrap();
+        assert_eq!((session.status().video_frames, session.skipped), (3, 1));
         session.stop();
     }
 
@@ -1638,7 +1906,7 @@ mod tests {
         let dir = record_dir("only");
         let keys = Arc::new(std::sync::atomic::AtomicU32::new(0));
         let k = keys.clone();
-        let hooks = Hooks { connect: Box::new(|_| Err(LiveError::Closed)), request_key: Box::new(move || {
+        let hooks = Hooks { connect: Box::new(|_, _| Err(LiveError::Closed)), request_key: Box::new(move || {
             k.fetch_add(1, Ordering::SeqCst);
         }) };
         assert!(Session::start_encoding(&[], offline_hooks(Box::new(|| {}))).is_err(), "no output");

@@ -290,3 +290,23 @@ export const liveApi = {
   /** Refused (`deleted: false`) while saved shows use the item, unless `force`. */
   mediaDelete: (id: string, force = false) => invoke<LiveMediaDelete>('live_media_delete', { id, force }),
 };
+
+/**
+ * Event to every window (`live::watchdog`): the session ended without the Live Studio — its page
+ * reloaded (or its web content restarted), or it sent no frames for 10 s. Rust stopped stream and
+ * recording; the payload says why.
+ */
+export const LIVE_SESSION_ENDED = 'live://session-ended';
+export type LiveEndReason = 'reload' | 'no-frames';
+export interface LiveSessionEnded {
+  reason: LiveEndReason;
+}
+
+/** Subscribes to `LIVE_SESSION_ENDED`; resolves to the unsubscribe function. */
+export async function onLiveSessionEnded(cb: (e: LiveSessionEnded) => void): Promise<() => void> {
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<LiveSessionEnded>(LIVE_SESSION_ENDED, (e) => cb(e.payload));
+}
+
+/** Live Studio only: why the last session ended while its page loaded (once; `live_take_ended`). */
+export const takeLiveSessionEnded = () => invoke<LiveSessionEnded | null>('live_take_ended');

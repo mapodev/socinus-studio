@@ -7,7 +7,9 @@
 //! - **Workspace → Live** ([`check_message`], [`Bridge::keep`]): a message is opaque JSON here
 //!   (the Live Studio checks its shape), bounded in size, depth and quote references. Objects of
 //!   kind `quote` and objects flagged `protected` lose their `text`, as `sanitize_deck` does for
-//!   deck files (defence in depth: no protected text in transit, PLAN §13.4 no. 1). Each message
+//!   deck files (defence in depth: no protected text in transit, PLAN §13.4 no. 1); so do `verse`
+//!   objects and `compare` columns whose edition is not free by Rust's own check
+//!   (`policy::version_protection`), whatever the sender flagged. Each message
 //!   gets a sequence number and is kept until the Live Studio acknowledges it: at most
 //!   [`MAX_PENDING`] messages for at most [`PENDING_TTL`], the oldest dropped first; a `slide`
 //!   frame replaces the one still waiting (package S5). So a message emitted while the Live Studio
@@ -99,7 +101,31 @@ pub fn json_size(value: &impl Serialize, max: usize) -> Option<usize> {
     serde_json::to_writer(&mut counter, value).ok().map(|()| counter.bytes)
 }
 
-/// Checks the depth, counts quote references and drops `text` from quote and protected objects.
+/// Whether `code` names a free Bible edition (`policy::version_protection`); no code or an
+/// unknown one is never free.
+fn free_edition(code: Option<&str>) -> bool {
+    code.is_some_and(|c| matches!(crate::guard::policy::version_protection(c), Ok(false)))
+}
+
+/// The edition code of a verse object or compare column: `source.version` (slides), `version`
+/// (compare columns) or `edition` (run entries).
+fn edition_of(obj: &serde_json::Map<String, Value>) -> Option<&str> {
+    let source = obj.get("source").and_then(|s| s.get("version"));
+    source.or_else(|| obj.get("version")).or_else(|| obj.get("edition")).and_then(Value::as_str)
+}
+
+/// The Live Studio's chapter reads (`get_chapter`): what it reads goes on air, so an edition that
+/// is not free (protected, or an unknown code) is refused there in Rust, whatever the page asks
+/// for. Other windows read as before.
+pub fn check_chapter_read(label: &str, version: &str) -> Result<()> {
+    if label == crate::live::WINDOW_LABEL && !free_edition(Some(version)) {
+        return Err(ContentError::Other(format!("[live] {version}: a protected edition is not read for the air")));
+    }
+    Ok(())
+}
+
+/// Checks the depth, counts quote references and drops `text` from quote and protected objects,
+/// and from verse objects and compare columns of editions that are not free.
 fn walk(value: &mut Value, depth: usize, quotes: &mut usize) -> Result<()> {
     match value {
         Value::Array(items) => {
@@ -119,8 +145,18 @@ fn walk(value: &mut Value, depth: usize, quotes: &mut usize) -> Result<()> {
                     return Err(refused(format!("more than {MAX_QUOTE_REFS} quote references in one message")));
                 }
             }
-            if quote || obj.get("protected").and_then(Value::as_bool) == Some(true) {
+            let kind = obj.get("kind").and_then(Value::as_str);
+            let verse = kind == Some("verse") && !free_edition(edition_of(obj));
+            let compare = kind == Some("compare");
+            if quote || verse || obj.get("protected").and_then(Value::as_bool) == Some(true) {
                 obj.remove("text");
+            }
+            if let Some(Value::Array(columns)) = obj.get_mut("columns").filter(|_| compare) {
+                for c in columns.iter_mut().filter_map(Value::as_object_mut) {
+                    if !free_edition(edition_of(c)) {
+                        c.remove("text");
+                    }
+                }
             }
             obj.values_mut().try_for_each(|v| walk(v, depth + 1, quotes))
         }
@@ -487,6 +523,40 @@ mod tests {
         assert!(compare["slide"]["columns"][1].get("text").is_none());
         let (verse, _) = check_message(json!({ "type": "slide", "slide": { "kind": "verse", "text": "t", "protected": true } })).unwrap();
         assert!(verse["slide"].get("text").is_none());
+    }
+
+    /// QA1 I6: Rust decides by the edition, not by the sender's flags. A verse slide or compare
+    /// column of an edition that is not free ("NOPE": unknown codes are never free) loses its
+    /// text even when flagged `protected: false` or not flagged at all; free editions keep it.
+    #[test]
+    fn verse_and_compare_text_of_editions_that_are_not_free_is_dropped_whatever_the_flags() {
+        let verse = |version: &str| json!({ "kind": "verse", "text": "verse text", "edition": "Display name", "protected": false, "source": { "version": version, "canonIds": [43003016] } });
+        let (frame, _) = check_message(json!({ "type": "items", "verb": "show", "entries": [verse("LUT1912"), verse("NOPE"), { "kind": "verse", "text": "no edition" }] })).unwrap();
+        assert_eq!(frame["entries"][0]["text"], "verse text", "a free edition keeps its text");
+        assert!(frame["entries"][1].get("text").is_none(), "{}", frame["entries"][1]);
+        assert!(frame["entries"][2].get("text").is_none(), "no edition is never free");
+        let (entry, _) = check_message(json!({ "type": "items", "verb": "add", "entries": [{ "kind": "verse", "edition": "NOPE", "text": "t" }, { "kind": "verse", "edition": "KJV", "text": "t" }] })).unwrap();
+        assert!(entry["entries"][0].get("text").is_none());
+        assert_eq!(entry["entries"][1]["text"], "t");
+        let (compare, _) = check_message(json!({ "type": "slide", "slide": { "kind": "compare", "columns": [
+            { "version": "KJV", "text": "free", "protected": false },
+            { "version": "NOPE", "text": "not free", "protected": false },
+            { "text": "no edition" }
+        ] } }))
+        .unwrap();
+        assert_eq!(compare["slide"]["columns"][0]["text"], "free");
+        assert!(compare["slide"]["columns"][1].get("text").is_none());
+        assert!(compare["slide"]["columns"][2].get("text").is_none());
+    }
+
+    /// QA1 I6: the Live Studio reads chapters of free editions only; other windows as before.
+    #[test]
+    fn the_live_studio_reads_no_chapter_of_an_edition_that_is_not_free() {
+        assert!(check_chapter_read("live", "LUT1912").is_ok());
+        assert!(check_chapter_read("live", "U_0123456789").is_ok(), "an imported Bible is the user's own");
+        let err = check_chapter_read("live", "NOPE").unwrap_err().to_string();
+        assert!(err.starts_with("[live] NOPE:"), "{err}");
+        assert!(check_chapter_read("main", "NOPE").is_ok());
     }
 
     #[test]

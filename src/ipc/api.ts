@@ -52,6 +52,7 @@ export type { PanelTransfer, WindowInfo, WindowStart, DropTarget, SessionStart, 
 export { quickApi, QUICK_OPEN, QUICK_SETTINGS, QUICK_SHOWN } from './quick';
 export type { QuickTarget, LookupRequest, QuickPreview, QuickStatus, QuickSettings, TrayModel, TrayEntry } from './quick';
 export { liveApi, liveMediaUrl, LIVE_CUE, LIVE_KEYFRAME, LIVE_CLOSE_REQUESTED, LIVE_QUIT_REQUESTED, LIVE_RUN_CUE, LIVE_QUIZ } from './live';
+export { LIVE_SESSION_ENDED, onLiveSessionEnded, takeLiveSessionEnded, type LiveEndReason, type LiveSessionEnded } from './live';
 export type {
   LiveConfig,
   LiveCue,

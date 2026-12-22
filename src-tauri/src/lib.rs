@@ -248,6 +248,7 @@ pub fn run() {
             if payload.event() == tauri::webview::PageLoadEvent::Finished && windows::is_workspace_label(webview.label()) {
                 windows::show(webview.app_handle(), webview.label());
             }
+            live::watchdog::on_page_load(webview, payload.event());
         })
         .on_window_event(windows::on_window_event)
         .invoke_handler(commands::handler())

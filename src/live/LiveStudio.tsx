@@ -9,6 +9,7 @@ import { errorText } from '../app/userData';
 import { inTauri, liveApi, type LiveSettings } from '../ipc/api';
 import { createLiveStore, LiveStoreContext } from './store';
 import { probeEnvironment, supportOf, type Support } from './support';
+import { SessionEndedWatch } from './ui/SessionEndedWatch';
 import { SessionPanel } from './ui/SessionPanel';
 import './ui/SlideProperties';
 import { StudioLayout } from './ui/StudioLayout';
@@ -65,6 +66,7 @@ function Studio({ initial }: { initial: LiveSettings }) {
       <StudioLayout />
       <VideoSources />
       <SessionPanel />
+      <SessionEndedWatch />
     </LiveStoreContext>
   );
 }

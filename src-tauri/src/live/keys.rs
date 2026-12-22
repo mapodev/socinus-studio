@@ -8,10 +8,13 @@
 //! the secret. A refused or cancelled read is an error of its own (`get` gives `Err`), not "no key".
 
 use std::collections::HashMap;
+use std::path::Path;
 
 use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
 
-use super::config::valid_id;
+use super::config::{valid_id, Destination, Preset};
+use super::rtmp;
 use super::LiveError;
 
 const ACCOUNT: &str = "stream-key";
@@ -146,6 +149,114 @@ pub fn load_key(store: &dyn SecretStore, identifier: &str, destination: &str) ->
 /// is read and dropped at once; only the yes/no leaves this function.
 pub fn has_key(store: &dyn SecretStore, identifier: &str, destination: &str) -> Result<bool, LiveError> {
     store.exists(&service(identifier, destination)?)
+}
+
+/// File in the app data directory that says what each stored key was entered for
+/// ([`KeyBinding`]). Not secret (the servers are in `live.json` too) and written only here: the
+/// webview changes `live.json` through `live_settings_set`, never this file.
+pub const BINDINGS_FILE: &str = "live-keys.json";
+const MAX_BINDINGS_BYTES: u64 = 64 * 1024;
+/// Settings, key entry and connecting run on blocking threads: one read-modify-write at a time.
+static BINDINGS: Mutex<()> = Mutex::new(());
+
+/// What a stored key was entered for: the endpoint of its destination's server URL
+/// (`rtmp[s]://host:port`, empty without a server) and the platform preset. A key is sent only to
+/// the endpoint it was entered for, so pointing a destination at another server (the user, or a
+/// Live Studio page that calls `live_settings_set`) never carries its key along: a changed server
+/// or preset needs the key entered again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyBinding {
+    pub endpoint: String,
+    pub preset: Preset,
+}
+
+impl KeyBinding {
+    pub fn of(d: &Destination) -> KeyBinding {
+        // Host names are case-insensitive; `rtmp[s]` URLs keep the case as typed.
+        let endpoint = rtmp::split_server(&d.server).map(|u| format!("{}://{}:{}", if u.tls { "rtmps" } else { "rtmp" }, u.host.to_ascii_lowercase(), u.port)).unwrap_or_default();
+        KeyBinding { endpoint, preset: d.preset }
+    }
+}
+
+/// The bindings on disk; a missing or broken file gives none (keys then count as entered for
+/// their destination as it is: [`binding_holds`]).
+fn read_bindings(dir: &Path) -> HashMap<String, KeyBinding> {
+    let Ok(bytes) = crate::fileio::read_capped(&dir.join(BINDINGS_FILE), MAX_BINDINGS_BYTES) else { return HashMap::new() };
+    serde_json::from_slice(&bytes).unwrap_or_else(|e| {
+        log::warn!("live: {BINDINGS_FILE} ignored: {e}");
+        HashMap::new()
+    })
+}
+
+fn write_bindings(dir: &Path, all: &HashMap<String, KeyBinding>) -> Result<(), LiveError> {
+    std::fs::create_dir_all(dir)?;
+    let bytes = serde_json::to_vec_pretty(all).map_err(|e| LiveError::Config(e.to_string()))?;
+    crate::fileio::write_atomic(&dir.join(BINDINGS_FILE), &bytes)?;
+    Ok(())
+}
+
+/// Stores the key of destination `d`, bound to `d`'s endpoint and preset as they are now. The
+/// key is written first: if the binding then cannot be written, the key is either refused (an
+/// older binding that does not match) or bound to `d` as it is on its first use, which is the
+/// same endpoint.
+pub fn store_bound_key(store: &dyn SecretStore, dir: &Path, identifier: &str, d: &Destination, key: &str) -> Result<(), LiveError> {
+    let _lock = BINDINGS.lock();
+    store_key(store, identifier, &d.id, key)?;
+    let mut all = read_bindings(dir);
+    all.insert(d.id.clone(), KeyBinding::of(d));
+    write_bindings(dir, &all)
+}
+
+/// Whether the stored key of `d` may go to `d`'s server: `d` still has the endpoint and preset
+/// the key was entered for. A key stored before bindings existed (no record) is bound to `d` as it
+/// is now, on this first read (migration; [`follow_destination`] already compares a changed
+/// destination with its state before the change).
+pub fn binding_holds(dir: &Path, d: &Destination) -> Result<bool, LiveError> {
+    let _lock = BINDINGS.lock();
+    let mut all = read_bindings(dir);
+    if let Some(bound) = all.get(&d.id) {
+        return Ok(*bound == KeyBinding::of(d));
+    }
+    all.insert(d.id.clone(), KeyBinding::of(d));
+    write_bindings(dir, &all)?;
+    Ok(true)
+}
+
+/// After a save: the key of `d` (which was `before`) stays only while `d` keeps the endpoint and
+/// preset it was entered for (a key without a record counts as entered for `before`). Otherwise
+/// the key and its record are deleted, so the settings ask for it again. If the keychain refuses
+/// the delete, the record stays and the key is still never sent ([`binding_holds`]).
+pub fn follow_destination(store: &dyn SecretStore, dir: &Path, identifier: &str, before: &Destination, d: &Destination) -> Result<(), LiveError> {
+    let _lock = BINDINGS.lock();
+    let mut all = read_bindings(dir);
+    let bound = all.get(&d.id).cloned().unwrap_or_else(|| KeyBinding::of(before));
+    if bound == KeyBinding::of(d) {
+        return Ok(());
+    }
+    match delete_key(store, identifier, &d.id) {
+        Ok(()) => {
+            if all.remove(&d.id).is_some() {
+                write_bindings(dir, &all)?;
+            }
+        }
+        Err(e) => {
+            log::warn!("live: stream key of {} not deleted after its server or platform changed (it stays unused): {e}", d.id);
+            if all.insert(d.id.clone(), bound).is_none() {
+                write_bindings(dir, &all)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Drops the record of a removed destination whose key was deleted.
+pub fn forget_binding(dir: &Path, destination: &str) -> Result<(), LiveError> {
+    let _lock = BINDINGS.lock();
+    let mut all = read_bindings(dir);
+    if all.remove(destination).is_some() {
+        write_bindings(dir, &all)?;
+    }
+    Ok(())
 }
 
 /// Debug builds with the QA hook (`qahook.rs`): `$SOZZINI_QA_DIR/live-keychain.txt` with `denied`

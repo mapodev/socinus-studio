@@ -8,6 +8,7 @@
 
 use std::io::{self, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -408,6 +409,17 @@ pub fn redact(text: &str, key: &str) -> String {
     text.replace(key, "•••")
 }
 
+/// Whether a refusal (the text of [`LiveError::Rejected`], `code: description`) says that the
+/// stream key is in use rather than wrong: `NetStream.Publish.BadName` means "already being
+/// published" (Adobe's definition; nginx-rtmp "Already publishing", Wowza and Red5 "already in
+/// use"), and some servers say so under another code. It happens after a restart while the ingest
+/// still holds the earlier connection's stream, which it frees within seconds or minutes, so the
+/// session retries it like a lost connection instead of giving up (QA1 #10).
+pub fn in_use(refusal: &str) -> bool {
+    let text = refusal.to_ascii_lowercase();
+    text.starts_with("netstream.publish.badname") || ["already publish", "in use", "busy"].iter().any(|m| text.contains(m))
+}
+
 // -------------------------------------------------------------------------------------------------
 // Transport
 // -------------------------------------------------------------------------------------------------
@@ -536,11 +548,12 @@ pub fn open(target: &Target, deadline: Instant) -> Result<Box<dyn Transport>, Li
 }
 
 /// Connects and publishes within `total` (name resolution, every address, TLS, handshake and
-/// the RTMP commands together).
-pub fn connect(target: &Target, total: Duration) -> Result<Publisher, LiveError> {
+/// the RTMP commands together). Once `stop` is set the stream is not published
+/// ([`Publisher::publish`]).
+pub fn connect(target: &Target, total: Duration, stop: &AtomicBool) -> Result<Publisher, LiveError> {
     let deadline = Instant::now() + total;
     let io = open(target, deadline)?;
-    Publisher::publish(io, target, deadline)
+    Publisher::publish(io, target, deadline, stop)
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -591,8 +604,9 @@ pub struct Publisher {
 
 impl Publisher {
     /// Handshake, `connect`, `createStream` and `publish` by `deadline`; fails with the server's
-    /// reason.
-    pub fn publish(io: Box<dyn Transport>, target: &Target, deadline: Instant) -> Result<Publisher, LiveError> {
+    /// reason. A destination turned off while it connects (`stop` set) never publishes: the
+    /// connection closes before `publish` with [`LiveError::Closed`] (QA1 #18).
+    pub fn publish(io: Box<dyn Transport>, target: &Target, deadline: Instant, stop: &AtomicBool) -> Result<Publisher, LiveError> {
         let mut p = Publisher {
             io,
             writer: ChunkWriter::default(),
@@ -641,6 +655,9 @@ impl Publisher {
                         return Err(protocol("invalid stream id"));
                     }
                     p.stream_id = id as u32;
+                    if stop.load(Ordering::SeqCst) {
+                        return Err(LiveError::Closed);
+                    }
                     let key = p.key.clone();
                     p.command(p.stream_id, "publish", Amf0::Null, &[Amf0::String(key), Amf0::str("live")])?;
                     publish_sent = true;
@@ -996,6 +1013,12 @@ pub(crate) mod tests {
         RejectPublish,
         /// Takes the stream, then closes the connection at once.
         AcceptThenDrop,
+        /// Refuses the publish as nginx-rtmp does while the key's earlier stream is still held.
+        InUse,
+        /// Refuses the publish for a wrong key.
+        Unauthorized,
+        /// Answers `createStream` only after this long, then takes the stream.
+        SlowCreateStream(Duration),
     }
 
     fn send(out: &mut TcpStream, w: &ChunkWriter, csid: u32, type_id: u8, stream_id: u32, body: &[u8]) {
@@ -1059,15 +1082,20 @@ pub(crate) mod tests {
                                 send(&mut s, &w, 3, MSG_COMMAND_AMF0, 0, &body);
                             }
                             "createStream" => {
+                                if let Mode::SlowCreateStream(wait) = mode {
+                                    thread::sleep(wait);
+                                }
                                 let body = amf0::encode_all(&[Amf0::str("_result"), txn, Amf0::Null, Amf0::Number(1.0)]);
                                 send(&mut s, &w, 3, MSG_COMMAND_AMF0, 0, &body);
                             }
                             "publish" => {
-                                let (level, code) = match mode {
-                                    Mode::Accept | Mode::AcceptThenDrop => ("status", "NetStream.Publish.Start"),
-                                    Mode::RejectPublish => ("error", "NetStream.Publish.BadName"),
-                                };
                                 let key = v[3].as_str().unwrap_or_default().to_string();
+                                let (level, code, description) = match mode {
+                                    Mode::Accept | Mode::AcceptThenDrop | Mode::SlowCreateStream(_) => ("status", "NetStream.Publish.Start", format!("Publishing {key}.")),
+                                    Mode::RejectPublish => ("error", "NetStream.Publish.BadName", format!("Publishing {key}.")),
+                                    Mode::InUse => ("error", "NetStream.Publish.BadName", "Already publishing".to_string()),
+                                    Mode::Unauthorized => ("error", "NetStream.Publish.Rejected", format!("Authentication failed for {key}")),
+                                };
                                 let body = amf0::encode_all(&[
                                     Amf0::str("onStatus"),
                                     Amf0::Number(0.0),
@@ -1075,7 +1103,7 @@ pub(crate) mod tests {
                                     Amf0::Object(vec![
                                         ("level".into(), Amf0::str(level)),
                                         ("code".into(), Amf0::str(code)),
-                                        ("description".into(), Amf0::String(format!("Publishing {key}."))),
+                                        ("description".into(), Amf0::String(description)),
                                     ]),
                                 ]);
                                 send(&mut s, &w, 5, MSG_COMMAND_AMF0, 1, &body);
@@ -1110,7 +1138,7 @@ pub(crate) mod tests {
     fn publishes_against_the_mock_server() {
         let (port, server) = mock_server(Mode::Accept);
         let target = Target::new(&format!("rtmp://127.0.0.1:{port}/live"), "test-key").unwrap();
-        let mut p = connect(&target, crate::budget::scaled(Duration::from_secs(5))).unwrap();
+        let mut p = connect(&target, crate::budget::scaled(Duration::from_secs(5)), &AtomicBool::new(false)).unwrap();
         p.send(MSG_DATA_AMF0, 0, &[1, 2, 3]).unwrap();
         let big = vec![0x42u8; 10_000];
         p.send(MSG_VIDEO, 0, &big).unwrap();
@@ -1143,10 +1171,39 @@ pub(crate) mod tests {
     fn rejected_publish_reports_the_reason_without_the_key() {
         let (port, server) = mock_server(Mode::RejectPublish);
         let target = Target::new(&format!("rtmp://127.0.0.1:{port}/live"), "secret-key-123").unwrap();
-        let err = connect(&target, crate::budget::scaled(Duration::from_secs(5))).err().expect("publish must fail").to_string();
+        let err = connect(&target, crate::budget::scaled(Duration::from_secs(5)), &AtomicBool::new(false)).err().expect("publish must fail").to_string();
         assert!(err.contains("NetStream.Publish.BadName"), "{err}");
         assert!(!err.contains("secret-key-123"), "{err}");
         drop(server);
+    }
+
+    /// QA1 #18: a destination turned off while it connects does not publish, not even briefly.
+    #[test]
+    fn a_stop_during_connect_never_sends_publish() {
+        let (port, server) = mock_server(Mode::SlowCreateStream(Duration::from_millis(300)));
+        let target = Target::new(&format!("rtmp://127.0.0.1:{port}/live"), "stop-key").unwrap();
+        let stop = AtomicBool::new(false);
+        let err = thread::scope(|scope| {
+            scope.spawn(|| {
+                thread::sleep(Duration::from_millis(100));
+                stop.store(true, Ordering::SeqCst);
+            });
+            connect(&target, crate::budget::scaled(Duration::from_secs(5)), &stop).err().expect("no publisher after a stop")
+        });
+        assert!(matches!(err, LiveError::Closed), "{err}");
+        let names: Vec<String> = server.join().unwrap().commands.iter().map(|c| c[0].as_str().unwrap().to_string()).collect();
+        assert_eq!(names, ["connect", "releaseStream", "FCPublish", "createStream"], "no publish");
+    }
+
+    /// QA1 #10: "stream key in use" is told apart from a refused key.
+    #[test]
+    fn refusals_that_mean_the_key_is_in_use() {
+        for text in ["NetStream.Publish.BadName", "NetStream.Publish.BadName: Already publishing", "NetStream.Publish.Denied: Stream name is already in use", "NetStream.Publish.Failed: stream busy"] {
+            assert!(in_use(text), "{text}");
+        }
+        for text in ["NetStream.Publish.Rejected: Authentication failed for •••", "NetConnection.Connect.Rejected: [ AccessManager.Reject ]", "NetStream.Publish.Failed", "error"] {
+            assert!(!in_use(text), "{text}");
+        }
     }
 
     #[test]
@@ -1165,7 +1222,7 @@ pub(crate) mod tests {
         let port = listener.local_addr().unwrap().port();
         let target = Target::new(&format!("rtmp://127.0.0.1:{port}/live"), "k").unwrap();
         let t = Instant::now();
-        let err = connect(&target, Duration::from_millis(400)).err().expect("no answer, no publisher");
+        let err = connect(&target, Duration::from_millis(400), &AtomicBool::new(false)).err().expect("no answer, no publisher");
         assert!(t.elapsed().as_secs_f64() < 1.5 * crate::budget::timing_scale(), "took {:?}", t.elapsed());
         assert!(matches!(err, LiveError::Timeout(_)), "{err}");
         drop(listener);

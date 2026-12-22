@@ -469,6 +469,12 @@ fn import_one(dir: &Path, index: &mut Index, path: &Path, now_ms: i64, result: &
         let _ = fs::remove_file(&tmp);
         return result.failed.push(fail(&name, FailReason::LibraryFull, Some(MAX_LIBRARY_BYTES)));
     }
+    // A picture's size from its header, before anything decodes it (the thumbnail here, the
+    // webview on air): a small file may hold a bitmap that takes the window down.
+    if fmt.kind == MediaKind::Image && image_size(&tmp).is_some_and(|(w, h)| u64::from(w) * u64::from(h) > MAX_IMAGE_PIXELS) {
+        let _ = fs::remove_file(&tmp);
+        return result.failed.push(fail(&name, FailReason::Unsupported, None));
+    }
     // Checked before it is stored: a cut-off or broken file is refused here, not on air.
     let Some((probe, thumb)) = inspect(&tmp, fmt, &dir.join(THUMB_DIR), &id) else {
         log::info!("live: media import refused a damaged {} file", fmt.ext);
@@ -942,6 +948,10 @@ pub fn protocol<R: tauri::Runtime>(ctx: tauri::UriSchemeContext<'_, R>, request:
 pub const MAX_PUT_BYTES: usize = 16 * 1024 * 1024;
 /// Longest side of a picture [`import_bytes`] takes (a small file may decode to a huge bitmap).
 pub const MAX_PUT_SIDE: u32 = 8192;
+/// Most pixels of any picture in the library, picked or put: the decoded size of a
+/// [`MAX_PUT_SIDE`] square (256 MB as RGBA). A side limit alone would refuse the 45–61 MP photos
+/// of current cameras (8256–9504 pixels wide); a 1 GB bitmap from a small WebP is what it stops.
+pub const MAX_IMAGE_PIXELS: u64 = MAX_PUT_SIDE as u64 * MAX_PUT_SIDE as u64;
 
 /// One picture handed over as bytes by a workspace window (map snapshots, livestream PLAN §13.3):
 /// PNG or JPEG of at most [`MAX_PUT_BYTES`] and [`MAX_PUT_SIDE`] pixels per side (read from the
@@ -1338,6 +1348,30 @@ mod tests {
         assert_eq!(import(&dir, &[src.join("a.png")], 1).unwrap().failed[0].reason, FailReason::TooMany);
         write_index(&dir, &filler(2, MAX_LIBRARY_BYTES / 2)).unwrap();
         assert_eq!(import(&dir, &[src.join("a.png")], 1).unwrap().failed[0], fail("a.png", FailReason::LibraryFull, Some(MAX_LIBRARY_BYTES)));
+        let _ = fs::remove_dir_all(&src);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// QA1 #17: a picked picture whose header announces a huge bitmap is refused before anything
+    /// decodes it (a GIF or WebP of a few bytes may stand for gigabytes in the webview).
+    #[test]
+    fn pictures_with_huge_bitmaps_are_refused_from_the_header() {
+        // A 1×1 frame on a logical screen of `w` × `h` (the size decoders allocate for).
+        let gif = |w: u16, h: u16| {
+            let mut b = b"GIF89a".to_vec();
+            b.extend(w.to_le_bytes());
+            b.extend(h.to_le_bytes());
+            b.extend([0x80, 0, 0, 0, 0, 0, 255, 255, 255, 0x2C, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 1, 0, 0x3B]);
+            b
+        };
+        let src = temp_dir("huge-src");
+        let dir = temp_dir("huge-lib");
+        fs::write(src.join("small.gif"), gif(64, 64)).unwrap();
+        fs::write(src.join("huge.gif"), gif(30_000, 30_000)).unwrap();
+        let r = import(&dir, &[src.join("small.gif"), src.join("huge.gif")], 1).unwrap();
+        assert_eq!(r.added.iter().map(|i| (i.width, i.height)).collect::<Vec<_>>(), vec![(Some(64), Some(64))]);
+        assert_eq!(r.failed, vec![fail("huge.gif", FailReason::Unsupported, None)]);
+        assert_eq!(list(&dir).items.len(), 1, "nothing of the huge picture is stored");
         let _ = fs::remove_dir_all(&src);
         let _ = fs::remove_dir_all(&dir);
     }

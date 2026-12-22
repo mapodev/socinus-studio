@@ -3,11 +3,12 @@
 //! stream are also written to fragmented MP4 files ([`super::fmp4`]); nothing is encoded twice.
 //!
 //! - One file per recorded output (the primary format, or both active formats side by side), each
-//!   with the shared audio. Each file has its own writer thread with a bounded queue, so a slow
-//!   disk never holds up the encoder or the stream (a fragment that does not fit is dropped and
-//!   counted).
+//!   with the shared audio. Each file has its own writer thread with a queue bounded in fragments
+//!   and bytes, so a slow disk never holds up the encoder or the stream (a fragment that does not
+//!   fit is dropped and counted; only the last one waits, up to [`CLOSE_WAIT`]).
 //! - A fragment ends at every key frame (2 s), so a crash or `kill -9` leaves a playable file up
-//!   to the last fragment. A clean stop also writes the duration (`mehd`) and an index (`mfra`).
+//!   to the last fragment. A clean stop also writes the duration (`mehd`) and an index (`mfra`);
+//!   a full disk cuts the file back to its last complete fragment and still writes the duration.
 //! - A new decoder configuration (the lag fallback made the output smaller) closes the file and
 //!   continues in a new part (`… (2).mp4`) at the next key frame.
 //! - Pause drops everything until it resumes; the file then goes on at the next key frame with the
@@ -51,9 +52,13 @@ const SYNC_EVERY: Duration = Duration::from_secs(10);
 const MAX_FRAGMENT_US: i64 = 4_000_000;
 /// … or this many bytes of video.
 const MAX_FRAGMENT_BYTES: usize = 24 << 20;
-/// Fragments waiting for the disk per file (two minutes of 2-second fragments).
+/// Fragments waiting for the disk per file (two minutes of 2-second fragments) …
 const WRITE_QUEUE: usize = 64;
-/// `close` waits this long for each writer to finish its file.
+/// … and at most this many bytes of them: at 51 Mbit/s 64 fragments are about 800 MB, held in
+/// memory while an external disk hangs.
+const WRITE_QUEUE_BYTES: usize = 128 << 20;
+/// `close` waits this long for each writer to finish its file (the last fragment included: it
+/// waits for room in a full queue up to then).
 pub const CLOSE_WAIT: Duration = Duration::from_secs(5);
 /// Files of one recording (one per encoded output).
 pub const MAX_FILES: usize = 2;
@@ -72,6 +77,30 @@ fn err(msg: impl Into<String>) -> LiveError {
 
 /// How free space is measured ([`free_space`]; tests put in their own).
 pub type FreeFn = Arc<dyn Fn(&Path) -> Option<u64> + Send + Sync>;
+
+/// What a writer writes a file to: a [`File`]; tests put in sinks that run full or stall.
+trait Sink: Write + Seek + Send {
+    fn sync_data(&mut self) -> std::io::Result<()>;
+    fn sync_all(&mut self) -> std::io::Result<()>;
+    fn set_len(&mut self, len: u64) -> std::io::Result<()>;
+}
+
+impl Sink for File {
+    fn sync_data(&mut self) -> std::io::Result<()> {
+        File::sync_data(self)
+    }
+
+    fn sync_all(&mut self) -> std::io::Result<()> {
+        File::sync_all(self)
+    }
+
+    fn set_len(&mut self, len: u64) -> std::io::Result<()> {
+        File::set_len(self, len)
+    }
+}
+
+/// Creates the file of a part ([`create_file`]; tests put in their own).
+type CreateFn = Arc<dyn Fn(&Path, &str, u32) -> std::io::Result<(Box<dyn Sink>, PathBuf)> + Send + Sync>;
 
 // ---------------------------------------------------------------------------------------------
 // Free space
@@ -245,6 +274,11 @@ fn create_file(folder: &Path, stem: &str, part: u32) -> std::io::Result<(File, P
     Err(std::io::Error::other("no free file name"))
 }
 
+/// [`create_file`] as the writer's [`CreateFn`].
+fn create_sink(folder: &Path, stem: &str, part: u32) -> std::io::Result<(Box<dyn Sink>, PathBuf)> {
+    create_file(folder, stem, part).map(|(file, path)| (Box::new(file) as Box<dyn Sink>, path))
+}
+
 // ---------------------------------------------------------------------------------------------
 // Finished files ("Show in Finder")
 
@@ -316,6 +350,9 @@ struct WriterState {
     error: Option<String>,
     stopped: Option<StopReason>,
     dropped: u64,
+    /// Bytes of the fragments in the queue ([`WRITE_QUEUE_BYTES`]): booked by the sender, freed
+    /// when the writer takes the fragment.
+    queued: usize,
     /// Free bytes at the writer's last look ([`DISK_CHECK_EVERY`]); `None` until then or unknown.
     /// The status reads this: asking the volume can take seconds on a busy disk, and the status
     /// is read under the session lock that every `live_push` needs.
@@ -323,10 +360,11 @@ struct WriterState {
 }
 
 struct OpenFile {
-    file: File,
+    file: Box<dyn Sink>,
     path: PathBuf,
     name: String,
     duration_at: u64,
+    /// End of the last fragment written completely.
     pos: u64,
     end_ms: u64,
     points: Vec<RandomAccess>,
@@ -338,6 +376,7 @@ struct Writer {
     format: String,
     shared: Arc<Mutex<WriterState>>,
     free: FreeFn,
+    create: CreateFn,
     file: Option<OpenFile>,
     last_check: Option<Instant>,
     last_sync: Instant,
@@ -358,7 +397,15 @@ impl Writer {
                 }
                 Err(RecvTimeoutError::Disconnected) => break,
             };
-            if self.shared.lock().stopped.is_some() {
+            let stopped = {
+                let mut s = self.shared.lock();
+                // The fragment left the queue: its bytes no longer count against the budget.
+                if let Msg::Fragment { bytes, .. } = &msg {
+                    s.queued = s.queued.saturating_sub(bytes.len());
+                }
+                s.stopped.is_some()
+            };
+            if stopped {
                 continue;
             }
             let result = match msg {
@@ -384,7 +431,7 @@ impl Writer {
 
     fn open(&mut self, part: u32, init: &fmp4::Init) -> std::io::Result<()> {
         std::fs::create_dir_all(&self.folder)?;
-        let (mut file, path) = create_file(&self.folder, &self.stem, part)?;
+        let (mut file, path) = (self.create)(&self.folder, &self.stem, part)?;
         file.write_all(&init.bytes)?;
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         log::info!("live: recording {} to a new file (part {part})", self.format);
@@ -400,10 +447,11 @@ impl Writer {
 
     fn write(&mut self, bytes: &[u8], sync_time: Option<u64>, end_ms: u64) -> std::io::Result<()> {
         let Some(f) = self.file.as_mut() else { return Ok(()) };
+        f.file.write_all(bytes)?;
+        // Indexed only once the disk took all of it (a fragment cut off by `close` is not).
         if let Some(time) = sync_time {
             f.points.push(RandomAccess { time, moof_offset: f.pos });
         }
-        f.file.write_all(bytes)?;
         f.pos += bytes.len() as u64;
         f.end_ms = f.end_ms.max(end_ms);
         self.shared.lock().bytes += bytes.len() as u64;
@@ -414,20 +462,27 @@ impl Writer {
         Ok(())
     }
 
-    /// Finishes the open file: index at the end, duration into `mehd`, synced.
+    /// Finishes the open file: cut back to its last complete fragment, index at the end, duration
+    /// into `mehd`, synced. A fragment the disk took only in part (it ran full, a write failed) is
+    /// cut off first. The duration and the sync come even when the index does not fit, so the file
+    /// stays playable and counts as finished; the first error is returned.
     fn close(&mut self) -> std::io::Result<()> {
         let Some(mut f) = self.file.take() else { return Ok(()) };
         self.shared.lock().current = None;
         let mfra = fmp4::mfra(&f.points);
-        f.file.write_all(&mfra)?;
-        f.file.seek(SeekFrom::Start(f.duration_at))?;
-        f.file.write_all(&f.end_ms.to_be_bytes())?;
-        f.file.sync_all()?;
-        let bytes = f.pos + mfra.len() as u64;
+        let pos = f.pos;
+        let indexed = f.file.set_len(pos).and_then(|()| f.file.seek(SeekFrom::Start(pos))).and_then(|_| f.file.write_all(&mfra));
+        if indexed.is_err() {
+            // Half an index goes too: the file ends after its last fragment.
+            let _ = f.file.set_len(pos);
+        }
+        let patched = f.file.seek(SeekFrom::Start(f.duration_at)).and_then(|_| f.file.write_all(&f.end_ms.to_be_bytes()));
+        let synced = f.file.sync_all();
+        let index_len = if indexed.is_ok() { mfra.len() as u64 } else { 0 };
         let mut s = self.shared.lock();
-        s.bytes += mfra.len() as u64;
-        s.finished.push(RecordedFile { id: new_id(), name: f.name, format: self.format.clone(), bytes, duration_ms: f.end_ms, path: f.path });
-        Ok(())
+        s.bytes += index_len;
+        s.finished.push(RecordedFile { id: new_id(), name: f.name, format: self.format.clone(), bytes: pos + index_len, duration_ms: f.end_ms, path: f.path });
+        indexed.and(patched).and(synced)
     }
 
     /// Every [`DISK_CHECK_EVERY`] (or now): free space, the low mark, the stop mark.
@@ -579,17 +634,19 @@ struct FileRecorder {
     /// part are dropped until it went (they would land in the previous file, whose init segment
     /// may describe another frame size).
     pending_open: Option<Msg>,
+    /// Closing ([`FileRecorder::finish`]): until then a full queue is waited on, not given up.
+    closing_by: Option<Instant>,
     shared: Arc<Mutex<WriterState>>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl FileRecorder {
-    fn new(spec: FileSpec, audio_spec: AudioSpec, folder: PathBuf, stem: String, free: FreeFn) -> Result<FileRecorder, LiveError> {
+    fn new(spec: FileSpec, audio_spec: AudioSpec, folder: PathBuf, stem: String, free: FreeFn, create: CreateFn) -> Result<FileRecorder, LiveError> {
         let shared = Arc::new(Mutex::new(WriterState::default()));
         let (tx, rx) = sync_channel(WRITE_QUEUE);
-        let writer = Writer { folder, stem, format: spec.format.as_str().to_string(), shared: shared.clone(), free, file: None, last_check: None, last_sync: Instant::now() };
+        let writer = Writer { folder, stem, format: spec.format.as_str().to_string(), shared: shared.clone(), free, create, file: None, last_check: None, last_sync: Instant::now() };
         let thread = std::thread::Builder::new().name(format!("live-rec-{}", spec.format.as_str())).spawn(move || writer.run(rx)).map_err(LiveError::Io)?;
-        Ok(FileRecorder { spec, audio_spec, avcc: None, audio: None, part: None, parts: 0, shift_us: 0, resuming: false, closed_us: 0, tx: Some(tx), pending_open: None, shared, thread: Some(thread) })
+        Ok(FileRecorder { spec, audio_spec, avcc: None, audio: None, part: None, parts: 0, shift_us: 0, resuming: false, closed_us: 0, tx: Some(tx), pending_open: None, closing_by: None, shared, thread: Some(thread) })
     }
 
     fn stopped(&self) -> bool {
@@ -600,12 +657,24 @@ impl FileRecorder {
         (f64::from(VIDEO_TIMESCALE) / self.spec.fps.max(1.0)).round() as u32
     }
 
-    /// Hands `msg` to the writer without waiting. A full queue (slow disk) drops fragments; a
-    /// part's `Open` is kept and sent later together with the first fragment that starts with a
-    /// key frame (a file must not begin without one), a `Close` may go (the next `Open` or the end
-    /// closes the file just the same).
+    /// Hands `msg` to the writer, while recording without waiting. A full queue (slow disk: [`WRITE_QUEUE`]
+    /// messages or [`WRITE_QUEUE_BYTES`] of fragments) drops fragments and counts them, so the
+    /// panel shows the gap. A part's `Open` is kept and sent later together with the first
+    /// fragment that starts with a key frame (a file must not begin without one), a `Close` may go
+    /// (the next `Open` or the end closes the file just the same). While closing, a full queue is
+    /// waited on up to the deadline ([`FileRecorder::finish`]), so the last fragment is not lost.
     fn send(&mut self, msg: Msg) {
         let Some(tx) = &self.tx else { return };
+        let len = match &msg {
+            Msg::Fragment { bytes, .. } => bytes.len(),
+            _ => 0,
+        };
+        // A fragment books its bytes first; one over the budget is dropped as by a full queue (a
+        // pending `Open` waits on).
+        if !self.reserve(len) {
+            self.dropped_fragment();
+            return;
+        }
         if let Some(open) = self.pending_open.take() {
             match msg {
                 // A newer part replaces the one that never reached the disk.
@@ -614,13 +683,15 @@ impl FileRecorder {
                 Msg::Close => return,
                 // The part's file would begin without a key frame: wait for one.
                 Msg::Fragment { sync_time: None, .. } => {
+                    self.unreserve(len);
                     self.pending_open = Some(open);
                     self.dropped_fragment();
                     return;
                 }
-                Msg::Fragment { .. } => match tx.try_send(open) {
+                Msg::Fragment { .. } => match self.put(tx, open) {
                     Ok(()) => {}
                     Err(TrySendError::Full(open)) => {
+                        self.unreserve(len);
                         self.pending_open = Some(open);
                         self.dropped_fragment();
                         return;
@@ -629,10 +700,55 @@ impl FileRecorder {
                 },
             }
         }
-        match tx.try_send(msg) {
+        match self.put(tx, msg) {
             Ok(()) | Err(TrySendError::Full(Msg::Close)) | Err(TrySendError::Disconnected(_)) => {}
             Err(TrySendError::Full(open @ Msg::Open { .. })) => self.pending_open = Some(open),
-            Err(TrySendError::Full(Msg::Fragment { .. })) => self.dropped_fragment(),
+            Err(TrySendError::Full(Msg::Fragment { .. })) => {
+                self.unreserve(len);
+                self.dropped_fragment();
+            }
+        }
+    }
+
+    /// While closing and before the deadline: waits a moment for the writer and says so; else
+    /// false at once.
+    fn wait_for_writer(&self) -> bool {
+        if !self.closing_by.is_some_and(|until| Instant::now() < until) {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+        true
+    }
+
+    /// Books `len` bytes of the queue's budget ([`WRITE_QUEUE_BYTES`]); false when they do not fit.
+    fn reserve(&self, len: usize) -> bool {
+        loop {
+            {
+                let mut s = self.shared.lock();
+                if s.queued + len <= WRITE_QUEUE_BYTES {
+                    s.queued += len;
+                    return true;
+                }
+            }
+            if !self.wait_for_writer() {
+                return false;
+            }
+        }
+    }
+
+    /// Gives back bytes booked for a fragment the queue did not take.
+    fn unreserve(&self, len: usize) {
+        let mut s = self.shared.lock();
+        s.queued = s.queued.saturating_sub(len);
+    }
+
+    /// `try_send`; while closing, a full queue is waited on until the deadline.
+    fn put(&self, tx: &SyncSender<Msg>, mut msg: Msg) -> Result<(), TrySendError<Msg>> {
+        loop {
+            match tx.try_send(msg) {
+                Err(TrySendError::Full(back)) if self.wait_for_writer() => msg = back,
+                other => return other,
+            }
         }
     }
 
@@ -822,8 +938,11 @@ impl FileRecorder {
         self.closed_us + open
     }
 
-    /// Closes the file and waits up to `until` for the writer; the files it finished.
+    /// Closes the file and waits up to `until` for the writer; the files it finished. The last
+    /// fragment waits for room in the queue up to `until` too (a slow disk); only then is it
+    /// dropped and counted.
     fn finish(&mut self, until: Instant) -> Vec<RecordedFile> {
+        self.closing_by = Some(until);
         self.close_part();
         self.tx = None;
         if let Some(t) = self.thread.take() {
@@ -929,6 +1048,12 @@ impl Recording {
 
     /// [`Recording::new`] with another measure of the free space (tests).
     pub fn with_free(spec: RecordSpec, free: FreeFn) -> Result<Recording, LiveError> {
+        Recording::with_io(spec, free, Arc::new(create_sink))
+    }
+
+    /// [`Recording::with_free`] writing to other sinks than files (tests: a disk that runs full
+    /// or stalls).
+    fn with_io(spec: RecordSpec, free: FreeFn, create: CreateFn) -> Result<Recording, LiveError> {
         if spec.files.is_empty() || spec.files.len() > MAX_FILES {
             return Err(err("one or two files"));
         }
@@ -937,7 +1062,7 @@ impl Recording {
         let mut files = Vec::new();
         for f in spec.files {
             let stem = if several { format!("{} {}", spec.stem, aspect_label(f.width, f.height)) } else { spec.stem.clone() };
-            files.push(FileRecorder::new(f, spec.audio, spec.folder.clone(), stem, free.clone())?);
+            files.push(FileRecorder::new(f, spec.audio, spec.folder.clone(), stem, free.clone(), create.clone())?);
         }
         Ok(Recording { files, folder: spec.folder, started: Instant::now(), paused: false, nominal_rate })
     }
@@ -1091,14 +1216,19 @@ mod tests {
         dir
     }
 
+    /// A recorder of one output that sends to `tx`; no writer takes from it unless the test starts one.
+    fn bare_recorder(tx: SyncSender<Msg>, shared: Arc<Mutex<WriterState>>) -> FileRecorder {
+        let spec = FileSpec { format: OutputFormat::Portrait, track: 2, width: 720, height: 1280, fps: 30.0, video_kbps: 4500 };
+        FileRecorder { spec, audio_spec: AudioSpec { sample_rate: 48_000, channels: 2, kbps: 160 }, avcc: None, audio: None, part: None, parts: 1, shift_us: 0, resuming: false, closed_us: 0, tx: Some(tx), pending_open: None, closing_by: None, shared, thread: None }
+    }
+
     #[test]
     fn a_full_queue_never_loses_the_open_of_a_part() {
         // A slow disk: two fragments wait, the next part's Open finds the queue full. Before the
         // fix it was dropped like a fragment, and the new part's fragments went into the old file.
         let (tx, rx) = sync_channel(2);
         let shared = Arc::new(Mutex::new(WriterState::default()));
-        let spec = FileSpec { format: OutputFormat::Portrait, track: 2, width: 720, height: 1280, fps: 30.0, video_kbps: 4500 };
-        let mut r = FileRecorder { spec, audio_spec: AudioSpec { sample_rate: 48_000, channels: 2, kbps: 160 }, avcc: None, audio: None, part: None, parts: 1, shift_us: 0, resuming: false, closed_us: 0, tx: Some(tx), pending_open: None, shared: shared.clone(), thread: None };
+        let mut r = bare_recorder(tx, shared.clone());
         let frag = |n: u8| Msg::Fragment { bytes: vec![n], sync_time: None, end_ms: 0 };
         let key = |n: u8| Msg::Fragment { bytes: vec![n], sync_time: Some(0), end_ms: 0 };
         r.send(frag(1));
@@ -1427,5 +1557,286 @@ mod tests {
         let bytes = std::fs::read(dir.join(&files[0].name)).unwrap();
         assert_eq!(top_boxes(&bytes).last().map(String::as_str), Some("mfra"), "closed cleanly");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The state of an in-memory disk ([`Disk`]).
+    #[derive(Default)]
+    struct DiskState {
+        data: Vec<u8>,
+        writes: usize,
+        /// The write (counted from 1) in which the disk runs full: it takes half of its bytes, the
+        /// rest fails with "no space left", as a real file does.
+        full_at: Option<usize>,
+        /// Length the file cannot grow past once the disk is full.
+        cap: Option<usize>,
+        /// Space freed by cutting the file is taken by another program at once.
+        stays_full: bool,
+        /// Writes wait while set (a stalling disk) …
+        stalled: bool,
+        /// … and one does now.
+        waiting: bool,
+        syncs: usize,
+    }
+
+    /// A disk in memory for the writer: one file ([`Disk::create`]) that can run full or stall.
+    #[derive(Clone, Default)]
+    struct Disk(Arc<(Mutex<DiskState>, parking_lot::Condvar)>);
+
+    impl Disk {
+        fn with(set: impl FnOnce(&mut DiskState)) -> Disk {
+            let disk = Disk::default();
+            set(&mut *disk.state());
+            disk
+        }
+
+        fn state(&self) -> parking_lot::MutexGuard<'_, DiskState> {
+            self.0 .0.lock()
+        }
+
+        fn resume(&self) {
+            self.state().stalled = false;
+            self.0 .1.notify_all();
+        }
+
+        fn create(&self) -> CreateFn {
+            let disk = self.clone();
+            Arc::new(move |folder: &Path, stem: &str, part: u32| Ok((Box::new(MemFile { disk: disk.clone(), pos: 0 }) as Box<dyn Sink>, folder.join(file_name(stem, part)))))
+        }
+
+        /// Waits up to 10 s for `what` of the disk.
+        fn wait_for(&self, what: &str, done: impl Fn(&DiskState) -> bool) {
+            let until = Instant::now() + Duration::from_secs(10);
+            while !done(&*self.state()) {
+                assert!(Instant::now() < until, "the disk never saw {what}");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+    }
+
+    struct MemFile {
+        disk: Disk,
+        pos: usize,
+    }
+
+    impl Write for MemFile {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            let (lock, stall) = &*self.disk.0;
+            let mut d = lock.lock();
+            while d.stalled {
+                d.waiting = true;
+                stall.wait(&mut d);
+            }
+            d.waiting = false;
+            d.writes += 1;
+            if d.full_at == Some(d.writes) {
+                d.cap = Some(self.pos + buf.len() / 2);
+            }
+            let n = buf.len().min(d.cap.map_or(usize::MAX, |cap| cap.saturating_sub(self.pos)));
+            if n == 0 && !buf.is_empty() {
+                return Err(std::io::Error::new(std::io::ErrorKind::StorageFull, "no space left on device"));
+            }
+            let end = self.pos + n;
+            if d.data.len() < end {
+                d.data.resize(end, 0);
+            }
+            d.data[self.pos..end].copy_from_slice(&buf[..n]);
+            self.pos = end;
+            Ok(n)
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl Seek for MemFile {
+        fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+            let len = self.disk.state().data.len() as i64;
+            let pos = match to {
+                SeekFrom::Start(p) => p as i64,
+                SeekFrom::End(d) => len + d,
+                SeekFrom::Current(d) => self.pos as i64 + d,
+            };
+            self.pos = usize::try_from(pos).map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
+            Ok(self.pos as u64)
+        }
+    }
+
+    impl Sink for MemFile {
+        fn sync_data(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+
+        fn sync_all(&mut self) -> std::io::Result<()> {
+            self.disk.state().syncs += 1;
+            Ok(())
+        }
+
+        fn set_len(&mut self, len: u64) -> std::io::Result<()> {
+            let mut d = self.disk.state();
+            d.data.resize(len as usize, 0);
+            if d.stays_full && d.cap.is_some() {
+                d.cap = Some(len as usize);
+            }
+            Ok(())
+        }
+    }
+
+    fn no_free_check() -> FreeFn {
+        Arc::new(|_: &Path| None)
+    }
+
+    /// Top-level boxes of a whole file as (type, offset, size); they must fill it exactly.
+    fn box_layout(bytes: &[u8]) -> Vec<(String, usize, usize)> {
+        let mut out = Vec::new();
+        let mut pos = 0;
+        while pos + 8 <= bytes.len() {
+            let size = u32::from_be_bytes(bytes[pos..pos + 4].try_into().unwrap()) as usize;
+            assert!(size >= 8, "box size at {pos}");
+            out.push((String::from_utf8_lossy(&bytes[pos + 4..pos + 8]).into_owned(), pos, size));
+            pos += size;
+        }
+        assert_eq!(pos, bytes.len(), "the boxes fill the file exactly (no cut-off fragment)");
+        out
+    }
+
+    #[test]
+    fn a_hung_disk_holds_at_most_the_byte_budget_and_reports_the_gap() {
+        // Nothing takes from the queue (the disk hangs). Before the fix only the number of
+        // fragments was capped: 64 fragments of a 51 Mbit/s stream are about 800 MB per file.
+        let (tx, rx) = sync_channel(WRITE_QUEUE);
+        let shared = Arc::new(Mutex::new(WriterState::default()));
+        let mut r = Recording { files: vec![bare_recorder(tx, shared.clone())], folder: PathBuf::new(), started: Instant::now(), paused: false, nominal_rate: 1 };
+        // A third of the budget each (zeroed memory the test never touches).
+        let third = || Msg::Fragment { bytes: vec![0; WRITE_QUEUE_BYTES / 3], sync_time: Some(0), end_ms: 0 };
+        for _ in 0..4 {
+            r.files[0].send(third());
+        }
+        assert_eq!(r.status().dropped_fragments, 1, "the fourth is over the budget, and the panel shows the gap");
+        assert_eq!(shared.lock().queued, WRITE_QUEUE_BYTES / 3 * 3);
+        // The disk is back: the writer takes the fragments and frees the budget.
+        let dir = temp_dir("budget");
+        let writer = Writer { folder: dir.clone(), stem: "budget".into(), format: "portrait".into(), shared: shared.clone(), free: no_free_check(), create: Disk::default().create(), file: None, last_check: None, last_sync: Instant::now() };
+        let thread = std::thread::spawn(move || writer.run(rx));
+        let until = Instant::now() + Duration::from_secs(10);
+        while shared.lock().queued > 0 {
+            assert!(Instant::now() < until, "the writer never freed the budget");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        r.files[0].send(third());
+        assert_eq!(r.status().dropped_fragments, 1, "room again");
+        drop(r);
+        thread.join().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_full_disk_cuts_the_file_back_to_whole_fragments() {
+        // The disk runs full in the third fragment. Before the fix the half fragment stayed, the
+        // index went behind it, and when the index did not fit either, the duration was never
+        // written, nothing was synced and the file was missing from the list.
+        for stays_full in [false, true] {
+            let dir = temp_dir(&format!("full-{stays_full}"));
+            let disk = Disk::with(|d| {
+                d.full_at = Some(4); // the init segment, two fragments, then the third
+                d.stays_full = stays_full;
+            });
+            let mut r = Recording::with_io(spec(&dir, 1), no_free_check(), disk.create()).unwrap();
+            configs(&mut r, &[TRACK_VIDEO_LANDSCAPE]);
+            feed_seconds(&mut r, &[TRACK_VIDEO_LANDSCAPE], 0, 9);
+            let until = Instant::now() + Duration::from_secs(10);
+            while r.status().state != RecordState::Stopped {
+                assert!(Instant::now() < until, "the full disk did not stop the recording");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let status = r.status();
+            assert_eq!(status.reason, Some(StopReason::WriteError));
+            assert!(status.error.is_some());
+            let files = r.finish();
+            assert_eq!(files.len(), 1, "the file counts as finished");
+            let d = disk.state();
+            let boxes = box_layout(&d.data);
+            let names: Vec<&str> = boxes.iter().map(|b| b.0.as_str()).collect();
+            let whole = ["ftyp", "moov", "moof", "mdat", "moof", "mdat"];
+            if stays_full {
+                assert_eq!(names, whole, "no room for the index: the file ends after its last whole fragment");
+            } else {
+                assert_eq!(names[..6], whole);
+                assert_eq!(names[6..], ["mfra"]);
+                // The index holds the two whole fragments, not the one cut off.
+                let at = boxes[6].1;
+                assert_eq!(u32::from_be_bytes(d.data[at + 28..at + 32].try_into().unwrap()), 2);
+                for k in 0..2 {
+                    let e = at + 32 + k * 19;
+                    let moof = u64::from_be_bytes(d.data[e + 8..e + 16].try_into().unwrap()) as usize;
+                    assert!(boxes.iter().any(|b| b.0 == "moof" && b.1 == moof), "entry {k} points at a moof");
+                }
+            }
+            assert_eq!(files[0].bytes, d.data.len() as u64);
+            // The duration of the two whole fragments is in `mehd` (version 1: 64 bits after the flags).
+            let mehd = d.data.windows(4).position(|w| w == b"mehd").unwrap();
+            let duration = u64::from_be_bytes(d.data[mehd + 8..mehd + 16].try_into().unwrap());
+            assert_eq!(duration, files[0].duration_ms);
+            assert!((3_900..=4_100).contains(&duration), "{duration}");
+            assert!(d.syncs >= 1, "synced");
+            drop(d);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn the_last_fragment_waits_for_a_slow_disk() {
+        // The disk stalls with the queue full when the recording stops. Before the fix the last
+        // fragment was dropped at once, even when the disk came back a moment later.
+        for disk_returns in [true, false] {
+            let dir = temp_dir(&format!("slow-{disk_returns}"));
+            let disk = Disk::with(|d| d.stalled = true);
+            let mut r = Recording::with_io(spec(&dir, 1), no_free_check(), disk.create()).unwrap();
+            configs(&mut r, &[TRACK_VIDEO_LANDSCAPE]);
+            // The first fragment opens the file; the writer hangs in its first write.
+            feed_seconds(&mut r, &[TRACK_VIDEO_LANDSCAPE], 0, 3);
+            disk.wait_for("the first write", |d| d.waiting);
+            // Fragments of 2 s up to 128 s: 64 wait, the queue is full; 128–130 s are pending.
+            feed_seconds(&mut r, &[TRACK_VIDEO_LANDSCAPE], 3_000_000, 127);
+            assert_eq!(r.status().dropped_fragments, 0);
+            let shared = r.files[0].shared.clone();
+            let mut f = r.files.remove(0);
+            let wait = if disk_returns { CLOSE_WAIT } else { Duration::from_millis(400) };
+            if disk_returns {
+                let disk = disk.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(200));
+                    disk.resume();
+                });
+            }
+            let start = Instant::now();
+            let closing = std::thread::spawn(move || f.finish(start + wait));
+            let mut first_drop = None;
+            while !closing.is_finished() {
+                if first_drop.is_none() && shared.lock().dropped > 0 {
+                    first_drop = Some(start.elapsed());
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let files = closing.join().unwrap();
+            if disk_returns {
+                assert_eq!(shared.lock().dropped, 0, "the last fragment waited for the disk");
+                assert_eq!(files.len(), 1);
+                let d = disk.state();
+                let names: Vec<String> = box_layout(&d.data).into_iter().map(|b| b.0).collect();
+                assert_eq!(names.iter().filter(|n| *n == "moof").count(), 65, "64 queued and the last");
+                assert_eq!(names.last().map(String::as_str), Some("mfra"));
+                assert_eq!(shared.lock().queued, 0, "every booked byte freed");
+            } else {
+                assert!(first_drop.is_none_or(|t| t >= wait), "dropped before the deadline: {first_drop:?}");
+                assert!(start.elapsed() >= wait);
+                assert_eq!(shared.lock().dropped, 1, "dropped at the deadline and counted");
+                assert!(files.is_empty(), "the writer still hangs");
+                // The disk comes back: the writer closes the file on its own.
+                disk.resume();
+                disk.wait_for("the file closed", |d| d.syncs >= 1);
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 }

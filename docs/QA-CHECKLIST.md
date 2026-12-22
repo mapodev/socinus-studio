@@ -300,3 +300,13 @@ The release flow `scripts/release/flows/onair.mjs` (QA build; alone with `--only
 - [ ] Try to drag selected text of a Socinian work (no drag starts), a search hit or a quote embedded in a note onto the dock: refused with the reason; nothing in the run sheet.
 - [ ] Reduced motion (System Settings): no pulsing dot, no sliding cards or targets; everything else the same.
 - [ ] Windows 11: the grip drags with a chip (Escape cancels) into the dock; no targets on the Live Studio window; the field works.
+
+## Live Studio: session end, recording and reconnects (QA round 1, Rust)
+
+- [ ] Record only, then reload the Live window (debug build: QA hook `eval.js` with `@live` + `location.reload()`, or Web Inspector › Reload): the session ends at once, the reloaded Live Studio says "Broadcast ended: the Live Studio was reloaded …" on its message line, every workspace window shows the same as a notice, and "Go live" works again right away (no "already live").
+- [ ] The recording from that run is finished and plays to its end: `ffmpeg -v error -i <file> -f null -` prints nothing.
+- [ ] Freeze the Live window for 15 s while on air or recording (QA hook: `@live` + a 15 s busy loop): about 10 s in, the session ends with "… stopped delivering frames …" in the workspace; the Live Studio shows it when it wakes up, and its recording is decodable.
+- [ ] Put the Mac to sleep for a minute while recording, wake it: the session goes on (the watchdog counts from the wake-up).
+- [ ] Change the server URL of a destination that has a stream key: the key shows as missing and must be entered again; changing it back to the old server does not bring the old key back. While on air, the destination stops with "entered for another server" (or "no stream key") and its retry button, instead of streaming on to the old server; entering the key restarts it.
+- [ ] Local RTMP listener (`ffmpeg -listen 1 -i rtmp://127.0.0.1:1935/live/test -c copy -f null -`) as a custom destination: stop and restart the listener while on air; the destination shows reconnecting, then live again (no permanent "refused"). Never test this against a real platform.
+- [ ] Switch a destination on air to a format that is not broadcast: it stops with the error shown (not "off" without a reason).

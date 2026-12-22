@@ -51,6 +51,40 @@ Mirrored cameras (`mirror`) are flipped only for the operator: the preview regio
 - When the lag fallback or a failure stops an output, `PreviewPanel` calls `outputHalted`: the destinations routed to it that are on are **turned off the destination panel's way** (`liveApi.setSettings` with `enabled: false`; Rust's `sync_session` stops each one through J's `stop_destination`, so none keeps getting sound only) and remembered in `store.halted`. The line under the preview (`HaltedOutputs`) names the output, why it stopped and the destinations turned off, with **"Resume"**: the worker encodes the output again with a new encoder from a key frame (`resumeOutput`, fresh rebuild count and lag grace), then the destinations are turned on again and rejoin at that key frame. Turning one of them on in the destination panel resumes the output as well. At the end of the broadcast the remembered destinations are turned on again for the next one. This is an additive use of J's path in `broadcast.ts`; `destinations.ts` and the Rust commands are unchanged.
 - Debug builds only: `LiveEngine.qaFailOutput(format)` makes an output's encoder fail as a broken one would (`qaFailOutput` message, ignored in release builds), for the QA hook.
 
+## Destinations: connecting and reconnecting (QA1, Rust `live/session.rs`)
+
+- A destination's queue takes packets only while its connection is up. While it connects or reconnects (backoff 1 s → 30 s, giving up after 10 min without being live) nothing is queued and no key frame is asked for; once it has published it gets the latest metadata and sequence headers from the session and starts at the next key frame. Before, its queue overflowed every 3 s and forced a key frame on every encoder for the whole retry time, which cost the healthy destinations picture quality.
+- "Stream key in use" (`NetStream.Publish.BadName`, or a server text saying "already publishing", "in use" or "busy", `rtmp::in_use`) is retried like a lost connection: after a key or settings restart the ingest may still hold the earlier stream for a while. Only real refusals (wrong or expired key, unauthorized) stop the destination after three in a row, with the error kept for the UI (the UI still words both as "refused, check the stream key").
+- A destination turned off while it connects never publishes: the stop is checked before `publish` and again when the connection is up, so it neither goes live nor asks for a key frame.
+- A destination on air whose saved settings it cannot run with (a new server its key was not entered for, no key, no server, a format that is not on air) stops instead of going on with the old settings (`Session::halt_destination`, from `start_in_session` in `commands/live.rs` and from `start_destination`): its status is "stopped" with the error, which the destination panel shows with its retry button; entering the key again restarts it (`live_key_set`).
+- A batch from the worker is refused whole only when its framing is broken. An unusable entry (unknown track, time out of range, a description that does not parse, video of an output that is not running) is skipped on its own, counted and logged at most every 10 s, so the configurations and frames around it are kept (a new avcC from the lag fallback is never lost to a bad neighbour).
+- When the lag fallback gives an output a smaller size, its new avcC comes with `@setDataFrame onMetaData` announcing that size (FLV allows script data again at any point; ingests keep the latest), and reconnects resend the new metadata.
+
+## Session end without the Live window (QA1, Rust `live/watchdog.rs`)
+
+Only the Live Studio's page feeds a session (`live_push`) and only it stops one. When the page
+reloads or its web content process is restarted, the old page never runs its stop: destinations
+would stay connected with nothing to send, the recording would stay open without its closing boxes,
+and the new page would find the slot taken ("already live"). Rust therefore ends the session itself:
+
+- **Reload.** When the Live Studio's page starts loading (`on_page_load`, `PageLoadEvent::Started`),
+  a running session is stopped in the background through `Session::stop`: clean unpublish on every
+  destination, recording files closed. A start under way is cancelled.
+- **Push watchdog.** Each installed session gets one thread that ends with it. When no `live_push`
+  arrived for 10 s (`NO_PUSH_WAIT`), or none at all within 30 s of the start (`START_GRACE`, the
+  encoders start after `live_start`), the session is stopped the same way. Sessions are numbered,
+  so the watchdog of an ended session never stops a newer one; a look that comes more than 5 s late
+  (system sleep, stalled machine) restarts the count.
+- **What the user sees.** Every window gets `live://session-ended` with `{ reason: "reload" |
+  "no-frames" }`. Workspace windows show a notice ("Broadcast ended: the Live Studio was reloaded /
+  stopped delivering frames. A running recording was closed."). The Live Studio shows the same text
+  on its message line: after a reload it takes the reason that waited in Rust (`live_take_ended`,
+  once), since its page missed the event while it loaded; a page still on air or recording when the
+  event comes ends its broadcast the usual way.
+- **QA.** In a debug build with `SOZZINI_QA_DIR` set, `eval.js` with the first line `@live` runs in
+  the Live Studio: `location.reload()` simulates the reload; a busy loop of 15 s
+  (`const t = Date.now(); while (Date.now() - t < 15000) {}`) the missing frames.
+
 ## Frame time
 
 The worker counts the frames that drew a transition apart and reports them in `stats.transition` (`frames`, `frameMs`, `frameMsMax` per stats second); the view shows the average next to the "Transition" button. A fade draws the outgoing scene once more per output into its target plus one full-region quad; a slide draws both scenes. Measured results: see "Real app" below.
