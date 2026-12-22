@@ -116,7 +116,15 @@ const STATE = `
 `;
 
 /** Main-window snippet: opens the Live Studio. */
-const OPEN_LIVE = `await runAction('live-studio'); return true;`;
+/**
+ * Opens the Live Studio with the UI in English: the checks name docks and menu entries in English,
+ * and a fresh profile takes the system's language (the Live window follows the app's).
+ */
+const OPEN_LIVE = `
+  const q = await qa();
+  if (q.settings().uiLang !== 'en') { q.run('lang-en'); await waitFor(() => document.documentElement.lang === 'en', 5000, 'English UI'); }
+  await runAction('live-studio');
+  return true;`;
 
 /** Live-window snippet: waits until the docks are there. */
 const READY = `
