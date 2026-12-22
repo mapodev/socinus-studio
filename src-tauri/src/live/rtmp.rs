@@ -415,9 +415,18 @@ pub fn redact(text: &str, key: &str) -> String {
 /// use"), and some servers say so under another code. It happens after a restart while the ingest
 /// still holds the earlier connection's stream, which it frees within seconds or minutes, so the
 /// session retries it like a lost connection instead of giving up (QA1 #10).
+///
+/// Red5 and Ant Media answer a wrong key with BadName too ("You are not allowed to publish the
+/// stream."), so a description that refuses wins, and a bare BadName counts only without a
+/// description; otherwise a wrong key was retried for ten minutes. Only the description is looked
+/// at for refusals: codes like `NetStream.Publish.Denied` also carry "stream name already in use".
 pub fn in_use(refusal: &str) -> bool {
     let text = refusal.to_ascii_lowercase();
-    text.starts_with("netstream.publish.badname") || ["already publish", "in use", "busy"].iter().any(|m| text.contains(m))
+    let (code, description) = text.split_once(": ").unwrap_or((&text, ""));
+    if ["not allowed", "auth", "denied", "unauthori", "invalid", "expired", "forbidden"].iter().any(|m| description.contains(m)) {
+        return false;
+    }
+    (code == "netstream.publish.badname" && description.is_empty()) || ["already publish", "in use", "busy"].iter().any(|m| text.contains(m))
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -1201,7 +1210,17 @@ pub(crate) mod tests {
         for text in ["NetStream.Publish.BadName", "NetStream.Publish.BadName: Already publishing", "NetStream.Publish.Denied: Stream name is already in use", "NetStream.Publish.Failed: stream busy"] {
             assert!(in_use(text), "{text}");
         }
-        for text in ["NetStream.Publish.Rejected: Authentication failed for •••", "NetConnection.Connect.Rejected: [ AccessManager.Reject ]", "NetStream.Publish.Failed", "error"] {
+        // A wrong key under BadName (Red5, Ant Media) is a refusal; so is BadName with any other text.
+        for text in [
+            "NetStream.Publish.Rejected: Authentication failed for •••",
+            "NetConnection.Connect.Rejected: [ AccessManager.Reject ]",
+            "NetStream.Publish.Failed",
+            "error",
+            "NetStream.Publish.BadName: You are not allowed to publish the stream.",
+            "NetStream.Publish.BadName: Stream key is invalid or expired",
+            "NetStream.Publish.BadName: Unauthorized, the stream is already in use",
+            "NetStream.Publish.BadName: Publishing •••.",
+        ] {
             assert!(!in_use(text), "{text}");
         }
     }

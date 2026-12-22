@@ -374,8 +374,14 @@ struct Dest {
 }
 
 impl Dest {
+    /// A stopped destination never becomes live: the stop is read under the stats lock, so a
+    /// [`Session::halt_destination`] (stop, then state and error under this lock) never has its
+    /// state or error overwritten by a worker that went on just before the stop.
     fn set_state(&self, state: DestState) {
         let mut s = self.stats.lock();
+        if state == DestState::Live && self.stop.load(Ordering::SeqCst) {
+            return;
+        }
         s.state = state;
         if state == DestState::Live {
             s.live_since = Some(Instant::now());
@@ -1024,11 +1030,6 @@ fn run_destination(dest: &Dest, headers: &Mutex<HeaderSet>, hooks: &Hooks) {
         }
         first = false;
         let mut publisher = match (hooks.connect)(&dest.spec.target, &dest.stop) {
-            // Turned off while it connected: no headers, no key frame, no "live" (QA1 #18).
-            Ok(p) if dest.stop.load(Ordering::SeqCst) => {
-                p.close();
-                break;
-            }
             Ok(p) => p,
             Err(_) if dest.stop.load(Ordering::SeqCst) => break,
             Err(e) => {
@@ -1038,9 +1039,25 @@ fn run_destination(dest: &Dest, headers: &Mutex<HeaderSet>, hooks: &Hooks) {
                 continue;
             }
         };
-        dest.queue.restart();
+        // The queue starts taking packets and the headers are copied under the header lock. The
+        // session updates the header set under that lock before it queues the header, and queues
+        // a frame only after every header before it: so every frame in the queue comes after the
+        // headers copied here (a later header is queued too). Restarting first and copying after
+        // let an old-size key frame into the queue behind a new avcC in the copy. Lock order:
+        // headers, then queue; the session never holds both.
+        let set = {
+            let headers = headers.lock();
+            dest.queue.restart();
+            headers.clone()
+        };
+        // Turned off or halted while it connected or up to here: no headers, no key frame, no
+        // "live" (QA1 #18). A stop after this check may still cost a key frame and the headers,
+        // then drains and unpublishes ([`pump`]); it never shows as live ([`Dest::set_state`]).
+        if dest.stop.load(Ordering::SeqCst) {
+            publisher.close();
+            break;
+        }
         (hooks.request_key)();
-        let set = headers.lock().clone();
         let own = set.video.iter().find(|h| h.format == dest.spec.output);
         let initial: Vec<Arc<Packet>> = [own.map(|h| h.meta.clone()), own.and_then(|h| h.avc.clone()), set.aac.clone()].into_iter().flatten().collect();
         let mut conn = Connection::new();
@@ -1089,7 +1106,11 @@ impl Connection {
             MSG_AUDIO => 1,
             _ => 2,
         };
-        let ts = if pkt.header {
+        let ts = if pkt.header && slot == 2 {
+            // The data slot only ever carries headers (`onMetaData`): one resent mid-stream goes
+            // out at the media's time, not at 0.
+            self.last.into_iter().max().unwrap_or(0)
+        } else if pkt.header {
             self.last[slot]
         } else {
             let base = *self.base.get_or_insert(pkt.ts_ms);
@@ -1625,6 +1646,90 @@ mod tests {
         let data = session.dests[0].queue.state.lock().items.iter().filter(|p| p.type_id == MSG_DATA_AMF0).count();
         assert_eq!(data, 1);
         session.stop();
+    }
+
+    /// A mid-stream `onMetaData` goes out at the stream's time: the data slot carries nothing but
+    /// headers, so it used to go out at 0, behind a second of frames.
+    #[test]
+    fn metadata_resent_mid_stream_keeps_the_stream_time() {
+        let (port, server) = mock_server(Mode::Accept);
+        let hd = OutputSpec { meta: StreamMeta { width: 1920, height: 1080, ..meta() }, ..landscape() };
+        let mut session = Session::start(&[hd], vec![spec("t", &format!("rtmp://127.0.0.1:{port}/live"), "meta-key")], Hooks::network(Box::new(|| {}))).unwrap();
+        wait_for(&session, "t", "live", |d| d.state == DestState::Live);
+        let t0 = 5_000_000i64;
+        let mut b = Vec::new();
+        for n in 0..30i64 {
+            let key = n == 0;
+            entry(&mut b, TRACK_VIDEO_LANDSCAPE, if key { FLAG_KEY } else { 0 }, t0 + n * 33_333, &[0, 0, 0, 2, if key { 0x65 } else { 0x41 }, 0x88]);
+        }
+        session.push_batch(&b).unwrap();
+        // A second in, the encoder gets a smaller size (1280×720, the size in AVCC's SPS).
+        let mut b = Vec::new();
+        entry(&mut b, TRACK_VIDEO_LANDSCAPE, FLAG_CONFIG, t0 + 1_000_000, &AVCC);
+        entry(&mut b, TRACK_VIDEO_LANDSCAPE, FLAG_KEY, t0 + 1_000_000, &[0, 0, 0, 2, 0x65, 0x88]);
+        session.push_batch(&b).unwrap();
+        session.stop();
+        let seen = server.join().unwrap();
+        let data: Vec<usize> = seen.media.iter().enumerate().filter(|(_, m)| m.type_id == MSG_DATA_AMF0).map(|(i, _)| i).collect();
+        assert_eq!(data.len(), 2, "the metadata of the connect and the resent one");
+        let before = seen.media[..data[1]].iter().map(|m| m.timestamp).max().unwrap();
+        assert!(before > 900, "a second of frames went first: {before}");
+        let resent = seen.media[data[1]].timestamp;
+        assert!(resent >= before, "the resent metadata at {resent} ms, behind frames at {before} ms");
+    }
+
+    /// A destination halted while its connection came up (its restart with new settings failed)
+    /// neither sends headers nor asks for a key frame nor goes live, and keeps the error it was
+    /// halted with: a worker that went on after the stop used to clear it with "live".
+    #[test]
+    fn a_destination_halted_as_it_connects_keeps_its_error_and_never_goes_live() {
+        let (port, server) = mock_server(Mode::Accept);
+        let keys = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let (published, halted) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+        let (k, p, h) = (keys.clone(), published.clone(), halted.clone());
+        let hooks = Hooks {
+            // Publishes, then hands the connection over only once the destination was halted.
+            connect: Box::new(move |target, stop| {
+                let publisher = rtmp::connect(target, scaled(CONNECT_TIMEOUT), stop)?;
+                p.store(true, Ordering::SeqCst);
+                let until = Instant::now() + scaled(Duration::from_secs(5));
+                while !h.load(Ordering::SeqCst) && Instant::now() < until {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Ok(publisher)
+            }),
+            request_key: Box::new(move || {
+                k.fetch_add(1, Ordering::SeqCst);
+            }),
+        };
+        let mut session = Session::start(&[landscape()], vec![spec("h", &format!("rtmp://127.0.0.1:{port}/live"), "halt-key")], hooks).unwrap();
+        let until = Instant::now() + scaled(Duration::from_secs(5));
+        while !published.load(Ordering::SeqCst) {
+            assert!(Instant::now() < until, "never published");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(session.halt_destination("h", "no stream key for the new server"));
+        halted.store(true, Ordering::SeqCst);
+        // The worker unpublishes; anything it would do as live comes before that.
+        let seen = server.join().unwrap();
+        let names: Vec<&str> = seen.commands.iter().map(|c| c[0].as_str().unwrap()).collect();
+        assert_eq!(names.last(), Some(&"deleteStream"), "{names:?}");
+        assert!(seen.media.is_empty(), "no metadata or sequence headers were sent");
+        assert_eq!(keys.load(Ordering::SeqCst), 0, "no key frame asked for");
+        let d = session.status().destinations[0].clone();
+        assert_eq!((d.state, d.error.as_deref()), (DestState::Stopped, Some("no stream key for the new server")));
+        session.stop();
+    }
+
+    /// A stop that lands after the worker's last check (it is sending the headers) still never
+    /// shows as live or clears the error of a halt.
+    #[test]
+    fn a_stopped_destination_never_shows_as_live() {
+        let stats = DestStats { state: DestState::Stopped, error: Some("refused".into()), bytes_sent: 0, kbps: 0, reconnects: 0, live_since: None };
+        let dest = Dest { spec: spec("s", "rtmp://127.0.0.1:1/live", "k"), queue: Queue::default(), stats: Mutex::new(stats), stop: AtomicBool::new(true), off: AtomicBool::new(false), dropped_before: 0 };
+        dest.set_state(DestState::Live);
+        let s = dest.status();
+        assert_eq!((s.state, s.error.as_deref(), s.uptime_s), (DestState::Stopped, Some("refused"), 0));
     }
 
     #[test]
