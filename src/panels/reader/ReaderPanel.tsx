@@ -89,6 +89,7 @@ import { refKey } from './continuous';
 import type { ChapterRef } from './navigate';
 import { ChainBar } from '../../app/crosslinks/ChainBar';
 import { useOwnAt } from '../../app/crosslinks/OwnLinks';
+import { selectionTextIn } from '../../app/selectionGuard';
 import { marksByVerse } from '../../app/crosslinks/model';
 // Split view: several panes in one panel (ADR 0012).
 import { useSplitHost } from './split/useSplitHost';
@@ -894,11 +895,8 @@ export function ReaderPanel(props: PanelProps) {
     pick: () => setPicker(true),
   });
   /** Text the user selected with the mouse in this reader (offered for copying in free editions). */
-  const textSelection = (): string | undefined => {
-    const s = window.getSelection();
-    const text = s && !s.isCollapsed && s.anchorNode && scrollRef.current?.contains(s.anchorNode) ? s.toString().trim() : '';
-    return text || undefined;
-  };
+  // Never text of a protected view the selection runs into (a split pane, another panel; QA2 #1).
+  const textSelection = (): string | undefined => selectionTextIn(scrollRef.current);
   const ctxTarget = (hit: DomHit | null): Target | null =>
     readerTarget(hit, { mode, columns, data, version, passage, selection, book, uiLang, title, host: ctxHost, textSelection, entriesOf });
   const onContextMenu = (e: ReactMouseEvent) => {

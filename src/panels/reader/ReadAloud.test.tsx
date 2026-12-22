@@ -481,7 +481,7 @@ describe('word highlighting', () => {
     });
 
   /** The reader's pages: the current chapter and, in continuous scroll, its neighbour with the same verse numbers. */
-  function Pages({ data, neighbour }: { data: ChapterData; neighbour?: ChapterData }) {
+  function Pages({ data, neighbour, shown }: { data: ChapterData; neighbour?: ChapterData; shown?: (text: string) => string }) {
     const scrollRef = useRef<HTMLDivElement>(null);
     const aloud = useReadAloud({ panelId: 'p1', isActive: () => true, data, lang: 'de', version: 'LUT1912', book: 43, chapter: 1, scrollRef, selected: new Set(), next: null, goTo: () => undefined, announce: () => undefined });
     return (
@@ -492,7 +492,7 @@ describe('word highlighting', () => {
             {data.verses.map((v) => (
               <span key={v.verse} id={`p1-v${v.verse}`} data-verse={v.verse} className="rd-verse" data-testid={`v${v.verse}`}>
                 <button className="rd-vnum">{v.verse}</button>
-                {v.text}{' '}
+                {shown ? shown(v.text) : v.text}{' '}
               </span>
             ))}
           </article>
@@ -552,6 +552,20 @@ describe('word highlighting', () => {
     expect(walk).toHaveBeenCalled();
     expect(word()).toBe('war');
     walk.mockRestore();
+  });
+
+  it('a text node changed in place under the spoken word is walked again, not kept (QA2 #13)', async () => {
+    const data = chapterData(1, ['Im Anfang war das Wort.']);
+    const view = render(<Pages data={data} />);
+    await settle();
+    fireEvent.click(button()!);
+    boundary(3);
+    expect(word()).toBe('Anfang');
+    // The display changes the verse's text node in place (as toggling Hebrew vowels does): the same
+    // word, now further on in the node.
+    view.rerender(<Pages data={data} shown={(t) => t.replace('Im ', 'Im •• ')} />);
+    expect(screen.getByTestId('v1').textContent).toContain('Im •• Anfang');
+    expect(word()).toBe('Anfang');
   });
 
   it('marks only the verse when the setting is off, and paints again when it is turned on', async () => {

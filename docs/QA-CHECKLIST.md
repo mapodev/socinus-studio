@@ -322,3 +322,13 @@ The release flow `scripts/release/flows/livecards.mjs`, flow "reference cards on
 - [ ] Dossier John 1:1 › On air › Add to run sheet: queued without a notice of the guard; taken, title, question and passage show.
 - [ ] Plans with a running plan › On air › Show on stream: the plan card; "Add today's readings": the card and each reading as a verse entry in the run sheet, in the default edition.
 
+## Selections across panes and the work pane (QA round 2, frontend)
+
+The split-view flow (`SOZZINI_UI_FLOW=work`, QA build) checks a selection across a work pane: its drag and copy are refused and carry no work text, and a selection in a Bible pane drags its verses only, without HTML. A real drag to another app cannot be driven from a flow:
+
+- [ ] Split view main | work | Bible: select from a verse of the main pane to a verse of the right pane (across the work pane) and drag it into TextEdit (macOS) or Notepad (Windows): no drag starts; ⌘C/Ctrl+C copies nothing.
+- [ ] A selection of two verses in a companion pane (e.g. ELB1905) dragged into TextEdit: only the verse text with its numbers arrives, no formatting; dragged onto the "On air" dock: a verse card of that edition.
+- [ ] Five work panes following one reader for a few minutes: together they read at most 20 sections a minute; a reading pause from the guard shows in every work pane and each follows again by itself when it ends.
+- [ ] Work pane contents (☰): open with the current section focused, ↑/↓ move, Escape closes and the focus returns to the pane.
+- [ ] Windows, Polish or German layout: AltGr+L types "ł", AltGr+Q types "@" in a note; left Ctrl + left Alt + F still turns on Focus Mode.
+- [ ] Live Studio, dark appearance: float a dock (drag a tab out): its title bar, menu and drop overlays use the Live surface colour, not the workspace's.

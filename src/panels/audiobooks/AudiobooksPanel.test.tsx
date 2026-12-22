@@ -243,6 +243,16 @@ describe('book page', () => {
     expect(update).toHaveBeenCalledWith(expect.objectContaining({ view: 'catalogue', bookId: 'b1' }));
   });
 
+  it('a panel opened by a link keeps no part of it in its saved parameters (QA2 #5)', async () => {
+    // Dockview merges every update into the parameters.
+    const saved: Record<string, unknown> = { bookId: 'b1', chapter: 2, tab: 'bookmarks', nav: 1 };
+    const view = props({ ...saved });
+    (view.api as unknown as { updateParameters: (p: Record<string, unknown>) => void }).updateParameters = (next) => Object.assign(saved, next);
+    render(<AudiobooksPanel {...view} />);
+    expect(await screen.findByRole('textbox', { name: 'Bookmark note' })).toBeTruthy();
+    expect(saved).toMatchObject({ view: 'library', bookId: 'b1', chapter: null, tab: null, nav: null });
+  });
+
   it('edits a bookmark’s note and deletes it with undo', async () => {
     books.setBookmarkNote.mockResolvedValue({});
     books.deleteBookmark.mockResolvedValue(undefined);
@@ -273,6 +283,63 @@ describe('book page', () => {
     // ⌘W while typing: the textarea goes without a blur event.
     unmount();
     expect(books.setBookmarkNote).toHaveBeenLastCalledWith('m1', 'Scripture alone');
+  });
+
+  it('a note save that would run after Delete sends nothing; one under way that fails then says nothing (QA2 #14)', async () => {
+    books.deleteBookmark.mockResolvedValue(undefined);
+    render(<AudiobooksPanel {...props({ bookId: 'b1', tab: 'bookmarks', nav: 1 })} />);
+    let note = await screen.findByRole('textbox', { name: 'Bookmark note' });
+    // Typed, then Delete before the delayed save (no blur on the way).
+    fireEvent.change(note, { target: { value: 'Scripture' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete bookmark' }));
+    await waitFor(() => expect(books.deleteBookmark).toHaveBeenCalledWith('m1'));
+    await act(async () => new Promise((r) => setTimeout(r, 900)));
+    expect(books.setBookmarkNote).not.toHaveBeenCalled();
+    cleanup();
+    // A save under way (the blur before the click) fails because the bookmark is gone: no error.
+    let fail: (e: unknown) => void = () => undefined;
+    books.setBookmarkNote.mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+    render(<AudiobooksPanel {...props({ bookId: 'b1', tab: 'bookmarks', nav: 1 })} />);
+    note = await screen.findByRole('textbox', { name: 'Bookmark note' });
+    fireEvent.change(note, { target: { value: 'Scripture alone' } });
+    fireEvent.blur(note);
+    expect(books.setBookmarkNote).toHaveBeenCalledWith('m1', 'Scripture alone');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete bookmark' }));
+    await act(async () => fail(new Error('not found')));
+    await act(async () => new Promise((r) => setTimeout(r, 20)));
+    expect(document.querySelector('.ab-error')).toBeNull();
+  });
+
+  it('the save when the row goes says nothing when the bookmark was deleted elsewhere (QA2 #14)', async () => {
+    books.setBookmarkNote.mockRejectedValue(new Error('not found'));
+    const { unmount } = render(<AudiobooksPanel {...props({ bookId: 'b1', tab: 'bookmarks', nav: 1 })} />);
+    const note = await screen.findByRole('textbox', { name: 'Bookmark note' });
+    note.focus();
+    fireEvent.change(note, { target: { value: 'Scripture' } });
+    unmount();
+    expect(books.setBookmarkNote).toHaveBeenCalledWith('m1', 'Scripture');
+    await act(async () => new Promise((r) => setTimeout(r, 20)));
+    expect(useUi.getState().notice).toBeNull();
+  });
+
+  it('a reload of an earlier save does not reset the note while a later save runs (QA2 #14)', async () => {
+    let second: (v: unknown) => void = () => undefined;
+    books.setBookmarkNote.mockResolvedValueOnce({}).mockImplementationOnce(() => new Promise((r) => (second = r)));
+    render(<AudiobooksPanel {...props({ bookId: 'b1', tab: 'bookmarks', nav: 1 })} />);
+    const note = (await screen.findByRole('textbox', { name: 'Bookmark note' })) as HTMLTextAreaElement;
+    fireEvent.change(note, { target: { value: 'Scripture' } });
+    fireEvent.blur(note);
+    await waitFor(() => expect(books.setBookmarkNote).toHaveBeenCalledTimes(1));
+    fireEvent.change(note, { target: { value: 'Scripture alone' } });
+    fireEvent.blur(note);
+    expect(books.setBookmarkNote).toHaveBeenLastCalledWith('m1', 'Scripture alone');
+    // The details reload of the first save lands now, with the first save's note.
+    books.get.mockImplementation((id: string) => Promise.resolve(detail(id === 'b1' ? racovian : church, { bookmarks: [{ id: 'm1', audiobookId: 'b1', positionMs: 700_000, note: 'Scripture', createdAt: 5 }] })));
+    act(() => useAudio.setState({ player: { id: 'b1', status: 'paused' } as never }));
+    await waitFor(() => expect(books.get.mock.calls.length).toBeGreaterThan(1));
+    await act(async () => new Promise((r) => setTimeout(r, 20)));
+    expect(note.value).toBe('Scripture alone');
+    await act(async () => second({}));
   });
 
   it('shows the details of the files, says missing files and deletes only after asking', async () => {

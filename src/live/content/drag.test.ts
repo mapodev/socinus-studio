@@ -191,8 +191,64 @@ describe('selections and in-app drags', () => {
     dragstart(t[1]!.firstChild!, dt);
     const drag = decodeLiveDrag(dt.getData(LIVE_ITEM_MIME))!;
     expect(drag.entries).toEqual([{ id: expect.any(String), kind: 'verse', ranges: [[43003016, 43003018]], edition: 'KJV' }]);
-    expect(dt.getData('text/plain')).toContain('Text of verse 17.');
-    expect(dt.getData('text/html')).toContain('data-canon="43003017"');
+    // The selected part of each verse, in order; never an HTML copy of the range (QA2 #1).
+    expect(dt.getData('text/plain')).toBe('Text of verse 16. 17Text of verse 17. 18Text');
+    expect(dt.types).not.toContain('text/html');
+  });
+
+  it('builds the text from the verses only: what else the range spans stays out (QA2 #1)', () => {
+    stops.push(installLiveDragSources(document, ctx));
+    const root = reader('KJV');
+    // Free text between the verses that is no verse (another panel's list, a heading …).
+    const other = document.createElement('div');
+    other.innerHTML = '<p class="excerpt">Excerpt shown by another panel</p>';
+    root.insertBefore(other, root.children[2]!);
+    const t = root.querySelectorAll('.t');
+    select(t[0]!.firstChild!, 0, t[2]!.firstChild!, 4);
+    const dt = fakeTransfer();
+    dragstart(t[0]!.firstChild!, dt);
+    expect(decodeLiveDrag(dt.getData(LIVE_ITEM_MIME))!.entries).toMatchObject([{ kind: 'verse', ranges: [[43003016, 43003018]] }]);
+    expect(dt.getData('text/plain')).not.toContain('Excerpt');
+    expect(dt.types).not.toContain('text/html');
+  });
+
+  it('refuses a selection that runs across a work pane: no payload, no text, the drag cancelled (QA2 #1)', () => {
+    stops.push(installLiveDragSources(document, ctx));
+    // Split view: main reader, then the work pane (p2), then a companion Bible (p3), in DOM order.
+    const main = reader('KJV');
+    const work = document.createElement('div');
+    work.className = 'work-scroll rd-scroll protected sv-scroll sv-work-scroll';
+    work.innerHTML = '<div class="work-text"><div class="wb-row"><p class="wb">PROTECTED WORK SECTION</p></div></div>';
+    document.body.append(work);
+    const p3 = reader('KJV');
+    const from = main.querySelectorAll('.t')[1]!.firstChild!;
+    select(from, 0, p3.querySelectorAll('.t')[0]!.firstChild!, 6);
+    const dt = fakeTransfer();
+    const e = dragstart(from, dt);
+    expect(dragSourceEntries(e, ctx)).toEqual({ entries: [], text: '', refused: true });
+    expect(e.defaultPrevented).toBe(true);
+    expect(dt.types).toEqual([]);
+    expect([...dt.data.values()].join(' ')).not.toContain('PROTECTED');
+    // A protected companion (a protected edition) counts the same.
+    document.body.innerHTML = '';
+    const a = reader('KJV');
+    const prot = reader('XYZ');
+    prot.classList.add('rd-scroll', 'protected');
+    const c = reader('KJV');
+    select(a.querySelectorAll('.t')[0]!.firstChild!, 0, c.querySelectorAll('.t')[0]!.firstChild!, 4);
+    expect(dragSourceEntries(dragstart(a.querySelectorAll('.t')[0]!.firstChild!, fakeTransfer()), ctx).refused).toBe(true);
+    expect(prot).toBeTruthy();
+  });
+
+  it('takes verses of a split companion pane, which names its edition (QA2 #10)', () => {
+    stops.push(installLiveDragSources(document, ctx));
+    const p2 = reader('ELB1905');
+    const t = p2.querySelectorAll('.t');
+    select(t[0]!.firstChild!, 0, t[0]!.firstChild!, 7);
+    const dt = fakeTransfer();
+    dragstart(t[0]!.firstChild!, dt);
+    expect(decodeLiveDrag(dt.getData(LIVE_ITEM_MIME))!.entries).toMatchObject([{ kind: 'verse', edition: 'ELB1905', ranges: [[43003016, 43003016]] }]);
+    expect(dt.getData('text/plain')).toBe('Text of');
   });
 
   it('never turns text a panel only shows into a card, and leaves such drags untouched', () => {
@@ -229,6 +285,26 @@ describe('selections and in-app drags', () => {
     expect(fromField.text).toBe('Our hymn: Amazing grace');
     area.setSelectionRange(0, 0);
     expect(dragSourceEntries(dragstart(area, fakeTransfer()), ctx).entries).toEqual([]);
+    // A read-only or disabled field only shows text (QA2 security #3).
+    area.setSelectionRange(6, area.value.length);
+    area.readOnly = true;
+    expect(isOwnText(area, null)).toBe(false);
+    expect(dragSourceEntries(dragstart(area, fakeTransfer()), ctx).entries).toEqual([]);
+    area.readOnly = false;
+    area.disabled = true;
+    expect(isOwnText(area, null)).toBe(false);
+    area.disabled = false;
+    expect(isOwnText(area, null)).toBe(true);
+    const input = document.createElement('input');
+    input.value = 'Shown, not typed';
+    input.readOnly = true;
+    document.body.append(input);
+    expect(isOwnText(input, null)).toBe(false);
+    input.readOnly = false;
+    input.disabled = true;
+    expect(isOwnText(input, null)).toBe(false);
+    input.disabled = false;
+    expect(isOwnText(input, null)).toBe(true);
 
     const editor = document.createElement('div');
     editor.setAttribute('contenteditable', 'true');

@@ -307,12 +307,28 @@ export function formatKeys(keys: string, mac = IS_MAC): string {
   return [mods.has('mod') || mods.has('ctrl') ? 'Ctrl' : '', mods.has('alt') ? 'Alt' : '', mods.has('shift') ? 'Shift' : '', name].filter(Boolean).join('+');
 }
 
+/** The character a key types without modifiers on a US layout, for the keys whose code names it. */
+const OWN_CHAR: Record<string, string> = { Equal: '=', Minus: '-', Comma: ',', Period: '.', Slash: '/', Backslash: '\\', BracketLeft: '[', BracketRight: ']', Semicolon: ';', Quote: "'", Backquote: '`' };
+
+/** The key's own character: its letter, its digit, or the punctuation its code names. */
+function ownChar(code: string | undefined): string | undefined {
+  const m = /^(?:Key([A-Z])|(?:Digit|Numpad)(\d))$/.exec(code ?? '');
+  return m ? (m[1]?.toLowerCase() ?? m[2]) : code ? OWN_CHAR[code] : undefined;
+}
+
 /**
  * AltGr on Windows and Linux (it arrives as Ctrl+Alt on Windows): the key types a character (`\`, `[`,
- * `@` on a German keyboard, `ł` on a Polish one) and is never a shortcut.
+ * `@` on a German keyboard, `ł` on a Polish one) and is never a shortcut. Windows treats left Ctrl +
+ * left Alt as AltGr on such layouts, and the web view may report AltGraph for it too: a key that types
+ * no character of its own then (its own letter, digit or punctuation, or a named key such as F5) is
+ * a Ctrl+Alt shortcut as before (QA2 #12).
  */
-export function isAltGraph(e: { getModifierState?: (key: 'AltGraph') => boolean }, mac = IS_MAC): boolean {
-  return !mac && typeof e.getModifierState === 'function' && e.getModifierState('AltGraph');
+export function isAltGraph(e: { key?: string; code?: string; getModifierState?: (key: 'AltGraph') => boolean }, mac = IS_MAC): boolean {
+  if (mac || typeof e.getModifierState !== 'function' || !e.getModifierState('AltGraph')) return false;
+  const key = e.key ?? '';
+  // Named keys ("F5", "ArrowLeft", "Dead") type no character.
+  if (Array.from(key).length !== 1) return false;
+  return key.toLowerCase() !== ownChar(e.code);
 }
 
 /** Whether a key event matches "mod+shift+x". */

@@ -26,6 +26,7 @@ import { anchorPoint, detectTarget } from '../../../app/contextmenu/detect';
 import { isContextMenuKey, openContextMenu } from '../../../app/contextmenu/open';
 import type { ReaderHost } from '../../../app/contextmenu/types';
 import { useOwnAt } from '../../../app/crosslinks/OwnLinks';
+import { selectionTextIn } from '../../../app/selectionGuard';
 import { marksByVerse } from '../../../app/crosslinks/model';
 import { hebrewDisplayVerse, isHebrew } from '../../../core/originalText';
 import { ContinuousChapter, type NeighbourCallbacks } from '../ContinuousChapter';
@@ -296,11 +297,8 @@ export const CompanionPane = memo(function CompanionPane(props: CompanionPanePro
     books,
     uiLang,
     host: (): ReaderHost => ({ ...ctxHost(id, canon), highlights }),
-    textSelection: () => {
-      const s = window.getSelection();
-      const text = s && !s.isCollapsed && s.anchorNode && scrollRef.current?.contains(s.anchorNode) ? s.toString().trim() : '';
-      return text || undefined;
-    },
+    // Never text of a protected view the selection runs into (QA2 #1).
+    textSelection: () => selectionTextIn(scrollRef.current),
   });
   const onContextMenu = (e: MouseEvent) => {
     // Always replaces the web view's menu (which would offer "Copy" for protected text).
@@ -334,6 +332,8 @@ export const CompanionPane = memo(function CompanionPane(props: CompanionPanePro
       <div
         ref={scrollRef}
         className={`rd-scroll rd-continuous sv-scroll${protectedText ? ' protected' : ''}`}
+        // The edition of selected verses dragged onto "On air" or the Live Studio (S9, live/content/drag.ts).
+        data-live-edition={source}
         style={{ fontSize }}
         tabIndex={0}
         role="document"

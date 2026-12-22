@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WorkRefEntry } from '../../../ipc/api';
 import { Coupler, type CouplerClock, type CouplerPane, type PaneGeometry } from '../../../core/split/coupler';
 import { arrayGeometry } from '../../../core/split/syncOffset';
-import { FOLLOW_HOUR_CAP, FOLLOW_SPACING_MS, WORK_CHOOSE, WorkFollower, atRest, citingLocations, isWork, outsideCoupler, pickLocation, workIdOf, workSource, type FollowerDeps, type WorkLocation } from './work';
+import { FOLLOW_HOUR_CAP, FOLLOW_MINUTE_CAP, FOLLOW_SPACING_MS, FollowBudget, WORK_CHOOSE, WorkFollower, atRest, citingLocations, isWork, outsideCoupler, pickLocation, workIdOf, workSource, type FollowerDeps, type WorkLocation } from './work';
 
 const ROM = 45_000_000;
 const v = (chapter: number, verse: number) => ROM + chapter * 1000 + verse;
@@ -71,7 +71,7 @@ describe('pickLocation', () => {
 });
 
 /** A follower on vitest's fake timers; `cachedSections` are shown without a read. */
-function follower(opts: { resting?: () => boolean; cachedSections?: number[] } = {}) {
+function follower(opts: { resting?: () => boolean; cachedSections?: number[]; budget?: FollowBudget } = {}) {
   const read = vi.fn<(loc: WorkLocation) => void>();
   const show = vi.fn<(loc: WorkLocation | null) => void>();
   const cached = new Set(opts.cachedSections ?? []);
@@ -86,7 +86,7 @@ function follower(opts: { resting?: () => boolean; cachedSections?: number[] } =
     show,
     read,
   };
-  return { f: new WorkFollower(deps), read, show, cached };
+  return { f: new WorkFollower(deps, opts.budget ?? new FollowBudget()), read, show, cached };
 }
 const loc = (sectionId: number, blockId = sectionId * 10): WorkLocation => ({ sectionId, blockId, canonFrom: v(1, 1), canonTo: v(1, 1) });
 
@@ -140,7 +140,7 @@ describe('WorkFollower', () => {
   });
 
   it('stops at the hour cap until the oldest read leaves the hour', () => {
-    const { f, read } = follower();
+    const { f, read } = follower({ budget: new FollowBudget(Infinity, FOLLOW_HOUR_CAP) });
     for (let i = 0; i < FOLLOW_HOUR_CAP; i++) {
       f.rest(v(1, 1) + i, loc(i + 1));
       vi.advanceTimersByTime(FOLLOW_SPACING_MS);
@@ -163,6 +163,69 @@ describe('WorkFollower', () => {
     vi.advanceTimersByTime(5 * 60_000);
     expect(read).toHaveBeenCalledTimes(2);
     expect(f.pausedTill()).toBe(0);
+  });
+
+  it('stops at the minute cap of all following panes (QA2 #7)', () => {
+    const { f, read } = follower();
+    for (let i = 0; i < FOLLOW_MINUTE_CAP; i++) {
+      f.rest(v(1, 1) + i, loc(i + 1));
+      vi.advanceTimersByTime(FOLLOW_SPACING_MS);
+    }
+    expect(read).toHaveBeenCalledTimes(FOLLOW_MINUTE_CAP);
+    const wait = f.rest(v(2, 1), loc(999));
+    expect(wait).toBe(60_000 - FOLLOW_MINUTE_CAP * FOLLOW_SPACING_MS);
+    vi.advanceTimersByTime(wait);
+    expect(read).toHaveBeenCalledTimes(FOLLOW_MINUTE_CAP + 1);
+  });
+
+  it('shares the caps and the guard’s pause between the following panes (QA2 #7)', () => {
+    const budget = new FollowBudget();
+    const panes = Array.from({ length: 5 }, () => follower({ budget }));
+    // Five panes following the same rests read each its own section: together at most the minute cap.
+    for (let i = 0; i < 20; i++) {
+      for (const p of panes) p.f.rest(v(1, 1) + i, loc(100 + i));
+      vi.advanceTimersByTime(FOLLOW_SPACING_MS);
+    }
+    const total = () => panes.reduce((n, p) => n + p.read.mock.calls.length, 0);
+    // One pane alone would have read 20 sections in these 40 s; all five together read as many.
+    expect(total()).toBe(FOLLOW_MINUTE_CAP);
+    // One pane hears of a reading pause: the others (their reads still waiting) wait for it too.
+    panes[0]!.f.pause(5 * 60_000);
+    panes[1]!.f.rest(v(3, 1), loc(500));
+    expect(panes[1]!.f.pausedTill()).toBe(Date.now() + 5 * 60_000);
+    vi.advanceTimersByTime(5 * 60_000 - 1);
+    expect(total()).toBe(FOLLOW_MINUTE_CAP);
+    vi.advanceTimersByTime(1);
+    expect(total()).toBeGreaterThan(FOLLOW_MINUTE_CAP);
+  });
+
+  it('a rest back on the verse handled last drops the read still waiting (QA2 #3)', () => {
+    const { f, read } = follower();
+    f.rest(v(1, 1), loc(1));
+    vi.advanceTimersByTime(300);
+    // B waits for the spacing; the reader goes back to A before it is read.
+    expect(f.rest(v(1, 2), loc(2))).toBeGreaterThan(0);
+    vi.advanceTimersByTime(300);
+    expect(f.rest(v(1, 1), loc(1))).toBe(0);
+    vi.advanceTimersByTime(FOLLOW_SPACING_MS * 3);
+    expect(read.mock.calls.map((c) => c[0].sectionId)).toEqual([1]);
+  });
+
+  it('asks again by itself when the guard’s reading pause ends (QA2 #8)', () => {
+    let resting = true;
+    const { f, read } = follower({ resting: () => resting });
+    f.rest(v(1, 1), loc(1));
+    // The read is refused with a reading pause: no further rest comes while the reader waits.
+    f.pause(5 * 60_000);
+    vi.advanceTimersByTime(5 * 60_000 - 1);
+    expect(read).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1);
+    expect(read.mock.calls.map((c) => c[0].sectionId)).toEqual([1, 1]);
+    // A pause that ends while the leader scrolls: dropped, the next rest decides.
+    f.pause(60_000);
+    resting = false;
+    vi.advanceTimersByTime(60_000);
+    expect(read).toHaveBeenCalledTimes(2);
   });
 
   it('counts reads the user asks for in the spacing; reset follows the same verse again', () => {
@@ -219,14 +282,17 @@ function wired() {
   const reads: { at: number; key: number; resting: boolean }[] = [];
   let rests = 0;
   let lastKey = 0;
-  const f = new WorkFollower({
-    now: () => Date.now(),
-    timer: fakeClock.timer,
-    resting: () => k.resting(),
-    cached: () => false,
-    show: () => undefined,
-    read: (l) => reads.push({ at: Date.now(), key: l.canonFrom, resting: k.resting() }),
-  });
+  const f = new WorkFollower(
+    {
+      now: () => Date.now(),
+      timer: fakeClock.timer,
+      resting: () => k.resting(),
+      cached: () => false,
+      show: () => undefined,
+      read: (l) => reads.push({ at: Date.now(), key: l.canonFrom, resting: k.resting() }),
+    },
+    new FollowBudget(),
+  );
   const k: Coupler = new Coupler(fakeClock, {
     onSettle: (info) => {
       const key = atRest(k, info);
@@ -293,7 +359,7 @@ describe('follow verse with the scroll coupler', () => {
       while (reads[i]!.at - reads[j]!.at >= 60_000) j += 1;
       perMinute = Math.max(perMinute, i - j + 1);
     }
-    expect(perMinute).toBeLessThan(40);
+    expect(perMinute).toBeLessThanOrEqual(FOLLOW_MINUTE_CAP);
     // Every read happened while the leader rested, and never sooner than the spacing after the one before.
     expect(reads.every((r) => r.resting)).toBe(true);
     expect(reads.every((r, i) => i === 0 || r.at - reads[i - 1]!.at >= FOLLOW_SPACING_MS)).toBe(true);

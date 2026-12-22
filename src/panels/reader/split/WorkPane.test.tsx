@@ -10,7 +10,7 @@ import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSettings } from '../../../app/store';
 import type { WorkRefEntry, WorkSection, WorkToc } from '../../../ipc/api';
-import { FOLLOW_SPACING_MS } from './work';
+import { FOLLOW_SPACING_MS, followBudget } from './work';
 
 const ROM = 45_000_000;
 const v = (chapter: number, verse: number) => ROM + chapter * 1000 + verse;
@@ -112,6 +112,8 @@ beforeEach(() => {
   clipboardWrite.mockClear();
   openContextMenu.mockClear();
   resting = true;
+  // The caps all following panes share (QA2 #7) start empty in every test.
+  followBudget.clear();
 });
 afterEach(() => {
   cleanup();
@@ -198,6 +200,53 @@ describe('WorkPane, follow verse', () => {
     expect(reads()).toEqual([2, 4]);
     expect(target()).toBe('41');
     expect(strip()).toContain('passage 2 of 2');
+  });
+
+  it('a read still under way does not replace the passage a later rest shows at once (QA2 #4)', async () => {
+    const { el, props } = pane();
+    const view = render(el);
+    await flush();
+    expect(reads()).toEqual([2]);
+    // Romans 5:1 is cited in section 3: its read starts and takes its time.
+    let answer: (s: WorkSection) => void = () => undefined;
+    getWorkSection.mockImplementationOnce(() => new Promise<WorkSection>((r) => (answer = r)));
+    view.rerender(<WorkPane {...props} rest={{ key: v(5, 1), seq: 2 }} />);
+    await flush(FOLLOW_SPACING_MS);
+    expect(reads()).toEqual([2, 3]);
+    // The reader goes on to Romans 3:25, cited in section 2 (shown): shown at once.
+    view.rerender(<WorkPane {...props} rest={{ key: v(3, 25), seq: 3 }} />);
+    await flush();
+    expect(target()).toBe('22');
+    // Section 3 arrives late: kept for later, not shown.
+    await act(async () => answer(section(3)));
+    await flush();
+    expect(document.querySelector('[data-section="3"]')).toBeNull();
+    expect(target()).toBe('22');
+    expect(document.querySelector('.sv-work-scroll')!.getAttribute('aria-busy')).toBeNull();
+  });
+
+  it('after the guard’s reading pause it follows again by itself and the notice goes (QA2 #8)', async () => {
+    getWorkSection.mockImplementationOnce(() => Promise.reject(new Error('[read-pause:2] reading paused')));
+    const { el } = pane();
+    render(el);
+    await flush();
+    expect(document.querySelector('.sv-work-notice')?.textContent).toMatch(/2 min/);
+    await flush(2 * 60_000);
+    expect(reads()).toEqual([2, 2]);
+    expect(target()).toBe('21');
+    expect(document.querySelector('.sv-work-notice')).toBeNull();
+  });
+
+  it('the contents take the focus on the current section; Escape closes them (QA2 #9)', async () => {
+    const { el, props } = pane();
+    const view = render(el);
+    await flush();
+    view.rerender(<WorkPane {...props} picking />);
+    await flush(100);
+    expect(document.activeElement?.textContent).toBe('Section 2');
+    expect(document.activeElement?.closest('.sv-work-toc')).not.toBeNull();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(props.onClosePicker).toHaveBeenCalledTimes(1);
   });
 
   it('opens a section from the contents and reads freely from there', async () => {

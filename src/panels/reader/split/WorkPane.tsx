@@ -216,6 +216,9 @@ export const WorkPane = memo(function WorkPane(props: WorkPaneProps) {
         resting: () => live.current.resting(),
         cached: (loc) => shownRef.current?.section.id === loc.sectionId || cache.current.get(loc.sectionId) != null,
         show: (loc) => {
+          // A read still under way for an earlier rest must not replace what this rest shows (QA2 #4).
+          gen.current += 1;
+          setBusy(false);
           setNotice(null);
           if (!loc) {
             setTarget((tg) => ({ block: null, seq: tg.seq }));
@@ -283,7 +286,8 @@ export const WorkPane = memo(function WorkPane(props: WorkPaneProps) {
     const wait = follower.rest(rest.key, at >= 0 ? locs[at]! : null);
     const min = Math.max(1, Math.ceil(wait / 60_000));
     if (wait > FOLLOW_SPACING_MS) setNotice(follower.pausedTill() ? t('split.work.pause', { min }) : t('split.work.budget', { min }));
-    else if (wait > 0) setNotice(null);
+    // Also a rest back on the verse shown: a notice about a wait that was dropped goes.
+    else setNotice(null);
     // `t` only formats the notice.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [coupled, rest, index, toc, order, follower]);
@@ -344,6 +348,32 @@ export const WorkPane = memo(function WorkPane(props: WorkPaneProps) {
     document.addEventListener('mousedown', onDown);
     return () => document.removeEventListener('mousedown', onDown);
   }, [picking, onClosePicker]);
+  // The contents open with the focus on the current section (else the first); Escape closes them
+  // and gives the focus back to the pane (QA2 #9).
+  useEffect(() => {
+    if (!picking || !toc) return;
+    let tries = 0;
+    let frame = 0;
+    const focus = () => {
+      const box = pickerRef.current;
+      const current = box?.querySelector<HTMLElement>('.toc-row.current .toc-title');
+      if (current) return current.focus();
+      // The tree scrolls the current row into its window first.
+      if (shownRef.current && ++tries < 6) {
+        frame = window.requestAnimationFrame(focus);
+        return;
+      }
+      box?.querySelector<HTMLElement>('.toc-title')?.focus();
+    };
+    frame = window.requestAnimationFrame(focus);
+    return () => window.cancelAnimationFrame(frame);
+  }, [picking, toc]);
+  const onPickerKey = (e: ReactKeyboardEvent) => {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopPropagation();
+    onClosePicker();
+  };
   const pickSection = (sid: number) => {
     onClosePicker();
     if (coupled) onFree(id, sid);
@@ -495,7 +525,7 @@ export const WorkPane = memo(function WorkPane(props: WorkPaneProps) {
         </div>
       </div>
       {picking && toc && (
-        <div ref={pickerRef} className="rd-picker sv-work-toc" role="dialog" aria-label={t('split.work.contents')}>
+        <div ref={pickerRef} className="rd-picker sv-work-toc" role="dialog" aria-label={t('split.work.contents')} onKeyDown={onPickerKey}>
           <div className="rd-picker-label">{toc.work.title}</div>
           <TocTree sections={toc.sections} current={shown?.section.id ?? null} onOpen={pickSection} />
         </div>

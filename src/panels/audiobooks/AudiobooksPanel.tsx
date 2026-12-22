@@ -77,8 +77,9 @@ export function AudiobooksPanel(props: PanelProps) {
       setView(nextView);
     }
     // The link is used up: the parameters hold the panel's own state again (a link without a book,
-    // such as a drop, keeps the open book), and its chapter and section are not saved with the layout.
-    props.api.updateParameters({ ...p, view: nextView, bookId: nextBook, order, chapter: null, tab: null });
+    // such as a drop, keeps the open book), and its chapter, section and nonce are not saved with the
+    // layout (a restart must not follow the link again: QA2 #5).
+    props.api.updateParameters({ ...p, view: nextView, bookId: nextBook, order, chapter: null, tab: null, nav: null });
     // Only a new link moves the panel; its own parameter writes do not.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nav]);
@@ -86,7 +87,9 @@ export function AudiobooksPanel(props: PanelProps) {
   // What the panel shows goes into its parameters (restored with the layout).
   useEffect(() => {
     if (p.view === view && (p.bookId ?? null) === bookId && (p.order ?? 'recent') === order) return;
-    props.api.updateParameters({ ...p, view, bookId, order });
+    // Dockview merges parameters: `p` of this render may still hold a link the nav effect used up in
+    // the same commit (a panel opened by a link), so its parts are cleared here too (QA2 #5).
+    props.api.updateParameters({ ...p, view, bookId, order, chapter: null, tab: null, nav: null });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- push only the panel's own state
   }, [view, bookId, order]);
 

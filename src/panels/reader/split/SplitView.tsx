@@ -164,9 +164,17 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
     }
     return out;
   });
-  /** The verse at the top of each pane when it last came to rest. */
-  const [restVerses, setRestVerses] = useState<Record<string, { book: number; chapter: number; verse: number }>>({});
-  const onRest = useCallback((id: string, place: { book: number; chapter: number; verse: number }) => setRestVerses((v) => ({ ...v, [id]: place })), []);
+  /** The verse at the top of each pane when it last came to rest (read when a pane is saved decoupled). */
+  const restVerses = useRef<Record<string, { book: number; chapter: number; verse: number }>>({});
+  /** Bumped when a decoupled pane rests on another verse: only then is its place saved again. */
+  const [restSeq, setRestSeq] = useState(0);
+  const onRest = useCallback((id: string, place: { book: number; chapter: number; verse: number }) => {
+    const cur = restVerses.current[id];
+    if (cur && cur.book === place.book && cur.chapter === place.chapter && cur.verse === place.verse) return;
+    restVerses.current = { ...restVerses.current, [id]: place };
+    // A coupled pane's rest re-renders nothing (it is kept for when the pane is decoupled; QA2 #6).
+    if (latest.current.state.panes[id]?.coupled === false) setRestSeq((n) => n + 1);
+  }, []);
   const [missing, setMissing] = useState<Record<string, boolean>>({});
   const [booksOf, setBooksOf] = useState<Record<string, BookInfo[]>>({});
 
@@ -174,6 +182,11 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
   const [follow, setFollow] = useState<number | null>(() => host.passage.book * 1_000_000 + host.passage.chapter * 1000 + (host.passage.verse ?? 1));
   /** The same at a real rest only (`atRest`: no scroll of the leader pending): work panes follow it. */
   const [rest, setRest] = useState<WorkRest | null>(() => ({ key: host.passage.book * 1_000_000 + host.passage.chapter * 1000 + (host.passage.verse ?? 1), seq: 0 }));
+  /** The leader's last real rest, also while no work pane shows (then `rest` is not updated: QA2 #6). */
+  const lastRest = useRef<number | null>(null);
+  const hasWork = Object.values(state.panes).some((p) => isWork(p.source));
+  const hasWorkNow = useRef(hasWork);
+  hasWorkNow.current = hasWork;
   const coupler = useMemo(() => {
     const c: Coupler = new Coupler(browserClock, {
       onLeader: (id) => setLeader(id),
@@ -182,12 +195,20 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
         // A new rest after the leader's own scrolling, or another verse at rest. An alignment at rest on
         // the same verse keeps the state: a new object for each would re-render the view for nothing.
         const key = atRest(c, info);
-        if (key != null) setRest((r) => (r && r.key === key && !info.rest ? r : { key, seq: (r?.seq ?? 0) + 1 }));
+        if (key == null) return;
+        lastRest.current = key;
+        // Only work panes follow rests: without one, a reading pause re-renders nothing.
+        if (hasWorkNow.current) setRest((r) => (r && r.key === key && !info.rest ? r : { key, seq: (r?.seq ?? 0) + 1 }));
       },
     });
     return c;
   }, []);
   useEffect(() => () => coupler.dispose(), [coupler]);
+  // A work pane added later starts from the leader's latest rest.
+  useEffect(() => {
+    const key = lastRest.current;
+    if (hasWork && key != null) setRest((r) => (r && r.key === key ? r : { key, seq: (r?.seq ?? 0) + 1 }));
+  }, [hasWork]);
   const resting = useCallback(() => coupler.resting(), [coupler]);
   /** What each work pane shows (place label, saved own section) and the steps of its ‹ ›. */
   const [workInfo, setWorkInfo] = useState<Record<string, WorkPaneInfo>>({});
@@ -480,7 +501,7 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
       }
       const c = centers[id];
       if (p.coupled || !c) continue;
-      const rest = restVerses[id];
+      const rest = restVerses.current[id];
       const verse = rest && sameRef(rest, c) ? rest.verse : p.place && sameRef(p.place, c) ? p.place.verse : undefined;
       if (p.place && sameRef(p.place, c) && p.place.verse === verse) continue;
       next = { ...next, panes: { ...next.panes, [id]: { ...p, place: { book: c.book, chapter: c.chapter, ...(verse ? { verse } : {}) } } } };
@@ -489,7 +510,8 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
       const timer = window.setTimeout(() => latest.current.host.save(next), 400);
       return () => window.clearTimeout(timer);
     }
-  }, [centers, restVerses, state, workInfo]);
+    // `restSeq`: a decoupled pane rested on another verse (`restVerses`).
+  }, [centers, restSeq, state, workInfo]);
 
   // ---- Actions ----------------------------------------------------------------------------
   const toggleCoupled = (id: string) => {
@@ -566,7 +588,7 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
   };
   const setSource = (id: string, source: string) => host.save(setPane(state, id, { source }));
   /** A pane's edition that is not installed (any more): a removed module, another content package. */
-  const missingEdition = (source: string) => !isCommentary(source) && host.versions.length > 0 && !host.versions.some((v) => v.code === source);
+  const missingEdition = (source: string) => !isCommentary(source) && !isWork(source) && host.versions.length > 0 && !host.versions.some((v) => v.code === source);
   /** A companion's own navigation: it leads (coupled panes follow), its view goes to the verse or the chapter's top. */
   const jumpTo = (id: string, to: ChapterRef, verse?: number) => {
     const cfg = state.panes[id];
@@ -594,6 +616,15 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
     const books = booksOf[id];
     const to = c && books ? neighborChapter(books, c, delta) : null;
     if (to) jumpTo(id, to);
+  };
+  /** The work chooser closes (a pick, Escape, a click outside): focus goes back to the pane's source picker. */
+  const closeChooser = (id: string) => {
+    setChoosing(null);
+    window.requestAnimationFrame(() => {
+      const select = document.querySelector<HTMLSelectElement>(`[data-pane="${id}"] select.sv-source`);
+      // Not when the click outside went to another control.
+      if (select && (document.activeElement == null || document.activeElement === document.body)) select.focus();
+    });
   };
   const closePicker = useCallback(() => {
     setPicking((p) => {
@@ -840,10 +871,10 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
                   current={workIdOf(cfg.source)}
                   n={n}
                   onPick={(w) => {
-                    setChoosing(null);
+                    closeChooser(id);
                     if (workSource(w) !== cfg.source) setSource(id, workSource(w));
                   }}
-                  onClose={() => setChoosing(null)}
+                  onClose={() => closeChooser(id)}
                 />
               )}
               {cfg && (

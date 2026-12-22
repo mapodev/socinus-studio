@@ -168,7 +168,16 @@ export default {
               await choose('Float');
               click(tab('templates').querySelector('.live-tab-close'));
               await sleep(1200);
-              return { s: state(), saved: stored() };`,
+              // Floating groups live in dockview's shell, outside the dock: Live's colours reach them too.
+              const shell = getComputedStyle(document.querySelector('.dv-shell'));
+              const floating = document.querySelector('.dv-resize-container');
+              const theme = {
+                group: shell.getPropertyValue('--dv-group-view-background-color').trim().toLowerCase(),
+                title: shell.getPropertyValue('--dv-floating-titlebar-background-color').trim().toLowerCase(),
+                surface: shell.getPropertyValue('--c-surface').trim().toLowerCase(),
+                radius: floating ? getComputedStyle(floating).borderTopLeftRadius : null,
+              };
+              return { s: state(), saved: stored(), theme };`,
               60000,
             );
             const stats = r.s.groups.find((g) => g.docks.includes('stats'));
@@ -176,6 +185,7 @@ export default {
             ctx.check('the stats dock is a group left of the scenes', !!stats && !!scenes && stats !== scenes && stats.box[0] < scenes.box[0] && JSON.stringify(stats.docks) === '["stats"]', r.s.groups);
             ctx.check('the hotkeys dock floats', r.s.groups.some((g) => g.floating && g.docks.includes('hotkeys')), r.s.groups);
             ctx.check('the templates dock is closed', !r.s.tabs.includes('templates'), r.s.tabs);
+            ctx.check('a floating dock takes the Live Studio’s colours, not the workspace’s (QA2 #11)', r.theme.surface !== '' && r.theme.group === r.theme.surface && r.theme.title === r.theme.surface && r.theme.radius === '8px', r.theme);
             ctx.check('the layout is saved', !!r.saved?.layout && Object.keys(r.saved.layout.panels).length === DOCKS - 1, r.saved && Object.keys(r.saved.layout?.panels ?? {}));
             ctx.shared.liveGroups = r.s.groups.map((g) => g.docks.join(',')).sort();
           },

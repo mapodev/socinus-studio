@@ -181,21 +181,27 @@ export function useReadAloud(input: ReadAloudInput): { button: ReactNode; bar: R
   const wordSeen = useRef(false);
   /** The verse elements that carry `.sp-word` (the verse steps back while its word is marked). */
   const wordEls = useRef<HTMLElement[]>([]);
-  /** The word painted last: re-applied after a render without a new text walk while its text nodes stay, and not measured again. */
-  const lastWord = useRef<{ key: string; range: Range } | null>(null);
+  /**
+   * The word painted last: re-applied after a render without a new text walk while its text nodes
+   * stay and still hold the same text (`text`, as painted), and not measured again.
+   */
+  const lastWord = useRef<{ key: string; range: Range; text: string } | null>(null);
   const paintWord = (follow: boolean): boolean => {
     const { input: i } = latest.current;
     const w = useSpeech.getState().highlightWords ? wordRef.current : null;
     const key = w ? `${i.panelId}|${w.verse}|${w.from}|${w.to}` : '';
     const kept = lastWord.current;
-    const same = !follow && w != null && kept != null && kept.key === key && kept.range.startContainer.isConnected && kept.range.endContainer.isConnected;
+    // React updates text nodes in place (Hebrew vowels or accents toggled while reading): the kept
+    // range then spans other text, so it is kept only while it reads as painted (QA2 #13).
+    const same =
+      !follow && w != null && kept != null && kept.key === key && kept.range.startContainer.isConnected && kept.range.endContainer.isConnected && kept.range.toString() === kept.text;
     const els = w ? verseElements(i.panelId, w.verse) : [];
     let range: Range | null = same ? kept.range : null;
     if (!same && w) {
       const source = i.data?.verses.find((v) => v.verse === w.verse)?.text;
       range = source != null ? textRange(els, source, w.from, w.to) : null;
     }
-    lastWord.current = w && range ? { key, range } : null;
+    lastWord.current = w && range ? { key, range, text: same && kept ? kept.text : range.toString() } : null;
     const painted = paintSpeechWord(owner, range);
     for (const el of wordEls.current) if (!painted || !els.includes(el)) el.classList.remove('sp-word');
     wordEls.current = painted ? els : [];

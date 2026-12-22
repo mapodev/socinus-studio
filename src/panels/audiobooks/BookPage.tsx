@@ -262,12 +262,21 @@ function BookmarkRow({ book, mark, spans, autoFocus, onFocused, onDelete, onErro
   latest.current = note;
   /** Deleted from this row: nothing to save any more. */
   const gone = useRef(false);
+  /**
+   * Notes this row saved whose details reload may still come: a reload of an earlier save that
+   * lands after a later one started brings back older text and must not reset the field (QA2 #14).
+   */
+  const echoes = useRef<(string | null)[]>([]);
   const chapter = spans[chapterAt(spans, mark.positionMs)];
   useEffect(() => {
     const incoming = mark.note ?? null;
     // The reload after this row's own save brings back what was saved: it must not reset what is
     // being typed meanwhile. A change from elsewhere (undo, another window) is shown.
-    if (incoming === stored.current) return;
+    if (incoming === stored.current) {
+      echoes.current = [];
+      return;
+    }
+    if (echoes.current.includes(incoming)) return;
     stored.current = incoming;
     setNote(incoming ?? '');
   }, [mark.note]);
@@ -278,17 +287,22 @@ function BookmarkRow({ book, mark, spans, autoFocus, onFocused, onDelete, onErro
     onFocused();
   }, [autoFocus, onFocused]);
   const save = async () => {
+    // A bookmark being deleted takes its note along (undo restores it): nothing to save (QA2 #14).
+    if (gone.current) return;
     const next = latest.current.trim() === '' ? null : latest.current;
     if (stored.current === next) return;
     const before = stored.current;
     stored.current = next;
+    echoes.current.push(next);
     setSaving(true);
     try {
       await audiobooksApi.setBookmarkNote(mark.id, next);
       onError(null);
     } catch (e) {
+      echoes.current = echoes.current.filter((x) => x !== next);
       stored.current = before;
-      onError(errorText(e, t));
+      // Deleted while the save ran (the blur before the Delete click starts one): not an error.
+      if (!gone.current) onError(errorText(e, t));
     } finally {
       setSaving(false);
     }
@@ -308,7 +322,10 @@ function BookmarkRow({ book, mark, spans, autoFocus, onFocused, onDelete, onErro
       const next = latest.current.trim() === '' ? null : latest.current;
       if (next === stored.current) return;
       stored.current = next;
-      void audiobooksApi.setBookmarkNote(mark.id, next).catch((e: unknown) => useUi.getState().showNotice({ text: audioErrorText(e), error: true }));
+      // The row also goes when the bookmark was deleted elsewhere (undo, another window): no error then.
+      void audiobooksApi.setBookmarkNote(mark.id, next).catch((e: unknown) => {
+        if (!String(e).includes('not found')) useUi.getState().showNotice({ text: audioErrorText(e), error: true });
+      });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one row is one bookmark (keyed by its id)
     [],

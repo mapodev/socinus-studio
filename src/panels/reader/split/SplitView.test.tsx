@@ -33,9 +33,12 @@ const jumpSeqs: Record<string, number[]> = {};
 /** The last jump a stand-in was handed, and how it reports coming to rest. */
 const lastJump: Record<string, CompanionPaneProps['jump']> = {};
 const rest: Record<string, (place: { book: number; chapter: number; verse: number }) => void> = {};
+/** Renders of each stand-in (a re-render of the split view renders them all). */
+const renders: Record<string, number> = {};
 vi.mock('./CompanionPane', () => ({
   CompanionPane: (p: CompanionPaneProps) => {
     const ref = useRef<HTMLDivElement>(null);
+    renders[p.id] = (renders[p.id] ?? 0) + 1;
     centers[p.id] = p.center;
     visible[p.id] = (r) => p.onCenter(p.id, r);
     const seqs = (jumpSeqs[p.id] ??= []);
@@ -176,6 +179,39 @@ describe('SplitView navigation coupling', () => {
     setup(4, saved);
     await flush();
     expect(lastJump.p2).toMatchObject({ ref: { book: 39, chapter: 2 }, verse: 7 });
+  });
+
+  it('a coupled pane coming to rest re-renders nothing, nor a decoupled one resting on the same verse (QA2 #6)', async () => {
+    const three: SplitState = {
+      tree: { kind: 'split', dir: 'row', children: [{ kind: 'pane', id: 'main' }, { kind: 'pane', id: 'p2' }, { kind: 'pane', id: 'p3' }], sizes: [1 / 3, 1 / 3, 1 / 3] },
+      panes: { p2: { source: 'LUT1912', mode: 'read', coupled: true }, p3: { source: 'KJV', mode: 'read', coupled: false, place: { book: 39, chapter: 2 } } },
+    };
+    const { save } = setup(4, three);
+    await flush();
+    const before = renders.p2!;
+    act(() => rest.p2!({ book: 39, chapter: 3, verse: 4 }));
+    act(() => rest.p2!({ book: 39, chapter: 3, verse: 9 }));
+    await flush();
+    expect(renders.p2).toBe(before);
+    // A decoupled pane's new verse is saved; the same verse again changes nothing.
+    act(() => rest.p3!({ book: 39, chapter: 2, verse: 7 }));
+    await act(async () => new Promise((r) => setTimeout(r, 450)));
+    expect((save.mock.calls.at(-1)![0] as SplitState).panes.p3!.place).toEqual({ book: 39, chapter: 2, verse: 7 });
+    const settled = renders.p2!;
+    act(() => rest.p3!({ book: 39, chapter: 2, verse: 7 }));
+    await flush();
+    expect(renders.p2).toBe(settled);
+  });
+
+  it('a pane decoupled after resting reopens at the verse it rested on while coupled', async () => {
+    const { save, rerender } = setup(4);
+    await flush();
+    act(() => rest.p2!({ book: 39, chapter: 3, verse: 11 }));
+    act(() => command.current!({ kind: 'toggleCoupled', pane: 'p2' }));
+    const next = save.mock.calls.at(-1)![0] as SplitState;
+    rerender(4, next);
+    await act(async () => new Promise((r) => setTimeout(r, 450)));
+    expect((save.mock.calls.at(-1)![0] as SplitState).panes.p2!.place).toEqual({ book: 39, chapter: 3, verse: 11 });
   });
 
   it('a pane that stays mounted across an edition change still gets its next chapter jump (new seq)', async () => {
@@ -365,6 +401,30 @@ describe('SplitView work panes (plan 1.0.0 PC4)', () => {
     expect(pane.getAttribute('aria-label')).toBe('Pane 2 of 2, Synthetic work, follows the verse');
     expect(pane.querySelector('.sv-place')!.textContent).toBe('Section 5');
     expect([...pane.querySelectorAll('select option')].map((o) => o.textContent)).toContain('Synthetic work');
+  });
+
+  it('its source picker shows the work as chosen, never "work:12 (not installed)" (QA2 #2)', async () => {
+    setup(3, withWork());
+    await flush();
+    const select = document.querySelector<HTMLSelectElement>('[data-pane="p2"] select.sv-source')!;
+    expect(select.value).toBe('work:12');
+    expect(select.selectedOptions[0]?.textContent).toBe('Synthetic work');
+    expect([...select.querySelectorAll('option')].some((o) => /not installed/.test(o.textContent ?? ''))).toBe(false);
+  });
+
+  it('the work chooser gives the focus back to the source picker when it closes (QA2 #9)', async () => {
+    setup(3);
+    await flush();
+    const select = document.querySelector<HTMLSelectElement>('[data-pane="p2"] select.sv-source')!;
+    act(() => {
+      fireEvent.change(select, { target: { value: 'work:choose' } });
+    });
+    const chooser = document.querySelector<HTMLButtonElement>('[data-chooser]')!;
+    chooser.focus();
+    act(() => chooser.click());
+    (document.activeElement as HTMLElement | null)?.blur();
+    await act(async () => new Promise((r) => requestAnimationFrame(() => r(undefined))));
+    expect(document.activeElement).toBe(document.querySelector('[data-pane="p2"] select.sv-source'));
   });
 
   it('reading freely keeps the section shown; ‹ › decouple a following pane and step its sections', async () => {

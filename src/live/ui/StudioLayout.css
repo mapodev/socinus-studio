@@ -289,8 +289,12 @@
   }
 }
 
-.live-layout .sozzini-dock,
-.live-layout .sozzini-dock .dockview-theme-light {
+/* The Live mapping of the dock's colours. Like the workspace's (`:root .dockview-theme-light` in
+   styles.css, which this window loads too) it sits on dockview's shell, the parent of the dock that
+   holds floating groups, drop overlays and the bodies' overlays, and on the dock itself; one class
+   more ranks it above the workspace's whatever the stylesheet order (QA2 #11). The rules below
+   reach the shell's parts the same way. */
+:root .live-layout .dockview-theme-light {
   color-scheme: inherit;
   --dv-group-view-background-color: var(--c-surface);
   --dv-tabs-and-actions-container-background-color: color-mix(in srgb, var(--c-background) 55%, var(--c-surface));
@@ -334,47 +338,47 @@
   background: var(--c-background);
 }
 
-.live-layout .sozzini-dock .dv-groupview {
+.live-layout .dockview-theme-light .dv-groupview {
   border-radius: 8px;
   overflow: hidden;
   box-shadow: inset 0 0 0 1px var(--c-separator);
 }
 
-.live-layout .sozzini-dock .dv-groupview.dv-active-group {
+.live-layout .dockview-theme-light .dv-groupview.dv-active-group {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-accent) 45%, var(--c-separator));
 }
 
-.live-layout .sozzini-dock .dv-tabs-and-actions-container {
+.live-layout .dockview-theme-light .dv-tabs-and-actions-container {
   box-shadow: inset 0 -1px 0 var(--c-separator);
 }
 
-.live-layout .sozzini-dock .dv-tab.dv-active-tab {
+.live-layout .dockview-theme-light .dv-tab.dv-active-tab {
   box-shadow:
     inset 0 2px 0 var(--c-accent),
     inset 1px 0 0 var(--c-separator),
     inset -1px 0 0 var(--c-separator);
 }
 
-.live-layout .sozzini-dock .dv-inactive-group .dv-tab.dv-active-tab {
+.live-layout .dockview-theme-light .dv-inactive-group .dv-tab.dv-active-tab {
   box-shadow:
     inset 0 2px 0 color-mix(in srgb, var(--c-text-secondary) 55%, transparent),
     inset 1px 0 0 var(--c-separator),
     inset -1px 0 0 var(--c-separator);
 }
 
-.live-layout .sozzini-dock .dv-tab:focus-visible {
+.live-layout .dockview-theme-light .dv-tab:focus-visible {
   outline: 2px solid var(--c-accent);
   outline-offset: -2px;
 }
 
-.live-layout .sozzini-dock .dv-resize-container,
-.live-layout .sozzini-dock .dv-floating-titlebar {
+.live-layout .dockview-theme-light .dv-resize-container,
+.live-layout .dockview-theme-light .dv-floating-titlebar {
   border-radius: 8px;
 }
 
 /* Dock bodies render in overlays above their group (dockview's "always" renderer): the overlay
    continues the group's card below the tab strip. The program has no tab strip and no card. */
-.live-layout .sozzini-dock .dv-render-overlay {
+.live-layout .dockview-theme-light .dv-render-overlay {
   box-sizing: border-box;
   overflow: hidden;
   border: 1px solid var(--c-separator);
@@ -382,14 +386,14 @@
   border-radius: 0 0 8px 8px;
 }
 
-.live-layout .sozzini-dock .dv-render-overlay:has(.live-slot[data-dock='program']) {
+.live-layout .dockview-theme-light .dv-render-overlay:has(.live-slot[data-dock='program']) {
   border: 0;
   border-radius: 8px;
 }
 
 /* Sashes: invisible until hovered or dragged, then an accent line in the gap. */
-.live-layout .sozzini-dock .dv-sash.dv-enabled:hover,
-.live-layout .sozzini-dock .dv-sash.dv-enabled:active {
+.live-layout .dockview-theme-light .dv-sash.dv-enabled:hover,
+.live-layout .dockview-theme-light .dv-sash.dv-enabled:active {
   background-color: var(--c-accent);
 }
 

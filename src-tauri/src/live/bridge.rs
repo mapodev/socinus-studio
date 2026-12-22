@@ -102,14 +102,14 @@ pub fn json_size(value: &impl Serialize, max: usize) -> Option<usize> {
 }
 
 /// Whether `code` names a free Bible edition (`policy::version_protection`); no code or an
-/// unknown one is never free.
-fn free_edition(code: Option<&str>) -> bool {
+/// unknown one is never free. Also used for the Live Studio's deck reads (`commands/slides.rs`).
+pub(crate) fn free_edition(code: Option<&str>) -> bool {
     code.is_some_and(|c| matches!(crate::guard::policy::version_protection(c), Ok(false)))
 }
 
 /// The edition code of a verse object or compare column: `source.version` (slides), `version`
 /// (compare columns) or `edition` (run entries).
-fn edition_of(obj: &serde_json::Map<String, Value>) -> Option<&str> {
+pub(crate) fn edition_of(obj: &serde_json::Map<String, Value>) -> Option<&str> {
     let source = obj.get("source").and_then(|s| s.get("version"));
     source.or_else(|| obj.get("version")).or_else(|| obj.get("edition")).and_then(Value::as_str)
 }

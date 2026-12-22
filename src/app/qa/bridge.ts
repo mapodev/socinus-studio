@@ -22,6 +22,14 @@ import { escBlockers } from '../appearance/focusMode';
 import { setHtmlMenus } from '../contextmenu/open';
 import { nativeMenuQa, type NativeEntry } from '../contextmenu/native';
 import { speechQa, silentVoices, type SpeechProbeEvent } from '../speech/wordHighlight';
+import { ipcQa } from '../../ipc/invoke';
+
+/** What `ipcWatch` saw since it was switched on (lengths only, never text). */
+export interface QaIpcLog {
+  reads: { t: number; section: number | null }[];
+  quotes: { blockId: number | null; len: number; truncated: boolean }[];
+  clips: { plain: number; html: number }[];
+}
 
 export interface QaPanel {
   id: string;
@@ -97,6 +105,12 @@ export interface QaBridge {
   /** Utterance volume 0–1 for silent checks (null = the system's); voices heard without word boundaries. */
   speechVolume(v: number | null): void;
   speechSilentVoices(): string[];
+  /**
+   * Watches the app's IPC calls (`src/ipc/invoke.ts`): work section reads with their times, work
+   * quotes and clipboard writes, by length only; a clipboard write is answered here and never reaches
+   * the system pasteboard. Returns the live log (the same object until switched off); `false` stops.
+   */
+  ipcWatch(on: boolean): QaIpcLog | null;
 }
 
 export type QaMenuEntry = 'separator' | { text: string; enabled: boolean; checked?: boolean; action: boolean; items?: QaMenuEntry[] };
@@ -106,6 +120,7 @@ const plainEntries = (entries: NativeEntry[]): QaMenuEntry[] =>
 
 export function installQaBridge(): QaBridge {
   let lastNative: NativeEntry[] | null = null;
+  let ipcLog: QaIpcLog | null = null;
   const speechLog: (SpeechProbeEvent & { t: number })[] = [];
   speechQa.probe = (e) => {
     speechLog.push({ ...e, t: Math.round(performance.now()) });
@@ -201,6 +216,32 @@ export function installQaBridge(): QaBridge {
       speechQa.volume = v == null ? null : Math.min(1, Math.max(0, v));
     },
     speechSilentVoices: () => silentVoices(),
+    ipcWatch: (on) => {
+      if (!on) {
+        ipcQa.wrap = null;
+        ipcLog = null;
+        return null;
+      }
+      if (ipcLog) return ipcLog;
+      const log: QaIpcLog = { reads: [], quotes: [], clips: [] };
+      ipcLog = log;
+      ipcQa.wrap = <T,>(command: string, args: unknown, run: () => Promise<T>): Promise<T> => {
+        const a = (args ?? {}) as { sectionId?: number | null; blockId?: number | null; content?: { plain?: string; html?: string } };
+        if (command === 'get_work_section') log.reads.push({ t: performance.now(), section: a.sectionId ?? null });
+        if (command === 'clipboard_write') {
+          log.clips.push({ plain: a.content?.plain?.length ?? 0, html: a.content?.html?.length ?? 0 });
+          return Promise.resolve(['text', 'html'] as T);
+        }
+        const r = run();
+        if (command !== 'cite_work_quote') return r;
+        return r.then((q) => {
+          const quote = q as { text?: string; truncated?: boolean } | null;
+          log.quotes.push({ blockId: a.blockId ?? null, len: quote?.text?.length ?? 0, truncated: quote?.truncated === true });
+          return q;
+        });
+      };
+      return log;
+    },
   };
   (window as unknown as { __sozziniQa?: QaBridge }).__sozziniQa = bridge;
   return bridge;

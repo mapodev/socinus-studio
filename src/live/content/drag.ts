@@ -18,9 +18,13 @@
  *   editor (a text card). Other drags get nothing: text a panel only shows (a guarded excerpt, a
  *   work, a search hit) is refused on the drop side, which takes plain text as passages only.
  *   WebKit fills a drag's own data only after `dragstart` and only when the page wrote none, so the
- *   text is read from the page, and a drag given a payload gets its text (and the selection's HTML)
- *   written here as well.
+ *   text is read from the page, and a drag given a payload gets its text written here as well: the
+ *   selected verses' own text (or the typed passages, or the own text), never the range's other
+ *   content and never its HTML (QA2 #1: a range also spans whatever lies between its ends, a work
+ *   pane of the split view or another dock panel included). A selection that touches protected text
+ *   gets nothing and is not dragged at all (`app/selectionGuard.ts`, which also refuses its copy).
  */
+import { insideEditor, touchesProtected } from '../../app/selectionGuard';
 import { parseTypedReferences } from '../../core/bibleref/typed';
 import type { DisplayLang } from '../../core/bibleref/types';
 import { cleanRunItem, MAX_QUOTE_REFS, MAX_RUN_RANGES, MAX_TEXT, newId, type RunItem, type RunText, type RunVerse } from '../scene/model';
@@ -336,11 +340,15 @@ const elementOf = (t: EventTarget | null): Element | null => (t instanceof Eleme
 /** Parts of an editor that show text the user did not write there (embedded verses, quotes, dossiers). */
 const EMBEDDED = '[contenteditable="false"], [data-verse-embed], [data-dossier-embed], [data-anchor]';
 
-/** Is the dragged text the user's own: from a text field or an editor, with nothing embedded in it? */
+/**
+ * Is the dragged text the user's own: from a text field the user can edit or an editor, with
+ * nothing embedded in it? Read-only and disabled fields only show text (as in the Live Studio's own
+ * check, `CanvasEditor`).
+ */
 export function isOwnText(target: Element, range: Range | null): boolean {
   if (target.closest(EMBEDDED)) return false;
-  if (target instanceof HTMLTextAreaElement) return true;
-  if (target instanceof HTMLInputElement) return ['text', 'search', ''].includes(target.type);
+  if (target instanceof HTMLTextAreaElement) return !target.readOnly && !target.disabled;
+  if (target instanceof HTMLInputElement) return !target.readOnly && !target.disabled && ['text', 'search', ''].includes(target.type);
   const editor = target.closest('[contenteditable]:not([contenteditable="false"])');
   if (!editor) return false;
   if (!range) return true;
@@ -348,15 +356,17 @@ export function isOwnText(target: Element, range: Range | null): boolean {
   return range.cloneContents().querySelector(EMBEDDED) === null;
 }
 
-/** The part of `el`'s text inside `range` is not blank. */
-function selectedIn(range: Range, el: Element): boolean {
-  const doc = el.ownerDocument;
-  const inner = doc.createRange();
+/** The part of `el`'s text inside `range`. */
+function textIn(range: Range, el: Element): string {
+  const inner = el.ownerDocument.createRange();
   inner.selectNodeContents(el);
   if (range.compareBoundaryPoints(Range.START_TO_START, inner) > 0) inner.setStart(range.startContainer, range.startOffset);
   if (range.compareBoundaryPoints(Range.END_TO_END, inner) < 0) inner.setEnd(range.endContainer, range.endOffset);
-  return !inner.collapsed && inner.toString().trim() !== '';
+  return inner.collapsed ? '' : inner.toString();
 }
+
+/** The part of `el`'s text inside `range` is not blank. */
+const selectedIn = (range: Range, el: Element): boolean => textIn(range, el).trim() !== '';
 
 const editionOf = (el: Element): string | null =>
   el.closest<HTMLElement>('[data-version]')?.dataset.version ?? el.closest<HTMLElement>('[data-live-edition]')?.dataset.liveEdition ?? null;
@@ -367,6 +377,12 @@ const editionOf = (el: Element): string | null =>
  * `data-live-edition`); null when it covers none or the edition is unknown.
  */
 export function selectionVerses(range: Range): { edition: string; canonIds: number[] } | null {
+  const v = coveredVerses(range);
+  return v ? { edition: v.edition, canonIds: v.els.map((el) => Number(el.dataset.canon)) } : null;
+}
+
+/** The verse elements behind `selectionVerses` (the first one's edition, valid canon ids only). */
+function coveredVerses(range: Range): { edition: string; els: HTMLElement[] } | null {
   const common = elementOf(range.commonAncestorContainer);
   if (!common) return null;
   const own = common.closest<HTMLElement>('[data-ctx="verse"][data-canon]');
@@ -374,9 +390,16 @@ export function selectionVerses(range: Range): { edition: string; canonIds: numb
   const first = verses[0];
   const edition = first ? editionOf(first) : null;
   if (!first || !edition) return null;
-  const canonIds = verses.filter((el) => editionOf(el) === edition).map((el) => Number(el.dataset.canon)).filter((n) => Number.isInteger(n) && n > 0);
-  return canonIds.length > 0 ? { edition, canonIds } : null;
+  const els = verses.filter((el) => editionOf(el) === edition && Number.isInteger(Number(el.dataset.canon)) && Number(el.dataset.canon) > 0);
+  return els.length > 0 ? { edition, els } : null;
 }
+
+/** The selected part of each verse, in order: the only text a verse drag carries. */
+const versesText = (range: Range, els: readonly HTMLElement[]): string =>
+  els
+    .map((el) => textIn(range, el).replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .join(' ');
 
 export interface SourceContext {
   /** Language for book names of typed passages. */
@@ -388,10 +411,13 @@ export interface SourceContext {
 /** What an in-app drag (not one of a live handle) can carry, with the text it drags. */
 export interface DragSource {
   entries: RunItem[];
-  /** The dragged text, read from the page (selection or field). */
+  /**
+   * The text the drag carries as `text/plain`, read from the page: the selected verses' text, the
+   * typed passages, or the own text of a field or editor ('' when there are no entries).
+   */
   text: string;
-  /** The dragged selection, when the drag is one of selected text outside a field. */
-  range: Range | null;
+  /** The selection touches protected text: no payload, and the drag is cancelled. */
+  refused?: true;
 }
 
 /** The selected text of a field, or ''. */
@@ -407,30 +433,35 @@ function fieldText(el: HTMLInputElement | HTMLTextAreaElement): string {
 /**
  * The entries an in-app drag (not one of a live handle) can carry: the verses of a reader under
  * the selection, typed passages, or own text as a text card. No entries for anything else (text a
- * panel only shows never becomes a card).
+ * panel only shows never becomes a card), and none for a selection that touches protected text
+ * (`refused`).
  */
 export function dragSourceEntries(e: DragEvent, ctx: SourceContext): DragSource {
-  const none: DragSource = { entries: [], text: '', range: null };
+  const none: DragSource = { entries: [], text: '' };
   const target = elementOf(e.target);
   if (!e.dataTransfer || !target) return none;
   if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
     const text = fieldText(target);
     const passages = passageEntries(text, ctx.lang(), ctx.edition());
-    if (passages.length > 0) return { entries: passages, text, range: null };
+    if (passages.length > 0) return { entries: passages, text };
     const card = isOwnText(target, null) ? textEntry(text) : null;
-    return { entries: card ? [card] : [], text, range: null };
+    return card ? { entries: [card], text } : none;
   }
   const sel = target.ownerDocument.getSelection();
   const range = sel && !sel.isCollapsed && sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
   // The selection is what is dragged only when the drag starts inside it (else it is an element).
   if (!range || !(e.target instanceof Node) || !range.intersectsNode(e.target)) return none;
-  const text = sel?.toString() ?? '';
-  const v = selectionVerses(range);
-  if (v) return { entries: [verseEntry(v.edition, v.canonIds)], text, range };
-  const passages = passageEntries(text, ctx.lang(), ctx.edition());
-  if (passages.length > 0) return { entries: passages, text, range };
-  const card = isOwnText(target, range) ? textEntry(text) : null;
-  return { entries: card ? [card] : [], text, range };
+  // An editor's embeds are its own business (`isOwnText` keeps them out of cards).
+  if (!insideEditor(range) && touchesProtected(range)) return { ...none, refused: true };
+  const v = coveredVerses(range);
+  if (v) return { entries: [verseEntry(v.edition, v.els.map((el) => Number(el.dataset.canon)))], text: versesText(range, v.els) };
+  const selectedText = sel?.toString() ?? '';
+  // Nothing but references (checked by `passagePairs`): the text is those references.
+  const passages = passageEntries(selectedText, ctx.lang(), ctx.edition());
+  if (passages.length > 0) return { entries: passages, text: selectedText.trim() };
+  // Own text: the range lies in one editor, with nothing embedded in it.
+  const card = isOwnText(target, range) ? textEntry(selectedText) : null;
+  return card ? { entries: [card], text: selectedText } : none;
 }
 
 /**
@@ -443,16 +474,18 @@ export function installLiveDragSources(doc: Document, ctx: SourceContext): () =>
     const dt = e.dataTransfer;
     if (!dt || e.defaultPrevented || Array.from(dt.types).includes(LIVE_ITEM_MIME)) return;
     const src = dragSourceEntries(e, ctx);
+    if (src.refused) {
+      // Also cancelled by the selection guard; here too, should a window lack it.
+      e.preventDefault();
+      return;
+    }
     if (src.entries.length === 0) return;
     try {
-      // Once the page writes anything, WebKit adds none of the selection's data: write it here.
-      const types = Array.from(dt.types);
-      if (!types.includes('text/plain') && src.text) dt.setData('text/plain', src.text);
-      if (!types.includes('text/html') && src.range) {
-        const box = doc.createElement('div');
-        box.append(src.range.cloneContents());
-        dt.setData('text/html', box.innerHTML);
-      }
+      // Once the page writes anything, WebKit adds none of the selection's data: write the text
+      // here, built from the verses or own text only. WebView2 may have filled the selection's own
+      // text and HTML already: those are replaced (an HTML copy of the range is never written).
+      dt.setData('text/plain', src.text);
+      if (Array.from(dt.types).includes('text/html')) dt.clearData('text/html');
       attachLiveDrag(dt, src.entries);
     } catch {
       // A drag whose data cannot be written (not in dragstart): nothing to add.

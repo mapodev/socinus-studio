@@ -296,35 +296,37 @@ const DIFF = String.raw`
 /**
  * Page helpers of the work pane flow (PC4), after SV: every `get_work_section` call of the app is
  * recorded (time, section), `cite_work_quote` results by length, and `clipboard_write` is answered
- * here (lengths recorded) so that no work text reaches the system pasteboard.
+ * by the QA bridge (`ipcWatch`, lengths recorded) so that no work text reaches the system pasteboard.
  */
 const WORK = String.raw`
-  const watch = () => {
-    const I = window.__TAURI_INTERNALS__;
-    if (!I.__pc4) {
-      const own = I.invoke;
-      const orig = own.bind(I);
-      const L = { own, reads: [], quotes: [], clips: [], scrolls: [] };
-      I.__pc4 = L;
-      I.invoke = (cmd, args, opts) => {
-        if (cmd === 'get_work_section') L.reads.push({ t: performance.now(), section: args?.sectionId ?? null });
-        if (cmd === 'clipboard_write') {
-          L.clips.push({ plain: args?.content?.plain?.length ?? 0, html: args?.content?.html?.length ?? 0 });
-          return Promise.resolve(['text', 'html']);
-        }
-        const r = orig(cmd, args, opts);
-        if (cmd === 'cite_work_quote') return r.then((q) => (L.quotes.push({ blockId: args?.blockId ?? null, len: q?.text?.length ?? 0, truncated: !!q?.truncated }), q));
-        return r;
-      };
-      // Where the internals cannot be patched, stop: the counts would be empty and a copy would reach
-      // the system pasteboard.
-      if (I.invoke === own) { delete I.__pc4; throw new Error('the app\'s invoke cannot be watched in this build'); }
-    }
-    return I.__pc4;
+  // The app's IPC as the QA bridge watches it (src/ipc/invoke.ts): reads, quotes and copies by
+  // length; a copy is answered there and never reaches the system pasteboard. The page cannot patch
+  // Tauri's own invoke: the app's modules hold their own reference.
+  const watch = async () => {
+    const L = (await qa()).ipcWatch(true);
+    if (!L) throw new Error('the app\'s IPC cannot be watched in this build');
+    if (!L.scrolls) L.scrolls = [];
+    return L;
   };
-  const unwatch = () => {
-    const I = window.__TAURI_INTERNALS__;
-    if (I.__pc4) { I.invoke = I.__pc4.own; delete I.__pc4; }
+  const unwatch = async () => {
+    (await qa()).ipcWatch(false);
+  };
+  /**
+   * Continuous scroll of the main pane: the leader then runs on through Romans and a verse near a
+   * chapter's end reaches the top (one chapter alone ends first). Returns whether it was on.
+   */
+  const continuous = async (on) => {
+    const isOn = () => mainScroll()?.classList.contains('rd-continuous') ?? false;
+    const was = isOn();
+    if (was !== on) {
+      const q = await qa();
+      q.run('continuous-scroll');
+      await waitFor(() => isOn() === on, 10000, 'continuous scroll ' + (on ? 'on' : 'off'));
+      // Its notice would cover the panes (screenshots, pointer positions).
+      q.clearNotice();
+      await settle(10000, 800);
+    }
+    return was;
   };
   const strip = () => paneEl('p2')?.querySelector('.sv-work-cite') ?? null;
   const stripKey = () => Number(strip()?.dataset.key ?? NaN);
@@ -1273,9 +1275,10 @@ export default {
               `${SV}${WORK}
               await openReader(${JSON.stringify({ passage: { book: 45, chapter: 1 }, version: 'KJV', split: { tree: split('row', [pane('main'), pane('p2')]), panes: panes([['p2', `work:${w.id}`]]) } })}, 2);
               await waitFor(() => strip(), 20000, 'the citations strip');
+              const wasContinuous = await continuous(true);
               await sleep(2500);
               const sc = mainScroll();
-              const L = watch();
+              const L = await watch();
               L.reads.length = 0;
               L.scrolls.length = 0;
               const onScroll = () => L.scrolls.push(performance.now());
@@ -1323,6 +1326,7 @@ export default {
               }
               const followed = phases.filter((ph) => ph.keys.includes(ph.strip)).length;
               const last = topKey(sc);
+              if (!wasContinuous) await continuous(false);
               return {
                 hidden,
                 minutes: Math.round((performance.now() - t0) / 600) / 100,
@@ -1347,7 +1351,7 @@ export default {
             ctx.check('the pane read sections while following', r.reads >= 3, r.reads);
             ctx.check('at most one section read per rest', r.maxPerRest <= 1 && r.reads <= r.rests, { maxPerRest: r.maxPerRest, reads: r.reads, rests: r.rests });
             ctx.check('no section read while the leader scrolled', r.inDrive === 0 && (r.minSinceScroll == null || r.minSinceScroll >= 140), { inDrive: r.inDrive, minSinceScroll: r.minSinceScroll });
-            ctx.check('below the read throttle (40 a minute, 600 an hour)', r.perMinute < 40 && r.reads < 600, { perMinute: r.perMinute, reads: r.reads });
+            ctx.check('below the follow caps of all panes (20 a minute, 300 an hour; the guard allows 40 and 600)', r.perMinute <= 20 && r.reads <= 300, { perMinute: r.perMinute, reads: r.reads });
             ctx.check('the strip names the leader’s top verse after most rests', r.followed >= Math.ceil(r.rests * 0.8), { followed: r.followed, rests: r.rests });
             ctx.check('no reading pause was hit', r.notice == null || !/pause/i.test(r.notice), r.notice);
           },
@@ -1360,18 +1364,19 @@ export default {
             const r = await ctx.page(
               `${SV}${DIFF}${WORK}
               await openReader(${JSON.stringify({ passage: { book: 45, chapter: Math.floor((w.key % 1e6) / 1000) }, version: 'KJV', split: { tree: split('row', [pane('main'), pane('p2')]), panes: panes([['p2', `work:${w.id}`]]) } })}, 2);
+              const wasContinuous = await continuous(true);
               touch(mainScroll());
               scrollToKey(mainScroll(), ${w.key}, 0.3);
               await waitFor(() => stripKey() === ${w.key} && paneEl('p2').querySelector('.sv-work .wb-row.target'), 20000, 'the citing paragraph');
               await sleep(800);
-              const L = watch();
+              const L = await watch();
               L.quotes.length = 0;
               L.clips.length = 0;
               // The longest paragraph of the section shown (by length only).
               const rows = workRows();
               const row = rows.reduce((a, b) => ((b.textContent?.length ?? 0) > (a.textContent?.length ?? 0) ? b : a), rows[0]);
               const rowLen = row.textContent?.length ?? 0;
-              const block = Number((/-b(\d+)$/.exec(row.id) || [])[1]);
+              const block = Number((/-b([0-9]+)$/.exec(row.id) || [])[1]);
               const ev = new ClipboardEvent('copy', { bubbles: true, cancelable: true });
               row.querySelector('.wb').dispatchEvent(ev);
               const cut = new ClipboardEvent('cut', { bubbles: true, cancelable: true });
@@ -1395,7 +1400,8 @@ export default {
               document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
               await sleep(400);
               const out = { rowLen, block, copyPrevented: ev.defaultPrevented, cutPrevented: cut.defaultPrevented, userSelect, quotes: L.quotes.slice(), clips: L.clips.slice() };
-              unwatch();
+              await unwatch();
+              if (!wasContinuous) await continuous(false);
               return out;
             `,
               180000,
@@ -1405,6 +1411,69 @@ export default {
             ctx.check('both copies loaded the paragraph through cite_work_quote', r.quotes.length === 2 && r.quotes.every((x) => x.blockId === r.block), r.quotes);
             ctx.check('the guard’s limit holds: at most 1,200 characters, a longer paragraph cut and flagged', r.quotes.every((x) => x.len <= 1200 && (r.rowLen <= 1300 || x.truncated)), { rowLen: r.rowLen, quotes: r.quotes });
             ctx.check('the clipboard got the quote with its citation, nothing longer', r.clips.length === 2 && r.clips.every((c) => c.plain > 0 && c.plain <= 1200 + 600), r.clips);
+          },
+        },
+        {
+          name: 'a selection across the work pane is neither dragged nor copied; one in a Bible pane drags its verses only (QA2 #1)',
+          async run(ctx) {
+            const w = ctx.shared.pc4;
+            if (!ctx.check('the work of the first step', w != null && w.key != null)) return;
+            const r = await ctx.page(
+              `${SV}${WORK}
+              await openReader(${JSON.stringify({ passage: { book: 45, chapter: Math.floor((w.key % 1e6) / 1000) }, version: 'KJV', split: { tree: split('row', [pane('main'), pane('p2'), pane('p3')]), panes: panes([['p2', `work:${w.id}`], ['p3', 'KJV']]) } })}, 3);
+              const wasContinuous = await continuous(true);
+              touch(mainScroll());
+              scrollToKey(mainScroll(), ${w.key}, 0.3);
+              await waitFor(() => stripKey() === ${w.key} && paneEl('p2').querySelector('.sv-work .wb-row.target') && rowsOf(paneScroll('p3')).length > 2, 20000, 'the citing paragraph and the third pane');
+              await sleep(1000);
+              const textOf = (el) => {
+                const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.parentElement?.closest('button, sup') || n.data.trim().length < 8 ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
+                return walker.nextNode();
+              };
+              const visible = (sc) => rowsOf(sc).filter(({ el }) => { const b = el.getBoundingClientRect(), p = sc.getBoundingClientRect(); return b.top >= p.top && b.bottom <= p.bottom; });
+              const mainRows = visible(mainScroll());
+              const p3Rows = visible(paneScroll('p3'));
+              const from = textOf(mainRows[0].el);
+              const to = textOf(p3Rows[1].el);
+              // The work's paragraphs, by their opening words only (never returned).
+              const workHeads = workRows().map((row) => (row.textContent || '').trim().slice(0, 40)).filter((x) => x.length >= 20);
+              const hasWork = (text) => workHeads.some((h) => (text || '').includes(h));
+              const sel = getSelection();
+              const select = (a, ao, b, bo) => { const range = document.createRange(); range.setStart(a, ao); range.setEnd(b, bo); sel.removeAllRanges(); sel.addRange(range); return range; };
+              const drag = (target) => {
+                const dt = new DataTransfer();
+                const ev = new DragEvent('dragstart', { dataTransfer: dt, bubbles: true, cancelable: true });
+                target.dispatchEvent(ev);
+                const types = Array.from(dt.types);
+                const data = types.map((t) => dt.getData(t));
+                return { prevented: ev.defaultPrevented, types, work: data.some(hasWork), plain: dt.getData('text/plain').length, live: types.includes('application/x-socinus-live-item') };
+              };
+              // Main pane → over the work pane → into the third pane.
+              const across = select(from, 2, to, 6);
+              const spansWork = across.intersectsNode(paneEl('p2').querySelector('.sv-work .wb-row'));
+              const selectionHasWork = hasWork(sel.toString());
+              const acrossDrag = drag(from.parentElement);
+              const copy = new ClipboardEvent('copy', { bubbles: true, cancelable: true });
+              from.parentElement.dispatchEvent(copy);
+              // Inside the third pane only: its verses go along, as text and as Live cards.
+              const a = textOf(p3Rows[0].el);
+              const inPane = select(a, 1, to, 6);
+              const verseText = inPane.toString().length;
+              const paneDrag = drag(a.parentElement);
+              const paneCopy = new ClipboardEvent('copy', { bubbles: true, cancelable: true });
+              a.parentElement.dispatchEvent(paneCopy);
+              sel.removeAllRanges();
+              if (!wasContinuous) await continuous(false);
+              return { works: workHeads.length, spansWork, selectionHasWork, acrossDrag, copyPrevented: copy.defaultPrevented, verseText, paneDrag, paneCopyPrevented: paneCopy.defaultPrevented };
+            `,
+              120000,
+            );
+            report('selection across the work pane', r);
+            if (!ctx.check('the selection spans the work pane', r.spansWork && r.works > 0, r)) return;
+            ctx.check('its drag is refused and carries no work text', r.acrossDrag.prevented && !r.acrossDrag.work && !r.acrossDrag.live, r.acrossDrag);
+            ctx.check('its copy is refused', r.copyPrevented, r.copyPrevented);
+            ctx.check('a selection in a Bible pane drags its verses as text and Live cards, without HTML', !r.paneDrag.prevented && r.paneDrag.live && r.paneDrag.plain > 0 && !r.paneDrag.types.includes('text/html') && !r.paneDrag.work, r.paneDrag);
+            ctx.check('a selection in a Bible pane copies as before', !r.paneCopyPrevented, r.paneCopyPrevented);
           },
         },
         {
@@ -1423,12 +1492,14 @@ export default {
             );
             ctx.check('the work pane says "not marked" with differences on', badge.text === 'not marked' && /not compared/.test(badge.title ?? ''), badge);
             const chapter = Math.floor((w.key % 1e6) / 1000);
+            let wasContinuous = null;
             const shot = async (theme) => {
-              await ctx.page(
+              const was = await ctx.page(
                 `${SV}${WORK}
                 const q = await qa();
                 q.run('theme-${theme}');
                 await openReader(${JSON.stringify({ passage: { book: 45, chapter }, version: 'KJV', split: { tree: split('row', [pane('main'), pane('p2')], [0.45, 0.55]), panes: panes([['p2', `work:${w.id}`]]) } })}, 2);
+                const was = await continuous(true);
                 touch(mainScroll());
                 scrollToKey(mainScroll(), ${w.key}, 0.3);
                 await waitFor(() => stripKey() === ${w.key} && paneEl('p2').querySelector('.sv-work .wb-row.target'), 20000, 'the citing paragraph');
@@ -1438,11 +1509,12 @@ export default {
                 st.textContent = '*, *::before, *::after { animation: none !important; transition: none !important; }';
                 document.head.appendChild(st);
                 await sleep(1200);
-                return true;
+                return was;
               `,
                 120000,
               );
-              const pane = await snap(ctx, `work-pane-${theme}`);
+              wasContinuous ??= was;
+              const paneShot = await snap(ctx, `work-pane-${theme}`);
               await ctx.page(
                 `${SV}${WORK}
                 setValue(paneEl('p2').querySelector('select.sv-source'), 'work:choose');
@@ -1454,11 +1526,11 @@ export default {
               );
               const chooser = await snap(ctx, `work-chooser-${theme}`);
               await ctx.page(`document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); document.getElementById('qa-no-motion')?.remove(); return true;`);
-              return { pane, chooser };
+              return { pane: paneShot, chooser };
             };
             const files = { light: await shot('light'), dark: await shot('dark') };
             if (files.light.pane || files.dark.pane) report('work pane screenshots', files);
-            await ctx.page(`(await qa()).run('theme-light'); return true;`);
+            await ctx.page(`${SV}${WORK} (await qa()).run('theme-light'); ${wasContinuous === false ? 'await continuous(false);' : ''} return true;`);
           },
         },
       ],

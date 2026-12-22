@@ -91,9 +91,61 @@ export function atRest(coupler: { resting(): boolean }, info: SettleInfo): numbe
 
 /** Shortest time between two section reads of one following pane (at most 30 a minute). */
 export const FOLLOW_SPACING_MS = 2000;
-/** Section reads one following pane makes in an hour at most (half the guard's hour limit). */
+/**
+ * Section reads all following panes of this window make together in a minute and in an hour at
+ * most: half the guard's limits (40 a minute, 600 an hour), so up to five following panes never run
+ * into the guard's reading pause, which would stop protected reading app-wide (QA2 #7).
+ */
+export const FOLLOW_MINUTE_CAP = 20;
 export const FOLLOW_HOUR_CAP = 300;
+const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
+
+/**
+ * The reading budget of following: the minute and hour caps for all following panes together and
+ * the guard's reading pause, which holds for every pane (the guard counts reads app-wide).
+ */
+export class FollowBudget {
+  /** Times of the reads within the last hour. */
+  private reads: number[] = [];
+  private pausedUntil = 0;
+
+  constructor(
+    private readonly minuteCap = FOLLOW_MINUTE_CAP,
+    private readonly hourCap = FOLLOW_HOUR_CAP,
+  ) {}
+
+  note(now: number): void {
+    this.reads.push(now);
+  }
+
+  /** The guard paused reading until `until`. */
+  pause(until: number): void {
+    this.pausedUntil = Math.max(this.pausedUntil, until);
+  }
+
+  pausedTill(now: number): number {
+    return this.pausedUntil > now ? this.pausedUntil : 0;
+  }
+
+  /** How long a read waits now for the caps and the pause (0: it may go). */
+  waitAt(now: number): number {
+    this.reads = this.reads.filter((t) => now - t < HOUR_MS);
+    const minute = this.reads.filter((t) => now - t < MINUTE_MS);
+    const perMinute = minute.length >= this.minuteCap ? minute[minute.length - this.minuteCap]! + MINUTE_MS - now : 0;
+    const perHour = this.reads.length >= this.hourCap ? this.reads[this.reads.length - this.hourCap]! + HOUR_MS - now : 0;
+    return Math.max(0, perMinute, perHour, this.pausedUntil - now);
+  }
+
+  /** Forgets every read and the pause (tests). */
+  clear(): void {
+    this.reads = [];
+    this.pausedUntil = 0;
+  }
+}
+
+/** The budget every following work pane of this window shares. */
+export const followBudget = new FollowBudget();
 
 export interface FollowerDeps {
   now: () => number;
@@ -110,22 +162,24 @@ export interface FollowerDeps {
 
 /**
  * "Follow verse" of one work pane: decides, for each rest of the leader, whether the pane shows a
- * passage at once, reads one section, or waits (spacing, hour cap, reading pause). A rest replaces a
- * waiting one; a wait that ends while the leader scrolls again is dropped (the next rest decides).
+ * passage at once, reads one section, or waits (its own spacing, the shared caps, the guard's reading
+ * pause). A rest replaces a waiting one; a wait that ends while the leader scrolls again is dropped
+ * (the next rest decides). After a reading pause the pane asks again by itself.
  */
 export class WorkFollower {
   /** Verse handled last (shown, read or "none cites it"). */
   private done: number | null = null;
   private pending: { key: number; loc: WorkLocation } | null = null;
   private cancel: (() => void) | null = null;
-  /** Times of the reads within the last hour. */
-  private reads: number[] = [];
-  private pausedUntil = 0;
+  /** The rest read last (asked again after a reading pause). */
+  private last: { key: number; loc: WorkLocation } | null = null;
+  /** Time of this pane's last read (for the spacing). */
+  private lastRead: number | null = null;
 
   constructor(
     private readonly deps: FollowerDeps,
+    private readonly budget: FollowBudget = followBudget,
     private readonly spacing = FOLLOW_SPACING_MS,
-    private readonly hourCap = FOLLOW_HOUR_CAP,
   ) {}
 
   /**
@@ -133,8 +187,9 @@ export class WorkFollower {
    * Returns how long the read waits in ms (0: shown or read now, or nothing to do).
    */
   rest(key: number, loc: WorkLocation | null): number {
-    if (key === this.done) return 0;
+    // A rest replaces a waiting one, also when it comes back to the verse handled last (QA2 #3).
     this.clearPending();
+    if (key === this.done) return 0;
     if (!loc) {
       this.done = key;
       this.deps.show(null);
@@ -151,20 +206,26 @@ export class WorkFollower {
       this.readNow(key, loc, now);
       return 0;
     }
-    this.pending = { key, loc };
-    this.cancel = this.deps.timer(() => this.fire(), wait);
+    this.arm({ key, loc }, wait);
     return wait;
   }
 
-  /** A section the user opened in the pane (citations strip, contents): it counts for the spacing and the cap. */
+  /** A section the user opened in the pane (citations strip, contents): it counts for the spacing and the caps. */
   noteRead(now = this.deps.now()): void {
-    this.reads.push(now);
+    this.lastRead = now;
+    this.budget.note(now);
   }
 
-  /** The guard paused reading for `ms`: following waits, and the verse handled last is asked again. */
+  /**
+   * The guard paused reading for `ms`: following waits (every pane: the pause is the guard's), and
+   * when it ends the pane asks again for the waiting rest or the verse whose read was refused
+   * (QA2 #8), unless the leader scrolls then.
+   */
   pause(ms: number, now = this.deps.now()): void {
-    this.pausedUntil = Math.max(this.pausedUntil, now + ms);
+    this.budget.pause(now + ms);
     this.done = null;
+    const again = this.pending ?? this.last;
+    if (again) this.arm(again, this.waitAt(now));
   }
 
   /** A read failed: the next rest on the same verse tries again. */
@@ -180,11 +241,17 @@ export class WorkFollower {
 
   /** Until when following waits for the guard's reading pause (0: not paused). */
   pausedTill(now = this.deps.now()): number {
-    return this.pausedUntil > now ? this.pausedUntil : 0;
+    return this.budget.pausedTill(now);
   }
 
   dispose(): void {
     this.clearPending();
+  }
+
+  private arm(p: { key: number; loc: WorkLocation }, wait: number): void {
+    this.clearPending();
+    this.pending = p;
+    this.cancel = this.deps.timer(() => this.fire(), Math.max(0, wait));
   }
 
   private fire(): void {
@@ -196,8 +263,7 @@ export class WorkFollower {
     const now = this.deps.now();
     const wait = this.waitAt(now);
     if (wait > 0) {
-      this.pending = p;
-      this.cancel = this.deps.timer(() => this.fire(), wait);
+      this.arm(p, wait);
       return;
     }
     if (this.deps.cached(p.loc)) {
@@ -209,16 +275,14 @@ export class WorkFollower {
   }
 
   private waitAt(now: number): number {
-    this.reads = this.reads.filter((t) => now - t < HOUR_MS);
-    const last = this.reads.at(-1);
-    const spacing = last == null ? 0 : last + this.spacing - now;
-    const cap = this.reads.length >= this.hourCap ? this.reads[this.reads.length - this.hourCap]! + HOUR_MS - now : 0;
-    return Math.max(0, spacing, cap, this.pausedUntil - now);
+    const spacing = this.lastRead == null ? 0 : this.lastRead + this.spacing - now;
+    return Math.max(0, spacing, this.budget.waitAt(now));
   }
 
   private readNow(key: number, loc: WorkLocation, now: number): void {
     this.done = key;
-    this.reads.push(now);
+    this.last = { key, loc };
+    this.noteRead(now);
     this.deps.read(loc);
   }
 

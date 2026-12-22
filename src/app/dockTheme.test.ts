@@ -193,3 +193,52 @@ describe('dock theme: computed per palette', () => {
     }
   }
 });
+
+/** The Live Studio's dock (src/live/ui/StudioLayout.css): its own mapping over the workspace's. */
+describe('dock theme: Live Studio window', () => {
+  const LIVE = read('src/live/ui/StudioLayout.css');
+  afterEach(() => {
+    document.head.innerHTML = '';
+    document.body.innerHTML = '';
+    document.documentElement.removeAttribute('style');
+  });
+
+  /** The Live window loads styles.css too; whichever comes first, its shell and dock take Live's colours (QA2 #11). */
+  for (const order of [
+    ['app', 'dockview', 'live'],
+    ['live', 'dockview', 'app'],
+    ['dockview', 'live', 'app'],
+  ] as const) {
+    it(`maps the shell and the dock with Live's colours (${order.join(', ')})`, () => {
+      applyTheme('dark');
+      const c = palettes.dark;
+      const css = { app: APP, dockview: DOCKVIEW, live: LIVE };
+      for (const key of order) {
+        const style = document.createElement('style');
+        style.textContent = css[key];
+        document.head.append(style);
+      }
+      const dockClass = /<DockviewReact\s+className="([^"]+)"/.exec(read('src/live/ui/StudioLayout.tsx'))?.[1];
+      expect(dockClass).toContain('dockview-theme-light');
+      const layout = document.createElement('div');
+      layout.className = 'live-studio live-layout';
+      const shell = document.createElement('div');
+      shell.className = `dv-shell ${DOCK_THEME.className}`;
+      const dock = document.createElement('div');
+      dock.className = `dv-dockview ${dockClass}`;
+      // A floating group's title bar lives in the shell, outside the dock.
+      const title = document.createElement('div');
+      title.className = 'dv-floating-titlebar';
+      shell.append(dock, title);
+      layout.append(shell);
+      document.body.append(layout);
+      for (const el of [shell, dock]) {
+        const v = (name: string) => getComputedStyle(el).getPropertyValue(name).trim().toUpperCase();
+        expect(v('--dv-group-view-background-color'), el.className).toBe(c.surface.toUpperCase());
+        expect(v('--dv-floating-titlebar-background-color'), el.className).toBe(c.surface.toUpperCase());
+        expect(v('--dv-context-menu-background-color'), el.className).toBe(c.surface.toUpperCase());
+      }
+      expect(getComputedStyle(title).borderTopLeftRadius).toBe('8px');
+    });
+  }
+});
