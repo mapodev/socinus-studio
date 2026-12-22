@@ -8,7 +8,10 @@ import { formatReference, type Ref } from '../core/bibleref';
 import { inTauri, userApi } from '../ipc/api';
 import { PLATFORM } from './platform';
 import { translate, type UiLang } from './i18n';
-import { PRESETS, applyPreset, resetLayout } from './layouts';
+import { resetLayout } from './layouts';
+import { applyTemplate } from './templates/apply';
+import { TEMPLATES } from './templates/builtins';
+import { openTemplateGallery } from './templates/store';
 import { FONT_SIZE_DEFAULT, useLinks, useSettings } from './store';
 import { useUi } from './ui';
 import { errorTextNow } from './userData';
@@ -210,14 +213,20 @@ registerAction('layout-reset', {
   keywords: 'reset layout zurücksetzen resetuj workspace arbeitsbereich',
   run: () => replaceLayout('undo.layout.reset', resetLayout),
 });
-PRESETS.forEach((p, i) =>
+// Workspace templates (PT2): one action per built-in template (⌘1 … ⌘7 in gallery order), the gallery.
+TEMPLATES.forEach((p, i) =>
   registerAction(`layout-${p.id}`, {
     labelKey: `action.layout.${p.id}`,
     keys: i < 9 ? `mod+${i + 1}` : undefined,
-    keywords: `layout ${p.id}`,
-    run: () => replaceLayout('undo.layout.preset', (d) => applyPreset(d, p.id), { name: translate(lang(), p.titleKey) }),
+    keywords: `layout ${p.id} template vorlage szablon workspace arbeitsbereich układ`,
+    run: () => applyTemplate(p.id),
   }),
 );
+registerAction('workspace-templates', {
+  labelKey: 'action.workspaceTemplates',
+  keywords: 'workspace templates gallery layouts arbeitsbereich vorlagen galerie layouts szablony obszaru roboczego galeria układy',
+  run: () => openTemplateGallery(),
+});
 registerAction('zoom-in', { labelKey: 'action.zoomIn', keys: 'mod+=', keywords: 'zoom in interface ui scale vergrößern powiększ', run: () => zoomStep(1) });
 registerAction('zoom-out', { labelKey: 'action.zoomOut', keys: 'mod+-', keywords: 'zoom out interface ui scale verkleinern pomniejsz', run: () => zoomStep(-1) });
 registerAction('zoom-reset', { labelKey: 'action.zoomReset', keys: 'mod+0', keywords: 'zoom reset actual size 100 interface', run: () => useSettings.getState().setZoom(1) });

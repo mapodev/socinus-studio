@@ -7,7 +7,7 @@
  */
 import { useEffect, useId, useMemo, useRef, useState, type ComponentType } from 'react';
 import {
-  ArrowRight, BookCopy, BookOpen, BookPlus, BookText, ChartColumn, Columns2, Compass, Languages, Library, LibraryBig, Link2, ListOrdered, NotebookPen,
+  ArrowRight, BookCopy, BookOpen, BookPlus, BookText, ChartColumn, Columns2, Compass, Languages, LayoutTemplate, Library, LibraryBig, Link2, ListOrdered, NotebookPen,
   Presentation, Search, Share2, type LucideProps,
 } from 'lucide-react';
 import { api, inTauri, todayApi, userApi, type ContentStatus, type Today, type WorkInfo } from '../../ipc/api';
@@ -29,6 +29,7 @@ import { usePanelVisible } from '../usePanelVisible';
 import { continueItems, continueKindKey, greetingKey, localDate, relativeTime, type ContinueItem } from './home';
 import { TodayReading } from '../plans/TodayReading';
 import './texts';
+import '../../app/templates/texts';
 import './home.css';
 import { TodayDevotions } from '../modules/MyContent';
 import { RecentSessions } from '../../app/sessions/RecentSessions';
@@ -288,6 +289,7 @@ function Tiles() {
         },
       },
       { id: 'parallel', labelKey: 'home.tile.parallel', icon: BookCopy, run: () => runAction('layout-parallel') },
+      { id: 'templates', labelKey: 'home.tile.templates', icon: LayoutTemplate, run: () => runAction('workspace-templates') },
       { id: 'guide', labelKey: 'panel.guide', icon: Compass, run: () => openPanel('guide', {}, { reuse: true }) },
       { id: 'wordstudy', labelKey: 'panel.wordstudy', icon: ChartColumn, run: () => openPanel('wordstudy', {}, { reuse: true }) },
       { id: 'lexicon', labelKey: 'panel.lexicon', icon: Languages, run: () => openPanel('lexicon', {}, { reuse: true }) },

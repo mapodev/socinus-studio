@@ -268,7 +268,8 @@ export function staticItems(lang: UiLang, env?: MenuEnv, plat?: Plat): PaletteIt
       id: `open-${p.id}`,
       label: tr(p.titleKey),
       hint: open,
-      keywords: [PANEL_KEYWORDS[p.id] ?? '', ...entries.map(menuKeywords)].filter(Boolean).join('\n') || undefined,
+      // Its name in every UI language, as actions have (a template of the same name must not outrank it).
+      keywords: [PANEL_KEYWORDS[p.id] ?? '', ...UI_LANGS.map((l) => translate(l, p.titleKey)), ...entries.map(menuKeywords)].filter(Boolean).join('\n') || undefined,
       section: 'panel' as const,
       run: () => openPanel(p.id, {}, { reuse: p.id === 'home' || p.id === 'search' || p.id === 'library' }),
     };
@@ -304,7 +305,7 @@ export function staticItems(lang: UiLang, env?: MenuEnv, plat?: Plat): PaletteIt
     id: `layout-saved-${encodeURIComponent(l.name)}`,
     label: l.name,
     hint: tr('palette.layout'),
-    keywords: `layout ${UI_LANGS.map((x) => translate(x, 'palette.layout')).join(' ')}`,
+    keywords: `layout template vorlage szablon ${UI_LANGS.map((x) => translate(x, 'palette.layout')).join(' ')}`,
     section: 'command',
     run: () => runDynamic(`layout:${l.name}`),
   }));

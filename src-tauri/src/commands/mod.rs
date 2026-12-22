@@ -84,6 +84,8 @@ pub mod live_hotkeys;
 pub mod audiobooks;
 // Privacy policy link of the About section (Apple 5.1.1(i))
 pub mod about;
+// Workspace templates (PT2): the open dialog of "Import template…"
+pub mod templates;
 
 /// Runs a command body on the blocking pool. Tauri runs plain (sync) commands on the main thread,
 /// where a slow query, folder scan or file write freezes every window; heavy commands are `async`
@@ -610,6 +612,8 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         plans::custom_plans_app_list,
         // Privacy policy link of the About section (Apple 5.1.1(i))
         about::about_open_privacy,
+        // Workspace templates (PT2): import a template file
+        templates::template_pick,
     ]
 }
 

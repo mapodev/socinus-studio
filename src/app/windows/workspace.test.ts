@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from 'vitest';
 import { clearMocks, mockIPC, mockWindows } from '@tauri-apps/api/mocks';
-import type { DockviewApi, IDockviewPanel } from 'dockview-react';
+import type { DockviewApi, IDockviewPanel, SerializedDockview } from 'dockview-react';
 import type { PanelTransfer, WindowInfo } from '../../ipc/windows';
 import { presentOwner } from '../../panels/slides/sync';
 import { addTransfers, allTransfers, panelTransfer, uniqueId, validTransfer } from './transfer';
@@ -128,7 +128,9 @@ describe('restoreWorkspace', () => {
   it('outside Tauri: the main window builds the study preset', async () => {
     const dock = fakeDock();
     await restoreWorkspace(dock.api, known);
-    expect(dock.added.map((a) => a.component)).toEqual(['home', 'reader', 'lexicon']);
+    // Templates are built as one layout (PT2): start page and Bible in one group, the lexicon beside them.
+    const json = dock.fromJson() as SerializedDockview;
+    expect(Object.values(json.panels).map((p) => p.contentComponent)).toEqual(['home', 'reader', 'lexicon']);
   });
 
   it('a secondary window restores its saved layout', async () => {

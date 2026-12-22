@@ -270,6 +270,12 @@ export const MENUS: readonly TopMenu[] = [
       sub('layouts', ['Layouts', 'Layouts', 'Układy'], [
         item('layout-study', ['Studium', 'Study', 'Studium'], { keys: 'mod+1' }),
         item('layout-parallel', ['Parallel', 'Parallel', 'Równolegle'], { keys: 'mod+2' }),
+        // 1.0.0 features: the other built-in workspace templates (PT2)
+        item('layout-exegesis', ['Exegese', 'Exegesis', 'Egzegeza'], { keys: 'mod+3' }),
+        item('layout-wordstudy', ['Wortstudie', 'Word Study', 'Studium słowa'], { keys: 'mod+4' }),
+        item('layout-works', ['Werke lesen', 'Read Works', 'Czytanie dzieł'], { keys: 'mod+5' }),
+        item('layout-sermon', ['Predigtvorbereitung', 'Sermon Preparation', 'Przygotowanie kazania'], { keys: 'mod+6' }),
+        item('layout-live', ['Live', 'Live', 'Na żywo'], { keys: 'mod+7' }),
         SEP,
         dyn('saved-layouts', 'savedLayouts', ['(keine gespeicherten Layouts)', '(no saved layouts)', '(brak zapisanych układów)']),
         SEP,
@@ -472,6 +478,8 @@ export const MENUS: readonly TopMenu[] = [
       item('next-panel', ['Nächstes Panel', 'Next Panel', 'Następny panel'], { keys: { mac: 'ctrl+tab', other: 'mod+tab' }, enabled: 'panels' }),
       item('prev-panel', ['Vorheriges Panel', 'Previous Panel', 'Poprzedni panel'], { keys: { mac: 'ctrl+shift+tab', other: 'mod+shift+tab' }, enabled: 'panels' }),
       sub('open-panel', ['Panel öffnen', 'Open Panel', 'Otwórz panel'], [dyn('all-panel-list', 'allPanels', NONE)]),
+      // 1.0.0 features: the template gallery (PT2)
+      item('workspace-templates', ['Arbeitsbereich-Vorlagen …', 'Workspace Templates…', 'Szablony obszaru roboczego…']),
       SEP,
       dyn('open-panel-list', 'openPanels', ['(keine Panels offen)', '(no open panels)', '(brak otwartych paneli)']),
       SEP,

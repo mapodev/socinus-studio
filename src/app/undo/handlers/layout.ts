@@ -122,19 +122,52 @@ export function putSaved(name: string, layout: SavedLayout | null): void {
 const applySaved = (p: SavedChange) => putSaved(p.name, p.layout);
 registerUndoHandler<SavedChange>('layout.saved', { undo: applySaved, redo: applySaved });
 
-/** Saves or deletes a named layout (`layout` null) as an undoable step. */
-export function changeSaved(name: string, layout: SavedLayout | null): void {
+/** Saves or deletes a named layout (`layout` null) as an undoable step (`labelKey`: e.g. an import). */
+export function changeSaved(name: string, layout: SavedLayout | null, labelKey?: string): void {
   const before = listSaved().find((l) => l.name === name) ?? null;
   putSaved(name, layout);
   if (!fits(before, layout)) return;
   recordUi({
     type: 'layout.saved',
-    labelKey: layout ? 'undo.layout.save' : 'undo.layout.delete',
+    labelKey: labelKey ?? (layout ? 'undo.layout.save' : 'undo.layout.delete'),
     args: { name },
     scope: 'app',
     undo: { name, layout: before },
     redo: { name, layout },
   });
+}
+
+interface SavedRename {
+  from: string;
+  to: string;
+}
+
+/** Renames a saved layout in place (its order kept); false when `from` is missing or `to` is taken. */
+function renameIn(from: string, to: string): boolean {
+  const list = listSaved();
+  const i = list.findIndex((l) => l.name === from);
+  if (i < 0 || (from !== to && list.some((l) => l.name === to))) return false;
+  list[i] = { ...list[i]!, name: to };
+  localStorage.setItem(SAVED, JSON.stringify(list));
+  bumpMenuData();
+  return true;
+}
+
+registerUndoHandler<SavedRename>('layout.renamed', {
+  undo: (p) => {
+    if (!renameIn(p.from, p.to)) throw new Error('layout not renamed');
+  },
+  redo: (p) => {
+    if (!renameIn(p.from, p.to)) throw new Error('layout not renamed');
+  },
+});
+
+/** Renames a saved layout (a template of the gallery) as an undoable step; false when not possible. */
+export function renameSaved(from: string, to: string): boolean {
+  if (from === to) return true;
+  if (!renameIn(from, to)) return false;
+  recordUi({ type: 'layout.renamed', labelKey: 'undo.layout.rename', args: { name: to }, scope: 'app', undo: { from: to, to: from }, redo: { from, to } });
+  return true;
 }
 
 // --- Merge All Windows -----------------------------------------------------------------------

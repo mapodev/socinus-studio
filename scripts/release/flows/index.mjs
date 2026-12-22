@@ -22,6 +22,7 @@ export const FLOW_FILES = [
   'slides.mjs',
   'preaching.mjs',
   'tasks.mjs',
+  'templates.mjs',
   'focus.mjs',
   'sermon.mjs',
   'trainer.mjs',

@@ -190,6 +190,9 @@ Test: `navlock::tests::the_release_csp_closes_base_forms_and_plugins`.
 - **File paths:** paths for reading come only from Rust dialogs, drops or the OS (`approved`).
   Paths for writing come from save tickets or `write_dialog_file`, with F2 now covered as well.
   Slide deck ids are validated.
+  (Added later: `template_pick`, the open dialog of "Import template…", 2026-12-22: workspace
+  windows only, `.json`, at most 64 KiB of UTF-8 read through `fileio::read_capped`; the file is
+  checked strictly in `src/app/templates/file.ts` and can only name known panel kinds.)
 - **External links:** they go only through fixed URL maps (`menu_open_link`) or `valid_mailto`.
   (Added later with fixed URLs in Rust as well: `update_open_page`, the release page, and
   `about_open_privacy`, the privacy policy, 2026-12-20.)

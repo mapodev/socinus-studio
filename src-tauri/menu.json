@@ -1092,6 +1092,56 @@
        "accel": "CmdOrCtrl+2"
       },
       {
+       "kind": "item",
+       "id": "layout-exegesis",
+       "label": [
+        "Exegese",
+        "Exegesis",
+        "Egzegeza"
+       ],
+       "accel": "CmdOrCtrl+3"
+      },
+      {
+       "kind": "item",
+       "id": "layout-wordstudy",
+       "label": [
+        "Wortstudie",
+        "Word Study",
+        "Studium słowa"
+       ],
+       "accel": "CmdOrCtrl+4"
+      },
+      {
+       "kind": "item",
+       "id": "layout-works",
+       "label": [
+        "Werke lesen",
+        "Read Works",
+        "Czytanie dzieł"
+       ],
+       "accel": "CmdOrCtrl+5"
+      },
+      {
+       "kind": "item",
+       "id": "layout-sermon",
+       "label": [
+        "Predigtvorbereitung",
+        "Sermon Preparation",
+        "Przygotowanie kazania"
+       ],
+       "accel": "CmdOrCtrl+6"
+      },
+      {
+       "kind": "item",
+       "id": "layout-live",
+       "label": [
+        "Live",
+        "Live",
+        "Na żywo"
+       ],
+       "accel": "CmdOrCtrl+7"
+      },
+      {
        "kind": "sep"
       },
       {
@@ -2518,6 +2568,15 @@
         "(brak)"
        ]
       }
+     ]
+    },
+    {
+     "kind": "item",
+     "id": "workspace-templates",
+     "label": [
+      "Arbeitsbereich-Vorlagen …",
+      "Workspace Templates…",
+      "Szablony obszaru roboczego…"
      ]
     },
     {

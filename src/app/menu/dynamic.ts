@@ -24,7 +24,8 @@ import { focusWindow, movePanelToWindow, otherWindows, useWindows, windowLabel }
 import { currentLabel } from '../../ipc/windows';
 import { linkTargets, recentSessions } from '../sessions/model';
 import { linkWith, openSession, unlink, useSession } from '../sessions/sessions';
-import { changeSaved, replaceLayout } from '../undo/handlers/layout';
+import { changeSaved } from '../undo/handlers/layout';
+import { applyUserTemplate } from '../templates/apply';
 
 const RECENT_DOCS = 12;
 const BOOKMARKS = 25;
@@ -286,12 +287,10 @@ export function runDynamic(id: string): void {
       openDocument(Number(docId), docKind === 'study' ? 'study' : docKind === 'sermon' ? 'sermon' : 'note');
       return;
     }
-    case 'layout': {
-      const saved = listSaved().find((l) => l.name === key);
-      const d = getDockApi();
-      if (saved && d) replaceLayout('undo.layout.apply', (api) => api.fromJSON(saved.json), { name: key });
+    case 'layout':
+      // Checked like a restored session (unknown panel kinds dropped), as one undoable step.
+      applyUserTemplate(key);
       return;
-    }
     case 'layout-delete':
       changeSaved(key, null);
       return;
