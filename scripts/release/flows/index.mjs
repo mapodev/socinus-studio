@@ -24,6 +24,7 @@ export const FLOW_FILES = [
   'tasks.mjs',
   'templates.mjs',
   'focus.mjs',
+  'theme.mjs',
   'sermon.mjs',
   'trainer.mjs',
   'runsheet.mjs',

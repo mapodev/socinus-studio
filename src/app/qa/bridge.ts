@@ -56,6 +56,8 @@ export interface QaBridge {
   element(id: string): HTMLElement | null;
   activate(id: string): void;
   close(id: string): void;
+  /** Moves a panel into a floating group, as a layout or a drag can (the theme flow checks its colours). */
+  float(id: string): void;
   /** Closes every panel of this window. */
   closeAll(): void;
   updateParams(id: string, params: PanelParams): void;
@@ -115,6 +117,10 @@ export function installQaBridge(): QaBridge {
     },
     activate: (id) => dock().getPanel(id)?.api.setActive(),
     close: (id) => dock().getPanel(id)?.api.close(),
+    float: (id) => {
+      const p = dock().getPanel(id);
+      if (p) dock().addFloatingGroup(p, { x: 160, y: 120, width: 460, height: 320 });
+    },
     closeAll: () => {
       for (const p of [...dock().panels]) p.api.close();
     },

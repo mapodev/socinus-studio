@@ -233,3 +233,9 @@ The release flow `scripts/release/flows/livefilters.mjs` (macOS, QA build; alone
 - [ ] The show with filters survives a restart and a show export/import; an older app opening it keeps the sources (filters are ignored there).
 - [ ] Reduced motion on (system setting): rows open and close without animation, no highlight flash, no gallery stagger.
 - [ ] Windows 11 (WebView2) and Linux (WebKitGTK): the filters render the same (WebGL2 3D textures for LUTs).
+
+## Dock and scrollbars follow the palette (release build)
+- [ ] In an installed release build, switch through light, cream, dark and black with several tabs open: the tab strip, the active tab (accent underline), inactive tabs and the empty part of the strip have the window's colours, never a white or light-grey strip in dark and black.
+- [ ] Hover an inactive tab: it turns to the surface colour; the close button's hover ground matches it.
+- [ ] Drag a tab with Shift into a floating group: its frame, tab strip and drop overlays follow the scheme.
+- [ ] Windows 11 (WebView2) and Linux (WebKitGTK), dark and black: scrollbars of every panel, selects, text fields, checkboxes and date/time fields are dark, not light.
