@@ -62,6 +62,8 @@ export interface CouplerClock {
 export interface SettleInfo {
   leader: string;
   key: SyncKey;
+  /** The leader came to rest after its own scrolling (idle timer), not an alignment after a change. */
+  rest?: boolean;
 }
 
 export interface CouplerOptions {
@@ -152,6 +154,11 @@ export class Coupler {
     return this.lead;
   }
 
+  /** Whether the leader rests: no scroll event of it within the idle time (no rest pending). */
+  resting(): boolean {
+    return this.cancelIdle == null;
+  }
+
   isCoupled(id: string): boolean {
     return this.entries.get(id)?.coupled ?? false;
   }
@@ -198,7 +205,7 @@ export class Coupler {
       this.cancelIdle?.();
       this.cancelIdle = this.clock.timer(() => {
         this.cancelIdle = null;
-        this.settle();
+        this.settle(null, true);
       }, this.idleMs);
       return;
     }
@@ -308,7 +315,7 @@ export class Coupler {
   }
 
   /** Verse-exact alignment of the followers (`only`: just these) to the leader's top verse. */
-  private settle(only: ReadonlySet<string> | null = null): void {
+  private settle(only: ReadonlySet<string> | null = null, rest = false): void {
     const t0 = this.clock.now();
     const lead = this.lead == null ? undefined : this.entries.get(this.lead);
     const lg = lead?.pane.geometry();
@@ -324,6 +331,6 @@ export class Coupler {
       if (target != null) this.move(f, target);
     }
     this.opts.onMeasure?.('settle', this.clock.now() - t0);
-    this.opts.onSettle?.({ leader: lead.pane.id, key: lg.keys[anchor.index] ?? null });
+    this.opts.onSettle?.({ leader: lead.pane.id, key: lg.keys[anchor.index] ?? null, ...(rest ? { rest } : {}) });
   }
 }

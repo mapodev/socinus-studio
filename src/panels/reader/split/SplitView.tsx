@@ -19,6 +19,8 @@
  *   (`CommentaryPane`, fed by the coupler's settle); the active pane, ⌘F per pane, the keyboard and
  *   menu commands and the announcements live in `useSplitCommands`; each companion pane gets the
  *   reader's context menu through `paneHost`.
+ * - **Work panes** (plan 1.0.0 PC4, `WorkPane`): a Socinian work that follows the leader's top verse at
+ *   a real rest (`rest`, the coupler's settle gated by `atRest`) or is read freely; outside the coupler.
  */
 import './split.css';
 import './texts';
@@ -40,6 +42,8 @@ import { PassagePicker, bookLong } from '../PassagePicker';
 import type { Mode } from '../readerModel';
 import { CompanionPane, type PaneJump } from './CompanionPane';
 import { CommentaryPane } from './CommentaryPane';
+import { WorkChooser, WorkPane, type WorkNav, type WorkPaneInfo, type WorkRest } from './WorkPane';
+import { WORK_CHOOSE, atRest, isWork, outsideCoupler, workIdOf, workSource } from './work';
 import { chapterOfCanon, commentaryId, commentarySource, isCommentary } from './commentary';
 import type { SplitCommand } from './actions';
 import { paneHost } from './paneHost';
@@ -168,8 +172,37 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
 
   /** The leader's top verse at rest (KJV canon id): commentary panes follow it. */
   const [follow, setFollow] = useState<number | null>(() => host.passage.book * 1_000_000 + host.passage.chapter * 1000 + (host.passage.verse ?? 1));
-  const coupler = useMemo(() => new Coupler(browserClock, { onLeader: (id) => setLeader(id), onSettle: (info) => info.key != null && setFollow(info.key) }), []);
+  /** The same at a real rest only (`atRest`: no scroll of the leader pending): work panes follow it. */
+  const [rest, setRest] = useState<WorkRest | null>(() => ({ key: host.passage.book * 1_000_000 + host.passage.chapter * 1000 + (host.passage.verse ?? 1), seq: 0 }));
+  const coupler = useMemo(() => {
+    const c: Coupler = new Coupler(browserClock, {
+      onLeader: (id) => setLeader(id),
+      onSettle: (info) => {
+        if (info.key != null) setFollow(info.key);
+        // A new rest after the leader's own scrolling, or another verse at rest. An alignment at rest on
+        // the same verse keeps the state: a new object for each would re-render the view for nothing.
+        const key = atRest(c, info);
+        if (key != null) setRest((r) => (r && r.key === key && !info.rest ? r : { key, seq: (r?.seq ?? 0) + 1 }));
+      },
+    });
+    return c;
+  }, []);
   useEffect(() => () => coupler.dispose(), [coupler]);
+  const resting = useCallback(() => coupler.resting(), [coupler]);
+  /** What each work pane shows (place label, saved own section) and the steps of its ‹ ›. */
+  const [workInfo, setWorkInfo] = useState<Record<string, WorkPaneInfo>>({});
+  const [workNav, setWorkNav] = useState<Record<string, WorkNav>>({});
+  const [choosing, setChoosing] = useState<string | null>(null);
+  const onWorkInfo = useCallback((id: string, info: WorkPaneInfo | null) => {
+    setWorkInfo((m) => {
+      const cur = m[id];
+      if (info ? cur && cur.section === info.section && cur.title === info.title && cur.workTitle === info.workTitle : !cur) return m;
+      const out = { ...m };
+      if (info) out[id] = info;
+      else delete out[id];
+      return out;
+    });
+  }, []);
 
   const latest = useRef({ state, host, min: { w: 0, h: 0 } });
 
@@ -292,7 +325,7 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
   const leadRef: ChapterRef | null = leader == null || leader === MAIN ? { book: passage.book, chapter: passage.chapter } : (centers[leader] ?? null);
   // Coupled panes follow the leader's chapter; a decoupled one without a chapter of its own starts there.
   const followKey = order
-    .filter((id) => id !== leader && !isCommentary(state.panes[id]?.source) && (isCoupled(id) || !centers[id]))
+    .filter((id) => id !== leader && !outsideCoupler(state.panes[id]?.source) && (isCoupled(id) || !centers[id]))
     .map((id) => `${id}=${id === MAIN ? version : state.panes[id]?.source}`)
     .join(',');
   const leadKey = leadRef ? `${leader}|${leadSource}|${leadRef.book}:${leadRef.chapter}|${followKey}` : null;
@@ -305,7 +338,7 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
     for (const id of order) {
       if (id === leader || (!isCoupled(id) && (centersNow.current[id] || placing.current.has(id)))) continue;
       const to = id === MAIN ? version : state.panes[id]?.source;
-      if (!to || isCommentary(to)) continue;
+      if (!to || outsideCoupler(to)) continue;
       // When only the leader changed (the user touched another pane), a follower whose chapter already
       // holds the start of the leader's chapter stays: translating there and back is not always the
       // identity (KJV Malachi 4 starts in Luther's 3; Luther's 3 starts in KJV 3).
@@ -344,7 +377,7 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
     let live = true;
     for (const id of order) {
       const to = state.panes[id]?.source;
-      if (id === MAIN || id === coupler.leader() || !to || isCommentary(to) || !isCoupled(id) || missing[id]) continue;
+      if (id === MAIN || id === coupler.leader() || !to || outsideCoupler(to) || !isCoupled(id) || missing[id]) continue;
       void chapterOfKey(to, follow)
         .then((ref) => {
           const el = scrollEls.current.get(id);
@@ -403,11 +436,13 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
     setMissing(without(() => false));
     setJumps(without(() => false));
     setBooksOf(without(() => false));
+    setWorkInfo(without(() => false));
+    setWorkNav(without(() => false));
     for (const id of drop) {
       const from = prev.get(id);
       const to = next.get(id);
       const at = old[id];
-      if (!from || !to || !at || !own(id) || isCommentary(from) || isCommentary(to)) continue;
+      if (!from || !to || !at || !own(id) || outsideCoupler(from) || outsideCoupler(to)) continue;
       placing.current.add(id);
       void translateChapter(from, at, to)
         .then(
@@ -434,10 +469,15 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
   const goFromPane = useCallback((p: Passage) => latest.current.host.go(p), []);
 
   // A decoupled pane keeps its own place in the panel parameters: its chapter and, at rest, the verse
-  // at its top (plan §3.4 #3: it reopens there).
+  // at its top (plan §3.4 #3: it reopens there); a work pane read freely its section.
   useEffect(() => {
     let next = state;
     for (const [id, p] of Object.entries(state.panes)) {
+      if (isWork(p.source)) {
+        const w = workInfo[id];
+        if (!p.coupled && w && p.section !== w.section) next = { ...next, panes: { ...next.panes, [id]: { ...p, section: w.section } } };
+        continue;
+      }
       const c = centers[id];
       if (p.coupled || !c) continue;
       const rest = restVerses[id];
@@ -449,7 +489,7 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
       const timer = window.setTimeout(() => latest.current.host.save(next), 400);
       return () => window.clearTimeout(timer);
     }
-  }, [centers, restVerses, state]);
+  }, [centers, restVerses, state, workInfo]);
 
   // ---- Actions ----------------------------------------------------------------------------
   const toggleCoupled = (id: string) => {
@@ -458,8 +498,23 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
     if (!p) return;
     // A commentary pane decoupled keeps the chapter it shows (it followed the leader's verse until now).
     if (p.coupled && isCommentary(p.source) && follow != null) setCenters((cs) => ({ ...cs, [id]: chapterOfCanon(follow) }));
-    h.save(setPane(s, id, { coupled: !p.coupled }));
+    // A work pane read freely keeps the section it shows.
+    const own = p.coupled && isWork(p.source) ? workInfoNow.current[id]?.section : undefined;
+    h.save(setPane(s, id, { coupled: !p.coupled, ...(own ? { section: own } : {}) }));
   };
+  const workInfoNow = useRef(workInfo);
+  workInfoNow.current = workInfo;
+  /** A following work pane moved by hand (‹ ›, contents) reads freely from there on. */
+  const freeWork = (id: string, section: number | null) => {
+    const { state: s, host: h } = latest.current;
+    const p = s.panes[id];
+    const at = section ?? workInfoNow.current[id]?.section;
+    if (p?.coupled) h.save(setPane(s, id, { coupled: false, ...(at ? { section: at } : {}) }));
+  };
+  const freeNow = useRef(freeWork);
+  freeNow.current = freeWork;
+  const onWorkFree = useCallback((id: string, section: number | null) => freeNow.current(id, section), []);
+  const openPicker = useCallback((id: string) => setPicking(id), []);
   const toggleMaximise = useCallback((id: string) => setMaxed((m) => (m === id ? null : id)), []);
   const { active, findTicks, announcement, announceSync } = useSplitCommands({
     panelId: host.panelId,
@@ -501,7 +556,7 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
   );
   const openMenu = (id: string, el: HTMLElement) => {
     const cfg = state.panes[id];
-    const code = id === MAIN ? version : cfg && !isCommentary(cfg.source) ? cfg.source : null;
+    const code = id === MAIN ? version : cfg && !outsideCoupler(cfg.source) ? cfg.source : null;
     const { nodes, actions } = paneMenu(state, id, maxed, t, code ? diffMenu(host.diff, code, t) : undefined);
     const r = el.getBoundingClientRect();
     void popupMenu(nodes, (n) => {
@@ -530,6 +585,11 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
   };
   const step = (id: string, delta: 1 | -1) => {
     const cfg = state.panes[id];
+    if (cfg && isWork(cfg.source)) {
+      freeWork(id, null);
+      setWorkNav((ns) => ({ ...ns, [id]: { delta, seq: (ns[id]?.seq ?? 0) + 1 } }));
+      return;
+    }
     const c = cfg && isCommentary(cfg.source) && cfg.coupled && follow != null ? chapterOfCanon(follow) : centers[id];
     const books = booksOf[id];
     const to = c && books ? neighborChapter(books, c, delta) : null;
@@ -632,10 +692,12 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
     const code = id === MAIN ? version : (state.panes[id]?.source ?? '');
     const cmt = commentaryId(code);
     if (cmt != null) return commentaries.find((m) => m.id === cmt)?.short ?? t('split.commentary');
+    if (isWork(code)) return workInfo[id]?.workTitle ?? t('split.work');
     const v = host.versions.find((x) => x.code === code);
     return v ? versionLabel(v) : code;
   };
   const placeOf = (id: string) => {
+    if (id !== MAIN && isWork(state.panes[id]?.source)) return workInfo[id]?.title ?? '';
     const cmtFollows = id !== MAIN && isCommentary(state.panes[id]?.source) && state.panes[id]?.coupled && follow != null;
     const ref = id === MAIN ? passage : cmtFollows ? chapterOfCanon(follow) : centers[id];
     const books = id === MAIN ? host.books : booksOf[id];
@@ -643,7 +705,11 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
     return b && ref ? `${bookLong(b, uiLang)} ${ref.chapter}` : '';
   };
   const labelOf = (id: string) =>
-    `${id === MAIN ? `${t('split.primary')}, ` : ''}${t('split.paneLabel', { n: order.indexOf(id) + 1, total, edition: editionOf(id), state: isCoupled(id) ? t('split.coupled') : t('split.decoupled') })}`;
+    `${id === MAIN ? `${t('split.primary')}, ` : ''}${t('split.paneLabel', { n: order.indexOf(id) + 1, total, edition: editionOf(id), state: stateOf(id) })}`;
+  /** The chain button names what it does: couple or decouple; for a work pane follow the verse or read freely. */
+  const chainLabel = (source: string, coupled: boolean) =>
+    isWork(source) ? t(coupled ? 'split.work.free' : 'split.work.follow') : t(coupled ? 'split.decouple' : 'split.couple');
+  const stateOf = (id: string) => (isWork(state.panes[id]?.source) ? (isCoupled(id) ? t('split.work.following') : t('split.work.reading')) : isCoupled(id) ? t('split.coupled') : t('split.decoupled'));
 
   return (
     <div
@@ -664,7 +730,7 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
           return (
             <section
               key={id}
-              className={`sv-pane${id === MAIN ? ' sv-main' : ''}${leader === id && total > 1 ? ' sv-lead' : ''}${cfg && !cfg.coupled ? ' sv-free' : ''}${active === id ? ' sv-active' : ''}${cfg && isCommentary(cfg.source) ? ' sv-cmt-pane' : ''}`}
+              className={`sv-pane${id === MAIN ? ' sv-main' : ''}${leader === id && total > 1 ? ' sv-lead' : ''}${cfg && !cfg.coupled ? ' sv-free' : ''}${active === id ? ' sv-active' : ''}${cfg && isCommentary(cfg.source) ? ' sv-cmt-pane' : ''}${cfg && isWork(cfg.source) ? ' sv-work-pane' : ''}`}
               style={{ left: r.x, top: r.y, width: r.w, height: r.h, visibility: hidden ? 'hidden' : undefined, zIndex: maxed === id ? 3 : undefined }}
               aria-label={labelOf(id)}
               data-pane={id}
@@ -674,7 +740,12 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
                   {n}
                 </span>
                 {cfg ? (
-                  <select className="sv-source" aria-label={t('split.edition', { n })} value={cfg.source} onChange={(e) => setSource(id, e.target.value)}>
+                  <select
+                    className="sv-source"
+                    aria-label={t('split.edition', { n })}
+                    value={cfg.source}
+                    onChange={(e) => (e.target.value === WORK_CHOOSE ? setChoosing(id) : setSource(id, e.target.value))}
+                  >
                     <VersionOptions versions={host.versions} label={(v) => versionOption(v, t('modules.badge'))} />
                     {missingEdition(cfg.source) && <option value={cfg.source}>{t('split.notInstalled', { code: cfg.source })}</option>}
                     {(commentaries.length > 0 || isCommentary(cfg.source)) && (
@@ -687,6 +758,10 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
                         ))}
                       </optgroup>
                     )}
+                    <optgroup label={t('split.works')}>
+                      {isWork(cfg.source) && <option value={cfg.source}>{editionOf(id)}</option>}
+                      <option value={WORK_CHOOSE}>{t('split.workChoose')}</option>
+                    </optgroup>
                   </select>
                 ) : (
                   <span className="sv-edition">{editionOf(id)}</span>
@@ -699,20 +774,32 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
                       // The open picker closes on any mousedown outside it; this button toggles it itself.
                       if (picking === id) e.stopPropagation();
                     }}
-                    onClick={() => (picking === id ? closePicker() : setPicking(id))} aria-label={t('split.pick', { n })} title={t('split.pick', { n })} disabled={!booksOf[id]?.length}>
+                    onClick={() => (picking === id ? closePicker() : setPicking(id))}
+                    aria-label={isWork(cfg.source) ? t('split.work.pick', { n }) : t('split.pick', { n })}
+                    title={isWork(cfg.source) ? t('split.work.pick', { n }) : t('split.pick', { n })}
+                    disabled={isWork(cfg.source) ? !workInfo[id] : !booksOf[id]?.length}
+                  >
                     {placeOf(id)}
                   </button>
                 ) : (
                   <span className="sv-place">{placeOf(id)}</span>
                 )}
-                {host.diff && <DiffBadge status={diffStatuses.get(id)} base={host.diff.base} code={id === MAIN ? version : (cfg?.source ?? '')} />}
+                {host.diff &&
+                  (cfg && isWork(cfg.source) ? (
+                    // Difference marks (CW1b) compare editions; a work pane is not marked.
+                    <span className="rd-diff-badge none" title={t('split.work.notMarked')} aria-label={t('split.work.notMarked')} role="note">
+                      {t('reader.diff.none')}
+                    </span>
+                  ) : (
+                    <DiffBadge status={diffStatuses.get(id)} base={host.diff.base} code={id === MAIN ? version : (cfg?.source ?? '')} />
+                  ))}
                 <span className="sv-spacer" />
                 {cfg && (
                   <>
-                    <button type="button" className="icon-btn" onClick={() => step(id, -1)} aria-label={t('split.prev')} title={t('split.prev')}>
+                    <button type="button" className="icon-btn" onClick={() => step(id, -1)} aria-label={t(isWork(cfg.source) ? 'split.work.prev' : 'split.prev')} title={t(isWork(cfg.source) ? 'split.work.prev' : 'split.prev')}>
                       <ChevronLeft size={14} />
                     </button>
-                    <button type="button" className="icon-btn" onClick={() => step(id, 1)} aria-label={t('split.next')} title={t('split.next')}>
+                    <button type="button" className="icon-btn" onClick={() => step(id, 1)} aria-label={t(isWork(cfg.source) ? 'split.work.next' : 'split.next')} title={t(isWork(cfg.source) ? 'split.work.next' : 'split.next')}>
                       <ChevronRight size={14} />
                     </button>
                     <button
@@ -720,8 +807,8 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
                       className={`icon-btn sv-chain${cfg.coupled ? ' active' : ''}`}
                       onClick={() => toggleCoupled(id)}
                       aria-pressed={cfg.coupled}
-                      aria-label={cfg.coupled ? t('split.decouple') : t('split.couple')}
-                      title={cfg.coupled ? t('split.decouple') : t('split.couple')}
+                      aria-label={chainLabel(cfg.source, cfg.coupled)}
+                      title={chainLabel(cfg.source, cfg.coupled)}
                     >
                       {cfg.coupled ? <Link2 size={14} /> : <Link2Off size={14} />}
                     </button>
@@ -748,6 +835,17 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
                   editionLang={host.versions.find((v) => v.code === cfg.source)?.lang}
                 />
               )}
+              {cfg && choosing === id && (
+                <WorkChooser
+                  current={workIdOf(cfg.source)}
+                  n={n}
+                  onPick={(w) => {
+                    setChoosing(null);
+                    if (workSource(w) !== cfg.source) setSource(id, workSource(w));
+                  }}
+                  onClose={() => setChoosing(null)}
+                />
+              )}
               {cfg && (
                 <div className="sv-body">
                   {missing[id] && (
@@ -755,7 +853,28 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
                       {t('split.notInEdition')}
                     </div>
                   )}
-                  {commentaryId(cfg.source) != null ? (
+                  {workIdOf(cfg.source) != null ? (
+                    <WorkPane
+                      key={cfg.source}
+                      id={id}
+                      panelId={host.panelId}
+                      workId={workIdOf(cfg.source)!}
+                      coupled={cfg.coupled}
+                      rest={rest}
+                      resting={resting}
+                      section={cfg.section ?? null}
+                      nav={workNav[id] ?? null}
+                      picking={picking === id}
+                      openPicker={openPicker}
+                      onClosePicker={closePicker}
+                      onFree={onWorkFree}
+                      onInfo={onWorkInfo}
+                      go={goFromPane}
+                      register={registerPlain}
+                      findTick={findTicks[id] ?? 0}
+                      ariaLabel={labelOf(id)}
+                    />
+                  ) : commentaryId(cfg.source) != null ? (
                     <CommentaryPane
                       id={id}
                       panelId={host.panelId}

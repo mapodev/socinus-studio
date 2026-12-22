@@ -38,12 +38,15 @@ export interface PanePlace {
 
 /** A companion pane. */
 export interface PaneConfig {
-  /** Bible edition or imported Bible module (version code). */
+  /** Bible edition or imported Bible module (version code), `cmt:<id>` (commentary) or `work:<id>` (work). */
   source: string;
   mode: PaneMode;
+  /** Coupled; for a work pane "follow verse". */
   coupled: boolean;
   /** Own place of a decoupled pane (never a reading place, history entry or jump target). */
   place?: PanePlace;
+  /** Own section of a work pane read freely (plan 1.0.0 PC4). */
+  section?: number;
 }
 
 export interface SplitState {
@@ -80,7 +83,9 @@ export function parseSplit(raw: unknown): SplitState | null {
       continue;
     }
     const place = parsePlace(p!.place);
-    panes[id] = { source, mode: p!.mode === 'interlinear' ? 'interlinear' : 'read', coupled: p!.coupled !== false, ...(place ? { place } : {}) };
+    const sec = p!.section;
+    const section = typeof sec === 'number' && Number.isInteger(sec) && sec > 0 && sec < 1e9 ? sec : undefined;
+    panes[id] = { source, mode: p!.mode === 'interlinear' ? 'interlinear' : 'read', coupled: p!.coupled !== false, ...(place ? { place } : {}), ...(section ? { section } : {}) };
   }
   if (countPanes(tree) < 2) return null;
   return { tree, panes };
@@ -144,7 +149,10 @@ export function setPane(state: SplitState, id: string, patch: Partial<PaneConfig
   const cur = state.panes[id];
   if (!cur) return state;
   const next: PaneConfig = { ...cur, ...patch };
-  if (patch.coupled === true || patch.source !== undefined) delete next.place;
+  if (patch.coupled === true || patch.source !== undefined) {
+    delete next.place;
+    if (patch.section === undefined) delete next.section;
+  }
   return { ...state, panes: { ...state.panes, [id]: next } };
 }
 
@@ -154,6 +162,7 @@ export function coupleAll(state: SplitState): SplitState {
   for (const [id, p] of Object.entries(state.panes)) {
     const next = { ...p, coupled: true };
     delete next.place;
+    delete next.section;
     panes[id] = next;
   }
   return { ...state, panes };

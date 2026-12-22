@@ -21,6 +21,13 @@
  *    original word; the options, the pane menu and View › Mark Differences change it; the aligned
  *    parallel mode marks its columns the same way; screenshots light and dark. Run this flow alone
  *    with SOZZINI_UI_FLOW=differences.
+ *  - work panes (plan 1.0.0 §3.4 acceptance 13, PC4): "Work…" in the source picker makes a pane show
+ *    the Socinian work that cites Romans most; "follow verse" through Romans for three minutes of
+ *    scrolling and resting, every `get_work_section` call of the app counted (at most one per rest,
+ *    none while the leader scrolls, below the read throttle); copying from the pane goes through
+ *    `cite_work_quote` (the export guard, ≤ 1,200 characters) and never through the web view; the
+ *    "not marked" badge with differences on; screenshots light and dark. Only lengths and counts
+ *    leave the page, never work text. Run this flow alone with SOZZINI_UI_FLOW=work.
  *
  * Measurements are printed (`split-view: …` lines) with the load average of the machine.
  */
@@ -284,6 +291,44 @@ const DIFF = String.raw`
     await sleep(600);
   };
   const paramsOf = async (id) => (await qa()).panels().find((p) => p.id === id)?.params ?? {};
+`;
+
+/**
+ * Page helpers of the work pane flow (PC4), after SV: every `get_work_section` call of the app is
+ * recorded (time, section), `cite_work_quote` results by length, and `clipboard_write` is answered
+ * here (lengths recorded) so that no work text reaches the system pasteboard.
+ */
+const WORK = String.raw`
+  const watch = () => {
+    const I = window.__TAURI_INTERNALS__;
+    if (!I.__pc4) {
+      const own = I.invoke;
+      const orig = own.bind(I);
+      const L = { own, reads: [], quotes: [], clips: [], scrolls: [] };
+      I.__pc4 = L;
+      I.invoke = (cmd, args, opts) => {
+        if (cmd === 'get_work_section') L.reads.push({ t: performance.now(), section: args?.sectionId ?? null });
+        if (cmd === 'clipboard_write') {
+          L.clips.push({ plain: args?.content?.plain?.length ?? 0, html: args?.content?.html?.length ?? 0 });
+          return Promise.resolve(['text', 'html']);
+        }
+        const r = orig(cmd, args, opts);
+        if (cmd === 'cite_work_quote') return r.then((q) => (L.quotes.push({ blockId: args?.blockId ?? null, len: q?.text?.length ?? 0, truncated: !!q?.truncated }), q));
+        return r;
+      };
+      // Where the internals cannot be patched, stop: the counts would be empty and a copy would reach
+      // the system pasteboard.
+      if (I.invoke === own) { delete I.__pc4; throw new Error('the app\'s invoke cannot be watched in this build'); }
+    }
+    return I.__pc4;
+  };
+  const unwatch = () => {
+    const I = window.__TAURI_INTERNALS__;
+    if (I.__pc4) { I.invoke = I.__pc4.own; delete I.__pc4; }
+  };
+  const strip = () => paneEl('p2')?.querySelector('.sv-work-cite') ?? null;
+  const stripKey = () => Number(strip()?.dataset.key ?? NaN);
+  const workRows = () => [...(paneEl('p2')?.querySelectorAll('.sv-work .wb-row') ?? [])];
 `;
 
 /** The number of panes and coupled follower ids of a layout. */
@@ -1156,6 +1201,263 @@ export default {
               files[`parallel-${theme}`] = await shot(theme, parallelParams, 1, 'differences-parallel');
             }
             if (Object.values(files).some(Boolean)) report('difference screenshots', files);
+            await ctx.page(`(await qa()).run('theme-light'); return true;`);
+          },
+        },
+      ],
+    },
+    {
+      // Plan 1.0.0 §3.4 acceptance 13 (PC4).
+      name: 'work pane (PC4)',
+      platforms: MAC,
+      steps: [
+        {
+          name: '"Work…" in the source picker opens a work in the pane, saved in the split state',
+          async run(ctx) {
+            // The work that cites Romans in the most places (ids and verse ranges only, no text).
+            const found = await ctx.page(
+              `
+              const works = await invoke('list_works');
+              let best = null;
+              for (const w of works) {
+                const index = await invoke('get_work_ref_index', { workId: w.id });
+                const rom = index.filter((e) => Math.floor(e.canonFrom / 1e6) === 45 && Math.floor(e.canonTo / 1000) - Math.floor(e.canonFrom / 1000) <= 1);
+                if (!best || rom.length > best.n) {
+                  // The most-cited single verse (chapter references start at verse 0).
+                  const top = rom.filter((e) => e.canonFrom % 1000 > 0).sort((a, b) => b.locations.length - a.locations.length)[0];
+                  best = { id: w.id, lang: w.lang, n: rom.length, verses: new Set(rom.map((e) => e.canonFrom)).size, key: top?.canonFrom ?? null, at: top?.locations.length ?? 0 };
+                }
+              }
+              return { works: works.length, best };
+            `,
+              180000,
+            );
+            report('work citing Romans most', found);
+            if (!ctx.check('a work cites Romans', (found.best?.n ?? 0) > 0, found)) return;
+            ctx.shared.pc4 = found.best;
+            const r = await ctx.page(
+              `${SV}${WORK}
+              const id = await openReader(${JSON.stringify({ passage: { book: 45, chapter: 3 }, version: 'KJV', split: { tree: split('row', [pane('main'), pane('p2')]), panes: panes([['p2', 'KJV']]) } })}, 2);
+              const select = paneEl('p2').querySelector('select.sv-source');
+              const offered = [...select.querySelectorAll('option')].map((o) => o.value).includes('work:choose');
+              setValue(select, 'work:choose');
+              const chooser = await waitFor(() => paneEl('p2').querySelector('.sv-work-chooser .sv-work-item'), 20000, 'the work chooser');
+              const all = [...paneEl('p2').querySelectorAll('.sv-work-lang')].find((b) => b.textContent === 'All');
+              if (all) click(all);
+              await sleep(300);
+              const item = await waitFor(() => paneEl('p2').querySelector('.sv-work-item[id$="-${found.best.id}"]'), 8000, 'the work in the chooser');
+              const listed = paneEl('p2').querySelectorAll('.sv-work-item').length;
+              click(item);
+              // Following Romans 3:1: its passages, or the note that none cites it.
+              await waitFor(() => strip()?.dataset.key && !paneEl('p2').querySelector('.sv-work-scroll[aria-busy="true"]'), 30000, 'the work pane following the verse');
+              await sleep(1500);
+              const q = await qa();
+              const saved = q.panels().find((p) => p.id === id)?.params?.split?.panes?.p2 ?? null;
+              return { offered, chooser: !!chooser, listed, saved, label: paneEl('p2').getAttribute('aria-label'), rows: workRows().length, strip: !!strip() };
+            `,
+              180000,
+            );
+            ctx.check('"Work…" is offered in the pane’s source picker', r.offered, r);
+            ctx.check('the chooser lists the works of the library', r.chooser && r.listed > 1, r.listed);
+            ctx.check('the pane shows the chosen work and follows the verse', r.saved?.source === `work:${found.best.id}` && r.saved?.coupled === true && r.strip, r.saved);
+            ctx.check('the pane is labelled as following the verse', /follows the verse$/.test(r.label ?? ''), { label: r.label, rows: r.rows });
+          },
+        },
+        {
+          name: 'follow verse through Romans: at most one section read per rest, none while scrolling, below the throttle',
+          async run(ctx) {
+            const w = ctx.shared.pc4;
+            if (!ctx.check('the work of the previous step', w != null)) return;
+            const MINUTES = Number(process.env.SOZZINI_PC4_MINUTES || 3);
+            const r = await ctx.page(
+              `${SV}${WORK}
+              await openReader(${JSON.stringify({ passage: { book: 45, chapter: 1 }, version: 'KJV', split: { tree: split('row', [pane('main'), pane('p2')]), panes: panes([['p2', `work:${w.id}`]]) } })}, 2);
+              await waitFor(() => strip(), 20000, 'the citations strip');
+              await sleep(2500);
+              const sc = mainScroll();
+              const L = watch();
+              L.reads.length = 0;
+              L.scrolls.length = 0;
+              const onScroll = () => L.scrolls.push(performance.now());
+              sc.addEventListener('scroll', onScroll, { passive: true });
+              touch(sc);
+              await sleep(300);
+              const phases = [];
+              const t0 = performance.now();
+              let i = 0;
+              const hidden = document.hidden;
+              while (performance.now() - t0 < ${MINUTES} * 60000) {
+                // Scroll 1.2–4 s (wheel-like, one step per frame), then rest 0.5–3 s.
+                const driveMs = 1200 + ((i * 7919) % 2800);
+                const restMs = 500 + ((i * 4241) % 2500);
+                const d0 = performance.now();
+                await new Promise((done) => {
+                  const tick = () => {
+                    if (performance.now() - d0 >= driveMs) return done();
+                    sc.scrollTop += 4;
+                    setTimeout(tick, 16);
+                  };
+                  tick();
+                });
+                const r0 = performance.now();
+                await sleep(restMs);
+                const keys = topKeys(sc);
+                phases.push({ d0, r0, r1: performance.now(), keys, strip: stripKey() });
+                i += 1;
+              }
+              sc.removeEventListener('scroll', onScroll);
+              const reads = L.reads.slice();
+              const scrolls = L.scrolls.slice();
+              // Time since the leader's last scroll event before each read.
+              const sinceScroll = reads.map((rd) => {
+                let lo = 0, hi = scrolls.length - 1, at = -1;
+                while (lo <= hi) { const mid = (lo + hi) >> 1; if (scrolls[mid] <= rd.t) { at = mid; lo = mid + 1; } else hi = mid - 1; }
+                return at < 0 ? Infinity : rd.t - scrolls[at];
+              });
+              const perRest = phases.map((ph, k) => reads.filter((rd) => rd.t >= ph.r0 && rd.t < (phases[k + 1]?.d0 ?? Infinity)).length);
+              const inDrive = phases.map((ph) => reads.filter((rd) => rd.t >= ph.d0 + 20 && rd.t < ph.r0).length).reduce((a, b) => a + b, 0);
+              let perMinute = 0;
+              for (let a = 0, b = 0; a < reads.length; a++) {
+                while (reads[a].t - reads[b].t >= 60000) b += 1;
+                perMinute = Math.max(perMinute, a - b + 1);
+              }
+              const followed = phases.filter((ph) => ph.keys.includes(ph.strip)).length;
+              const last = topKey(sc);
+              return {
+                hidden,
+                minutes: Math.round((performance.now() - t0) / 600) / 100,
+                rests: phases.length,
+                scrollEvents: scrolls.length,
+                reads: reads.length,
+                sections: new Set(reads.map((rd) => rd.section)).size,
+                maxPerRest: Math.max(0, ...perRest),
+                inDrive,
+                minSinceScroll: reads.length ? Math.round(Math.min(...sinceScroll)) : null,
+                perMinute,
+                followed,
+                lastKey: last,
+                notice: paneEl('p2').querySelector('.sv-work-notice')?.textContent ?? null,
+              };
+            `,
+              (MINUTES * 60 + 240) * 1000,
+            );
+            report('follow verse through Romans', { ...r, load: load() });
+            if (r.hidden) report('note', 'the window was hidden (screen locked): timers are throttled, the counts still hold');
+            ctx.check('the leader scrolled through Romans', r.scrollEvents > 500 && r.rests >= 20 && Math.floor((r.lastKey ?? 0) / 1e6) >= 45, { rests: r.rests, scrollEvents: r.scrollEvents, lastKey: r.lastKey });
+            ctx.check('the pane read sections while following', r.reads >= 3, r.reads);
+            ctx.check('at most one section read per rest', r.maxPerRest <= 1 && r.reads <= r.rests, { maxPerRest: r.maxPerRest, reads: r.reads, rests: r.rests });
+            ctx.check('no section read while the leader scrolled', r.inDrive === 0 && (r.minSinceScroll == null || r.minSinceScroll >= 140), { inDrive: r.inDrive, minSinceScroll: r.minSinceScroll });
+            ctx.check('below the read throttle (40 a minute, 600 an hour)', r.perMinute < 40 && r.reads < 600, { perMinute: r.perMinute, reads: r.reads });
+            ctx.check('the strip names the leader’s top verse after most rests', r.followed >= Math.ceil(r.rests * 0.8), { followed: r.followed, rests: r.rests });
+            ctx.check('no reading pause was hit', r.notice == null || !/pause/i.test(r.notice), r.notice);
+          },
+        },
+        {
+          name: 'copying from the pane goes through the export guard; the web view copies nothing',
+          async run(ctx) {
+            const w = ctx.shared.pc4;
+            if (!ctx.check('the work of the first step', w != null && w.key != null)) return;
+            const r = await ctx.page(
+              `${SV}${DIFF}${WORK}
+              await openReader(${JSON.stringify({ passage: { book: 45, chapter: Math.floor((w.key % 1e6) / 1000) }, version: 'KJV', split: { tree: split('row', [pane('main'), pane('p2')]), panes: panes([['p2', `work:${w.id}`]]) } })}, 2);
+              touch(mainScroll());
+              scrollToKey(mainScroll(), ${w.key}, 0.3);
+              await waitFor(() => stripKey() === ${w.key} && paneEl('p2').querySelector('.sv-work .wb-row.target'), 20000, 'the citing paragraph');
+              await sleep(800);
+              const L = watch();
+              L.quotes.length = 0;
+              L.clips.length = 0;
+              // The longest paragraph of the section shown (by length only).
+              const rows = workRows();
+              const row = rows.reduce((a, b) => ((b.textContent?.length ?? 0) > (a.textContent?.length ?? 0) ? b : a), rows[0]);
+              const rowLen = row.textContent?.length ?? 0;
+              const block = Number((/-b(\d+)$/.exec(row.id) || [])[1]);
+              const ev = new ClipboardEvent('copy', { bubbles: true, cancelable: true });
+              row.querySelector('.wb').dispatchEvent(ev);
+              const cut = new ClipboardEvent('cut', { bubbles: true, cancelable: true });
+              row.querySelector('.wb').dispatchEvent(cut);
+              const userSelect = getComputedStyle(row.querySelector('.wb')).webkitUserSelect || getComputedStyle(row.querySelector('.wb')).userSelect;
+              // The paragraph's context menu: Copy with Source.
+              const q = await qa();
+              q.htmlMenus(true);
+              const box = row.querySelector('.wb').getBoundingClientRect();
+              row.querySelector('.wb').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: box.left + 20, clientY: box.top + 8 }));
+              await pick('Copy with Source');
+              await waitFor(() => L.clips.length >= 1, 15000, 'the copy through the guard');
+              document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+              q.htmlMenus(false);
+              await sleep(500);
+              // The paragraph's tools in the margin: the copy menu, with citation.
+              click(row.querySelector('.wb-mark-btn'));
+              const item = await waitFor(() => [...document.querySelectorAll('.cite-menu-item')].find((b) => b.textContent === 'With citation'), 8000, 'the copy menu');
+              click(item);
+              await waitFor(() => L.clips.length >= 2, 15000, 'the second copy through the guard');
+              document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+              await sleep(400);
+              const out = { rowLen, block, copyPrevented: ev.defaultPrevented, cutPrevented: cut.defaultPrevented, userSelect, quotes: L.quotes.slice(), clips: L.clips.slice() };
+              unwatch();
+              return out;
+            `,
+              180000,
+            );
+            report('copy from the work pane', r);
+            ctx.check('the web view’s copy and cut are refused, the text cannot be selected', r.copyPrevented && r.cutPrevented && r.userSelect === 'none', r);
+            ctx.check('both copies loaded the paragraph through cite_work_quote', r.quotes.length === 2 && r.quotes.every((x) => x.blockId === r.block), r.quotes);
+            ctx.check('the guard’s limit holds: at most 1,200 characters, a longer paragraph cut and flagged', r.quotes.every((x) => x.len <= 1200 && (r.rowLen <= 1300 || x.truncated)), { rowLen: r.rowLen, quotes: r.quotes });
+            ctx.check('the clipboard got the quote with its citation, nothing longer', r.clips.length === 2 && r.clips.every((c) => c.plain > 0 && c.plain <= 1200 + 600), r.clips);
+          },
+        },
+        {
+          name: 'differences on: the work pane is "not marked"; screenshots light and dark',
+          async run(ctx) {
+            const w = ctx.shared.pc4;
+            if (!ctx.check('the work of the first step', w != null && w.key != null)) return;
+            const badge = await ctx.page(
+              `${SV}${WORK}
+              await openReader(${JSON.stringify({ passage: { book: 45, chapter: 3 }, version: 'LUT1912', diffBase: 'LUT1912', split: { tree: split('row', [pane('main'), pane('p2'), pane('p3')]), panes: panes([['p2', 'ELB1905'], ['p3', `work:${w.id}`]]) } })}, 3);
+              await waitFor(() => paneEl('p3')?.querySelector('.rd-diff-badge'), 20000, 'the badge of the work pane');
+              const b = paneEl('p3').querySelector('.rd-diff-badge');
+              return { text: b.textContent, title: b.getAttribute('title'), p2: paneEl('p2').querySelector('.rd-diff-badge')?.textContent ?? null };
+            `,
+              120000,
+            );
+            ctx.check('the work pane says "not marked" with differences on', badge.text === 'not marked' && /not compared/.test(badge.title ?? ''), badge);
+            const chapter = Math.floor((w.key % 1e6) / 1000);
+            const shot = async (theme) => {
+              await ctx.page(
+                `${SV}${WORK}
+                const q = await qa();
+                q.run('theme-${theme}');
+                await openReader(${JSON.stringify({ passage: { book: 45, chapter }, version: 'KJV', split: { tree: split('row', [pane('main'), pane('p2')], [0.45, 0.55]), panes: panes([['p2', `work:${w.id}`]]) } })}, 2);
+                touch(mainScroll());
+                scrollToKey(mainScroll(), ${w.key}, 0.3);
+                await waitFor(() => stripKey() === ${w.key} && paneEl('p2').querySelector('.sv-work .wb-row.target'), 20000, 'the citing paragraph');
+                // Screenshots only: a hidden window keeps animations at their first frame.
+                const st = document.createElement('style');
+                st.id = 'qa-no-motion';
+                st.textContent = '*, *::before, *::after { animation: none !important; transition: none !important; }';
+                document.head.appendChild(st);
+                await sleep(1200);
+                return true;
+              `,
+                120000,
+              );
+              const pane = await snap(ctx, `work-pane-${theme}`);
+              await ctx.page(
+                `${SV}${WORK}
+                setValue(paneEl('p2').querySelector('select.sv-source'), 'work:choose');
+                await waitFor(() => paneEl('p2').querySelector('.sv-work-chooser .sv-work-item'), 20000, 'the work chooser');
+                await sleep(600);
+                return true;
+              `,
+                60000,
+              );
+              const chooser = await snap(ctx, `work-chooser-${theme}`);
+              await ctx.page(`document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); document.getElementById('qa-no-motion')?.remove(); return true;`);
+              return { pane, chooser };
+            };
+            const files = { light: await shot('light'), dark: await shot('dark') };
+            if (files.light.pane || files.dark.pane) report('work pane screenshots', files);
             await ctx.page(`(await qa()).run('theme-light'); return true;`);
           },
         },

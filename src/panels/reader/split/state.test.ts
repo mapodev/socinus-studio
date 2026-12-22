@@ -76,6 +76,16 @@ describe('split state', () => {
     expect(applySplitAction(two(), { kind: 'mode', pane: 'p2', mode: 'interlinear' }, c, 'LUT1912')?.panes.p2!.mode).toBe('interlinear');
   });
 
+  it('keeps the own section of a work pane read freely and forgets it when the pane follows again (PC4)', () => {
+    const free = setPane(setPane(two(), 'p2', { source: 'work:12' }), 'p2', { coupled: false, section: 345 });
+    expect(free.panes.p2).toEqual({ source: 'work:12', mode: 'read', coupled: false, section: 345 });
+    expect(parseSplit(JSON.parse(JSON.stringify(free)))).toEqual(free);
+    expect(setPane(free, 'p2', { coupled: true }).panes.p2).toEqual({ source: 'work:12', mode: 'read', coupled: true });
+    expect(setPane(free, 'p2', { source: 'work:13' }).panes.p2!.section).toBeUndefined();
+    expect(coupleAll(free).panes.p2!.section).toBeUndefined();
+    for (const section of [0, -3, 1.5, '7', 1e12]) expect(parseSplit({ tree: free.tree, panes: { p2: { source: 'work:12', section } } })?.panes.p2!.section).toBeUndefined();
+  });
+
   it('sizes panes: 14 em wide, the bar plus three text lines high', () => {
     expect(minPaneSize(13, 18)).toEqual({ w: 182, h: 123 });
   });

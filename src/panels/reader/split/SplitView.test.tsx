@@ -4,7 +4,7 @@
  * there and back is not the identity), a chapter change of the leader moves the coupled panes, and the
  * primary pane's own continuous scroll does not make it the leader.
  */
-import { act, cleanup, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { useLayoutEffect, useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSettings } from '../../../app/store';
@@ -63,6 +63,23 @@ vi.mock('./CommentaryPane', () => ({
     return <div data-cmt={p.id} data-find={p.findTick} />;
   },
 }));
+/** Work pane stand-in (plan 1.0.0 PC4): what it was told, and it reports showing section 5. */
+const works: Record<string, import('./WorkPane').WorkPaneProps> = {};
+vi.mock('./WorkPane', () => ({
+  WorkPane: (p: import('./WorkPane').WorkPaneProps) => {
+    works[p.id] = p;
+    const { id, onInfo, register } = p;
+    useLayoutEffect(() => {
+      onInfo(id, { section: 5, title: 'Section 5', workTitle: 'Synthetic work' });
+      return () => onInfo(id, null);
+    }, [id, onInfo]);
+    useLayoutEffect(() => {
+      register(id, null);
+    }, [id, register]);
+    return <div data-work={p.id} />;
+  },
+  WorkChooser: (p: { onPick: (w: number) => void }) => <button type="button" data-chooser onClick={() => p.onPick(12)} />,
+}));
 vi.mock('../../../ipc/modules', async (orig) => ({
   ...(await orig<object>()),
   modulesApi: { list: () => Promise.resolve([{ id: 7, kind: 'commentary', enabled: true, short: 'MHC', title: 'Matthew Henry' }]) },
@@ -81,7 +98,7 @@ const mainHost = { group: null, mode: 'read', setMode: vi.fn(), select: vi.fn(),
 const activePane = { current: null as string | null };
 const command = { current: null as ((c: import('./actions').SplitCommand) => void) | null };
 
-function setup(chapter: number, st: SplitState = state) {
+function setup(chapter: number, st: SplitState = state, diff: import('../diffMarks').ReaderDiff | null = null) {
   const scroll = document.createElement('div');
   const body = document.createElement('div');
   body.appendChild(scroll);
@@ -107,7 +124,7 @@ function setup(chapter: number, st: SplitState = state) {
     ctxHost: () => mainHost,
     activePane,
     command,
-    diff: null,
+    diff,
     setDiff: vi.fn(),
   });
   const ownScroll = { current: null as string | null };
@@ -316,6 +333,65 @@ describe('SplitView integration (plan 1.0.0 PC3)', () => {
     // Its chapters are never translated through the edition mapping.
     expect(parallel.mock.calls.some((c) => (c[0] as string[]).some((v) => v.startsWith('cmt:')))).toBe(false);
     expect(document.querySelector('[data-pane="p3"]')!.getAttribute('aria-label')).toMatch(/MHC/);
+  });
+});
+
+describe('SplitView work panes (plan 1.0.0 PC4)', () => {
+  const withWork = (coupled = true): SplitState => ({ ...state, panes: { p2: { source: 'work:12', mode: 'read', coupled } } });
+
+  it('offers "Work…" in the source picker; choosing a work makes the pane a following work pane', async () => {
+    const { save } = setup(3);
+    await flush();
+    const select = document.querySelector<HTMLSelectElement>('[data-pane="p2"] select')!;
+    expect([...select.querySelectorAll('option')].map((o) => o.value)).toContain('work:choose');
+    act(() => {
+      fireEvent.change(select, { target: { value: 'work:choose' } });
+    });
+    act(() => {
+      document.querySelector<HTMLButtonElement>('[data-chooser]')!.click();
+    });
+    const next = save.mock.calls.at(-1)![0] as SplitState;
+    expect(next.panes.p2).toEqual({ source: 'work:12', mode: 'read', coupled: true });
+  });
+
+  it('follows the leader at rest outside the coupler and the navigation coupling, named by its work and section', async () => {
+    setup(3, withWork());
+    await flush();
+    expect(document.querySelector('[data-work="p2"]')).not.toBeNull();
+    expect(works.p2!.rest).toEqual({ key: 39_003_001, seq: 0 });
+    expect(works.p2!.resting()).toBe(true);
+    expect(parallel.mock.calls.some((c) => (c[0] as string[]).some((v) => v.startsWith('work:')))).toBe(false);
+    const pane = document.querySelector('[data-pane="p2"]')!;
+    expect(pane.getAttribute('aria-label')).toBe('Pane 2 of 2, Synthetic work, follows the verse');
+    expect(pane.querySelector('.sv-place')!.textContent).toBe('Section 5');
+    expect([...pane.querySelectorAll('select option')].map((o) => o.textContent)).toContain('Synthetic work');
+  });
+
+  it('reading freely keeps the section shown; ‹ › decouple a following pane and step its sections', async () => {
+    const { save, rerender } = setup(3, withWork());
+    await flush();
+    act(() => command.current!({ kind: 'toggleCoupled', pane: 'p2' }));
+    expect((save.mock.calls.at(-1)![0] as SplitState).panes.p2).toEqual({ source: 'work:12', mode: 'read', coupled: false, section: 5 });
+    rerender(3, withWork());
+    await flush();
+    act(() => {
+      document.querySelector<HTMLButtonElement>('[data-pane="p2"] [aria-label="Next section in this pane"]')!.click();
+    });
+    expect((save.mock.calls.at(-1)![0] as SplitState).panes.p2).toEqual({ source: 'work:12', mode: 'read', coupled: false, section: 5 });
+    await flush();
+    expect(works.p2!.nav).toEqual({ delta: 1, seq: 1 });
+  });
+
+  it('is not marked against a base edition ("not marked"), and its menu has no reading modes', async () => {
+    const { DEFAULT_OPTIONS } = await import('../../../core/diff/words');
+    setup(3, withWork(), { base: 'KJV', options: DEFAULT_OPTIONS });
+    await flush();
+    const badge = document.querySelector('[data-pane="p2"] .rd-diff-badge')!;
+    expect(badge.textContent).toBe('not marked');
+    expect(badge.getAttribute('title')).toBe('Works are not compared with the base edition.');
+    const { paneMenu } = await import('./menus');
+    const { nodes } = paneMenu(withWork(), 'p2', null, (k) => k);
+    expect(nodes.some((n) => n.type === 'item' && n.id.startsWith('mode-'))).toBe(false);
   });
 });
 

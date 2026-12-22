@@ -122,7 +122,7 @@ describe('Coupler', () => {
     c.advance(150);
     // At rest: leader top verse index 1 (key 2) at fraction 0.5 → follower index 1 at fraction 0.5.
     expect(b.top).toBe(150);
-    expect(onSettle).toHaveBeenCalledWith({ leader: 'a', key: 43003002 });
+    expect(onSettle).toHaveBeenCalledWith({ leader: 'a', key: 43003002, rest: true });
   });
 
   it('makes the touched coupled pane the leader; decoupled panes neither lead nor follow', () => {
@@ -233,5 +233,33 @@ describe('Coupler', () => {
     c.frame();
     c.advance(150);
     expect(b.top).toBe(0);
+  });
+
+  it('rests only while no scroll of the leader is pending (work panes read at rest only, plan 1.0.0 PC4)', () => {
+    const c = fakeClock();
+    const atSettle: [boolean, boolean][] = [];
+    const k: Coupler = new Coupler(c.clock, { onSettle: (info) => atSettle.push([k.resting(), info.rest === true]) });
+    const a = fakePane('a', keys(10), Array(10).fill(100));
+    const b = fakePane('b', keys(10), Array(10).fill(50));
+    k.add(a.pane, true);
+    k.add(b.pane, true);
+    c.frame();
+    expect(k.resting()).toBe(true);
+    a.scroll(120);
+    k.scrolled('a');
+    expect(k.resting()).toBe(false);
+    // A pane that changes while the leader scrolls is aligned at once: a settle, but no rest.
+    k.changed('b');
+    c.frame();
+    c.advance(100);
+    expect(k.resting()).toBe(false);
+    c.advance(60);
+    expect(k.resting()).toBe(true);
+    // Only the idle timer after the leader's own scrolling counts as a rest (`info.rest`).
+    expect(atSettle).toEqual([
+      [true, false],
+      [false, false],
+      [true, true],
+    ]);
   });
 });

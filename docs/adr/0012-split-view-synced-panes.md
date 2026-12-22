@@ -106,6 +106,19 @@ Amendments from the integration:
   - ⌥⌘L couples and decouples the active pane.
 - **The context menu of a pane** offers the reader's verse tools (study, cross references, rail) only when the primary pane shows that verse, and runs them there. Otherwise the menu keeps the edition's own entries (copy, highlight, a note on the verse) and the Socinian sources open in the link group's context panel.
 
+## Work panes (PC4, 2026-12-22)
+
+- **Work panes (`work:<id>`) stay outside the coupler**, like commentary panes. They show one section at a time, so scrolling inside the pane never loads anything.
+- **"Follow verse" reacts to rests only.** The coupler also settles in the middle of a scroll when a chapter loads (`changed()` → `align()`). The split view therefore passes a work pane only the settles at which the leader really rests (`Coupler.resting()`, no idle timer pending): a rest after the leader's own scrolling (`SettleInfo.rest`), or another top verse at rest. An alignment at rest on the same verse is not a new rest. At such a rest the pane:
+  - takes the passages whose references cover the leader's top verse (`get_work_ref_index`: references and ids, no text), narrowest first, without whole-book references;
+  - shows the passage at once when its section is already loaded (no new request);
+  - otherwise reads that one section (`get_work_section`, guarded and throttled like the work panel).
+- **Reads are spaced and capped below the throttle.** At least 2 s lie between two reads of a pane, and a pane reads at most 300 sections an hour (the guard allows 40 a minute and 600 an hour). A rest inside the spacing waits. The waiting read is dropped as soon as the leader scrolls again, so the next rest decides. A reading pause of the guard holds following until it ends.
+- **D3 excerpt rules:** the pane shows no excerpt lists. The other passages citing the verse are named in a strip ("passage 2 of 5"), and each loads only on click.
+- **Copying** uses the work panel's paths only: the context menu and the margin copy menu go through `cite_work_quote` (export guard, 1,200 characters). Native copy, cut and drag are refused. No new command was added.
+- **Difference marks (CW1b) do not apply.** The work pane's bar says "not marked".
+- **Persistence:** a pane that reads freely keeps its section in `params.split` (`section`). Coupling the pane again, or changing its source, forgets the section.
+
 ## Alternatives considered
 
 - **Own layout tree with sashes (chosen).** Small, fully testable as a pure model, sizes and keyboard handling under our control, no nested docking.
@@ -118,7 +131,7 @@ Amendments from the integration:
 
 - `ReaderPanel.tsx` gets a thin branch (render `SplitView` when `params.split` has more than one pane); everything else lives in `src/panels/reader/split/` and `src/core/split/`.
 - Corresponding-word highlighting (`useSympathetic`), find on page, context menus, the verse hover card and the visual and grammar filters must address panes, not only the panel; they are integration work in package PC3.
-- The pane sources reuse `reader_chapter`/`reader_interlinear`; no new Rust command is needed for Bible panes. Work panes (PC4) use the existing guarded section reads.
+- The pane sources reuse `reader_chapter`/`reader_interlinear`; no new Rust command is needed for Bible panes. Work panes (PC4) use the existing guarded section reads and quotes (see "Work panes" above).
 - The differences view of the compare feature can mark a pane against a base pane (plan §5).
 
 ## Follow-ups

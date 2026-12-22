@@ -271,3 +271,17 @@ The release flow `scripts/release/flows/livecards.mjs`, flow "teaching cards on 
 - [ ] A work paragraph's menu (right click) › Show on stream / Add to run sheet: the quote with author and work, long paragraphs in pages ("2/3"); a protected edition's quote never appears in the run sheet or the session log as text.
 - [ ] While streaming (or a test destination): the On air buttons show a red dot; off air it goes.
 - [ ] Light and dark theme, reduced motion: button colours from the theme, no pulse with reduced motion.
+
+## Split view: work panes
+
+The release flow `scripts/release/flows/split-view.mjs`, flow "work pane (PC4)" (macOS, QA build; alone with `SOZZINI_UI_FLOW=work`, length with `SOZZINI_PC4_MINUTES`), picks the work that cites Romans most, follows the verse through Romans while it counts every section read of the app, copies from the pane and takes screenshots light and dark. By hand:
+
+- [ ] Reader at Romans 3 with a second pane: its edition list ends with "Works" › "Work…". The chooser lists the library's works with author and year, the interface language first (chips for the other languages and "All"), filters as you type, and ↑ ↓ Return pick; Escape or a click outside closes it.
+- [ ] The work pane follows the verse: a strip names the leader's top verse and "passage 1 of n"; the citing paragraph is tinted with an accent rule and comes near the top. ‹ › on the strip step through the other passages (each loads only when clicked). Where the work cites the verse nowhere, the strip says so and the pane keeps what it shows.
+- [ ] Scroll the main pane through Romans with the wheel or the scroll bar: the work pane does not change while you scroll and catches up once you let go (a short accent line runs along the strip while it loads). Many short stops in a row: at most one section every 2 seconds; the read limit of the app is never hit (no "Reading paused" notice).
+- [ ] The section name in the pane bar opens the work's table of contents; a section picked there, or ‹ › in the pane bar, switches the pane to reading freely (the chain opens; VoiceOver reads "Pane 2 of 2, …, reads freely"). The chain button follows the verse again.
+- [ ] A Bible reference in the work text moves the reader to that verse; the work pane stays on its paragraph.
+- [ ] Copy: ⌘C, dragging and the web view's own menu copy nothing; the paragraph's context menu (Copy with Source, Copy as…) and the margin tools (the copy menu) copy at most 1,200 characters with the citation, marked as shortened for a longer paragraph. Highlights made in the pane show in the work panel and back.
+- [ ] Restart the app: a following work pane follows again at the main pane's verse; a pane reading freely reopens its section.
+- [ ] Differences on (pane ⋯ › Mark differences): the work pane's bar says "not marked" (works are not compared with the base edition).
+- [ ] Dark mode and reduced motion: the strip, the tint and the chooser read well in both themes; with reduced motion the section, the accent rule and the loading line appear without animation.
