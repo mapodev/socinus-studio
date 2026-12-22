@@ -10,7 +10,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { videoSettings } from '../encode';
 import { layerQuad, QUAD_LENGTH, slideOffsets } from './fit';
-import { LAG_GRACE_MS, LAG_SECONDS } from './outputs';
+import { LAG_GRACE_MS, LAG_SECONDS, MAX_RECOVERIES } from './outputs';
 import type { FromWorker, ToWorker, WorkerLayer, WorkerOutput, WorkerSource } from './protocol';
 
 type Call =
@@ -119,9 +119,28 @@ const fakeEncoders: FakeVideoEncoder[] = [];
 class FakeVideoEncoder {
   static isConfigSupported = () => Promise.resolve({ supported: true });
   state = 'unconfigured';
-  encodeQueueSize = 0;
+  private queue = 0;
+  private lagging: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * A lagging encoder (its queue full) still hands out chunks, only late; one that hands out
+   * nothing is stalled and gets rebuilt (QA1 #8). While the queue is set full, a chunk every 500 ms.
+   */
+  get encodeQueueSize(): number {
+    return this.queue;
+  }
+  set encodeQueueSize(n: number) {
+    this.queue = n;
+    if (this.lagging) clearTimeout(this.lagging);
+    this.lagging = null;
+    const deliver = () => {
+      if (this.queue === 0 || this.state === 'closed') return;
+      this.init?.output({ timestamp: 0, byteLength: 1, type: 'delta', copyTo: () => undefined });
+      this.lagging = setTimeout(deliver, 500);
+    };
+    if (n > 0) this.lagging = setTimeout(deliver, 500);
+  }
   readonly rec = { config: null as VideoEncoderConfig | null, configs: [] as VideoEncoderConfig[], frames: [] as { init: VideoFrameInit; size: [number, number]; source: unknown }[], keys: [] as boolean[] };
-  constructor() {
+  constructor(private readonly init?: { output: (chunk: unknown, meta?: unknown) => void }) {
     encoders.push(this.rec);
     fakeEncoders.push(this);
   }
@@ -206,7 +225,7 @@ const atlasOf = () => copies.find((c) => c.to === canvas)!.from as FakeOffscreen
 const start = async () => {
   send({ type: 'start', video: L, sampleRate: 48_000 });
   await vi.advanceTimersByTimeAsync(0);
-  expect(posted.find((m) => m.type === 'started')).toEqual({ type: 'started', ok: true, error: null });
+  expect(posted.find((m) => m.type === 'started')).toEqual({ type: 'started', ok: true, error: null, originMs: expect.any(Number) });
 };
 const stop = async () => {
   send({ type: 'stop' });
@@ -866,35 +885,39 @@ describe('compositor worker studio mode (package I)', () => {
     await stop();
   });
 
-  it('a secondary encoder failing again stops only that output; resuming starts it again from a key frame', async () => {
+  it('a secondary encoder failing beyond its budget stops only that output; resuming starts it again from a key frame (QA1 #4)', async () => {
     send({ type: 'canvas', outputs: [landscape, portrait], display: 'landscape' });
     await start();
     await vi.advanceTimersByTimeAsync(200);
-    send({ type: 'qaFailOutput', format: 'portrait' });
-    expect(posted.filter((m) => m.type === 'recovered')).toHaveLength(1);
-    expect(encoders).toHaveLength(3);
-    await vi.advanceTimersByTimeAsync(100);
-    expect(encoders[2]!.keys[0]).toBe(true);
+    for (let i = 0; i < MAX_RECOVERIES; i++) {
+      send({ type: 'qaFailOutput', format: 'portrait' });
+      await vi.advanceTimersByTimeAsync(100);
+      expect(encoders.at(-1)!.keys[0]).toBe(true);
+    }
+    expect(posted.filter((m) => m.type === 'recovered')).toHaveLength(MAX_RECOVERIES);
+    expect(encoders).toHaveLength(2 + MAX_RECOVERIES);
     send({ type: 'qaFailOutput', format: 'portrait' });
     expect(posted.filter((m) => m.type === 'degraded')).toEqual([{ type: 'degraded', format: 'portrait', action: 'stopped', width: 720, height: 1280, reason: 'failed' }]);
     expect(posted.some((m) => m.type === 'failed')).toBe(false);
-    const stopped = encoders[2]!.frames.length;
+    const last = encoders.at(-1)!;
+    const stopped = last.frames.length;
     const primary = encoders[0]!.frames.length;
     await vi.advanceTimersByTimeAsync(1000);
-    expect(encoders[2]!.frames.length).toBe(stopped);
+    expect(last.frames.length).toBe(stopped);
     expect(encoders[0]!.frames.length).toBeGreaterThan(primary + 25);
-    // Resumed: a new encoder, a key frame first, and a fresh rebuild.
+    // Resumed: a new encoder, a key frame first, and a fresh budget.
     posted.length = 0;
     send({ type: 'resumeOutput', format: 'portrait' });
     expect(posted.filter((m) => m.type === 'resumed')).toEqual([{ type: 'resumed', format: 'portrait', ok: true, error: null }]);
-    expect(encoders).toHaveLength(4);
+    expect(encoders).toHaveLength(3 + MAX_RECOVERIES);
     await vi.advanceTimersByTimeAsync(200);
-    expect(encoders[3]!.frames.length).toBeGreaterThan(3);
-    expect(encoders[3]!.keys[0]).toBe(true);
+    expect(encoders.at(-1)!.frames.length).toBeGreaterThan(3);
+    expect(encoders.at(-1)!.keys[0]).toBe(true);
     send({ type: 'qaFailOutput', format: 'portrait' });
     expect(posted.filter((m) => m.type === 'recovered')).toHaveLength(1);
-    // The primary still fails the whole broadcast on its second failure.
-    send({ type: 'qaFailOutput', format: 'landscape' });
+    // The primary fails the whole broadcast once its own budget is spent.
+    for (let i = 0; i < MAX_RECOVERIES; i++) send({ type: 'qaFailOutput', format: 'landscape' });
+    expect(posted.some((m) => m.type === 'failed')).toBe(false);
     send({ type: 'qaFailOutput', format: 'landscape' });
     expect(posted.filter((m) => m.type === 'failed')).toHaveLength(1);
     await stop();

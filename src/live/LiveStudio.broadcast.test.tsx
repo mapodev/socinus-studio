@@ -10,7 +10,7 @@ import type { LiveSettings } from '../ipc/api';
 
 const state = vi.hoisted(() => ({
   calls: [] as string[],
-  events: null as null | { failed: (m: string) => void },
+  events: null as null | { failed: (m: string, cause?: string) => void },
   engines: 0,
   devices: 0,
 }));
@@ -56,7 +56,7 @@ vi.mock('./engine', () => ({
   LiveEngine: class {
     sampleRate = 48_000;
     closed = false;
-    constructor(_canvas: unknown, _video: unknown, _label: unknown, events: { failed: (m: string) => void }) {
+    constructor(_canvas: unknown, _video: unknown, _label: unknown, events: { failed: (m: string, cause?: string) => void }) {
       state.events = events;
       state.engines++;
     }
@@ -111,15 +111,16 @@ describe('Live Studio broadcast', () => {
     expect(screen.getByRole('button', { name: 'Go live' })).toBeTruthy();
   });
 
-  it('ends the broadcast when the encoders give up and says why', async () => {
+  // A failed engine on air is made again (broadcast.test.ts, QA1 #3); refused batches mean the Rust session is gone.
+  it('ends the broadcast when Rust refuses its batches and says why', async () => {
     render(<LiveStudio />);
     await settle();
     await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Go live' })));
     await settle();
-    await act(async () => state.events!.failed('[live] encoder: gone'));
+    await act(async () => state.events!.failed('[live] push: not live', 'push'));
     await settle();
     expect(state.calls.slice(-2)).toEqual(['stopEncoding', 'stop']);
-    expect(messageLine().textContent).toMatch(/encoder: gone/);
+    expect(messageLine().textContent).toMatch(/stream data no longer reaches the app.*not live/);
     expect(screen.getByRole('button', { name: 'Go live' })).toBeTruthy();
   });
 

@@ -26,10 +26,11 @@ export type ToWorkerEngine =
   /** Microphone on or off (off: the worker encodes silence so the stream keeps its audio track). */
   | { type: 'microphone'; on: boolean }
   /**
-   * Start encoding; the clock restarts at 0. The worker answers `started`. `video` is used only
-   * while no `canvas` message has set outputs (one output, track 0).
+   * Start encoding; the clock restarts at 0, or with `originMs` continues the clock of a session
+   * that started then (an engine made again while live: the timestamps go on). The worker answers
+   * `started`. `video` is used only while no `canvas` message has set outputs (one output, track 0).
    */
-  | { type: 'start'; video: VideoSettings; sampleRate: number }
+  | { type: 'start'; video: VideoSettings; sampleRate: number; originMs?: number }
   /** Stop encoding; the worker flushes, sends the last batch and answers `stopped`. */
   | { type: 'stop' }
   /** Key frame on every output (a destination reconnected). */
@@ -82,8 +83,8 @@ export type FromWorkerEngine =
   | { type: 'batch'; bytes: ArrayBuffer }
   | { type: 'stats'; stats: EngineStats }
   | { type: 'stopped' }
-  /** Answer to `start`: encoders configured (`ok`) or why not. */
-  | { type: 'started'; ok: boolean; error: string | null }
+  /** Answer to `start`: encoders configured (`ok`, with the clock's origin) or why not. */
+  | { type: 'started'; ok: boolean; error: string | null; originMs?: number }
   /** An encoder failed while live and was rebuilt (the stream goes on after a key frame). */
   | { type: 'recovered'; message: string }
   /** The encoders failed for good while live: encoding stopped, the stream must stop. */

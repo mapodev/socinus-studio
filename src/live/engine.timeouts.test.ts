@@ -122,6 +122,6 @@ describe('live engine timeouts', () => {
     reply({ type: 'batch', bytes: keyBatch() });
     await vi.advanceTimersByTimeAsync(0);
     expect(events.failed).toHaveBeenCalledTimes(1);
-    expect(events.failed).toHaveBeenCalledWith('[live] push: not live');
+    expect(events.failed).toHaveBeenCalledWith('[live] push: not live', 'push');
   });
 });

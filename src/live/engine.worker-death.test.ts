@@ -61,7 +61,7 @@ describe('live engine when its worker dies', () => {
     await expect(stop).resolves.toBeUndefined();
     worker.onmessageerror!({} as MessageEvent);
     expect(events.failed).toHaveBeenCalledTimes(1);
-    expect(events.failed).toHaveBeenCalledWith('[live] compositor: GL context lost');
+    expect(events.failed).toHaveBeenCalledWith('[live] compositor: GL context lost', 'worker');
     // Later calls answer at once instead of waiting for a worker that is gone.
     await expect(e.startEncoding({} as never)).rejects.toThrow('GL context lost');
     await expect(e.stopEncoding()).resolves.toBeUndefined();
@@ -80,7 +80,7 @@ describe('live engine when its worker dies', () => {
     const start = e.startEncoding({} as never);
     worker.onmessage!({ data: { type: 'lost', message: '[live] compositor: the graphics context was lost (GPU restarted)' } } as MessageEvent);
     await expect(start).rejects.toThrow('graphics context was lost');
-    expect(events.failed).toHaveBeenCalledWith('[live] compositor: the graphics context was lost (GPU restarted)');
+    expect(events.failed).toHaveBeenCalledWith('[live] compositor: the graphics context was lost (GPU restarted)', 'worker');
     expect(e.closed).toBe(true);
     expect(worker.terminated).toBe(true);
   });

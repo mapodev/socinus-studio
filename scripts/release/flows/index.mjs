@@ -55,5 +55,6 @@ export const FLOW_FILES = [
   'livecards.mjs',
   'onair.mjs',
   'livesession.mjs',
+  'livestability.mjs',
   'session.mjs',
 ];

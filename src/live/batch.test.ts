@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BatchBuilder, decodeBatch, encodeBatch, ENTRY_HEADER, FLAG_CONFIG, FLAG_KEY, TRACK_AUDIO, TRACK_VIDEO_LANDSCAPE } from './batch';
+import { BatchBuilder, MAX_BATCH_ENTRIES, splitEntries, decodeBatch, encodeBatch, ENTRY_HEADER, FLAG_CONFIG, FLAG_KEY, TRACK_AUDIO, TRACK_VIDEO_LANDSCAPE } from './batch';
 
 describe('batch format', () => {
   it('writes the byte layout Rust parses (little endian)', () => {
@@ -42,5 +42,18 @@ describe('batch format', () => {
     expect(decodeBatch(batch)).toHaveLength(2);
     expect(b.size).toBe(0);
     expect(b.take()).toBeNull();
+  });
+
+  it('splits a tick at the limits Rust takes, in order (QA1 #11)', () => {
+    const b = new BatchBuilder();
+    for (let i = 0; i < MAX_BATCH_ENTRIES + 5; i++) b.add({ track: 1, flags: 0, tsUs: i, data: new Uint8Array([i & 0xff]) });
+    const parts = b.takeParts();
+    expect(parts.map((p) => decodeBatch(p).length)).toEqual([MAX_BATCH_ENTRIES, 5]);
+    expect(decodeBatch(parts[1]!)[0]!.tsUs).toBe(MAX_BATCH_ENTRIES);
+    expect(b.takeParts()).toEqual([]);
+    // By bytes: two entries of 600 bytes do not fit into 1000.
+    const big = (tsUs: number) => ({ track: 0, flags: 0, tsUs, data: new Uint8Array(600) });
+    expect(splitEntries([big(0), big(1), big(2)], 10, 1000).map((r) => r.map((e) => e.tsUs))).toEqual([[0], [1], [2]]);
+    expect(splitEntries([], 10, 1000)).toEqual([]);
   });
 });

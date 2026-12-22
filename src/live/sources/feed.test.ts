@@ -42,6 +42,32 @@ describe('SourceFeed flow control', () => {
     expect(pictures()).toEqual(['b1', 'b2', 'b5', 'b6']);
   });
 
+  it('receipts for pictures sent before a reset do not count against the new ones (QA1 #20)', () => {
+    const { f, pictures } = feed();
+    f.declare([{ id: 'vid', feed: 'bitmap' }]);
+    f.bitmap('vid', bitmap('old1'), 0);
+    f.bitmap('vid', bitmap('old2'), 0);
+    f.reset('vid');
+    f.bitmap('vid', bitmap('new1'), 0);
+    // The worker answers the two old pictures only now.
+    f.taken('vid');
+    f.taken('vid');
+    // One new picture is still on the way: one more goes, the next one waits.
+    f.bitmap('vid', bitmap('new2'), 0);
+    f.bitmap('vid', bitmap('new3'), 0);
+    expect(pictures()).toEqual(['old1', 'old2', 'new1', 'new2']);
+    f.taken('vid');
+    expect(pictures()).toEqual(['old1', 'old2', 'new1', 'new2', 'new3']);
+    // The same for a forgotten format.
+    f.bitmap('vid', bitmap('p1'), 0, 'portrait');
+    f.forgetFormat('vid', 'portrait');
+    f.bitmap('vid', bitmap('p2'), 0, 'portrait');
+    f.bitmap('vid', bitmap('p3'), 0, 'portrait');
+    f.taken('vid', 'portrait');
+    f.bitmap('vid', bitmap('p4'), 0, 'portrait');
+    expect(pictures().slice(5)).toEqual(['p1', 'p2', 'p3']);
+  });
+
   it('counts each source on its own, and an emptied picture still replaces a waiting one', () => {
     const { f, pictures } = feed();
     f.bitmap('a', bitmap('a1'), 0);

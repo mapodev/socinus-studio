@@ -7,7 +7,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LiveConfig, LiveDestination, LiveSettings } from '../ipc/api';
 
-const state = vi.hoisted(() => ({ saved: [] as LiveConfig[], failSave: false, started: [] as string[][], failRecordStart: false }));
+// The node environment has no Web Storage: a small one in memory (`broadcast.ts` marks destinations it turned off there).
+const storage = new Map<string, string>();
+vi.stubGlobal('localStorage', {
+  getItem: (k: string) => storage.get(k) ?? null,
+  setItem: (k: string, v: string) => void storage.set(k, v),
+  removeItem: (k: string) => void storage.delete(k),
+});
+
+const state = vi.hoisted(() => ({ saved: [] as LiveConfig[], failSave: false, started: [] as string[][], failRecordStart: false, stops: 0 }));
 
 vi.mock('../ipc/api', async (original) => ({
   ...(await original<typeof import('../ipc/api')>()),
@@ -17,7 +25,7 @@ vi.mock('../ipc/api', async (original) => ({
       state.saved.push(structuredClone(config));
       return { ...settings(), config: structuredClone(config) };
     },
-    stop: async () => undefined,
+    stop: async () => void (state.stops += 1),
     start: async (req: { destinations: string[] }) => void state.started.push(req.destinations),
   },
   liveRecordApi: {
@@ -30,7 +38,7 @@ vi.mock('../ipc/api', async (original) => ({
   preachingApi: { save: async () => ({ id: 's1' }) },
 }));
 
-const { REBUILD_GAP_MS, applyStatus, endBroadcast, engineFailed, goLive, outputHalted, resumeOutput } = await import('./broadcast');
+const { ENGINE_RESTARTS, REBUILD_GAP_MS, TURNED_OFF_KEY, applyStatus, endBroadcast, engineFailed, goLive, outputHalted, restoreTurnedOff, resumeOutput } = await import('./broadcast');
 const { startRecording } = await import('./record');
 const { createLiveStore } = await import('./store');
 
@@ -62,6 +70,8 @@ beforeEach(() => {
   state.failSave = false;
   state.started = [];
   state.failRecordStart = false;
+  state.stops = 0;
+  localStorage.removeItem(TURNED_OFF_KEY);
 });
 
 describe('an output stopped while live', () => {
@@ -246,6 +256,144 @@ describe('races found in the QA night (2026-12-19)', () => {
     await starting;
     expect(store.getState().recording).toBeNull();
     expect(store.getState().phase).toBe('off');
+  });
+});
+
+describe('QA round 1: the engine fails on air (#3)', () => {
+  /** A studio on air whose preview makes a new engine for every `engineKey` (as `PreviewPanel` does). */
+  function onAir(phase: 'live' | 'recording' = 'live', failingStarts = 0, onStart: (store: ReturnType<typeof createLiveStore>) => void = () => undefined) {
+    const store = createLiveStore(settings());
+    interface FakeEngine {
+      closed: boolean;
+      startEncoding: ReturnType<typeof vi.fn>;
+      resumeOutput: ReturnType<typeof vi.fn>;
+    }
+    const engines: FakeEngine[] = [];
+    let starts = failingStarts;
+    function make(): FakeEngine {
+      const e = {
+        closed: false,
+        sampleRate: 48_000,
+        encodingOrigin: 777_000,
+        encodingSampleRate: 44_100,
+        startEncoding: vi.fn(async (_outputs: unknown, _resume?: unknown) => {
+          onStart(store);
+          if (starts-- > 0) throw new Error('[live] video unsupported: avc1 1280×720');
+        }),
+        stopEncoding: vi.fn(async () => undefined),
+        resumeOutput: vi.fn(async () => ({ ok: true, error: null })),
+      };
+      engines.push(e);
+      return e;
+    }
+    store.setState({ phase, engine: make() as never, ...(phase === 'recording' ? { recording: { step: 'on' as const, status: null, formats: ['landscape'] } } : {}) });
+    store.subscribe((s, prev) => {
+      if (s.engineKey === prev.engineKey) return;
+      (s.engine as unknown as { closed: boolean } | null)!.closed = true;
+      setTimeout(() => store.setState({ engine: make() as never }), 10);
+    });
+    return { store, engines };
+  }
+  const settle = () => new Promise((r) => setTimeout(r, 80));
+
+  it('a new engine continues the session: same clock and rate, the stream and the session go on', async () => {
+    const { store, engines } = onAir();
+    engineFailed(store, sp, '[live] compositor: the graphics context was lost (GPU restarted)', 'worker');
+    await settle();
+    expect(engines).toHaveLength(2);
+    expect(engines[1]!.startEncoding).toHaveBeenCalledWith(expect.any(Array), { originMs: 777_000, sampleRate: 44_100 });
+    expect(store.getState().phase).toBe('live');
+    expect(state.stops).toBe(0);
+    expect(store.getState().message).toBe('live.engineRestarted');
+  });
+
+  it('a stopped output runs again in the new engine and its destinations come back', async () => {
+    const { store, engines } = onAir();
+    await outputHalted(store, sp, 'portrait', 'failed');
+    engineFailed(store, sp, '[live] video encoder: for good', 'encoder');
+    await settle();
+    expect(engines[1]!.resumeOutput).toHaveBeenCalledWith('portrait');
+    expect(store.getState().halted).toEqual([]);
+    expect(enabled(state.saved.at(-1)!)).toEqual(['yt', 'tiktok', 'ig']);
+  });
+
+  it('recording off air continues the same way', async () => {
+    const { store, engines } = onAir('recording');
+    engineFailed(store, sp, '[live] compositor: worker stopped', 'worker');
+    await settle();
+    expect(engines[1]!.startEncoding).toHaveBeenCalledTimes(1);
+    expect(store.getState().phase).toBe('recording');
+    expect(store.getState().recording?.step).toBe('on');
+  });
+
+  it(`ends the broadcast only after ${ENGINE_RESTARTS} restarts within the window`, async () => {
+    const { store, engines } = onAir();
+    for (let i = 0; i < ENGINE_RESTARTS; i++) {
+      engineFailed(store, sp, '[live] compositor: worker stopped', 'worker');
+      await settle();
+      expect(store.getState().phase).toBe('live');
+    }
+    expect(engines).toHaveLength(ENGINE_RESTARTS + 1);
+    engineFailed(store, sp, '[live] compositor: worker stopped', 'worker');
+    await settle();
+    expect(store.getState().phase).toBe('off');
+    expect(state.stops).toBe(1);
+    expect(store.getState().message).toContain('live.broadcastEnded');
+  });
+
+  it('a new engine that cannot start is tried again within the budget, then the broadcast ends', async () => {
+    const { store, engines } = onAir('live', 99);
+    engineFailed(store, sp, '[live] compositor: worker stopped', 'worker');
+    await new Promise((r) => setTimeout(r, 400));
+    expect(engines).toHaveLength(ENGINE_RESTARTS + 1);
+    expect(store.getState().phase).toBe('off');
+    expect(store.getState().message).toContain('live.broadcastEnded');
+  });
+
+  it('the broadcast ended while the new engine started: no further engine is made', async () => {
+    // Ending the broadcast stops the new engine's start under way (it rejects as cancelled).
+    const { store, engines } = onAir('live', 1, (s) => s.setState({ phase: 'off' }));
+    engineFailed(store, sp, '[live] compositor: worker stopped', 'worker');
+    await new Promise((r) => setTimeout(r, 200));
+    expect(engines).toHaveLength(2);
+    expect(store.getState().message).not.toBe('live.engineRestarted');
+  });
+
+  it('refused pushes end the broadcast at once: the Rust session is gone', async () => {
+    const { store, engines } = onAir();
+    engineFailed(store, sp, '[live] push: not live', 'push');
+    await settle();
+    expect(engines).toHaveLength(1);
+    expect(store.getState().phase).toBe('off');
+  });
+});
+
+describe('QA round 1: destinations turned off for a stopped output survive a crash (#12)', () => {
+  const marked = () => JSON.parse(localStorage.getItem(TURNED_OFF_KEY) ?? '[]') as string[];
+
+  it('are marked while off and unmarked when turned on again', async () => {
+    const { store } = live();
+    await outputHalted(store, sp, 'portrait', 'lag');
+    expect(marked()).toEqual(['tiktok', 'ig']);
+    await resumeOutput(store, sp, 'portrait');
+    expect(localStorage.getItem(TURNED_OFF_KEY)).toBeNull();
+    await outputHalted(store, sp, 'portrait', 'lag');
+    await endBroadcast(store, sp, null);
+    expect(localStorage.getItem(TURNED_OFF_KEY)).toBeNull();
+  });
+
+  it('the studio opening after a crash turns them on again', async () => {
+    const { store } = live();
+    await outputHalted(store, sp, 'portrait', 'lag');
+    // The app goes down here; the saved settings have them off.
+    const crashed = { ...settings(), config: state.saved.at(-1)! };
+    const restored = await restoreTurnedOff(crashed);
+    expect(enabled(restored.config)).toEqual(['yt', 'tiktok', 'ig']);
+    expect(localStorage.getItem(TURNED_OFF_KEY)).toBeNull();
+    // Nothing marked: nothing saved.
+    const before = state.saved.length;
+    expect(await restoreTurnedOff(restored)).toBe(restored);
+    expect(state.saved).toHaveLength(before);
   });
 });
 

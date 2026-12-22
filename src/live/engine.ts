@@ -13,6 +13,7 @@ import { liveApi, type LiveOutputRequest } from '../ipc/api';
 import { nowMs } from './clock';
 import { AUDIO, videoSettings } from './encode';
 import { BacklogGate } from './backlog';
+import { decodeBatch, encodeBatch, FLAG_CONFIG, splitEntries, type BatchEntry } from './batch';
 import type { Composition } from './engine/composition';
 import type { EngineStats, FromWorker, ToWorker } from './engine/protocol';
 import { SourceFeed } from './sources/feed';
@@ -24,17 +25,25 @@ export interface EngineEvents {
   error: (message: string) => void;
   /** An encoder failed while live and was rebuilt; the stream goes on. */
   recovered: (message: string) => void;
-  /** The encoders failed for good while live: encoding has stopped, the stream must stop. */
-  failed: (message: string) => void;
+  /**
+   * Encoding cannot go on: the worker died or lost its GPU context (`worker`), the encoders gave up
+   * (`encoder`), or Rust refuses every batch (`push`). With `worker` or `encoder` the Rust session
+   * is fine and a new engine can continue it (`broadcast.ts` `engineFailed`).
+   */
+  failed: (message: string, cause: FailCause) => void;
   /** The encoders could not keep up: the secondary output was reduced or stopped; the stream goes on. */
   degraded?: (d: Degraded) => void;
 }
 
 export type Degraded = Omit<Extract<FromWorker, { type: 'degraded' }>, 'type'>;
+export type FailCause = 'worker' | 'encoder' | 'push';
+
+/** A decoder configuration of a refused batch goes along with this many later pushes at most (it may be what Rust refused). */
+const CARRY_TRIES = 3;
 
 export { PUSH_BACKLOG_WARN } from './backlog';
 
-type StartReply = { ok: boolean; error: string | null };
+type StartReply = { ok: boolean; error: string | null; originMs?: number };
 
 /** The worker answers `start` and `stop` within this time, or the engine stops waiting. */
 export const WORKER_REPLY_MS = 5000;
@@ -90,6 +99,11 @@ export class LiveEngine {
   /** `live_push` calls that failed while live. */
   pushErrors = 0;
   private pushFailuresInRow = 0;
+  /** Decoder configurations of refused batches, per track, sent again with the next push (QA1 #11). */
+  private readonly carried = new Map<number, { entry: BatchEntry; tries: number }>();
+  /** Clock origin and sample rate of the encoding that runs (or ran last): a new engine continues them. */
+  private origin: number | null = null;
+  private rate: number | null = null;
 
   /**
    * Takes over `canvas` for good (`transferControlToOffscreen` works once per canvas): create one
@@ -156,9 +170,10 @@ export class LiveEngine {
         case 'stopped':
           this.stopped?.();
           this.stopped = null;
+          this.resendCanvas();
           break;
         case 'started':
-          this.startReply?.({ ok: m.ok, error: m.error });
+          this.startReply?.({ ok: m.ok, error: m.error, ...(m.originMs !== undefined ? { originMs: m.originMs } : {}) });
           this.startReply = null;
           break;
         case 'recovered':
@@ -178,13 +193,14 @@ export class LiveEngine {
         case 'failed':
           // The worker sent its last batch before this; nothing follows.
           this.pushing = false;
-          this.events.failed(m.message);
+          this.resendCanvas();
+          this.events.failed(m.message, 'encoder');
           break;
         case 'error':
           this.events.error(m.message);
           break;
         case 'lost':
-          // Nothing draws in that worker any more: it ends like a dead one, and the window makes a new engine.
+          // Nothing draws in that worker any more: it ends like a dead one, and the window makes a new engine (on air: `restartEngine`).
           this.workerDied(m.message);
           break;
       }
@@ -217,7 +233,7 @@ export class LiveEngine {
     this.startReply = null;
     this.stopped?.();
     this.stopped = null;
-    this.events.failed(message);
+    this.events.failed(message, 'worker');
   }
 
   /** Resolves with whether WebGL2 works in the worker. */
@@ -281,25 +297,49 @@ export class LiveEngine {
     if (!bytes) return;
     this.backlog += 1;
     this.pushChain = this.pushChain
-      .then(() => liveApi.push(bytes))
-      .then(
-        () => {
-          this.pushFailuresInRow = 0;
-        },
-        (e: unknown) => {
-          if (!this.pushing) return;
-          this.pushErrors += 1;
-          this.pushFailuresInRow += 1;
-          // Rust takes nothing any more (session gone, every batch refused): end the broadcast.
-          if (this.pushFailuresInRow >= PUSH_FAIL_LIMIT) {
-            this.pushing = false;
-            this.events.failed(`[live] push: ${detailOf(e)}`);
-          }
-        },
-      )
+      .then(() => this.pushOne(bytes))
       .finally(() => {
         this.backlog -= 1;
       });
+  }
+
+  /**
+   * Hands one batch to Rust, with the decoder configurations of batches it refused before. A refused
+   * batch's configurations go along with the next push (Rust needs the newest of each track for
+   * every destination that connects and for the recording; the encoder sends one only when it
+   * changes), at most `CARRY_TRIES` times, a newer one of the same track replacing it (QA1 #11).
+   */
+  private async pushOne(bytes: Uint8Array): Promise<void> {
+    const own = this.carried.size > 0 ? decodeBatch(bytes) : null;
+    const carried = [...this.carried.values()];
+    const runs = own ? splitEntries([...carried.map((c) => c.entry).filter((e) => !own.some((o) => o.track === e.track && (o.flags & FLAG_CONFIG) !== 0)), ...own]) : null;
+    try {
+      if (!runs) await liveApi.push(bytes);
+      else for (const run of runs) await liveApi.push(encodeBatch(run));
+      this.carried.clear();
+      this.pushFailuresInRow = 0;
+    } catch (e) {
+      if (!this.pushing) return;
+      for (const [track, c] of this.carried) if (++c.tries >= CARRY_TRIES) this.carried.delete(track);
+      for (const entry of own ?? decodeBatchQuietly(bytes)) if ((entry.flags & FLAG_CONFIG) !== 0) this.carried.set(entry.track, { entry, tries: 0 });
+      this.pushErrors += 1;
+      this.pushFailuresInRow += 1;
+      // Rust takes nothing any more (session gone, every batch refused): end the broadcast.
+      if (this.pushFailuresInRow >= PUSH_FAIL_LIMIT) {
+        this.pushing = false;
+        this.events.failed(`[live] push: ${detailOf(e)}`, 'push');
+      }
+    }
+  }
+
+  /**
+   * The outputs again, after encoding stopped: the worker refuses a change of the encoded outputs
+   * while live, so one made meanwhile reaches it only now (QA1 #19).
+   */
+  private resendCanvas(): void {
+    if (!this.composition || this.closed) return;
+    this.outputsKey = '';
+    this.setComposition(this.composition);
   }
 
   // -----------------------------------------------------------------------------------------------
@@ -373,9 +413,9 @@ export class LiveEngine {
     if (import.meta.env.DEV) this.send({ type: 'qaFailOutput', format });
   }
 
-  /** Debug builds only (QA hook): the compositor loses its GPU context as after a GPU process restart. */
+  /** Debug and QA builds only (QA hook, `livestability` flow): the compositor loses its GPU context as after a GPU process restart. */
   qaLoseContext(): void {
-    if (import.meta.env.DEV) this.send({ type: 'qaLoseContext' });
+    if (import.meta.env.DEV || __SOZZINI_QA__) this.send({ type: 'qaLoseContext' });
   }
 
   /**
@@ -523,12 +563,23 @@ export class LiveEngine {
   // Encoding
   // -----------------------------------------------------------------------------------------------
 
+  /** Clock origin of the encoding that runs or ran last (absolute ms, `nowMs`); null before the first start. */
+  get encodingOrigin(): number | null {
+    return this.origin;
+  }
+
+  /** Sample rate the encoding that runs or ran last was started with; null before the first start. */
+  get encodingSampleRate(): number | null {
+    return this.rate;
+  }
+
   /**
    * Starts encoding; batches go to Rust from now on (the session must be started with `outputs`).
    * Rejects when the worker cannot configure the encoders, or when `outputs` are not what the
-   * composition encodes (format, track, size, rate); nothing is pushed then.
+   * composition encodes (format, track, size, rate); nothing is pushed then. `resume` continues the
+   * clock and sample rate of a session another engine fed (QA1 #3: its timestamps go on).
    */
-  async startEncoding(outputs: readonly LiveOutputRequest[]): Promise<void> {
+  async startEncoding(outputs: readonly LiveOutputRequest[], resume?: { originMs: number; sampleRate: number }): Promise<void> {
     if (this.dead) throw new Error(this.dead);
     // A disposed engine would drop the start message and only time out after WORKER_REPLY_MS.
     if (this.disposed) throw new Error('[live] compositor: engine closed');
@@ -548,7 +599,9 @@ export class LiveEngine {
     this.pushing = true;
     this.pushErrors = 0;
     this.pushFailuresInRow = 0;
+    this.carried.clear();
     this.gate.reset();
+    const sampleRate = resume?.sampleRate ?? this.sampleRate;
     const reply = await new Promise<StartReply>((resolve) => {
       const timer = setTimeout(() => {
         if (this.startReply !== settle) return;
@@ -562,12 +615,14 @@ export class LiveEngine {
         resolve(r);
       };
       this.startReply = settle;
-      this.send({ type: 'start', video, sampleRate: this.sampleRate });
+      this.send({ type: 'start', video, sampleRate, ...(resume ? { originMs: resume.originMs } : {}) });
     });
     if (!reply.ok) {
       this.pushing = false;
       throw new Error(reply.error ?? '[live] video encoder: did not start');
     }
+    this.origin = reply.originMs ?? resume?.originMs ?? null;
+    this.rate = sampleRate;
   }
 
   /**
@@ -625,5 +680,14 @@ export class LiveEngine {
     this.startReply = null;
     this.stopped?.();
     this.stopped = null;
+  }
+}
+
+/** The entries of a batch, or none when it cannot be read (it was refused; nothing to carry then). */
+function decodeBatchQuietly(bytes: Uint8Array): BatchEntry[] {
+  try {
+    return decodeBatch(bytes);
+  } catch {
+    return [];
   }
 }

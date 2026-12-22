@@ -7,6 +7,7 @@ import { useEffect, useEffectEvent, useState } from 'react';
 import { useT } from '../app/i18n';
 import { errorText } from '../app/userData';
 import { inTauri, liveApi, type LiveSettings } from '../ipc/api';
+import { restoreTurnedOff } from './broadcast';
 import { createLiveStore, LiveStoreContext } from './store';
 import { probeEnvironment, supportOf, type Support } from './support';
 import { SessionEndedWatch } from './ui/SessionEndedWatch';
@@ -27,7 +28,8 @@ export function LiveStudio() {
     if (!inTauri()) return;
     void (async () => {
       try {
-        const s = await liveApi.settings();
+        // Destinations a stopped output turned off before the app went down are on again (QA1 #12).
+        const s = await restoreTurnedOff(await liveApi.settings());
         setSettings(s);
         setSupport(supportOf(s.platform, await probeEnvironment()));
       } catch (e) {

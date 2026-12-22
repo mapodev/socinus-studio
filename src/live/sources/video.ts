@@ -16,7 +16,8 @@
  * - **Pre-roll** (quick mode too): up to `PREROLL_SOURCES` videos of scenes that are not on air are
  *   cued the same way, the scenes after the program scene first, so a cut to them shows their
  *   picture at once instead of the other layers on black for the first ~200 ms (QA 2026-12-19). An
- *   element stays open once opened (as after its first time on air).
+ *   element stays open once opened (as after its first time on air), up to `MAX_IDLE_PLAYERS` idle
+ *   ones: beyond, the longest idle one closes (its picture stays in the compositor).
  * - **Part and end**: from `inS` to `outS` (null = the end of the file); looped (a whole file loops
  *   natively, a part by seeking back), or at its end the last frame stays (`hold`) or fades out
  *   (`hide`).
@@ -48,6 +49,12 @@ export const WATCHDOG_MS = 250;
 export const EPS = 0.02;
 /** Most videos of scenes off air that are opened ahead of their first take (pre-roll, `videoEnvs`). */
 export const PREROLL_SOURCES = 4;
+/**
+ * Elements of videos neither on air, cued nor pre-rolled that stay open at most; beyond, the longest
+ * idle one closes and opens again where it stood when it is needed (QA1 #9: a show with many clips
+ * kept every one open, up to 256 MB each for WebM, until the decoder sessions ran out).
+ */
+export const MAX_IDLE_PLAYERS = 2;
 /** Largest WebM file played (read whole into memory, see above). */
 export const MAX_WEBM_BYTES = 256 * 1024 * 1024;
 
@@ -401,6 +408,31 @@ export class VideoPlayer {
     this.apply();
   }
 
+  /** The element is open. */
+  get isOpen(): boolean {
+    return this.driver !== null;
+  }
+
+  /** On air or cued: the element must stay open. */
+  get needed(): boolean {
+    return this.env.onAir || this.env.cued === true;
+  }
+
+  /**
+   * Closes the element of a source neither on air nor cued (`MAX_IDLE_PLAYERS`); it opens again when
+   * needed: at its in point with "restart", else where it stood.
+   */
+  release(): void {
+    const d = this.driver;
+    if (!d || this.disposed || this.needed) return;
+    if (this.source?.restart) {
+      this.resumeAt = null;
+      this.startPending = true;
+    } else this.resumeAt = d.currentTime;
+    this.close();
+    this.changed();
+  }
+
   /** A new engine (it starts empty): the current frame again. */
   repaint(): void {
     if (this.disposed) return;
@@ -681,6 +713,9 @@ export interface VideoSources {
  */
 export function startVideoSources(store: LiveStore, onError: PaintError, deps: VideoDeps = browserVideoDeps()): VideoSources {
   const players = new Map<string, VideoPlayer>();
+  /** When each player was last needed (on air or cued), counted in syncs: the longest idle closes first. */
+  const neededAt = new Map<string, number>();
+  let syncs = 0;
   const listeners = new Set<() => void>();
   let engine = store.getState().engine;
   let queued = false;
@@ -726,7 +761,16 @@ export function startVideoSources(store: LiveStore, onError: PaintError, deps: V
       if (envs.has(id)) continue;
       player.dispose();
       players.delete(id);
+      neededAt.delete(id);
     }
+    syncs += 1;
+    const idle: [string, VideoPlayer][] = [];
+    for (const [id, player] of players) {
+      if (player.needed) neededAt.set(id, syncs);
+      else if (player.isOpen) idle.push([id, player]);
+    }
+    idle.sort((a, b) => (neededAt.get(a[0]) ?? 0) - (neededAt.get(b[0]) ?? 0));
+    for (const [, player] of idle.slice(0, Math.max(0, idle.length - MAX_IDLE_PLAYERS))) player.release();
     notify();
   };
 

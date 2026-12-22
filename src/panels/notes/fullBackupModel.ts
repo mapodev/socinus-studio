@@ -45,8 +45,9 @@ export const SETTINGS_KEYS: readonly string[] = [
  * start with the forum feature, the dismissed sync place offer and the teleprompter's run state —
  * mirror and speed fit this machine's prompter glass, the deck link this machine's slides — and
  * the Live Studio's camera choices, device ids of this machine, its follow switches, the
- * operator's per computer, the one-time rights hint for streaming from own books, and its dock
- * layout, which fits this computer's screen).
+ * operator's per computer, the one-time rights hint for streaming from own books, its dock
+ * layout, which fits this computer's screen, and the destinations it turned off for a stopped
+ * output, which this computer's next Live Studio turns on again).
  */
 export const SETTINGS_EXCLUDED: readonly string[] = [
   'sozzini.updates',
@@ -60,6 +61,7 @@ export const SETTINGS_EXCLUDED: readonly string[] = [
   'sozzini.live.follow',
   'sozzini.live.bookRightsHint',
   'sozzini.live.layout',
+  'sozzini.live.turnedOffForHalt',
 ];
 
 const settingKey = (key: string | null | undefined): key is string => !!key && SETTINGS_KEYS.includes(key);

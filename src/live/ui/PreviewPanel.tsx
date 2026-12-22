@@ -118,7 +118,7 @@ export function PreviewPanel() {
         stats: (stats) => store.setState({ stats }),
         error: (m) => engineMessage('live.error', m),
         recovered: (m) => engineMessage('live.encoderRecovered', m),
-        failed: (m) => engineFailed(store, speech.current, m),
+        failed: (m, cause) => engineFailed(store, speech.current, m, cause),
         degraded: (d) => degradedMessage(d),
       },
       composition,

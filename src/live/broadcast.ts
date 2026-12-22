@@ -9,14 +9,15 @@
  * (phase `recording`). Only a failing engine ends both. An output stopped while recording stays
  * stopped for the recording until "Resume"; its destinations stay off when going live meanwhile.
  */
+import { addTexts } from '../app/i18n';
 import { errorText } from '../app/userData';
-import { liveApi, liveRecordApi, preachingApi, type LiveSessionStatus } from '../ipc/api';
+import { liveApi, liveRecordApi, preachingApi, type LiveSessionStatus, type LiveSettings } from '../ipc/api';
 import { dateLabel } from '../panels/preachinglog/chapters';
 import { SessionRecorder } from '../panels/preachinglog/recorder';
 import { broadcastOver, goLiveFormats, goLiveIds } from './destinations';
 import { AUDIO } from './encode';
 import { primaryVideo, startOutputs } from './engine/composition';
-import type { LiveEngine } from './engine';
+import type { FailCause, LiveEngine } from './engine';
 import { liveErrorText } from './errors';
 import { activeFormats, type LiveShow } from './scene/model';
 import type { HaltedOutput, LiveState, LiveStore, Speech } from './store';
@@ -116,14 +117,72 @@ export async function endBroadcast(store: LiveStore, sp: Speech, why: string | n
  */
 async function setEnabled(store: LiveStore, sp: Speech, ids: readonly string[], enabled: boolean): Promise<boolean> {
   const config = store.getState().settings.config;
-  if (!config.destinations.some((d) => ids.includes(d.id) && d.enabled !== enabled)) return true;
+  if (!config.destinations.some((d) => ids.includes(d.id) && d.enabled !== enabled)) {
+    if (enabled) markTurnedOff(ids, false);
+    return true;
+  }
+  // Marked before saving them off, so a crash right after never leaves them off unmarked.
+  if (!enabled) markTurnedOff(ids, true);
   try {
     const saved = await liveApi.setSettings({ ...config, destinations: config.destinations.map((d) => (ids.includes(d.id) ? { ...d, enabled } : d)) });
     store.setState({ settings: saved });
+    if (enabled) markTurnedOff(ids, false);
     return true;
   } catch (e) {
+    if (!enabled) markTurnedOff(ids, false);
     store.setState({ message: liveErrorText(e, sp.t) });
     return false;
+  }
+}
+
+/**
+ * Destinations this module turned off for a stopped output are saved off (Rust stops a destination
+ * only through the settings) and turned on again when the output resumes or the broadcast ends. A
+ * crash or power loss in between would leave them off for good (QA1 #12): they are also kept in
+ * `localStorage`, and the studio turns them on again when it opens (`restoreTurnedOff`).
+ */
+export const TURNED_OFF_KEY = 'sozzini.live.turnedOffForHalt';
+
+function turnedOff(): string[] {
+  try {
+    const list: unknown = JSON.parse(globalThis.localStorage?.getItem(TURNED_OFF_KEY) ?? '[]');
+    return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function markTurnedOff(ids: readonly string[], off: boolean): void {
+  if (ids.length === 0 || typeof localStorage === 'undefined') return;
+  const now = turnedOff();
+  const next = off ? [...new Set([...now, ...ids])] : now.filter((id) => !ids.includes(id));
+  try {
+    if (next.length > 0) localStorage.setItem(TURNED_OFF_KEY, JSON.stringify(next));
+    else localStorage.removeItem(TURNED_OFF_KEY);
+  } catch {
+    // Storage full or off: nothing to restore after a crash, as before.
+  }
+}
+
+/**
+ * When the studio opens (no session runs then): destinations a stopped output turned off before
+ * the app went down are turned on again. Resolves with the settings to start from.
+ */
+export async function restoreTurnedOff(settings: LiveSettings): Promise<LiveSettings> {
+  const ids = turnedOff();
+  if (ids.length === 0) return settings;
+  const config = settings.config;
+  if (!config.destinations.some((d) => ids.includes(d.id) && !d.enabled)) {
+    markTurnedOff(ids, false);
+    return settings;
+  }
+  try {
+    const saved = await liveApi.setSettings({ ...config, destinations: config.destinations.map((d) => (ids.includes(d.id) ? { ...d, enabled: true } : d)) });
+    markTurnedOff(ids, false);
+    return saved;
+  } catch (e) {
+    console.warn('[live] destinations turned off for a stopped output could not be turned on again:', e);
+    return settings;
   }
 }
 
@@ -195,11 +254,17 @@ async function endStreamOnly(store: LiveStore, sp: Speech, why: string | null): 
 }
 
 /**
- * The engine cannot go on (encoders gave up, worker died, pushes refused): stop the stream and the
- * recording (Rust side too) and say why.
+ * The engine cannot go on (encoders gave up, worker died, pushes refused). On air or recording, an
+ * engine that failed while the Rust session is fine (`worker`, `encoder`) is made again and
+ * continues the session (`restartEngine`); refused pushes, or failures beyond the restart budget,
+ * stop the stream and the recording (Rust side too) and say why.
  */
-export function engineFailed(store: LiveStore, sp: Speech, m: string): void {
+export function engineFailed(store: LiveStore, sp: Speech, m: string, cause: FailCause = 'worker'): void {
   const phase = store.getState().phase;
+  if ((phase === 'live' || phase === 'recording') && cause !== 'push') {
+    void restartEngine(store, sp, m);
+    return;
+  }
   if (phase === 'recording') {
     void endRecordingOnly(store, sp, sp.t('live.record.ended', { message: liveErrorText(m, sp.t) }));
     return;
@@ -232,6 +297,80 @@ export function engineFailed(store: LiveStore, sp: Speech, m: string): void {
   const why = sp.t('live.broadcastEnded', { message: liveErrorText(m, sp.t) });
   if (phase !== 'live' && phase !== 'starting') return store.setState({ message: why });
   void endBroadcast(store, sp, why, true);
+}
+
+/** The stream and the recording end after a failure the engine restart could not mend. */
+function endAfterFailure(store: LiveStore, sp: Speech, m: string): Promise<void> {
+  const phase = store.getState().phase;
+  if (phase === 'recording') return endRecordingOnly(store, sp, sp.t('live.record.ended', { message: liveErrorText(m, sp.t) }));
+  if (phase === 'live') return endBroadcast(store, sp, sp.t('live.broadcastEnded', { message: liveErrorText(m, sp.t) }), true);
+  return Promise.resolve();
+}
+
+/** Engines made again while on air at most within `ENGINE_RESTART_WINDOW_MS`; one more failure ends the broadcast. */
+export const ENGINE_RESTARTS = 3;
+export const ENGINE_RESTART_WINDOW_MS = 10 * 60_000;
+const engineRestarts = new WeakMap<LiveStore, number[]>();
+const restarting = new WeakSet<LiveStore>();
+
+/** Takes one engine restart; false when the budget of the window is spent. */
+function takeRestart(store: LiveStore): boolean {
+  const now = Date.now();
+  const recent = (engineRestarts.get(store) ?? []).filter((t) => now - t < ENGINE_RESTART_WINDOW_MS);
+  if (recent.length >= ENGINE_RESTARTS) return false;
+  engineRestarts.set(store, [...recent, now]);
+  return true;
+}
+
+/**
+ * The engine failed on air or while recording (GPU context lost when a projector is plugged in, the
+ * worker died, the encoders gave up), QA1 #3: a new engine is made (the preview's next one) and
+ * continues the Rust session with the old clock, so the destinations go on at its first key frame
+ * and the recording continues (a new part where the configuration changed). Ends the stream only
+ * when the engines keep failing (`ENGINE_RESTARTS` within `ENGINE_RESTART_WINDOW_MS`) or a new
+ * engine cannot start. A failure while one restart runs belongs to it.
+ */
+async function restartEngine(store: LiveStore, sp: Speech, first: string): Promise<void> {
+  if (restarting.has(store)) return;
+  const old = store.getState().engine;
+  const originMs = old?.encodingOrigin ?? null;
+  const sampleRate = old?.encodingSampleRate ?? null;
+  if (!old || originMs === null || sampleRate === null) return endAfterFailure(store, sp, first);
+  restarting.add(store);
+  try {
+    let reason = first;
+    let failed: LiveEngine = old;
+    for (;;) {
+      // The broadcast ended meanwhile (its end cancels a start under way): nothing to continue.
+      if (!encoding(store.getState().phase)) return;
+      if (!takeRestart(store)) return await endAfterFailure(store, sp, reason);
+      store.setState((s) => ({ message: sp.t('live.engineRestarting', { message: liveErrorText(reason, sp.t) }), engineKey: s.engineKey + 1 }));
+      const next = await engineAfter(store, failed, true);
+      if (!encoding(store.getState().phase)) return;
+      if (!next) {
+        reason = '[live] engine timeout: start';
+        continue;
+      }
+      try {
+        await next.startEncoding(startOutputs(store.getState().show), { originMs, sampleRate });
+      } catch (e) {
+        reason = e instanceof Error ? e.message : String(e);
+        failed = next;
+        continue;
+      }
+      // The broadcast ended while the new engine started: it encodes for nothing.
+      if (!encoding(store.getState().phase)) {
+        await next.stopEncoding().catch(() => undefined);
+        return;
+      }
+      store.setState({ message: sp.t('live.engineRestarted') });
+      // The new encoders run every output at its own size: a stopped one runs again.
+      for (const h of store.getState().halted) await resumeOutput(store, sp, h.format);
+      return;
+    }
+  } finally {
+    restarting.delete(store);
+  }
 }
 
 /** Least time between two engines made after failures off air (`engineFailed`). */
@@ -405,3 +544,18 @@ async function joinRecording(store: LiveStore, sp: Speech, ready: string[]): Pro
   }
   if (store.getState().phase === 'starting') store.setState({ recorder: new SessionRecorder(Date.now()), session: null, phase: 'live' });
 }
+
+addTexts({
+  de: {
+    'live.engineRestarting': 'Die Bildverarbeitung ist ausgefallen ({message}). Sie wird neu gestartet, die Sendung läuft weiter.',
+    'live.engineRestarted': 'Die Bildverarbeitung wurde neu gestartet. Die Sendung läuft weiter.',
+  },
+  en: {
+    'live.engineRestarting': 'The picture engine failed ({message}). It is being restarted; the broadcast goes on.',
+    'live.engineRestarted': 'The picture engine was restarted. The broadcast goes on.',
+  },
+  pl: {
+    'live.engineRestarting': 'Przetwarzanie obrazu uległo awarii ({message}). Jest uruchamiane ponownie, transmisja trwa dalej.',
+    'live.engineRestarted': 'Przetwarzanie obrazu zostało uruchomione ponownie. Transmisja trwa dalej.',
+  },
+});

@@ -87,6 +87,12 @@ export class SourceFeed {
   private readonly inFlight = new Map<string, number>();
   /** Per source and format (`flowKey`): the newest picture held back while `MAX_IN_FLIGHT` are on the way. */
   private readonly waiting = new Map<string, Waiting>();
+  /**
+   * Per source and format: receipts still to come for frames and pictures sent before a reset or a
+   * forgotten format (QA1 #20). The worker answers in order, so the next receipts of the key are
+   * these; they must not count against what was sent since.
+   */
+  private readonly stale = new Map<string, number>();
 
   constructor(
     private readonly send: Send,
@@ -217,13 +223,19 @@ export class SourceFeed {
     const key = flowKey(id, format);
     this.waiting.get(key)?.bitmap?.close();
     this.waiting.delete(key);
-    this.inFlight.delete(key);
+    this.orphan(key);
     if (this.declared.has(id)) this.send({ type: 'sourceForget', id, format });
   }
 
   /** The worker took a frame or picture of source `id` (for `format`): the newest one held back goes now. */
   taken(id: string, format?: string): void {
     const key = flowKey(id, format);
+    const old = this.stale.get(key) ?? 0;
+    if (old > 0) {
+      if (old === 1) this.stale.delete(key);
+      else this.stale.set(key, old - 1);
+      return;
+    }
     const n = this.inFlight.get(key) ?? 0;
     if (n <= 1) this.inFlight.delete(key);
     else this.inFlight.set(key, n - 1);
@@ -249,7 +261,14 @@ export class SourceFeed {
       w.bitmap?.close();
       this.waiting.delete(key);
     }
-    for (const key of [...this.inFlight.keys()]) if (ofSource(key, id)) this.inFlight.delete(key);
+    for (const key of [...this.inFlight.keys()]) if (ofSource(key, id)) this.orphan(key);
+  }
+
+  /** The count of `key` starts again; receipts for what is on the way now are stale. */
+  private orphan(key: string): void {
+    const n = this.inFlight.get(key) ?? 0;
+    this.inFlight.delete(key);
+    if (n > 0) this.stale.set(key, (this.stale.get(key) ?? 0) + n);
   }
 
   /** Stops every pump and answers every waiting hand-over with false (worker gone or engine disposed). */
@@ -259,5 +278,6 @@ export class SourceFeed {
     for (const w of this.waiting.values()) w.bitmap?.close();
     this.waiting.clear();
     this.inFlight.clear();
+    this.stale.clear();
   }
 }

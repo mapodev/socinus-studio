@@ -79,3 +79,30 @@ export function reducedVideo(v: VideoSettings): VideoSettings {
   const height = even(v.height);
   return { width, height, fps: v.fps, kbps: Math.max(1000, Math.round((v.kbps * scale) / 100) * 100), codec: codecFor(width, height, v.fps) };
 }
+
+/** Rebuilds of one encoder allowed within `RECOVERY_WINDOW_MS` before it counts as failed for good. */
+export const MAX_RECOVERIES = 3;
+export const RECOVERY_WINDOW_MS = 10 * 60_000;
+/** An encoder with a full queue that hands out nothing for this long has stalled: it is rebuilt. */
+export const ENCODER_STALL_MS = 3000;
+
+/**
+ * Rebuilds left for one encoder (QA1 #4): each encoder (every video output, the audio) has its own,
+ * and a rebuild counts only for `RECOVERY_WINDOW_MS`, so a service of hours survives a transient
+ * failure now and then while an encoder that keeps failing still gives up.
+ */
+export class RecoveryBudget {
+  private times: number[] = [];
+
+  /** Takes one rebuild at `now`; false when `MAX_RECOVERIES` were taken within the window. */
+  take(now: number): boolean {
+    this.times = this.times.filter((t) => now - t < RECOVERY_WINDOW_MS);
+    if (this.times.length >= MAX_RECOVERIES) return false;
+    this.times.push(now);
+    return true;
+  }
+
+  reset(): void {
+    this.times = [];
+  }
+}

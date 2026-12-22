@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BacklogGate, PUSH_BACKLOG_MAX } from './backlog';
-import { decodeBatch, encodeBatch, FLAG_CONFIG, FLAG_KEY, TRACK_AUDIO, TRACK_VIDEO_LANDSCAPE, type BatchEntry } from './batch';
+import { decodeBatch, encodeBatch, FLAG_CONFIG, FLAG_KEY, TRACK_AUDIO, TRACK_VIDEO_LANDSCAPE, TRACK_VIDEO_PORTRAIT, type BatchEntry } from './batch';
 
 const e = (track: number, flags: number, tsUs: number): BatchEntry => ({ track, flags, tsUs, data: new Uint8Array([tsUs & 0xff, 1]) });
 const batch = (...entries: BatchEntry[]) => encodeBatch(entries);
@@ -37,5 +37,24 @@ describe('push backlog gate', () => {
     expect(gate.admit(after, 10).bytes).toBe(after);
     gate.reset();
     expect(gate.dropped).toBe(0);
+  });
+
+  it('after a drop each video track resumes at its own key frame, not at the first one of any track (QA1 #7)', () => {
+    const gate = new BacklogGate();
+    // Both outputs run: 16:9 on track 0, 9:16 on track 2.
+    gate.admit(batch(e(TRACK_VIDEO_LANDSCAPE, 0, 1), e(TRACK_VIDEO_PORTRAIT, 0, 1)), 10);
+    expect(gate.admit(delta(2), PUSH_BACKLOG_MAX).bytes).toBeNull();
+    // Caught up: the 16:9 key frame comes first; the 9:16 track's delta frames must still wait.
+    gate.admit(delta(3), 10);
+    const first = gate.admit(batch(e(TRACK_VIDEO_LANDSCAPE, FLAG_KEY, 4), e(TRACK_VIDEO_PORTRAIT, 0, 4), e(TRACK_AUDIO, 0, 4)), 10);
+    expect(kinds(first.bytes)).toEqual([`${TRACK_VIDEO_LANDSCAPE}:${FLAG_KEY}`, `${TRACK_AUDIO}:0`]);
+    expect(gate.dropping).toBe(false);
+    const between = gate.admit(batch(e(TRACK_VIDEO_LANDSCAPE, 0, 5), e(TRACK_VIDEO_PORTRAIT, 0, 5)), 10);
+    expect(kinds(between.bytes)).toEqual([`${TRACK_VIDEO_LANDSCAPE}:0`]);
+    // Its own key frame (with its configuration) resumes the 9:16 track.
+    const own = gate.admit(batch(e(TRACK_VIDEO_PORTRAIT, FLAG_CONFIG, 6), e(TRACK_VIDEO_PORTRAIT, FLAG_KEY, 6), e(TRACK_VIDEO_LANDSCAPE, 0, 6)), 10);
+    expect(kinds(own.bytes)).toEqual([`${TRACK_VIDEO_PORTRAIT}:${FLAG_CONFIG}`, `${TRACK_VIDEO_PORTRAIT}:${FLAG_KEY}`, `${TRACK_VIDEO_LANDSCAPE}:0`]);
+    const after = batch(e(TRACK_VIDEO_LANDSCAPE, 0, 7), e(TRACK_VIDEO_PORTRAIT, 0, 7));
+    expect(gate.admit(after, 10).bytes).toBe(after);
   });
 });

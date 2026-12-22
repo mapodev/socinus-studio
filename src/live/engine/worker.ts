@@ -43,11 +43,11 @@
  * outputs), when a present follows.
  */
 import { BatchBuilder, FLAG_CONFIG, FLAG_KEY, TRACK_AUDIO, TRACK_VIDEO_LANDSCAPE } from '../batch';
-import { AudioClock, dueFrame, frameDelay, frameTimestampUs, nowMs } from '../clock';
+import { AudioClock, dueFrame, frameDelay, frameTimestampUs, nowMs, type AudioSpan } from '../clock';
 import { MAX_ENCODE_QUEUE, audioEncoderConfig, descriptionBytes, sameBytes, videoEncoderConfig, wantsKeyFrame, AUDIO, type VideoSettings } from '../encode';
 import { palettes } from '../../theme/colors';
 import { fadeAlpha, gradientDirection, layerQuad, layoutRegions, QUAD_LENGTH, slideOffsets, type Region } from './fit';
-import { LAG_GRACE_MS, LAG_SECONDS, lagStep, lagging, outputFrameSlot, reducedVideo } from './outputs';
+import { ENCODER_STALL_MS, LAG_GRACE_MS, LAG_SECONDS, RecoveryBudget, lagStep, lagging, outputFrameSlot, reducedVideo } from './outputs';
 import type { FilterState } from './filters';
 import { Compositor, type RenderTarget } from './gl';
 import type { EngineStats, FromWorker, OutputStats, ToWorker, WorkerFilter, WorkerLayer, WorkerOutput, WorkerPreview, WorkerSource, WorkerTransition } from './protocol';
@@ -179,6 +179,8 @@ interface Src extends Slot {
   animated: boolean;
   /** `chainRev` of a chain that failed and was reported (once per chain). */
   failedChain: number;
+  /** Video: the bitmap path failed on its last frame and that was reported (once until a frame goes through again). */
+  uploadFailed: boolean;
 }
 
 const sources = new Map<string, Src>();
@@ -197,7 +199,7 @@ let frameNo = 0;
 let frameNow = 0;
 
 function newSource(decl: WorkerSource): Src {
-  const s: Src = { decl, used: false, frame: null, reader: null, track: null, viaFrames: false, ...slot(), formats: null, plain: false, firstFormat: null, dirX: 0, dirY: -1, chain: [], chainKey: '[]', chainRev: 0, chainStart: 0, animated: false, failedChain: 0 };
+  const s: Src = { decl, used: false, frame: null, reader: null, track: null, viaFrames: false, ...slot(), formats: null, plain: false, firstFormat: null, dirX: 0, dirY: -1, chain: [], chainKey: '[]', chainRev: 0, chainStart: 0, animated: false, failedChain: 0, uploadFailed: false };
   setChain(s, decl.filters);
   return s;
 }
@@ -480,6 +482,12 @@ async function uploadViaBitmap(s: Src, tex: WebGLTexture, frame: VideoFrame): Pr
     await comp!.uploadViaBitmap(tex, frame);
     // Removed or replaced while uploading: its texture is gone.
     if (sources.get(s.decl.id) === s && s.cur.tex === tex) pictureUploaded(s, frame);
+    s.uploadFailed = false;
+  } catch (e) {
+    // A frame the webview cannot make a bitmap of fails the same way 30 times a second: said once
+    // per source until a frame goes through again (QA1 #21); the other sources are still drawn.
+    if (!s.uploadFailed) post({ type: 'error', message: `[live] compositor: ${messageOf(e)}` });
+    s.uploadFailed = true;
   } finally {
     frame.close();
   }
@@ -863,8 +871,8 @@ let transitionMsMax = 0;
 
 /** Without microphone input for this long while the microphone is on, silence fills the gap. */
 const MIC_GAP_MS = 300;
-/** An encoder that fails while live is rebuilt this often per broadcast before the stream stops. */
-const MAX_RECOVERIES = 1;
+/** Audio blocks waiting in the encoder at most (about a second of microphone blocks); beyond, samples are dropped. */
+const MAX_AUDIO_QUEUE = 48;
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** Error text in the `[live] <code>: <detail>` form the window translates (`src/live/errors.ts`). */
@@ -873,9 +881,14 @@ const coded = (e: unknown) => {
   return m.startsWith('[live]') ? m : `[live] ${m}`;
 };
 
-function restartClock(): void {
-  origin = nowMs();
-  next = 0;
+/**
+ * Starts the clock at 0 now, or continues a session's clock that started at `at` (an engine made
+ * again while live, QA1 #3: the timestamps go on where the old engine's stopped).
+ */
+function restartClock(at?: number): void {
+  const now = nowMs();
+  origin = at ?? now;
+  next = at === undefined ? 0 : Math.max(0, Math.floor(((now - at) * fps) / 1000));
   clockEpoch += 1;
 }
 
@@ -907,12 +920,17 @@ class VideoOut {
   /** Encoded and dropped frames at the last lag check. */
   checkedEncoded = 0;
   checkedDropped = 0;
-  /** Rebuilds of a secondary output's encoder in this broadcast (the primary shares the stream's count). */
-  recoveries = 0;
+  /** Rebuilds left for this output's encoder (QA1 #4). */
+  readonly budget = new RecoveryBudget();
+  /** When the encoder last handed out a chunk (or was made): a full queue without output for `ENCODER_STALL_MS` is a stall. */
+  lastOutputMs = nowMs();
   /** The last frame of the output's own rate that was taken (`outputFrameSlot`). */
   private slot = -1;
-  /** Resumed after a stop: the frames it was stopped for are not dropped ones. */
-  private resync = false;
+  /**
+   * The next frame taken continues the count without counting drops: after a resume, and for the
+   * first frame (a clock continued by a new engine starts far from 0).
+   */
+  private resync = true;
   private crop: OffscreenCanvas | null = null;
   private cropView: OffscreenCanvasRenderingContext2D | null = null;
   /** Reused for every frame: no allocation per frame beyond the VideoFrame itself. */
@@ -971,7 +989,10 @@ class Encoding {
   private audioConfig: Uint8Array | null = null;
   private lastAudioMs: number;
   private rateWarned = false;
-  private recoveries = 0;
+  /** Rebuilds left for the audio encoder (each video output has its own, QA1 #4). */
+  private readonly audioBudget = new RecoveryBudget();
+  /** When the audio encoder last handed out a chunk (or was made). */
+  private lastAudioOutputMs: number;
   private over = false;
   /** Seconds in a row in which an output lagged, and when the last fallback step (or the start) was. */
   private lagSeconds = 0;
@@ -984,9 +1005,12 @@ class Encoding {
     /** The encoders cannot go on: the stream must stop. */
     private readonly onFailure: (message: string) => void,
   ) {
-    this.audioClock = new AudioClock(sampleRate, originMs);
-    this.lastAudioMs = originMs;
-    this.lastStep = originMs;
+    // A clock continued by a new engine (`start.originMs`) hands out audio only from now on.
+    const now = nowMs();
+    this.audioClock = new AudioClock(sampleRate, originMs, now);
+    this.lastAudioMs = now;
+    this.lastAudioOutputMs = now;
+    this.lastStep = now;
     this.videos = list.map((o) => new VideoOut(o));
     for (const v of this.videos) v.encoder = this.createVideo(v);
     this.audio = this.createAudio();
@@ -1016,6 +1040,7 @@ class Encoding {
     const encoder: VideoEncoder = new VideoEncoder({
       output: (chunk, meta) => {
         if (encoder !== out.encoder) return;
+        out.lastOutputMs = nowMs();
         const desc = descriptionBytes(meta?.decoderConfig?.description);
         if (desc && !sameBytes(out.config, desc)) {
           out.config = desc;
@@ -1028,6 +1053,7 @@ class Encoding {
       error: (e) => this.failed(encoder, `[live] video encoder: ${e.message}`),
     });
     encoder.configure(videoEncoderConfig(out.settings));
+    out.lastOutputMs = nowMs();
     return encoder;
   }
 
@@ -1035,6 +1061,7 @@ class Encoding {
     const encoder: AudioEncoder = new AudioEncoder({
       output: (chunk, meta) => {
         if (encoder !== this.audio) return;
+        this.lastAudioOutputMs = nowMs();
         const desc = descriptionBytes(meta?.decoderConfig?.description);
         if (desc && !sameBytes(this.audioConfig, desc)) {
           this.audioConfig = desc;
@@ -1047,32 +1074,27 @@ class Encoding {
       error: (e) => this.failed(encoder, `[live] audio encoder: ${e.message}`),
     });
     encoder.configure({ ...audioEncoderConfig(), sampleRate: this.sampleRate });
+    this.lastAudioOutputMs = nowMs();
     return encoder;
   }
 
   /**
-   * An encoder errored or closed while live. The primary video and the audio encoder are rebuilt
-   * once per broadcast together (video with a key frame and its configuration sent again); a second
-   * failure, or a failing rebuild, ends the broadcast. A secondary output's encoder is rebuilt once
-   * on its own count; when it fails again (or its rebuild fails) only that output stops, the others
-   * go on (`halt`).
+   * An encoder errored, closed or stalled while live. Each encoder is rebuilt on its own budget
+   * (`RecoveryBudget`: `MAX_RECOVERIES` within `RECOVERY_WINDOW_MS`; video with a key frame and its
+   * configuration sent again). When the primary video's or the audio's budget is spent, or its
+   * rebuild fails, encoding gives up (`failed`: the window restarts the engine or ends the
+   * broadcast). When a secondary output's is spent (or its rebuild fails) only that output stops,
+   * the others go on (`halt`).
    */
   private failed(encoder: VideoEncoder | AudioEncoder, message: string): void {
     const video = this.videos.find((v) => v.encoder === encoder);
     if (this.over || (!video && encoder !== this.audio) || (video && !video.active)) return;
     const secondary = video !== undefined && video !== this.videos[0];
-    if (secondary) {
-      if (video.recoveries >= MAX_RECOVERIES) {
-        this.halt(video, 'failed');
-        return;
-      }
-      video.recoveries += 1;
-    } else {
-      if (this.recoveries >= MAX_RECOVERIES) {
-        this.giveUp(message);
-        return;
-      }
-      this.recoveries += 1;
+    const budget = video ? video.budget : this.audioBudget;
+    if (!budget.take(nowMs())) {
+      if (secondary) this.halt(video, 'failed');
+      else this.giveUp(message);
+      return;
     }
     try {
       if (video) {
@@ -1113,7 +1135,7 @@ class Encoding {
       v.config = null;
       v.lastKey = null;
       v.keyRequested = true;
-      v.recoveries = 0;
+      v.budget.reset();
       v.encoder = this.createVideo(v);
       v.active = true;
       v.resumed();
@@ -1124,6 +1146,12 @@ class Encoding {
     this.lagSeconds = 0;
     this.lastStep = now;
     return null;
+  }
+
+  /** A stalled encoder is closed (its queue goes with it) and rebuilt or given up as a failed one. */
+  private stalled(encoder: VideoEncoder | AudioEncoder, message: string): void {
+    closeQuietly(encoder);
+    this.failed(encoder, message);
   }
 
   /** QA (debug builds): the encoder of output `format` closes and reports an error, as a failing one does. */
@@ -1145,11 +1173,11 @@ class Encoding {
     for (const v of this.videos) v.keyRequested = true;
   }
 
-  encodeFrames(source: OffscreenCanvas, index: number): void {
-    for (let i = 0; i < this.videos.length && !this.over; i++) this.encodeFrame(this.videos[i]!, source, index);
+  encodeFrames(source: OffscreenCanvas, index: number, now: number): void {
+    for (let i = 0; i < this.videos.length && !this.over; i++) this.encodeFrame(this.videos[i]!, source, index, now);
   }
 
-  private encodeFrame(v: VideoOut, source: OffscreenCanvas, index: number): void {
+  private encodeFrame(v: VideoOut, source: OffscreenCanvas, index: number, now: number): void {
     if (!v.active || !v.takes(index)) return;
     if (v.encoder.state === 'closed') {
       this.failed(v.encoder, '[live] video encoder: closed');
@@ -1158,6 +1186,9 @@ class Encoding {
     if (v.encoder.state !== 'configured') return;
     if (v.encoder.encodeQueueSize > MAX_ENCODE_QUEUE) {
       v.dropped += 1;
+      // A full queue that hands out nothing any more is a stalled encoder (no error callback ever
+      // comes): rebuilt like a failed one (QA1 #8).
+      if (now - v.lastOutputMs >= ENCODER_STALL_MS) this.stalled(v.encoder, '[live] video encoder: stalled');
       return;
     }
     const key = wantsKeyFrame(index, fps, v.lastKey, v.keyRequested);
@@ -1200,6 +1231,7 @@ class Encoding {
       const to = reducedVideo(v.settings);
       try {
         v.encoder.configure(videoEncoderConfig(to));
+        v.lastOutputMs = now;
         v.settings = to;
         v.reduced = true;
         v.keyRequested = true;
@@ -1213,20 +1245,25 @@ class Encoding {
     this.halt(v, 'lag');
   }
 
-  private encodeSamples(channels: Float32Array[], arrivalMs: number): void {
+  /**
+   * Hands `frames` samples of `left`/`right` from `skip` on to the audio encoder at `tsUs`. Its
+   * queue is bounded (`MAX_AUDIO_QUEUE`): beyond it the samples are dropped, and a full queue that
+   * hands out nothing for `ENCODER_STALL_MS` is a stalled encoder (QA1 #8).
+   */
+  private encodeSamples(left: Float32Array, right: Float32Array, skip: number, frames: number, tsUs: number): void {
     if (this.audio.state === 'closed') {
       this.failed(this.audio, '[live] audio encoder: closed');
       return;
     }
     if (this.audio.state !== 'configured') return;
-    const left = channels[0];
-    if (!left || left.length === 0) return;
-    const right = channels[1] ?? left;
-    const frames = left.length;
+    if (this.audio.encodeQueueSize > MAX_AUDIO_QUEUE) {
+      if (nowMs() - this.lastAudioOutputMs >= ENCODER_STALL_MS) this.stalled(this.audio, '[live] audio encoder: stalled');
+      return;
+    }
     const planar = new Float32Array(frames * AUDIO.channels);
-    planar.set(left, 0);
-    planar.set(right, frames);
-    const data = new AudioData({ format: 'f32-planar', sampleRate: this.sampleRate, numberOfFrames: frames, numberOfChannels: AUDIO.channels, timestamp: this.audioClock.stamp(arrivalMs, frames), data: planar });
+    planar.set(left.subarray(skip, skip + frames), 0);
+    planar.set(right.subarray(skip, skip + frames), frames);
+    const data = new AudioData({ format: 'f32-planar', sampleRate: this.sampleRate, numberOfFrames: frames, numberOfChannels: AUDIO.channels, timestamp: tsUs, data: planar });
     try {
       this.audio.encode(data);
     } finally {
@@ -1234,38 +1271,62 @@ class Encoding {
     }
   }
 
-  /** Microphone samples; another sample rate than configured is refused (silence instead). */
+  /** Silence for `span`, in parts of at most a second. */
+  private encodeZeros(span: AudioSpan): void {
+    for (let done = 0; done < span.frames; ) {
+      const frames = Math.min(this.sampleRate, span.frames - done);
+      const zero = new Float32Array(frames);
+      this.encodeSamples(zero, zero, 0, frames, span.tsUs + Math.round((done * 1_000_000) / this.sampleRate));
+      done += frames;
+    }
+  }
+
+  /**
+   * Microphone samples, placed on the audio track by the clock (`AudioClock.place`): a block whose
+   * time silence already covered is trimmed or dropped. Another sample rate than configured is
+   * refused (silence instead).
+   */
   encodeAudio(channels: Float32Array[], sampleRate: number, arrivalMs: number): boolean {
     if (sampleRate !== this.sampleRate) {
       if (!this.rateWarned) post({ type: 'error', message: `[live] microphone rate: ${sampleRate} Hz, stream ${this.sampleRate} Hz` });
       this.rateWarned = true;
       return false;
     }
-    this.encodeSamples(channels, arrivalMs);
+    const left = channels[0];
+    if (!left || left.length === 0) return true;
+    const p = this.audioClock.place(arrivalMs, left.length);
+    // Covered already: not counted as samples that came (the gap rule may fill on).
+    if (!p) return true;
+    if (p.gap) this.encodeZeros(p.gap);
+    this.encodeSamples(left, channels[1] ?? left, p.skip, left.length - p.skip, p.tsUs);
     this.lastAudioMs = arrivalMs;
     return true;
   }
 
+  /** The microphone came on: its first block anchors the audio clock again. */
+  microphoneOn(): void {
+    this.audioClock.restart();
+  }
+
   /** Silence up to `now` so the stream keeps a continuous audio track without a microphone. */
   encodeSilence(now: number): void {
-    const frames = Math.min(Math.round(((now - this.lastAudioMs) / 1000) * this.sampleRate), this.sampleRate);
-    if (frames < 256) return;
+    const s = this.audioClock.silence(now);
+    if (!s) return;
     this.lastAudioMs = now;
-    const zero = new Float32Array(frames);
-    this.encodeSamples([zero, zero], now);
+    this.encodeZeros(s);
   }
 
   /**
-   * With the microphone on but no samples for `MIC_GAP_MS` (device stalled, worklet starved), the
-   * gap is filled with silence; the audio clock re-anchors when real samples return.
+   * With the microphone on but no samples for `MIC_GAP_MS` (device stalled, window stalled), the
+   * gap is filled with silence; real samples of that time that arrive later are dropped.
    */
   fillMicrophoneGap(now: number): void {
     if (now - this.lastAudioMs >= MIC_GAP_MS) this.encodeSilence(now);
   }
 
+  /** The batch of this tick, split at the limits Rust takes (QA1 #11). */
   takeBatch(): void {
-    const b = this.batch.take();
-    if (b) post({ type: 'batch', bytes: b.buffer as ArrayBuffer }, [b.buffer as ArrayBuffer]);
+    for (const b of this.batch.takeParts()) post({ type: 'batch', bytes: b.buffer as ArrayBuffer }, [b.buffer as ArrayBuffer]);
   }
 
   /** Closes the encoders without flushing (they failed); what was encoded still leaves. */
@@ -1329,13 +1390,13 @@ async function tick(): Promise<void> {
     // The clock restarted (Go live) during the uploads: this frame belongs to the old clock and
     // is neither encoded nor allowed to move `next` (that would stall the new clock).
     if (epoch === clockEpoch && encoding && atlas) {
-      encoding.encodeFrames(atlas, due.index);
+      encoding.encodeFrames(atlas, due.index, now);
       if (microphone) encoding?.fillMicrophoneGap(now);
       else encoding?.encodeSilence(now);
       encoding?.takeBatch();
     }
   } catch (e) {
-    post({ type: 'error', message: `[live] compositor: ${messageOf(e)}` });
+    tickError(`[live] compositor: ${messageOf(e)}`, started);
   }
   const end = nowMs();
   const took = end - started;
@@ -1350,6 +1411,19 @@ async function tick(): Promise<void> {
   if (end - statsStart >= 1000) sendStats(end);
   if (epoch === clockEpoch) next = due.index + 1;
   setTimeout(loop, frameDelay(nowMs(), origin, fps, next));
+}
+
+/** The last error of a frame tick and when it was said: the same one again is said at most every `TICK_ERROR_EVERY_MS`. */
+let lastTickError = '';
+let lastTickErrorAt = -Infinity;
+const TICK_ERROR_EVERY_MS = 10_000;
+
+/** An error of a frame tick; one that repeats every frame is said once per `TICK_ERROR_EVERY_MS` (QA1 #21). */
+function tickError(message: string, now: number): void {
+  if (message === lastTickError && now - lastTickErrorAt < TICK_ERROR_EVERY_MS) return;
+  lastTickError = message;
+  lastTickErrorAt = now;
+  post({ type: 'error', message });
 }
 
 function sendStats(now: number): void {
@@ -1398,7 +1472,7 @@ function encodingFailed(message: string): void {
   post({ type: 'failed', message });
 }
 
-async function startEncoding(video: VideoSettings, sampleRate: number): Promise<void> {
+async function startEncoding(video: VideoSettings, sampleRate: number, originMs: number | undefined): Promise<void> {
   if (encoding) {
     post({ type: 'started', ok: false, error: '[live] settings: already live' });
     return;
@@ -1415,10 +1489,10 @@ async function startEncoding(video: VideoSettings, sampleRate: number): Promise<
     if (refused) throw new Error(`[live] video unsupported: ${refused.video.codec} ${refused.video.width}×${refused.video.height}`);
     if (!a?.supported) throw new Error(`[live] audio unsupported: ${audioConfig.codec} ${sampleRate} Hz`);
     if (token !== startToken || encoding || key !== encodedKey) throw new Error('[live] settings: start cancelled');
-    restartClock();
+    restartClock(originMs);
     encoding = new Encoding(list, sampleRate, origin, encodingFailed);
     relayout();
-    post({ type: 'started', ok: true, error: null });
+    post({ type: 'started', ok: true, error: null, originMs: origin });
   } catch (err) {
     encoding = null;
     post({ type: 'started', ok: false, error: coded(err) });
@@ -1449,7 +1523,7 @@ function qaPixels(format: string | null, points: [number, number][]): [number, n
   return points.map(([x, y]) => comp!.readPixel(r.x + Math.min(r.w - 1, Math.max(0, x)), r.y + Math.min(r.h - 1, Math.max(0, y))));
 }
 
-/** The GPU context is gone: draw nothing more and tell the window once (it ends the broadcast and makes a new engine). */
+/** The GPU context is gone: draw nothing more and tell the window once (it makes a new engine, which on air continues the session: QA1 #3). */
 function contextLost(): void {
   if (!comp) return;
   comp = null;
@@ -1508,7 +1582,7 @@ scope.onmessage = (e) => {
       if (import.meta.env.DEV) encoding?.simulateFailure(m.format);
       break;
     case 'qaLoseContext':
-      if (import.meta.env.DEV) comp?.qaLoseContext();
+      if (import.meta.env.DEV || __SOZZINI_QA__) comp?.qaLoseContext();
       break;
     case 'presentToken':
       presentTokens = Math.min(MAX_PRESENT_TOKENS, (presentTokens ?? 0) + 1);
@@ -1579,10 +1653,11 @@ scope.onmessage = (e) => {
       if (encoding && microphone) encoding.encodeAudio(m.channels, m.sampleRate, m.arrivalMs);
       break;
     case 'microphone':
+      if (m.on && !microphone) encoding?.microphoneOn();
       microphone = m.on;
       break;
     case 'start':
-      void startEncoding(m.video, m.sampleRate);
+      void startEncoding(m.video, m.sampleRate, m.originMs);
       break;
     case 'stop':
       void stopEncoding();

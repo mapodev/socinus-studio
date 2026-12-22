@@ -16,7 +16,7 @@ import {
   loopsNatively,
   MAX_WEBM_BYTES,
   partOf,
-  PREROLL_SOURCES,
+  MAX_IDLE_PLAYERS, PREROLL_SOURCES,
   provideVideoAudio,
   startVideoSources,
   VideoPlayer,
@@ -756,6 +756,42 @@ describe('video runner', () => {
     expect(runner.status('a').state).toBe('none');
     runner.dispose();
     expect(drivers[1]!.disposed).toBe(true);
+  });
+
+  it('keeps at most MAX_IDLE_PLAYERS idle elements open beyond those on air, cued and pre-rolled; a closed one opens again where it stood (QA1 #9)', async () => {
+    const base = showWith([], []);
+    const ids = Array.from({ length: 12 }, (_, n) => `v${n + 1}`);
+    const show: LiveShow = {
+      ...base,
+      sources: [...base.sources, ...ids.map((id) => video(id, { restart: false }))],
+      scenes: ids.map((id, n) => ({ id: `s${n + 1}`, name: '', items: [{ id: `i-${id}`, sourceId: id, name: '', visible: true, locked: false, opacity: 1, layouts: { landscape: layout() } }] })),
+      programSceneId: 's1',
+    };
+    const { store, drivers, runner } = setup(show);
+    await flush();
+    // Every scene goes on air once, one after the other; v6 plays up to 4.2 s.
+    for (let n = 2; n <= ids.length; n++) {
+      store.setState((s) => ({ show: { ...s.show, programSceneId: `s${n}` } }));
+      await flush();
+      for (const d of drivers) if (!d.ready && !d.disposed) d.load();
+      if (n === 6) drivers.find((d) => !d.disposed && !d.paused)!.show(4.2);
+    }
+    const open = drivers.filter((d) => !d.disposed).length;
+    // On air 1, pre-rolled PREROLL_SOURCES, idle at most MAX_IDLE_PLAYERS.
+    expect(open).toBeLessThanOrEqual(1 + PREROLL_SOURCES + MAX_IDLE_PLAYERS);
+    // v1–v4 are pre-rolled again (the scenes after s12), v10 and v11 the last idle ones; v6 was closed.
+    expect(runner.status('v6').state).toBe('waiting');
+    expect(runner.status('v11').state).toBe('paused');
+    // On air again it opens anew and continues where it stood.
+    const before = drivers.length;
+    store.setState((s) => ({ show: { ...s.show, programSceneId: 's6' } }));
+    await flush();
+    // v6 and the pre-rolled scenes after it that had been closed (v7–v9) open again.
+    const reopened = drivers.slice(before);
+    expect(reopened).toHaveLength(4);
+    for (const d of reopened) d.load();
+    expect(reopened.map((d) => d.seeks.at(-1)).sort()).toEqual([0, 0, 0, 4.2]);
+    runner.dispose();
   });
 
   it('sends nothing without an engine and repaints into a new one', async () => {
