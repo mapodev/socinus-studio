@@ -70,6 +70,11 @@ export interface LiveState {
    * the last session is loaded (autosave waits for it, so the default show never replaces it).
    */
   showFile: LiveShowFile | null;
+  /**
+   * A saved show is being read and may replace `show` any moment (`persist.ts`): nothing starts
+   * then, for the formats of the show and of the encoders would differ.
+   */
+  showLoading: boolean;
   /** The media library (ids and metadata; the files stay in Rust); null until listed. */
   media: LiveMediaLibrary | null;
   /** The last program change of the studio (`studio.ts` `takeScene`); the engine plays its transition once. */
@@ -120,6 +125,7 @@ export function createLiveStore(settings: LiveSettings): LiveStore {
     session: null,
     editor: initialEditor(),
     showFile: null,
+    showLoading: false,
     media: null,
     take: null,
     outgoing: null,

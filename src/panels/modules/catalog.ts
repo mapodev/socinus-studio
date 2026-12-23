@@ -113,3 +113,11 @@ export function percent(received: number, total: number | null): number | null {
   if (!total || total <= 0) return null;
   return Math.max(0, Math.min(100, Math.round((received / total) * 100)));
 }
+
+/** Longest description in the list (`MAX_DESCRIPTION` in src-tauri/src/modules/catalog/sources.rs). */
+const DESCRIPTION_LIMIT = 600;
+
+/** A description as shown: one that was cut in the list ends with its last whole word and an ellipsis. */
+export function shownDescription(text: string): string {
+  return text.length < DESCRIPTION_LIMIT ? text : `${text.replace(/\s+\S*$/, '')} …`;
+}

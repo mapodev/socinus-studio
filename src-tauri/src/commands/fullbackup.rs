@@ -180,6 +180,11 @@ pub fn cloud_name(dir: &str) -> String {
 
 /// USB sticks and other removable volumes, then cloud folders, found on this computer.
 pub fn targets() -> Vec<Target> {
+    // The screenshots are public: they show example places, not the volumes of the machine.
+    if crate::shots::enabled() {
+        let shown = |kind, name: &str, free, total| Target { kind, name: name.into(), path: format!("/Volumes/{name}"), free: Some(free), total: Some(total) };
+        return vec![shown("removable", "USB stick", 58_000_000_000, 64_000_000_000), shown("cloud", "iCloud Drive", 142_000_000_000, 200_000_000_000)];
+    }
     let mut out = Vec::new();
     // Removable volumes.
     #[cfg(target_os = "macos")]

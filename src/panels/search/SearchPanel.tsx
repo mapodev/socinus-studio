@@ -20,6 +20,7 @@ import {
 import { useLinks, useSettings } from '../../app/store';
 import { VersionOptions } from '../../app/VersionOptions';
 import { useT } from '../../app/i18n';
+import { chapterVerse } from '../../core/bibleref';
 import { getDockApi, openPanel, openWork } from '../../app/workspaceApi';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
@@ -531,7 +532,7 @@ function BibleTab({ props, mode }: { props: PanelProps; mode: 'bible' | 'strong'
               }}
             >
               <span className="ref">
-                {bookName(h.book)} {h.chapter},{h.verse}
+                {bookName(h.book)} {chapterVerse(h.chapter, h.verse, uiLang)}
               </span>
               <span className="txt" lang={versionLang}>
                 <Marked segs={h.segs} />

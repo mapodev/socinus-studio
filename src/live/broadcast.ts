@@ -485,6 +485,11 @@ function withOnAir(show: LiveShow, ids: readonly string[]): LiveShow {
   return { ...show, formats: show.formats.map((f) => ({ ...f, active: ids.includes(f.id) })) };
 }
 
+/** Going live is possible now (the Go live button's condition). */
+export function canGoLive(s: LiveState): boolean {
+  return !s.showLoading && (s.phase === 'off' || (s.phase === 'recording' && s.recording?.step === 'on')) && readyDestinations(s).length > 0;
+}
+
 /**
  * Starts the session in Rust, then the encoders; on air once both run. While recording off air the
  * encoders run already: the destinations of the encoded formats join the recording's session.
@@ -493,7 +498,7 @@ export async function goLive(store: LiveStore, sp: Speech): Promise<void> {
   const state = store.getState();
   const { engine } = state;
   const destinations = readyDestinations(state);
-  if (!engine || destinations.length === 0) return;
+  if (!engine || state.showLoading || destinations.length === 0) return;
   if (state.phase === 'recording') return joinRecording(store, sp, destinations);
   if (state.phase !== 'off') return;
   // The routed formats go on air; the compositor follows the show at once (store subscription),

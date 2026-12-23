@@ -19,6 +19,7 @@ import { decodeTokens } from '../../core/tokens';
 import { sortByLanguage } from '../../core/editions';
 import { useLinks, useSettings } from '../../app/store';
 import { useT } from '../../app/i18n';
+import { chapterVerse } from '../../core/bibleref';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import { CompareOnAir } from './live';
 import type { PanelProps } from '../registry';
@@ -202,7 +203,7 @@ export function ComparePanel(props: PanelProps) {
                 {c.verses.map((v, vi) => (
                   <span key={`${v.chapter}:${v.verse}`}>
                     {(c.verses.length > 1 || v.verse !== from % 1000 || v.chapter !== Math.floor(from / 1000) % 1000) && (
-                      <span className="cmp-vnum">{v.chapter !== Math.floor(from / 1000) % 1000 ? `${v.chapter},${v.verse}` : v.verse}</span>
+                      <span className="cmp-vnum">{v.chapter !== Math.floor(from / 1000) % 1000 ? chapterVerse(v.chapter, v.verse, lang) : v.verse}</span>
                     )}
                     {own && ownWords?.[vi] ? (
                       <BaseMarked text={v.text} words={ownWords[vi]!} marks={own.marks.get(vi)} lemma={own.mode === 'lemma'} hebrew={hebrew ? { accents: hebrewAccents, vowels: hebrewVowels } : null} />

@@ -158,13 +158,19 @@ export function startShowPersistence(store: LiveStore, hooks: PersistHooks, timi
 
   // One step at a time: a second click waits for the first.
   let queue: Promise<void> = Promise.resolve();
+  let steps = 0;
   const step = (run: () => Promise<void>): Promise<void> => {
+    steps++;
+    store.setState({ showLoading: true });
     const next = queue.then(async () => {
       if (disposed) return;
       try {
         await run();
       } catch (e) {
         failed(e);
+      } finally {
+        // A disposed persistence leaves the flag to the one that follows it.
+        if (--steps === 0 && !disposed) store.setState({ showLoading: false });
       }
     });
     queue = next;

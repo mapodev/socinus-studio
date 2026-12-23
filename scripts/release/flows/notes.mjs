@@ -49,6 +49,16 @@ export default {
           },
         },
         {
+          name: 'the toolbar keeps its buttons apart',
+          async run(ctx) {
+            const faults = await ctx.page(`
+              ${PANEL}
+              return toolbarFaults(el.querySelector('.note-toolbar'), el.querySelector('.notes-main'));
+            `, 60000);
+            ctx.check('in every UI language and width the toolbar buttons lie beside each other and hold their label', faults.length === 0, faults, { faults: faults.length });
+          },
+        },
+        {
           name: 'edit and autosave',
           async run(ctx) {
             const r = await ctx.page(`

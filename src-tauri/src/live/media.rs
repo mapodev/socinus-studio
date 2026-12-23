@@ -1455,7 +1455,10 @@ mod tests {
         let id = "c".repeat(64);
         fs::write(dir.join(format!("{id}.mp4")), mp4(b"isom", 16, 16, 0x10000, 0)).unwrap();
         let get = |origin: &str, dev: Option<&str>| serve(Some(&dir), true, &Method::GET, &format!("/{id}"), Some("bytes=0-1"), Some(origin), dev);
-        for (origin, dev) in [("tauri://localhost", None), ("http://tauri.localhost", None), ("https://tauri.localhost", None), ("http://localhost:5191", Some("http://localhost:5191")), ("http://localhost:1420", Some("http://localhost:1420"))] {
+        let dev_servers = [("http://localhost:5191", Some("http://localhost:5191")), ("http://localhost:1420", Some("http://localhost:1420"))];
+        let app = [("tauri://localhost", None), ("http://tauri.localhost", None), ("https://tauri.localhost", None)];
+        // The dev server counts in debug builds only (the release tests run in the release profile).
+        for (origin, dev) in app.into_iter().chain(dev_servers.into_iter().filter(|_| cfg!(debug_assertions))) {
             let r = get(origin, dev);
             assert_eq!(r.status(), StatusCode::PARTIAL_CONTENT, "{origin}");
             assert_eq!(r.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], origin, "{origin}");
@@ -1467,6 +1470,9 @@ mod tests {
         // No fixed dev port any more, and a dev server only as configured.
         for (origin, dev) in [("http://localhost:1420", None), ("http://localhost:5191", Some("http://localhost:1420")), ("https://example.com", Some("http://localhost:1420")), ("null", None)] {
             assert!(get(origin, dev).headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none(), "{origin} with {dev:?}");
+        }
+        for (origin, dev) in dev_servers.into_iter().filter(|_| !cfg!(debug_assertions)) {
+            assert!(get(origin, dev).headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none(), "{origin} in a release build");
         }
         let _ = fs::remove_dir_all(&dir);
     }

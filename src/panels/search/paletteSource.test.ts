@@ -56,7 +56,7 @@ describe('palette search source', () => {
     const [x, y, z] = await Promise.all([first, second, third]);
     expect(x.length).toBeGreaterThan(0);
     expect(y.length).toBeGreaterThan(0);
-    expect(y[0]!.label).toMatch(/^John 1,1/);
+    expect(y[0]!.label).toMatch(/^John 1:1 –/);
     expect(z).toEqual([]);
   });
 

@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LiveSettings, LiveShowLoaded, LiveShowMeta } from '../ipc/api';
 import { videoSettings } from './encode';
+import type { LiveEngine } from './engine';
 import { defaultShow, type LiveShow } from './scene/model';
 
 interface Saved {
@@ -54,6 +55,7 @@ vi.mock('../ipc/api', async (original) => ({
 }));
 
 const { startShowPersistence, AUTOSAVE_DELAY_MS, AUTOSAVE_MAX_WAIT_MS } = await import('./persist');
+const { canStartRecording } = await import('./record');
 const { createLiveStore } = await import('./store');
 
 const settings = (video: '720p30' | '1080p30' = '720p30'): LiveSettings => ({
@@ -239,6 +241,34 @@ describe('show persistence', () => {
     expect(failed).toHaveBeenCalledTimes(1);
     expect(store.getState().showFile).not.toBeNull();
     p.dispose();
+  });
+
+  it('nothing records or goes live while a show is being read (its formats may differ)', async () => {
+    disk.shows.set('a', { name: 'A', show: show1080(), updatedAt: 1 });
+    disk.shows.set('b', { name: 'B', show: show720(), updatedAt: 2 });
+    disk.last = 'a';
+    const store = createLiveStore(settings());
+    store.setState({ engine: {} as LiveEngine });
+    expect(canStartRecording(store.getState())).toBe(true);
+    const p = startShowPersistence(store, { failed: vi.fn() });
+    expect(canStartRecording(store.getState())).toBe(false);
+    await p.ready;
+    expect(canStartRecording(store.getState())).toBe(true);
+    const opening = p.open('b');
+    expect(canStartRecording(store.getState())).toBe(false);
+    await opening;
+    expect(canStartRecording(store.getState())).toBe(true);
+    // Nothing can be read or written (a full disk): the studio still records.
+    disk.failLoad = true;
+    disk.failSaves = 9;
+    const full = createLiveStore(settings());
+    full.setState({ engine: {} as LiveEngine });
+    const q = startShowPersistence(full, { failed: vi.fn() });
+    await q.ready;
+    expect(full.getState().showFile).toBeNull();
+    expect(canStartRecording(full.getState())).toBe(true);
+    p.dispose();
+    q.dispose();
   });
 
   it('writes pending changes when disposed and nothing after', async () => {

@@ -3,7 +3,7 @@
  * on air; while recording off air (package K) it joins the recording once that runs.
  */
 import { useT } from '../../app/i18n';
-import { endBroadcast, goLive, readyDestinations } from '../broadcast';
+import { canGoLive, endBroadcast, goLive } from '../broadcast';
 import { useLive, useLiveStore, useSpeech } from '../store';
 
 export function GoLivePanel() {
@@ -11,7 +11,7 @@ export function GoLivePanel() {
   const store = useLiveStore();
   const speech = useSpeech();
   const phase = useLive((s) => s.phase);
-  const canGoLive = useLive((s) => (s.phase === 'off' || (s.phase === 'recording' && s.recording?.step === 'on')) && readyDestinations(s).length > 0);
+  const ready = useLive(canGoLive);
   return (
     <section className="live-section live-go">
       {phase === 'live' || phase === 'stopping' ? (
@@ -19,7 +19,7 @@ export function GoLivePanel() {
           {phase === 'stopping' ? t('live.stopping') : t('live.stop')}
         </button>
       ) : (
-        <button type="button" className="live-go-button" disabled={!canGoLive} onClick={() => void goLive(store, speech.current)}>
+        <button type="button" className="live-go-button" disabled={!ready} onClick={() => void goLive(store, speech.current)}>
           {phase === 'starting' ? t('live.starting') : t('live.goLive')}
         </button>
       )}

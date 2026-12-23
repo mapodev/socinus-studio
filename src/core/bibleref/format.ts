@@ -34,6 +34,11 @@ function label(book: number, lang: DisplayLang, style: FormatStyle): string {
   return value;
 }
 
+/** Kapitel und Vers in der Schreibweise der Sprache: ‚3,16‘, englisch ‚3:16‘. */
+export function chapterVerse(chapter: number, verse: number, lang: string): string {
+  return `${chapter}${lang === 'en' ? ':' : ','}${verse}`;
+}
+
 function isWholeChapter(from: VerseRef, to: VerseRef): boolean {
   return from.verse === 0 && to.verse >= CHAPTER_END_VERSE;
 }

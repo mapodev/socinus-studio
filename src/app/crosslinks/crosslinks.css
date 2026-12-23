@@ -1,6 +1,16 @@
 /* Own cross references and chains (A1): "Link to…" dialog, "mine" section, chains view, chain bar,
    reader markers. Colors only via --c-* variables, fonts via --font-*. */
 
+/* ---- buttons with a label ---- */
+.xl-dialog .xl-pick, .xl-actions button, .xl-add, .xr-tabs button, .ch-bar button, .ch-edit button, .ch-actions button {
+  display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border: 1px solid var(--c-separator); border-radius: 6px;
+  background: var(--c-background); color: var(--c-text); font-size: 12.5px; white-space: nowrap; cursor: pointer;
+}
+.xl-dialog .xl-pick:hover, .xl-actions button:hover:not(:disabled), .xl-add:hover, .xr-tabs button:hover,
+.ch-bar button:hover:not(:disabled), .ch-edit button:hover:not(:disabled), .ch-actions button:hover:not(:disabled) { background: var(--c-surface); }
+.xl-actions button:disabled, .ch-bar button:disabled, .ch-edit button:disabled, .ch-actions button:disabled { opacity: 0.5; cursor: default; }
+.xl-actions button.primary, .xl-actions button.primary:hover:not(:disabled) { border-color: var(--c-accent); background: var(--c-accent); color: var(--c-on-accent); font-weight: 600; }
+
 /* ---- dialog (non-modal: the readers stay usable for "pick in a reader") ---- */
 .xl-dialog {
   position: fixed; right: 24px; bottom: 24px; z-index: 900; width: min(420px, 92vw); max-height: 80vh; overflow-y: auto;
@@ -23,8 +33,7 @@
   background: var(--c-background); color: var(--c-text);
 }
 .xl-dialog textarea { resize: vertical; font-family: var(--font-text); }
-.xl-pick { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 12.5px; }
-.xl-pick.on { background: var(--c-accent-surface); border-color: var(--c-accent); }
+.xl-dialog .xl-pick.on { background: var(--c-accent-surface); border-color: var(--c-accent); }
 .xl-hint { margin: 0; font-family: var(--font-small); font-size: 12px; color: var(--c-accent); }
 .xl-error { margin: 0; }
 .xl-actions { display: flex; justify-content: flex-end; gap: 8px; }
@@ -36,7 +45,7 @@
   display: inline-block; padding: 0 6px; border-radius: 999px; font-family: var(--font-small); font-size: 10.5px; font-weight: 700;
   letter-spacing: 0.04em; text-transform: uppercase; background: var(--c-accent-surface); color: var(--c-accent);
 }
-.xl-add { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; padding: 2px 8px; }
+.xl-add { padding: 2px 8px; font-size: 12px; }
 .xl-item { display: flex; align-items: flex-start; gap: 4px; border-radius: 7px; }
 .xl-item:hover { background: var(--c-surface); }
 .xl-go { flex: 1; min-width: 0; display: block; text-align: left; padding: 6px 8px; border: none; background: transparent; cursor: pointer; color: inherit; }
@@ -58,8 +67,8 @@
 
 /* ---- panel tabs + chains view ---- */
 .xr-tabs { display: flex; gap: 4px; margin-bottom: 12px; }
-.xr-tabs button { font-size: 12.5px; padding: 3px 10px; border-radius: 999px; }
-.xr-tabs button[aria-selected='true'] { background: var(--c-accent-surface); border-color: var(--c-accent); font-weight: 600; }
+.xr-tabs button { padding: 3px 10px; border-radius: 999px; }
+.xr-tabs button[aria-selected='true'], .xr-tabs button[aria-selected='true']:hover { background: var(--c-accent-surface); border-color: var(--c-accent); font-weight: 600; }
 .ch-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; }
 .ch-bar input { flex: 1; min-width: 120px; }
 .ch-view input, .ch-view textarea {

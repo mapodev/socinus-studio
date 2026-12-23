@@ -40,9 +40,9 @@ export function withRecordChoice(show: LiveShow, formats: RecordFormats): LiveSh
   return recordChoice(show) === formats && show.recording ? show : { ...show, recording: { formats } };
 }
 
-/** A recording can start now: the engine runs, nothing records, and off air or on air (not between). */
+/** A recording can start now: the engine runs, nothing records, no show is being read, and off air or on air (not between). */
 export function canStartRecording(state: LiveState): boolean {
-  return !!state.engine && state.recording === null && (state.phase === 'off' || state.phase === 'live') && recordedFormats(state.show).length > 0;
+  return !!state.engine && !state.showLoading && state.recording === null && (state.phase === 'off' || state.phase === 'live') && recordedFormats(state.show).length > 0;
 }
 
 /** Error text of a recording: low disk space with the free size, else as other live errors. */

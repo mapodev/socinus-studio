@@ -40,7 +40,7 @@ export default {
             `);
             ctx.check('"begotten" in the KJV has hits', r.count > 10, r);
             ctx.check('the hit count is the count of the search command', r.count === r.total, { shown: r.count, ipc: r.total });
-            ctx.check('every hit row shows a reference and its text', r.rows.length > 0 && r.rows.every((x) => /\d/.test(x.ref) && x.txt > 0), r.rows);
+            ctx.check('every hit row shows a reference and its text', r.rows.length > 0 && r.rows.every((x) => /\d:\d/.test(x.ref) && x.txt > 0), r.rows);
             ctx.shared.firstHit = r.first;
           },
         },

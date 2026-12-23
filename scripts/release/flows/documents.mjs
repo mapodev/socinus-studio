@@ -274,6 +274,16 @@ export default {
           },
         },
         {
+          name: 'the toolbar keeps its buttons apart',
+          async run(ctx) {
+            const faults = await ctx.page(`
+              ${PRE}
+              return toolbarFaults(el('study').querySelector('.study-toolbar'), el('study').querySelector('.study-toolbar').closest('.study-panel'));
+            `, 60000);
+            ctx.check('in every UI language and width the toolbar buttons lie beside each other and hold their label', faults.length === 0, faults, { faults: faults.length });
+          },
+        },
+        {
           name: 'add a question, rename, saved',
           async run(ctx) {
             const r = await ctx.page(`

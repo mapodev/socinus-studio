@@ -27,6 +27,7 @@ import {
   languageOptions,
   licenseOptions,
   percent,
+  shownDescription,
   type CatalogFilter,
 } from './catalog';
 
@@ -59,7 +60,7 @@ function Row({ e, installed, state, busy, onDownload }: { e: CatalogEntry; insta
       <div className="mm-title">
         <span className="mm-name">{e.title}</span>
       </div>
-      {e.description && <p className="mc-desc">{e.description}</p>}
+      {e.description && <p className="mc-desc">{shownDescription(e.description)}</p>}
       <div className="mc-rights">
         <span className="mc-rights-label">{t('catalog.rights', { license: e.license })}</span>
         {e.copyright && <span className="mc-copyright">{e.copyright}</span>}

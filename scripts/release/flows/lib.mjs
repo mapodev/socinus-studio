@@ -158,6 +158,70 @@ export const PAGE_HELPERS = `
     const verseText = (el) => { const c = el.cloneNode(true); c.querySelectorAll('.rd-vnum, sup, .rd-note, button').forEach((n) => n.remove()); return (c.textContent || '').replace(/\\s+/g, ' ').trim(); };
     const byText = (selector, text, root = document) => [...root.querySelectorAll(selector)].find((e) => (e.textContent || '').trim().includes(text)) || null;
     const visible = (el) => !!el && el.getClientRects().length > 0;
+    /**
+     * Visible buttons, fields and lists without a style of the app: they still have the web view's
+     * own border (outset, inset) or its button colour. Tag, class and the class of the parent only.
+     */
+    const unstyledControls = () => {
+      const probe = document.body.appendChild(document.createElement('button'));
+      // The web view's own style, not the base style the app gives every button.
+      probe.style.cssText = 'all: revert';
+      const system = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      const name = (e) => e.tagName.toLowerCase() + (typeof e.className === 'string' && e.className ? '.' + e.className.trim().split(/\\s+/).join('.') : '');
+      const out = new Set();
+      for (const e of document.querySelectorAll('button, select, textarea, input:not([type]), input[type="text"], input[type="search"], input[type="number"], input[type="password"], input[type="submit"]')) {
+        if (!visible(e)) continue;
+        const c = getComputedStyle(e);
+        const border = ['outset', 'inset'].includes(c.borderTopStyle) && parseFloat(c.borderTopWidth) > 0;
+        if (border || (e.tagName === 'BUTTON' && c.backgroundColor === system)) out.add(name(e.parentElement) + ' > ' + name(e));
+      }
+      return [...out];
+    };
+    /**
+     * Faults of a toolbar's layout in German, Polish and English, with the box at its own width and
+     * narrowed: controls lying over each other, out of the bar, or with content larger than
+     * themselves. Controls are named by tag and class only. Ends in English at the own width.
+     */
+    const toolbarFaults = async (bar, box, widths = [900, 700, 540, 420]) => {
+      const q = await qa();
+      const faults = [];
+      const own = box.style.cssText;
+      const id = (e) => e.tagName.toLowerCase() + '.' + String(e.className).split(' ').join('.');
+      try {
+        for (const lang of ['de', 'pl', 'en']) {
+          q.run('lang-' + lang);
+          await waitFor(() => document.documentElement.lang === lang, 5000, lang + ' UI');
+          for (const w of [0, ...widths]) {
+            box.style.cssText = w ? own + ';flex:none;width:' + w + 'px' : own;
+            await sleep(120);
+            const at = lang + (w ? ' ' + w : ' own') + ': ';
+            const outer = bar.getBoundingClientRect();
+            const all = [...bar.querySelectorAll('button, select, [class$="-label"]')].filter(visible).filter((e) => !e.parentElement.closest('button'));
+            const rects = all.map((e) => e.getBoundingClientRect());
+            all.forEach((e, i) => {
+              const r = rects[i];
+              if (r.left < outer.left - 1 || r.right > outer.right + 1 || r.top < outer.top - 1 || r.bottom > outer.bottom + 1) faults.push(at + id(e) + ' leaves the bar');
+              if (e.tagName === 'BUTTON') {
+                const c = document.createRange();
+                c.selectNodeContents(e);
+                const k = c.getBoundingClientRect();
+                if (k.left < r.left - 1 || k.right > r.right + 1 || k.top < r.top - 1 || k.bottom > r.bottom + 1) faults.push(at + id(e) + ' is smaller than its content');
+              }
+              for (let j = i + 1; j < all.length; j++) {
+                const o = rects[j];
+                if (Math.min(r.right, o.right) - Math.max(r.left, o.left) > 1 && Math.min(r.bottom, o.bottom) - Math.max(r.top, o.top) > 1) faults.push(at + id(e) + ' over ' + id(all[j]));
+              }
+            });
+          }
+        }
+      } finally {
+        box.style.cssText = own;
+        q.run('lang-en');
+        await waitFor(() => document.documentElement.lang === 'en', 5000, 'English UI');
+      }
+      return faults;
+    };
     /** Highest sequence number of the app log so far. */
     const logSeq = async () => { const p = await invoke('log_entries', { after: 0, limit: 5000 }); return p.entries.reduce((m, e) => Math.max(m, e.seq), 0); };
     /** Errors of the app log after seq: window errors (ui:*), failed IPC calls, panics. */

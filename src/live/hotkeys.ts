@@ -29,14 +29,14 @@ import { formatShortcut, shortcutFromEvent } from '../quick/hotkey';
 import { audioOffersOf } from './audio/inputs';
 import { mixOf } from './audio/model';
 import { patchChannel, shownChannels, withMix } from './audio/plan';
-import { endBroadcast, goLive, readyDestinations } from './broadcast';
+import { canGoLive, endBroadcast, goLive } from './broadcast';
 import { contentControllerOf } from './content/run';
 import { liveErrorText } from './errors';
 import { canStartRecording, pauseRecording, startRecording, stopRecording } from './record';
 import { editedScene } from './scene/edit';
 import { bibleLayersOf } from './sources/bible';
 import { studioOf } from './scene/model';
-import type { LiveState, LiveStore, Speech } from './store';
+import type { LiveStore, Speech } from './store';
 import { panic, selectScene, setStudioMode, transitionToProgram } from './studio';
 
 addTexts({
@@ -230,11 +230,6 @@ function sceneStep(store: LiveStore, delta: 1 | -1): void {
   const at = show.scenes.findIndex((s) => s.id === editedScene(show).id);
   const next = show.scenes[at + delta];
   if (next) selectScene(store, next.id);
-}
-
-/** Going live is possible now (the Go live button's condition). */
-export function canGoLive(s: LiveState): boolean {
-  return (s.phase === 'off' || (s.phase === 'recording' && s.recording?.step === 'on')) && readyDestinations(s).length > 0;
 }
 
 /** The mixer channel at `n` (1-based), as the mixer lists them. */

@@ -22,7 +22,13 @@ body {
   -webkit-font-smoothing: antialiased;
   user-select: none;
 }
-button, select, input { font: inherit; color: inherit; }
+/* A button no component styles looks like a quiet button of the app, never like the web view's own
+   grey one. `:where` keeps the specificity at zero: every rule of a component wins. */
+:where(button, select, input) { font: inherit; color: inherit; }
+:where(button) { border: 1px solid var(--c-separator); background: var(--c-background); }
+:where(button:not([class]), button.primary) { padding: 5px 12px; border-radius: 6px; }
+:where(button.primary) { border-color: var(--c-accent); background: var(--c-accent); color: var(--c-on-accent); font-weight: 600; }
+:where(button.primary:disabled) { opacity: 0.5; }
 select, input {
   background: var(--c-surface);
   border: 1px solid transparent;

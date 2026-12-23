@@ -11,7 +11,7 @@
  * - a work quote: stored only as a reference (work, block, char range); its text is fetched by
  *   Rust through the export guard (`slides_quotes`) and never saved.
  */
-import { canonId, formatReference, fromCanonId, parsePolishReferences, parseQuery, parseReferences, type DisplayLang, type Lang, type Ref } from '../../core/bibleref';
+import { canonId, chapterVerse, formatReference, fromCanonId, parsePolishReferences, parseQuery, parseReferences, type DisplayLang, type Lang, type Ref } from '../../core/bibleref';
 import type { ExportSource, SlidesGrant } from '../../ipc/api';
 import { isThemeId, type ThemeId } from './themes';
 
@@ -405,7 +405,7 @@ function slidesOfVerse(p: PassageInput, v: PassageVerse, newId: NewId): VerseSli
     text,
     reference,
     edition: p.edition,
-    verseLabel: multiChapter ? `${v.chapter},${v.verse}` : String(v.verse),
+    verseLabel: multiChapter ? chapterVerse(v.chapter, v.verse, p.lang) : String(v.verse),
     source: { version: p.version, canonIds: [v.canonId], book: p.range.book, chapter: v.chapter, verse: v.verse },
     part: parts.length > 1 ? { index: i + 1, count: parts.length } : null,
     protected: p.protected,

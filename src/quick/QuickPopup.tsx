@@ -11,6 +11,7 @@ import { Search } from 'lucide-react';
 import { inTauri, quickApi, type QuickPreview, type TrayModel } from '../ipc/api';
 import { useSettings } from '../app/store';
 import { useT, type UiLang } from '../app/i18n';
+import { chapterVerse } from '../core/bibleref';
 import { copyWithCitation } from '../app/copy';
 import { errorText } from '../app/userData';
 import { PLATFORM } from '../app/platform';
@@ -270,7 +271,7 @@ function PreviewBody({ candidate, preview, lang }: { candidate: QuickCandidate; 
         <p className="qk-text">
           {preview.verses.map((v) => (
             <span key={v.canonId}>
-              <sup className="qk-vnum">{multi ? `${v.chapter},${v.verse}` : v.verse}</sup>
+              <sup className="qk-vnum">{multi ? chapterVerse(v.chapter, v.verse, lang) : v.verse}</sup>
               {v.text}{' '}
             </span>
           ))}

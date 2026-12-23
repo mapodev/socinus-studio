@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CatalogEntry } from '../../ipc/catalog';
 import type { ModuleInfo } from '../../ipc/modules';
-import { EMPTY_FILTER, catalogOrigin, filterEntries, installedIds, languageName, languageOptions, licenseFamily, licenseOptions, percent } from './catalog';
+import { EMPTY_FILTER, catalogOrigin, filterEntries, installedIds, languageName, languageOptions, licenseFamily, licenseOptions, percent, shownDescription } from './catalog';
 
 function entry(p: Partial<CatalogEntry>): CatalogEntry {
   return {
@@ -77,5 +77,14 @@ describe('catalogue origin of installed modules', () => {
     expect(percent(500, 200)).toBe(100);
     expect(percent(50, null)).toBeNull();
     expect(percent(50, 0)).toBeNull();
+  });
+});
+
+describe('shownDescription', () => {
+  it('leaves whole descriptions alone and ends a cut one with a whole word', () => {
+    expect(shownDescription('A short text.')).toBe('A short text.');
+    const cut = `${'word '.repeat(119)}capit`;
+    expect(cut).toHaveLength(600);
+    expect(shownDescription(cut)).toBe(`${'word '.repeat(119).trimEnd()} …`);
   });
 });

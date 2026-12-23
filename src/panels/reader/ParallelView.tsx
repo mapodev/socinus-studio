@@ -11,6 +11,8 @@ import { markClass, markOf, type VerseMark } from './marks';
 import type { Highlight } from '../../ipc/api';
 import { alignParallel } from './parallel';
 import { useT } from '../../app/i18n';
+import { useSettings } from '../../app/store';
+import { chapterVerse } from '../../core/bibleref';
 import { LIKELY_CONFIDENCE } from './words';
 import { parallelConfidence } from './hover';
 import { useParallelDiff, type ReaderDiff } from './diffMarks';
@@ -99,6 +101,7 @@ function PlainText({ v }: { v: MappedVerse }) {
 
 export const ParallelView = memo(function ParallelView({ panelId, columns, chapter, selectedCanon, focusedCanon, onVerse, highlights = [], onMark, onWord, diff = null, onDiffMenu }: Props) {
   const t = useT();
+  const uiLang = useSettings((s) => s.uiLang);
   const rootRef = useRef<HTMLDivElement>(null);
   const diffStatus = useParallelDiff(rootRef, panelId, columns, diff);
   const rows = useMemo(() => alignParallel(columns.map((c) => c.verses)), [columns]);
@@ -198,7 +201,7 @@ export const ParallelView = memo(function ParallelView({ panelId, columns, chapt
                     aria-label={v.chapter !== chapter ? t('reader.verseCN', { c: v.chapter, n: v.verse }) : t('reader.verseN', { n: v.verse })}
                     onClick={(e) => onVerse(v, e)}
                   >
-                    {v.chapter !== chapter ? `${v.chapter},${v.verse}` : v.verse}
+                    {v.chapter !== chapter ? chapterVerse(v.chapter, v.verse, uiLang) : v.verse}
                   </button>
                   <VerseText v={v} />{' '}
                 </span>

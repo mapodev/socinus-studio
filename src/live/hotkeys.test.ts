@@ -29,7 +29,6 @@ vi.mock('./sources/bible', async (original) => ({
 const {
   assignKey,
   ariaKeys,
-  canGoLive,
   cleanMap,
   defaultMap,
   hasRealModifier,
@@ -49,6 +48,7 @@ const {
   startHotkeys,
   STORAGE_KEY,
 } = await import('./hotkeys');
+const { canGoLive } = await import('./broadcast');
 const { createLiveStore } = await import('./store');
 const { addScene } = await import('./scene/edit');
 const { studioOf } = await import('./scene/model');

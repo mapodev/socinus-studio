@@ -2,6 +2,7 @@
 import { registerPaletteSource, type PaletteItem } from '../../app/CommandPalette';
 import { api, inTauri } from '../../ipc/api';
 import { useLinks, useSettings } from '../../app/store';
+import { chapterVerse } from '../../core/bibleref';
 import { translate } from '../../app/i18n';
 import { openPanel, openWord, openWork } from '../../app/workspaceApi';
 import { parseQuery } from './query';
@@ -43,7 +44,7 @@ registerPaletteSource(async (raw, signal) => {
   for (const h of res.bible.hits) {
     items.push({
       id: `sb-${h.canonId}`,
-      label: `${bn.get(h.book) ?? h.book} ${h.chapter},${h.verse} – ${plain(h.segs).slice(0, 80)}`,
+      label: `${bn.get(h.book) ?? h.book} ${chapterVerse(h.chapter, h.verse, uiLang)} – ${plain(h.segs).slice(0, 80)}`,
       hint: `${tr('palette.search.bible')} ${defaultVersion}`,
       run: () => {
         useLinks.getState().setPassage('A', { book: h.book, chapter: h.chapter, verse: h.verse });
