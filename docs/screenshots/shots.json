@@ -4316,25 +4316,53 @@
                     "split": [
                       {
                         "tabs": [
-                          "program"
+                          "scenes"
                         ],
-                        "size": 56
+                        "size": 50
                       },
                       {
                         "tabs": [
-                          "scenes",
-                          "verses"
+                          "layers"
                         ],
-                        "size": 44
+                        "size": 50
                       }
                     ],
-                    "size": 44
+                    "size": 17
+                  },
+                  {
+                    "split": [
+                      {
+                        "tabs": [
+                          "program"
+                        ],
+                        "size": 66
+                      },
+                      {
+                        "split": [
+                          {
+                            "tabs": [
+                              "mixer"
+                            ],
+                            "size": 64
+                          },
+                          {
+                            "tabs": [
+                              "controls"
+                            ],
+                            "size": 36
+                          }
+                        ],
+                        "size": 34
+                      }
+                    ],
+                    "size": 57
                   },
                   {
                     "tabs": [
-                      "mixer"
+                      "verses",
+                      "content"
                     ],
-                    "size": 56
+                    "size": 26
                   }
                 ]
               }
@@ -4456,25 +4484,53 @@
                     "split": [
                       {
                         "tabs": [
-                          "program"
+                          "scenes"
                         ],
-                        "size": 34
+                        "size": 50
                       },
                       {
                         "tabs": [
-                          "scenes"
+                          "layers"
                         ],
-                        "size": 66
+                        "size": 50
                       }
                     ],
-                    "size": 20
+                    "size": 17
+                  },
+                  {
+                    "split": [
+                      {
+                        "tabs": [
+                          "program"
+                        ],
+                        "size": 66
+                      },
+                      {
+                        "split": [
+                          {
+                            "tabs": [
+                              "mixer"
+                            ],
+                            "size": 64
+                          },
+                          {
+                            "tabs": [
+                              "controls"
+                            ],
+                            "size": 36
+                          }
+                        ],
+                        "size": 34
+                      }
+                    ],
+                    "size": 57
                   },
                   {
                     "tabs": [
                       "templates",
                       "library"
                     ],
-                    "size": 80
+                    "size": 26
                   }
                 ]
               },
@@ -4506,7 +4562,7 @@
             },
             {
               "scrollTop": ".live-templates-sheet-body",
-              "to": 30
+              "to": 0
             }
           ]
         },
