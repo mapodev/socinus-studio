@@ -11,6 +11,7 @@
     "test": "vitest run",
     "tauri": "tauri",
     "pack": "cargo run --release --manifest-path src-tauri/Cargo.toml --features tools --bin studio-pack --",
+    "licenses": "node scripts/licenses/notices.mjs",
     "budget": "node scripts/budget.mjs",
     "test:release": "node scripts/release-tests.mjs",
     "shots": "node scripts/shots.mjs",

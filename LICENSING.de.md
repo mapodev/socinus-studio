@@ -53,7 +53,7 @@ Sozzini Studio besteht aus drei Teilen mit verschiedenen Rechten:
 - PDF-Schriften (nur Typst-Export, `src-tauri/src/pdf/fonts/OFL-*.txt`): Atkinson Hyperlegible Next als TTF und Libertinus Serif, SIL Open Font License 1.1.
 - `src/core/bibleref/` und `src/theme/colors.ts`: aus dem Projekt Socinus Bible desselben Rechteinhabers übernommen.
 - Rauschunterdrückung im Audio-Mixer des Live-Studios: RNNoise (Xiph.Org/Mozilla/Jean-Marc Valin, BSD 3-Clause) als WebAssembly-Build von `@jitsi/rnnoise-wasm` (Apache 2.0), in der App enthalten; Hinweise in [`src/live/audio/RNNOISE-LICENSE.txt`](src/live/audio/RNNOISE-LICENSE.txt).
-- Abhängigkeiten (npm, Cargo): jeweils eigene Lizenzen; Liste erzeugt `scripts/licenses.mjs` vor jeder Veröffentlichung.
+- Abhängigkeiten (npm, Cargo): jeweils eigene Lizenzen. Lizenz- und Hinweistexte aller mitgelieferten Bibliotheken, Schriften und eingebundenen C-Quellen (SQLCipher, OpenSSL) stehen in [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) (erzeugt von `scripts/licenses/notices.mjs`, in der App enthalten, Einstellungen › Über › Lizenzen der verwendeten Software). Die MPL-2.0-Komponenten (`symphonia*`, `cssparser*`, `selectors`, `dtoa-short`, `option-ext`) werden unverändert verwendet; dieselbe Datei verweist auf den Quellcode der jeweiligen Version.
 
 ### MIT-Lizenz des Modells der Bedeutungssuche
 

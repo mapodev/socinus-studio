@@ -243,6 +243,37 @@ export function News() {
   );
 }
 
+/** THIRD-PARTY-NOTICES.md (scripts/licenses/notices.mjs): large, so its chunk loads only when opened. */
+function ThirdPartyNotices() {
+  const t = useT();
+  const [text, setText] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const toggle = () => {
+    setOpen(!open);
+    if (text === null) void import('../../THIRD-PARTY-NOTICES.md?raw').then((m) => setText(m.default));
+  };
+  return (
+    <>
+      <div className="set-group-title">{t('settings.about.notices')}</div>
+      <div className="set-row">
+        <div className="set-row-text">
+          <div className="set-hint">{t('settings.about.noticesHint')}</div>
+        </div>
+        <div className="set-control set-actions">
+          <button type="button" className="set-button" data-testid="about-notices" aria-expanded={open} onClick={toggle}>
+            {t(open ? 'settings.about.noticesHide' : 'settings.about.noticesShow')}
+          </button>
+        </div>
+      </div>
+      {open && text !== null && (
+        <pre className="set-notices" lang="en" data-testid="about-notices-text">
+          {text}
+        </pre>
+      )}
+    </>
+  );
+}
+
 export function About({ versions }: { versions: VersionInfo[] }) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
@@ -352,6 +383,7 @@ export function About({ versions }: { versions: VersionInfo[] }) {
       <DataVersions />
       <div className="set-group-title">{t('settings.about.licensing')}</div>
       <Markdown source={uiLang === 'de' ? licensingDe : licensingEn} />
+      <ThirdPartyNotices />
     </div>
   );
 }

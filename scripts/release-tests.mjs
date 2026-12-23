@@ -288,6 +288,8 @@ async function source() {
   const profile = release ? ['--release'] : [];
   const cwd = join(ROOT, 'src-tauri');
   await step('repository check (check-repo --all)', 'node', ['scripts/check-repo.mjs', '--all']);
+  // THIRD-PARTY-NOTICES.md matches Cargo.lock / package-lock.json (reads cargo metadata and node_modules, builds nothing).
+  await step('third-party notices up to date', 'node', ['scripts/licenses/notices.mjs', '--check']);
   await step('TypeScript (tsc --noEmit)', 'npx', ['tsc', '-p', 'tsconfig.json', '--noEmit']);
   await stepWithRetry('vitest (frontend + release scripts)', 'npx', ['vitest', 'run'], { env: { SOZZINI_TIMING_SCALE: tolerantScale() }, count: vitestCount, min: 2000 }, { failedOf: vitestFailed });
   // Tab drag and drop in the real frontend, headless WebKit + Chromium (scripts/e2e/dnd.mjs).

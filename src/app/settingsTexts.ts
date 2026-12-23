@@ -48,6 +48,10 @@ addTexts({
     'settings.about.noContent': 'nicht geladen',
     'settings.about.editions': 'Bibelausgaben',
     'settings.about.licensing': 'Lizenzen und Nachweise',
+    'settings.about.notices': 'Lizenzen der verwendeten Software',
+    'settings.about.noticesHint': 'Lizenztexte der Bibliotheken, Schriften und Programmteile von Drittanbietern, darunter Quellverweise für MPL-2.0-Komponenten.',
+    'settings.about.noticesShow': 'Lizenztexte anzeigen',
+    'settings.about.noticesHide': 'Lizenztexte ausblenden',
     'settings.about.tagline': 'Bibel und sozinianische Werke studieren – ruhig, schnell, ohne Einrichtung.',
   },
   en: {
@@ -93,6 +97,10 @@ addTexts({
     'settings.about.noContent': 'not loaded',
     'settings.about.editions': 'Bible editions',
     'settings.about.licensing': 'Licences and attributions',
+    'settings.about.notices': 'Licences of the software used',
+    'settings.about.noticesHint': 'Licence texts of the third-party libraries, fonts and program parts, including source links for MPL-2.0 components.',
+    'settings.about.noticesShow': 'Show licence texts',
+    'settings.about.noticesHide': 'Hide licence texts',
     'settings.about.tagline': 'Study the Bible and the Socinian works — calm, fast, nothing to set up.',
   },
   pl: {
@@ -138,6 +146,10 @@ addTexts({
     'settings.about.noContent': 'nie wczytano',
     'settings.about.editions': 'Wydania Biblii',
     'settings.about.licensing': 'Licencje i podziękowania',
+    'settings.about.notices': 'Licencje użytego oprogramowania',
+    'settings.about.noticesHint': 'Teksty licencji bibliotek, czcionek i elementów programu stron trzecich, wraz z odnośnikami do kodu źródłowego komponentów MPL-2.0.',
+    'settings.about.noticesShow': 'Pokaż teksty licencji',
+    'settings.about.noticesHide': 'Ukryj teksty licencji',
     'settings.about.tagline': 'Studiuj Biblię i dzieła socyniańskie — spokojnie, szybko, bez konfiguracji.',
   },
 });
