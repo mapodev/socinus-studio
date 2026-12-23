@@ -178,6 +178,19 @@ export const PAGE_HELPERS = `
       }
       return [...out];
     };
+    /** A/B/C chips of panel headers whose letter is not in the middle: a panel's button style reached them. */
+    const crookedChips = () => {
+      const out = [];
+      for (const e of [...document.querySelectorAll('.link-chip')].filter(visible)) {
+        const c = document.createRange();
+        c.selectNodeContents(e);
+        const r = e.getBoundingClientRect();
+        const k = c.getBoundingClientRect();
+        const off = [(k.left + k.right - r.left - r.right) / 2, (k.top + k.bottom - r.top - r.bottom) / 2];
+        if (off.some((d) => Math.abs(d) > 1.5)) out.push(e.textContent.trim() + ' ' + off.map((d) => d.toFixed(1)).join('/'));
+      }
+      return out;
+    };
     /**
      * Faults of a toolbar's layout in German, Polish and English, with the box at its own width and
      * narrowed: controls lying over each other, out of the bar, or with content larger than

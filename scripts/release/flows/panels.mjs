@@ -72,9 +72,10 @@ export default {
                   const controls = el ? el.querySelectorAll('button, input, select, textarea, a, [tabindex]').length : 0;
                   const errors = await logErrors(seq);
                   const unstyled = unstyledControls();
+                  const crooked = crookedChips();
                   const kindOpen = q.panels().some((p) => p.id === id && p.kind === ${JSON.stringify(kind)});
                   q.close(id);
-                  return { opened: true, kindOpen, crashed, text, controls, errors, unstyled };
+                  return { opened: true, kindOpen, crashed, text, controls, errors, unstyled, crooked };
                 `,
                   45000,
                 );
@@ -84,6 +85,7 @@ export default {
               const ok = r.opened === true && r.kindOpen && !r.crashed && (r.text > 0 || r.controls > 0) && r.errors.length === 0;
               ctx.check(`${kind} opens and renders without errors`, ok, r);
               if (r.unstyled?.length) ctx.check(`${kind}: every control has a style of the app`, false, r.unstyled, { controls: r.unstyled.length });
+              if (r.crooked?.length) ctx.check(`${kind}: the letters of the A/B/C chips are in the middle`, false, r.crooked, { chips: r.crooked.length });
             }
             await ctx.page(`await resetLayout(); return true;`);
           },

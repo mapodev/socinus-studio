@@ -15,10 +15,11 @@
   background: var(--c-background); color: var(--c-text); font: inherit;
 }
 .progress-seconds { width: 5em; }
-.progress-panel button {
+/* Leaves out the A/B/C chips of the panel header. */
+.progress-panel button:where(:not(.link-chip)) {
   border: 1px solid var(--c-separator); border-radius: 6px; padding: 4px 11px; background: var(--c-background); color: var(--c-text); cursor: pointer; font: inherit;
 }
-.progress-panel button:disabled { opacity: 0.5; cursor: default; }
+.progress-panel button:where(:not(.link-chip)):disabled { opacity: 0.5; cursor: default; }
 .progress-panel .progress-primary, .progress-panel .progress-markmode[aria-pressed='true'] { background: var(--c-accent); border-color: var(--c-accent); color: var(--c-on-accent); }
 .progress-panel .progress-danger { border-color: var(--c-danger); color: var(--c-danger); }
 .progress-panel .progress-link { border: none; background: none; padding: 0; color: var(--c-accent); text-align: left; }

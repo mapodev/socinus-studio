@@ -30,7 +30,7 @@
 /* Segmented control */
 .slides-seg { display: inline-flex; padding: 2px; gap: 2px; background: var(--c-surface); border-radius: 7px; }
 .slides-seg button {
-  flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 26px; padding: 0 10px;
+  flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 26px; padding: 0 10px; white-space: nowrap;
   border: none; border-radius: 5px; background: transparent; color: var(--c-text-secondary); cursor: pointer;
   font-family: var(--font-small); font-size: 12px; font-weight: 500;
 }
