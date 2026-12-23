@@ -45,6 +45,7 @@ function preflight() {
   const manifest = JSON.parse(readFileSync('content/manifest.json', 'utf8'));
   if (manifest.materialReused && !ALLOW_REUSED)
     fail('Inhaltspaket mit übernommenem Material – für Releases ohne --reuse neu packen (Vorschau: --allow-reused-material)');
+  if (!manifest.idsFrom) fail('Inhaltspaket ohne --previous gepackt: Notizen und Markierungen der Nutzer würden verrutschen (docs/adr/0014)');
   if (!existsSync('src-tauri/src/keys/material.generated.rs')) fail('Schlüsselmaterial fehlt');
   const dirty = execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim();
   if (dirty) fail('Arbeitsverzeichnis nicht sauber');

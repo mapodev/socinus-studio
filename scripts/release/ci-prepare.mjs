@@ -8,7 +8,8 @@
  *        [--lto thin|fat] [--skip-source-tests] [--no-dispatch] [--dry-run]
  *
  *  1. checks the content package: every file of content/manifest.json present with its SHA-256, the
- *     build id equal to the key material's, FILE_HASHES of the material equal to the manifest;
+ *     build id equal to the key material's, FILE_HASHES of the material equal to the manifest; the
+ *     paragraphs keep the ids of an earlier uploaded package (`idsFrom`, docs/adr/0014);
  *  2. runs the release tests, stage `source` (private test documents; skipped only for test versions
  *     with --skip-source-tests);
  *  3. writes the encrypted needles for the package check on the runners (text samples from the
@@ -17,15 +18,17 @@
  *     mapodev/socinus-studio-content (files ≥ 1.5 GiB in parts; unchanged assets are kept), with
  *     manifest.json, content-assets.json and the needles file;
  *  5. stores the key material as environment secret SOZZINI_KEY_MATERIAL (environment `release`,
- *     base64, sent on stdin) and the build id as variable SOZZINI_CONTENT_BUILD_ID;
+ *     base64, sent on stdin) and the build id as variable SOZZINI_CONTENT_BUILD_ID, and keeps a copy
+ *     of the material in MATERIAL_ARCHIVE: a secret cannot be read back, and the next package needs
+ *     this material to read the ids (`studio-pack --previous … --previous-material …`);
  *  6. starts .github/workflows/release.yml on --ref (default: the current branch, which must be
  *     pushed) with version, build id and LTO mode.
  *
- * Nothing secret is printed or left on disk: the needles file lives in a private temp folder that is
+ * Nothing secret is printed; on disk stays only the copy of the key material (0600). The needles file lives in a private temp folder that is
  * deleted afterwards, the material reaches `gh` only on stdin.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, closeSync, existsSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
+import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,6 +39,7 @@ import { MIN_SAMPLES, materialBuildId, parseKeyProbe, sampleNeedles, sealNeedles
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const REPO = 'mapodev/socinus-studio';
 const ENVIRONMENT = 'release';
+const MATERIAL_ARCHIVE = join(homedir(), '.config/socinus-studio/material');
 const SLOT = join(homedir(), 'Projekte/sozzini-studio-targets/bin/slot.sh');
 
 const { values: o } = parseArgs({
@@ -84,6 +88,7 @@ try {
 }
 if (o['skip-source-tests'] && !version.includes('-')) fail('--skip-source-tests is for test versions only (pre-release suffix)');
 if (!['thin', 'fat'].includes(o.lto)) fail('--lto must be thin or fat');
+if (!manifest.idsFrom) fail('content was packed without --previous: highlights, notes and bookmarks of the users would point to other paragraphs (docs/adr/0014)');
 if (manifest.materialReused && !version.includes('-')) console.log('note: content packed with reused key material (fine for previews, PLAN §4.2 asks for fresh material per release)');
 
 log(`content package ${buildId} (${contentDir})`);
@@ -147,6 +152,16 @@ try {
   const info = JSON.parse(gh(['api', `repos/${repo}`]));
   if (info.private !== true || info.visibility !== 'private') fail(`${repo} is not private – stop, the content package must never be public`);
   console.log(`  private: yes`);
+  if (manifest.idsFrom === buildId) fail('this package has the build id of the package it follows (--reuse --previous): the upload would replace the released files; pack without --reuse');
+  // Only released packages are uploaded here: ids taken from a package that users never had are as
+  // good as new ones.
+  const previous = contentTag(manifest.idsFrom);
+  if (spawnSync('gh', ['release', 'view', previous, '--repo', repo, '--json', 'tagName'], { encoding: 'utf8' }).status !== 0)
+    fail(`the ids of this content come from package ${manifest.idsFrom}, which is not in ${repo}: pack with --previous <content of the last release>`);
+  console.log(`  ids kept from ${previous}`);
+  const current = spawnSync('gh', ['variable', 'get', 'SOZZINI_CONTENT_BUILD_ID', '--repo', REPO], { encoding: 'utf8' }).stdout?.trim();
+  if (current && current !== manifest.idsFrom && current !== buildId)
+    console.log(`  note: the package set for the builds is ${current}: make sure that users have ${manifest.idsFrom}, not a later one`);
   const tag = contentTag(buildId);
   const assets = {
     buildId,
@@ -209,6 +224,8 @@ try {
   log(`secret SOZZINI_KEY_MATERIAL (environment ${ENVIRONMENT}) and variable SOZZINI_CONTENT_BUILD_ID`);
   if (o['dry-run']) console.log('  dry run: not set');
   else {
+    mkdirSync(MATERIAL_ARCHIVE, { recursive: true, mode: 0o700 });
+    writeFileSync(join(MATERIAL_ARCHIVE, `${buildId}.rs`), materialText, { mode: 0o600 });
     gh(['secret', 'set', 'SOZZINI_KEY_MATERIAL', '--env', ENVIRONMENT, '--repo', REPO], { input: Buffer.from(materialText).toString('base64'), stdio: ['pipe', 'ignore', 'inherit'] });
     gh(['variable', 'set', 'SOZZINI_CONTENT_BUILD_ID', '--body', buildId, '--repo', REPO], { stdio: ['ignore', 'ignore', 'inherit'] });
     console.log(`  set for build ${buildId}`);

@@ -1,7 +1,8 @@
 //! Paketbauer: liest die Klartext-Datenbanken der Socinus-Pipeline, baut Studio-Indizes,
 //! verschlüsselt alles mit frischem Material und schreibt das Material für den Programmbau.
 //!
-//! Aufruf: `npm run pack -- --from <pipeline/out> [--out content] [--reuse] [--website <checkout>]`
+//! Aufruf: `npm run pack -- --from <pipeline/out> --previous <content of the last release> [--out content]
+//! [--reuse] [--website <checkout>]`
 //!
 //! - `--website` (or `SOZZINI_WEBSITE`): checkout of the website repository (mapodev/sozinianismus); its Bible
 //!   reader data becomes `bibles.szdb` (further public-domain editions, `content::editions`). Without it the
@@ -19,6 +20,11 @@
 //!   material that has not been split yet (e.g. copied from the previous release). Splits it into
 //!   `open.sqlite` with `--open-data`, seals the hash and updates `manifest.json` and the file hashes
 //!   of the material; the other packages in `<dir>` stay byte for byte as they are.
+//! - `--previous <dir>`: content directory of the last released package. Its works, sections and paragraphs
+//!   keep their ids, new ones get unused ids (`studio_pack/stable_ids.rs`): highlights, notes, bookmarks and
+//!   tabs of the users point to these ids. Its key material comes from `--previous-material <file>`, by
+//!   default the `material.generated.rs` in the source tree. A full run without `--previous` stops, unless
+//!   `--new-ids` says that nobody has data of an earlier package (tests, a fork's first package).
 //! - ohne `--reuse` entsteht neues Material (neuer Schlüssel je Paketbau, Pflicht für Releases);
 //! - `--reuse` übernimmt das vorhandene `material.generated.rs` (Entwicklungsläufe);
 //! - `--lexicon-overlay <dir>` spielt `<table>.tsv`-Dateien (DE/PL-Glossen, Definitionen,
@@ -42,6 +48,9 @@ use rand::seq::SliceRandom;
 use rand::RngCore;
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
+
+#[path = "studio_pack/stable_ids.rs"]
+mod stable_ids;
 
 use studio_lib::content::open;
 use studio_lib::keys::{derive_file_key, share_mask, sqlcipher_key_literal, xor32, Material};
@@ -91,7 +100,11 @@ fn fresh_material() -> (Material, [u8; 32]) {
 
 /// Liest das Material aus einer vorhandenen generierten Datei zurück (`--reuse`).
 fn reuse_material() -> (Material, [u8; 32]) {
-    let text = fs::read_to_string(material_path()).expect("--reuse: material.generated.rs fehlt");
+    read_material(&material_path())
+}
+
+fn read_material(path: &Path) -> (Material, [u8; 32]) {
+    let text = fs::read_to_string(path).unwrap_or_else(|e| panic!("key material {}: {e}", path.display()));
     let arr = |name: &str| -> [u8; 32] {
         let marker = format!("const {name}: [u8; 32] = [");
         let start = text.find(&marker).unwrap_or_else(|| panic!("{name} fehlt")) + marker.len();
@@ -193,19 +206,23 @@ fn build_studio_index(from: &Path, dst: &Path, key: &[u8; 32], build_id: &str) -
     conn.execute("INSERT INTO meta VALUES ('format_version', '1')", [])?;
     // Klartextquelle: leerer KEY, sonst übernimmt SQLCipher den Schlüssel der Hauptdatei.
     conn.execute("ATTACH DATABASE ?1 AS lib KEY ''", [format!("file:{}?mode=ro", from.join("library.db").to_string_lossy())])?;
-    // Volltext über alle Werkabsätze und Fußnoten.
+    // Volltext über alle Werkabsätze und Fußnoten. Search results come in the order of the rows
+    // (`ORDER BY rowid`): works by name, then the reading order. The ids do not say it (ADR 0014).
     conn.execute_batch(
         "CREATE VIRTUAL TABLE work_fts USING fts5(
             text, work_id UNINDEXED, section_id UNINDEXED, block_id UNINDEXED, kind UNINDEXED,
             tokenize = 'unicode61 remove_diacritics 2');
          INSERT INTO work_fts (text, work_id, section_id, block_id, kind)
            SELECT json_extract(b.json, '$.text'), s.work_id, b.section_id, b.id, 'block'
-             FROM lib.block b JOIN lib.section s ON s.id = b.section_id
-            WHERE json_extract(b.json, '$.text') IS NOT NULL AND b.type <> 'hr';
+             FROM lib.block b JOIN lib.section s ON s.id = b.section_id JOIN lib.work w ON w.id = s.work_id
+            WHERE json_extract(b.json, '$.text') IS NOT NULL AND b.type <> 'hr'
+            ORDER BY w.slug, w.lang, s.ordinal, b.ordinal;
          INSERT INTO work_fts (text, work_id, section_id, block_id, kind)
            SELECT json_extract(f.json, '$.text'), s.work_id, b.section_id, b.id, 'footnote'
              FROM lib.footnote f JOIN lib.block b ON b.id = f.block_id JOIN lib.section s ON s.id = b.section_id
-            WHERE json_extract(f.json, '$.text') IS NOT NULL;
+             JOIN lib.work w ON w.id = s.work_id
+            WHERE json_extract(f.json, '$.text') IS NOT NULL
+            ORDER BY w.slug, w.lang, s.ordinal, b.ordinal, f.ordinal;
          INSERT INTO work_fts (work_fts) VALUES ('optimize');",
     )?;
     conn.execute_batch("DETACH DATABASE lib;")?;
@@ -641,6 +658,26 @@ fn catalog_snapshot(args: &[String]) {
     fs::write(out, json).expect("write snapshot");
 }
 
+/// The pipeline output with the ids of the package in `dir` (`--previous`).
+fn stage(from: &Path, dir: &Path, material: &Path) -> stable_ids::Staged {
+    let t = Instant::now();
+    let (m, _) = read_material(material);
+    let manifest: serde_json::Value = serde_json::from_slice(&fs::read(dir.join("manifest.json")).expect("--previous: manifest.json")).expect("manifest JSON");
+    assert_eq!(manifest["buildId"].as_str(), Some(m.build_id.as_str()), "--previous-material belongs to another package than --previous");
+    let key = derive_file_key(&m, "library.szdb").unwrap();
+    let staged = stable_ids::stage(from, &dir.join("library.szdb"), &key).unwrap_or_else(|e| panic!("--previous: {e}"));
+    let r = &staged.report;
+    println!("Ids of package {} kept ({:.1} s)", m.build_id, t.elapsed().as_secs_f32());
+    for (what, (kept, new, gone)) in [("works", r.works), ("sections", r.sections), ("paragraphs", r.blocks)] {
+        println!("    {what}: {kept} kept, {new} new, {gone} gone");
+    }
+    println!("    of the kept paragraphs {} were reworded, and {} had another id in the pipeline output", r.reworded, r.renumbered);
+    if !r.weak.is_empty() {
+        println!("    please look at these ids: less than {:.0} % of the words are the same as before: {:?}", stable_ids::SURE * 100.0, r.weak);
+    }
+    staged
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).is_some_and(|a| a == "catalog-snapshot") {
@@ -655,9 +692,21 @@ fn main() {
     let mut dossiers: Option<PathBuf> = std::env::var("SOZZINI_DOSSIERS").ok().map(PathBuf::from);
     let mut only: Option<String> = None;
     let mut open_data: Option<PathBuf> = std::env::var("SOZZINI_OPEN_DATA").ok().map(PathBuf::from);
+    let mut previous: Option<PathBuf> = None;
+    let mut previous_material = material_path();
+    let mut new_ids = false;
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
+            "--previous" => {
+                previous = Some(PathBuf::from(&args[i + 1]));
+                i += 1;
+            }
+            "--previous-material" => {
+                previous_material = PathBuf::from(&args[i + 1]);
+                i += 1;
+            }
+            "--new-ids" => new_ids = true,
             "--from" => {
                 from = Some(PathBuf::from(&args[i + 1]));
                 i += 1;
@@ -747,6 +796,14 @@ fn main() {
         return;
     }
     let from = from.or_else(|| std::env::var("SOZZINI_PIPELINE_OUT").ok().map(PathBuf::from)).expect("--from <pipeline/out> fehlt");
+    assert!(
+        previous.is_some() != new_ids,
+        "say either --previous <content directory of the last release> (its paragraphs keep their ids) or --new-ids"
+    );
+    // Everything below reads the pipeline output from here; the folder disappears with `staged`.
+    let ids_from = previous.as_ref().map(|_| read_material(&previous_material).0.build_id.clone());
+    let staged = previous.as_deref().map(|dir| stage(&from, dir, &previous_material));
+    let from = staged.as_ref().map_or(from, |s| s.dir.clone());
     fs::create_dir_all(&out).unwrap();
     let (m, salt) = if reuse { reuse_material() } else { fresh_material() };
     println!("Paket {} ({})", m.build_id, if reuse { "Material übernommen" } else { "neues Material" });
@@ -812,6 +869,7 @@ fn main() {
         }
         None => println!("  – bibles.szdb übersprungen (--website <checkout> fehlt)"),
     }
+    drop(staged); // the plaintext copies are not needed any more
 
     match &dossiers {
         Some(d) => {
@@ -829,6 +887,8 @@ fn main() {
     let manifest = serde_json::json!({
         "buildId": m.build_id,
         "materialReused": reuse,
+        // Build id of the package whose works and paragraphs keep their ids here (null: `--new-ids`).
+        "idsFrom": ids_from,
         "files": hashes.iter().map(|(f, h)| serde_json::json!({"file": f, "sha256": h})).collect::<Vec<_>>(),
     });
     fs::write(out.join("manifest.json"), serde_json::to_string_pretty(&manifest).unwrap()).unwrap();

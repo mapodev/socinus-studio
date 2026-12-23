@@ -624,15 +624,30 @@ pub struct WorksResult {
     pub more_works: i64,
 }
 
+/// The block that comes first in its section, of a comma-separated list of block ids.
+fn first_block(c: &Connection, blocks: &str) -> Result<i64> {
+    let ids: Vec<i64> = blocks.split(',').filter_map(|x| x.parse().ok()).collect();
+    if let [only] = ids[..] {
+        return Ok(only);
+    }
+    let mut stmt = c.prepare_cached("SELECT ordinal FROM block WHERE id = ?1")?;
+    let mut best: Option<(i64, i64)> = None;
+    for id in ids {
+        let at = (stmt.query_row([id], |r| r.get(0))?, id);
+        best = Some(best.map_or(at, |b| b.min(at)));
+    }
+    best.map(|b| b.1).ok_or_else(|| ContentError::Other("reference without a block".into()))
+}
+
 pub fn word_works_in(store: &ContentStore, testament: &str, number: i64, lang: &str) -> Result<WorksResult> {
     check_testament(testament)?;
     if lang != "de" && lang != "en" {
         return Err(ContentError::Other(format!("no work index for language {lang}")));
     }
-    // (work, section) → (first block, refs, canon ids)
-    let hits: Vec<(i64, i64, i64, i64, String)> = store.with(Db::Studio, |s| {
+    // (work, section) → (blocks, refs, canon ids)
+    let hits: Vec<(i64, i64, String, i64, String)> = store.with(Db::Studio, |s| {
         let mut stmt = s.prepare_cached(
-            "SELECT r.work_id, r.section_id, min(r.block_id), count(DISTINCT r.ref_id), group_concat(DISTINCT r.canon_id)
+            "SELECT r.work_id, r.section_id, group_concat(DISTINCT r.block_id), count(DISTINCT r.ref_id), group_concat(DISTINCT r.canon_id)
                FROM ws_ref r
               WHERE r.lang = ?3 AND r.canon_id IN (SELECT canon_id FROM ws_occurrence WHERE testament = ?1 AND strong = ?2)
               GROUP BY r.work_id, r.section_id",
@@ -641,15 +656,15 @@ pub fn word_works_in(store: &ContentStore, testament: &str, number: i64, lang: &
         Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
     })?;
 
-    let mut works: BTreeMap<i64, Vec<(i64, i64, i64, Vec<i64>)>> = BTreeMap::new();
+    let mut works: BTreeMap<i64, Vec<(i64, String, i64, Vec<i64>)>> = BTreeMap::new();
     let mut total_refs = 0;
-    for (work, section, block, refs, canon) in hits {
+    for (work, section, blocks, refs, canon) in hits {
         let mut ids: Vec<i64> = canon.split(',').filter_map(|x| x.parse().ok()).collect();
         ids.sort_unstable();
         total_refs += refs;
-        works.entry(work).or_default().push((section, block, refs, ids));
+        works.entry(work).or_default().push((section, blocks, refs, ids));
     }
-    let mut ranked: Vec<(i64, i64, Vec<(i64, i64, i64, Vec<i64>)>)> =
+    let mut ranked: Vec<(i64, i64, Vec<(i64, String, i64, Vec<i64>)>)> =
         works.into_iter().map(|(w, secs)| (w, secs.iter().map(|s| s.2).sum::<i64>(), secs)).collect();
     ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     let more_works = ranked.len().saturating_sub(MAX_WORKS) as i64;
@@ -662,9 +677,18 @@ pub fn word_works_in(store: &ContentStore, testament: &str, number: i64, lang: &
         for (work_id, refs, secs) in ranked {
             let (title, author, year) = work_stmt
                 .query_row([work_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<i64>>(2)?)))?;
-            let mut sections = Vec::with_capacity(secs.len());
-            for (section_id, block_id, refs, ids) in secs {
-                let (title, _ord): (Option<String>, i64) = sec_stmt.query_row([section_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            // Order of the work: by ordinal, never by id (docs/adr/0014).
+            let mut ordered = Vec::with_capacity(secs.len());
+            for sec in secs {
+                let (title, ord): (Option<String>, i64) = sec_stmt.query_row([sec.0], |r| Ok((r.get(0)?, r.get(1)?)))?;
+                ordered.push((ord, title, sec));
+            }
+            ordered.sort_by_key(|s| s.0);
+            let more_sections = ordered.len().saturating_sub(MAX_SECTIONS) as i64;
+            ordered.truncate(MAX_SECTIONS);
+            let mut sections = Vec::with_capacity(ordered.len());
+            for (_, title, (section_id, blocks, refs, ids)) in ordered {
+                let block_id = first_block(c, &blocks)?;
                 let verse_count = ids.len() as i64;
                 sections.push(WorkSectionHit {
                     section_id,
@@ -675,10 +699,6 @@ pub fn word_works_in(store: &ContentStore, testament: &str, number: i64, lang: &
                     verse_count,
                 });
             }
-            // Order of the work (section ids follow the reading order).
-            sections.sort_by_key(|s| s.section_id);
-            let more_sections = sections.len().saturating_sub(MAX_SECTIONS) as i64;
-            sections.truncate(MAX_SECTIONS);
             out.push(WorkHit { work_id, title, author, year, refs, sections, more_sections });
         }
         Ok(out)
