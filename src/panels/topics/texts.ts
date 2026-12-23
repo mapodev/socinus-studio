@@ -5,7 +5,7 @@ addTexts({
   de: {
     'panel.topics': 'Themenpfade',
     'topics.intro': 'Geführte Wege durch die Kernfragen der sozinianischen Lehre. Jede Station führt zu Bibelstellen und zu der Stelle in einem Werk, die sie auslegt.',
-    'topics.stations': '{n} Stationen',
+    'topics.stations': '{n|Station|Stationen}',
     'topics.back': 'Alle Themenpfade',
     'topics.station': 'Station {n}',
     'topics.workMissing': 'Diese Werkstelle fehlt im Inhaltspaket.',
@@ -14,7 +14,7 @@ addTexts({
   en: {
     'panel.topics': 'Topic paths',
     'topics.intro': 'Guided ways through the core questions of Socinian teaching. Each station leads to Bible passages and to the passage in a work that expounds them.',
-    'topics.stations': '{n} stations',
+    'topics.stations': '{n|station|stations}',
     'topics.back': 'All topic paths',
     'topics.station': 'Station {n}',
     'topics.workMissing': 'This work passage is missing from the content package.',

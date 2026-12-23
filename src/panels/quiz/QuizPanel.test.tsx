@@ -137,7 +137,7 @@ describe('quiz panel', () => {
     const [, saved] = calls.find((c) => c.fn === 'update')!.args as [number, QuizInput];
     expect(saved.body.version).toBe('LUT1912');
     expect(saved.body.questions).toEqual([{ ...gap, id: 'q1' }]);
-    await screen.findByText('1 Fragen hinzugefügt – bitte prüfen und bearbeiten.');
+    await screen.findByText('1 Frage hinzugefügt – bitte prüfen und bearbeiten.');
     expect(screen.getByDisplayValue(gap.prompt)).toBeTruthy();
   });
 

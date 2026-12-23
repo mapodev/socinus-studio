@@ -29,7 +29,7 @@ addTexts({
     'live.cameras.state.opening': 'Wird geöffnet …',
     'live.cameras.state.live': 'Läuft: {name}',
     'live.cameras.state.waiting': 'Wartet auf die Kameraliste (erst nach der Freigabe der ersten Kamera).',
-    'live.cameras.state.none': 'Keine freie Kamera: Die Quelle zeigt das Testbild. Wähle ein Gerät.',
+    'live.cameras.state.none': 'Keine freie Kamera: Die Quelle zeigt das Testbild. Wählen Sie ein Gerät.',
     'live.cameras.state.missing': 'Die gewählte Kamera ist nicht angeschlossen: Die Quelle zeigt das Testbild.',
     'live.cameras.state.off': 'Aus: Die Quelle zeigt das Testbild.',
     'live.cameras.retry': 'Erneut versuchen',

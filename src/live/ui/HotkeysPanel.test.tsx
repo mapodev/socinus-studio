@@ -136,7 +136,7 @@ describe('HotkeysPanel', () => {
     expect(hotkeysOf(store).getState().map.bindings).toContainEqual({ action: 'scene-3', key: 'Control+Alt+F12', global: true });
     // The side list says so too.
     const summary = screen.getByRole('heading', { name: 'Hotkeys', level: 2 }).closest('section')!;
-    expect(within(summary).getByText(/1 system-wide key\(s\) work in the Live Studio only/)).toBeTruthy();
+    expect(within(summary).getByText(/1 system-wide key works in the Live Studio only/)).toBeTruthy();
   });
 
   it('removes keys and resets to the defaults after asking', async () => {

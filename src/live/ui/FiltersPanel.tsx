@@ -42,7 +42,7 @@ addTexts({
   de: {
     'live.filters.title': 'Filter',
     'live.filters.add': 'Filter hinzufügen',
-    'live.filters.none': 'Wähle eine Ebene, um die Filter ihrer Quelle zu bearbeiten.',
+    'live.filters.none': 'Wählen Sie eine Ebene, um die Filter ihrer Quelle zu bearbeiten.',
     'live.filters.empty': 'Noch keine Filter. Sie wirken auf diese Quelle in jeder Szene und in beiden Formaten.',
     'live.filters.order': 'Von oben nach unten angewandt.',
     'live.filters.full': 'Höchstens {max} Filter je Quelle.',

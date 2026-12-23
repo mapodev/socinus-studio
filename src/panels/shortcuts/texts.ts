@@ -16,7 +16,7 @@ addTexts({
   },
   en: {
     'shortcuts.noConflicts': 'No conflicts: every shortcut belongs to exactly one command.',
-    'shortcuts.conflicts': '{n} shortcuts bound twice',
+    'shortcuts.conflicts': '{n|shortcut|shortcuts} bound twice',
     'shortcuts.conflictRow': 'Bound twice',
     'shortcuts.other': 'Other shortcuts',
     'shortcuts.print': 'Print…',

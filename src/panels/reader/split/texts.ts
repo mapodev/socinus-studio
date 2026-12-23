@@ -21,7 +21,7 @@ addTexts({
     'split.closePane': 'Fenster schließen',
     'split.closeAll': 'Geteilte Ansicht schließen',
     'split.notInstalled': '{code} (nicht installiert)',
-    'split.missingEdition': 'Die Ausgabe {code} ist nicht installiert. Wähle oben eine andere Ausgabe.',
+    'split.missingEdition': 'Die Ausgabe {code} ist nicht installiert. Wählen Sie oben eine andere Ausgabe.',
     'split.interlinearFailed': 'Die Interlinear-Daten konnten nicht geladen werden; der Text wird ohne sie angezeigt.',
     'split.menu': 'Fenstermenü',
     'split.coupled': 'gekoppelt',

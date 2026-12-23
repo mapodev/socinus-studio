@@ -35,7 +35,7 @@ addTexts({
     'live.newShow.importNote': 'Aus der Datei gelesen; in der Mediathek fehlende Bilder und Videos bleiben leer, bis Sie sie importieren.',
     'live.newShow.added': 'Ziele angelegt: {list}. Bitte die Streamschlüssel unter „Ziele“ eintragen.',
     'live.newShow.removeOwn': 'Vorlage „{name}“ löschen',
-    'live.newShow.scenes': '{n} Szenen',
+    'live.newShow.scenes': '{n|Szene|Szenen}',
   },
   en: {
     'live.newShow.title': 'New scene collection',
@@ -52,7 +52,7 @@ addTexts({
     'live.newShow.importNote': 'Read from the file; pictures and videos missing from the media library stay empty until you import them.',
     'live.newShow.added': 'Destinations added: {list}. Please enter their stream keys under “Destinations”.',
     'live.newShow.removeOwn': 'Delete the template “{name}”',
-    'live.newShow.scenes': '{n} scenes',
+    'live.newShow.scenes': '{n|scene|scenes}',
   },
   pl: {
     'live.newShow.title': 'Nowa kolekcja scen',

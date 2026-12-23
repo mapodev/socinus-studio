@@ -4,7 +4,7 @@ import { addTexts } from '../../app/i18n';
 addTexts({
   de: {
     'panel.history': 'Verlauf',
-    'history.intro': 'Alles, was du geändert hast – neueste Schritte oben. Klicke auf einen Eintrag, um zu diesem Punkt zurückzukehren.',
+    'history.intro': 'Alles, was Sie geändert haben – neueste Schritte oben. Klicken Sie auf einen Eintrag, um zu diesem Punkt zurückzukehren.',
     'history.filter': 'Bereich',
     'history.filter.all': 'Alles',
     'history.filter.data': 'Daten',
@@ -24,7 +24,7 @@ addTexts({
     'history.jumpConfirm': 'Zu diesem Punkt zurückkehren? Dafür werden {n} Schritte rückgängig gemacht oder wiederholt.',
     'history.clear': 'Verlauf leeren …',
     'history.clearConfirm': 'Den ganzen Verlauf leeren? Das lässt sich nicht rückgängig machen: Gelöschte Notizen, Markierungen, Module und Sitzungen können danach nicht mehr wiederhergestellt werden.',
-    'history.empty': 'Noch keine Schritte. Was du hier änderst, lässt sich mit ⌘Z bzw. Strg+Z zurücknehmen – auch nach einem Neustart.',
+    'history.empty': 'Noch keine Schritte. Was Sie hier ändern, lässt sich mit ⌘Z bzw. Strg+Z zurücknehmen – auch nach einem Neustart.',
     'history.privacy': 'Gelöschte Inhalte bleiben über den Verlauf wiederherstellbar, bis er gekürzt (nach 90 Tagen oder 1.000 Schritten) oder geleert wird.',
     'history.more': 'Ältere laden',
     'history.announceUndo': 'Rückgängig: {action}',
@@ -77,7 +77,7 @@ addTexts({
     'history.undone': 'cofnięte – można ponowić',
     'history.unknown': 'Zmiana',
     'history.returnHere': 'Wróć do tego miejsca',
-    'history.jumpConfirm': 'Wrócić do tego miejsca? Zostanie cofniętych lub ponowionych {n} kroków.',
+    'history.jumpConfirm': 'Wrócić do tego miejsca? Kroki do cofnięcia lub ponowienia: {n}.',
     'history.clear': 'Wyczyść historię…',
     'history.clearConfirm': 'Wyczyścić całą historię? Tego nie można cofnąć: usuniętych notatek, zakreśleń, modułów i sesji nie da się potem przywrócić.',
     'history.empty': 'Brak kroków. To, co tu zmienisz, cofniesz skrótem ⌘Z lub Ctrl+Z – także po ponownym uruchomieniu.',

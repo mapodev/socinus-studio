@@ -9,7 +9,7 @@ addTexts({
     'forum.card.title': 'Mitreden',
     'forum.card.text': 'Im Socinus-Forum gibt es einen Bereich für Socinus Studio: für Fragen, Rückmeldungen und das Gespräch mit anderen Nutzern.',
     'forum.card.dismiss': 'Nicht mehr anzeigen',
-    'forum.hint.text': 'Fragen oder Ideen zu Socinus Studio? Im Socinus-Forum kannst du sie mit anderen besprechen.',
+    'forum.hint.text': 'Fragen oder Ideen zu Socinus Studio? Im Socinus-Forum können Sie sie mit anderen besprechen.',
     'forum.hint.close': 'Hinweis schließen',
   },
   en: {

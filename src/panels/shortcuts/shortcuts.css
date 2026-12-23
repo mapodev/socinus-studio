@@ -26,7 +26,8 @@
 .sc-btn:hover:not(:disabled) { background: var(--c-accent-surface); color: var(--c-accent); }
 .sc-btn:disabled { opacity: 0.5; cursor: default; }
 .sc-check { display: flex; flex-direction: column; gap: 4px; margin: 12px 0 0; font-size: 13px; }
-.sc-check p, p.sc-check { display: flex; align-items: center; gap: 6px; margin: 0; }
+.sc-check p, p.sc-check { display: flex; flex-direction: row; align-items: center; gap: 6px; margin: 0; }
+p.sc-check { margin-top: 12px; }
 .sc-ok { color: var(--c-text-secondary); }
 .sc-ok svg { color: var(--c-success); }
 .sc-bad { padding: 10px 12px; border-radius: var(--radius); background: var(--c-surface); color: var(--c-text); }

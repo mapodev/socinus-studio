@@ -147,8 +147,7 @@ function BooksExplorer() {
               {lay.dots.map((d) => {
                 const label = t('explore.books.dot', {
                   book: name(d.book, uiLang),
-                  value: fmt(d.value),
-                  metric: t(`explore.metric.${metric}`),
+                  count: t(`explore.count.${metric}`, { n: fmt(d.value) }),
                   pct: ((d.value / total) * 100).toFixed(1).replace('.', uiLang === 'en' ? '.' : ','),
                 });
                 return (

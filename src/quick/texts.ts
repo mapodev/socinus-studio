@@ -43,7 +43,7 @@ addTexts({
     'settings.quick.trayWin': 'Symbol im Infobereich',
     'settings.quick.trayHint': 'Vers des Tages, zuletzt gelesene Stellen, Schnellsuche, Folien weiterschalten und Lesepläne.',
     'settings.quick.keep': 'Weiterlaufen, wenn das letzte Fenster geschlossen wird',
-    'settings.quick.keepHint': 'Socinus Studio bleibt über das Symbol erreichbar (macOS: ohne Dock-Symbol), bis du es beendest.',
+    'settings.quick.keepHint': 'Socinus Studio bleibt über das Symbol erreichbar (macOS: ohne Dock-Symbol), bis Sie es beenden.',
     'settings.quick.problem.invalid': 'Diese Tastenkombination wird nicht unterstützt.',
     'settings.quick.problem.no-modifier': 'Bitte mit ⌥/Alt, ⌃/Strg oder ⌘/Win kombinieren.',
     'settings.quick.problem.in-use': 'Diese Tastenkombination verwendet schon ein anderes Programm. Das bisherige Kürzel bleibt aktiv.',

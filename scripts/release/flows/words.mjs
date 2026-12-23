@@ -236,7 +236,7 @@ export default {
               return { head, pressed, a, b, summary, same, closed };
             `);
             ctx.check('group A at Rom 8:28 moves the heading', r.head !== null, r);
-            ctx.check('"List differences" opens the report for two editions with a summary', r.pressed === 'true' && r.a && r.b && r.a !== r.b && /\d+ of \d+ verses differ/.test(r.summary ?? ''), r);
+            ctx.check('"List differences" opens the report for two editions with a summary', r.pressed === 'true' && r.a && r.b && r.a !== r.b && /^Differing verses: \d+ of \d+$/.test(r.summary ?? ''), r);
             ctx.check('the same edition twice asks for two different ones', r.same, r);
             ctx.check('the button closes the report', r.closed, r);
           },

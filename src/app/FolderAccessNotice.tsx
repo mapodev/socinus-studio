@@ -19,7 +19,7 @@ addTexts({
     'folderAccess.moved': 'verschoben nach {now}',
     'folderAccess.unavailable': 'gelöscht, umbenannt oder auf einem nicht angeschlossenen Laufwerk',
     'folderAccess.notGranted': 'aus einer Sicherung übernommen, in dieser Ausgabe noch nicht ausgewählt',
-    'folderAccess.again': 'Wähle ihn dort erneut, wo du ihn eingerichtet hast; die Mac-App-Store-Ausgabe darf nur Ordner öffnen, die du ausgewählt hast.',
+    'folderAccess.again': 'Wählen Sie ihn dort erneut, wo Sie ihn eingerichtet haben; die Mac-App-Store-Ausgabe darf nur Ordner öffnen, die Sie ausgewählt haben.',
     'folderAccess.place.sync': 'Sync-Ordner (Einstellungen › Synchronisierung)',
     'folderAccess.place.mirror': 'Markdown-Ordner der Notizen (Einstellungen › Allgemein)',
     'folderAccess.place.backup': 'Ordner der automatischen Sicherung (Datensicherung › Automatische Sicherung)',

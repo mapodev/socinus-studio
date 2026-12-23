@@ -5,7 +5,7 @@ addTexts({
   de: {
     'menu.bar': 'Menüleiste',
     'menu.more': 'Menü',
-    'menu.contentOk': 'Inhaltspakete in Ordnung: {n} Dateien, Build {build}.',
+    'menu.contentOk': 'Inhaltspakete in Ordnung: {n|Datei|Dateien}, Build {build}.',
     'menu.contentBad': 'Inhaltspakete nicht lesbar: {error}',
     'menu.slidesEmpty': 'Die Präsentation hat noch keine Folien.',
     'menu.layoutDefaultName': 'Mein Layout {n}',
@@ -29,7 +29,7 @@ addTexts({
   en: {
     'menu.bar': 'Menu bar',
     'menu.more': 'Menu',
-    'menu.contentOk': 'Content packages are fine: {n} files, build {build}.',
+    'menu.contentOk': 'Content packages are fine: {n|file|files}, build {build}.',
     'menu.contentBad': 'Content packages cannot be read: {error}',
     'menu.slidesEmpty': 'The slide deck has no slides yet.',
     'menu.layoutDefaultName': 'My layout {n}',
@@ -53,7 +53,7 @@ addTexts({
   pl: {
     'menu.bar': 'Pasek menu',
     'menu.more': 'Menu',
-    'menu.contentOk': 'Pakiety treści są w porządku: {n} plików, kompilacja {build}.',
+    'menu.contentOk': 'Pakiety treści są w porządku: {n|plik|pliki|plików}, kompilacja {build}.',
     'menu.contentBad': 'Nie można odczytać pakietów treści: {error}',
     'menu.slidesEmpty': 'Prezentacja nie ma jeszcze slajdów.',
     'menu.layoutDefaultName': 'Mój układ {n}',

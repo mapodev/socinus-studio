@@ -302,7 +302,7 @@ function AutoBackup({ plan }: { plan: BackupPlan }) {
           <select value={v.everyDays} onChange={(e) => void save({ everyDays: Number(e.target.value) })}>
             {EVERY.map((n) => (
               <option key={n} value={n}>
-                {n === 0 ? t('fullBackup.auto.onlyQuit') : t('fullBackup.auto.every', { n })}
+                {n === 0 ? t('fullBackup.auto.onlyQuit') : n === 1 ? t('fullBackup.auto.daily') : t('fullBackup.auto.every', { n })}
               </option>
             ))}
           </select>
@@ -312,7 +312,7 @@ function AutoBackup({ plan }: { plan: BackupPlan }) {
           <select value={v.keep} onChange={(e) => void save({ keep: Number(e.target.value) })}>
             {KEEP.map((n) => (
               <option key={n} value={n}>
-                {t('fullBackup.auto.keep', { n })}
+                {n === 1 ? t('fullBackup.auto.keepOne') : t('fullBackup.auto.keep', { n })}
               </option>
             ))}
           </select>

@@ -27,7 +27,7 @@
 .pl-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .pl-dialog button, /* Leaves out the A/B/C chips of the panel header. */
 .pl-panel button:where(:not(.link-chip)) {
-  border: 1px solid var(--c-separator); border-radius: 6px; padding: 4px 11px; background: var(--c-background); color: var(--c-text); cursor: pointer;
+  border: 1px solid var(--c-separator); border-radius: 6px; padding: 4px 11px; background: var(--c-background); color: var(--c-text); font-size: 13px; cursor: pointer;
 }
 .pl-dialog button:disabled, .pl-panel button:where(:not(.link-chip)):disabled { opacity: 0.5; cursor: default; }
 .pl-dialog .pl-primary, .pl-panel .pl-primary { background: var(--c-accent); border-color: var(--c-accent); color: var(--c-on-accent); }
@@ -50,6 +50,6 @@
 .pl-entry-title { font-weight: 600; }
 .pl-kind { font-family: var(--font-small); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--c-text-secondary); }
 .pl-refs { margin: 0; font-size: 12.5px; color: var(--c-reference); }
-.pl-entry-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.pl-entry-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .pl-form { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--c-separator); border-radius: 8px; background: var(--c-grouped-background); }
 .pl-panel .pl-danger { background: var(--c-danger); border-color: var(--c-danger); color: var(--c-on-accent); }
