@@ -182,6 +182,13 @@ for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => void fi
 
 const files = [];
 for (const f of FLOW_FILES) files.push((await import(`./flows/${f}`)).default);
+// A misspelt area or flow name would run nothing and still end with PASSED.
+const unknown = (only ?? []).filter((area) => !files.some((f) => f.area === area));
+const chosen = files.filter((f) => !only || only.includes(f.area)).flatMap((f) => f.flows);
+if (unknown.length || (flowFilter && !chosen.some((flow) => flow.name.toLowerCase().includes(flowFilter)))) {
+  console.error(unknown.length ? `ui-flows: no area ${unknown.join(', ')}; there are ${files.map((f) => f.area).join(', ')}` : `ui-flows: no flow with "${flowFilter}" in its name`);
+  process.exit(2);
+}
 
 try {
   app.isolate();
