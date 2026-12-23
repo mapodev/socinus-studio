@@ -41,7 +41,7 @@ draft. It starts only by hand (`workflow_dispatch`, normally through `ci-prepare
 
 | Job | Runner | Does |
 |---|---|---|
-| Plan | `ubuntu-24.04` | version, tag, content build id (`ci.mjs plan`); stops if the release is already published |
+| Plan | `ubuntu-24.04` | version, tag, content build id (`ci.mjs plan`); stops if the changelog has no section with a real date for the version, or if the release is already published |
 | macOS-aarch64 | `macos-15` (Apple silicon) | `build-macos.sh aarch64` in three jobs: **Compile** (`build-macos`, `SOZZINI_MACOS_PHASE=compile`, `tauri build --no-bundle`; the job references no Apple secret, and every build script, proc macro and the frontend build run here) → **Sign** (`sign-macos`, `SOZZINI_MACOS_PHASE=sign`: the compiled binary, `npm ci --ignore-scripts`, `tauri bundle`, Developer ID signing in a temporary keychain with a non-exportable key, notarisation and stapling of `.app` and `.dmg`, updater `.app.tar.gz`; runs no build code and never starts the app) → **Verify** (`verify-macos`, `SOZZINI_MACOS_PHASE=verify`, no Apple secret: signature, stapled tickets and `spctl` of the signed files, package check, release tests `bundle` – MCP, GUI, data of 0.3.1) |
 | macOS-x86_64 | `macos-15-intel` | the same natively on Intel |
 | Windows-x64 | `windows-2025` | `build-windows.sh native` (MSVC, Strawberry Perl for the vendored OpenSSL), package check (7-Zip), `smoke-windows.sh`: silent install, MCP probes, GUI start with WebView2; unsigned as before. Then `build-msix.sh`: the Microsoft Store package of the Store edition, package check, `smoke-msix.ps1` (test-signed install, MCP, GUI, AppData virtualisation) |

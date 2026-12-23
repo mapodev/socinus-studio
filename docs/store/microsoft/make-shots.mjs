@@ -159,7 +159,7 @@ const code = await new Promise((done) => {
         setTimeout(() => cue(l), 5000);
       }
       // Each language starts the Live Studio with an empty "Recently shown" list (same origin as main).
-      if (/^\[shots\] → [a-z]{2}-\d\d-live-studio\.png$/.test(line)) qaEval(`localStorage.removeItem('socinus.live.recentVerses');`);
+      if (/^\[shots\] → [a-z]{2}-\d\d-live-studio\.png$/.test(line)) qaEval(`localStorage.removeItem('sozzini.live.recentVerses');`);
       if (/^\[shots\] [a-z]{2}-\d\d-live-studio\.png: \d+×\d+/.test(line)) qaEval(`window.__TAURI_INTERNALS__.invoke('live_close');`, 'live');
     }
   });

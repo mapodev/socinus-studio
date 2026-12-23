@@ -134,13 +134,13 @@ For each of English (United States), German (Germany) and Polish (Poland):
 - [ ] **Notes for certification** (paste):
 
 ```text
-Socinus Studio is a desktop Bible study app (Tauri 2: Rust with Microsoft Edge WebView2). No account, sign-in or test credentials are needed, and nothing is sold.
+Socinus Studio is a desktop Bible study app (Tauri 2: Rust with Microsoft Edge WebView2). No account, sign-in or test credentials are needed, and nothing is sold in the app (the audiobook catalogue links to the publisher's website shop, which opens in the browser).
 
 All content (Bible editions, Greek and Hebrew texts, lexica and the library of translated works) is inside the package; the app works fully offline. Internet is used only when the user asks for it: the optional module catalogue, links that open in the default browser, and livestreams.
 
 Quick test: start the app; a Bible chapter opens in the reader. Ctrl+K and type "John 3:16" to jump to a passage. The menus Library (the Socinian works), Study (word study, search, ask a question) and Tools (notes, slides, Live Studio) open the other panels.
 
-Live Studio (Tools > Live Studio...): streams to YouTube, Twitch and other RTMP(S) services with the user's own stream key. Camera and microphone are optional; with no camera, choose "No camera (test picture)" in the camera list. Starting a stream needs a stream key of the tester's own channel; recording to an MP4 file (Record) works without one.
+Live Studio (Tools > Live Studio...): streams to YouTube, Twitch and other RTMP(S) services with the user's own stream key. Camera and microphone are optional; with no camera, choose "No camera (test picture)" in the camera list. Starting a stream needs a stream key of the tester's own channel; recording to an MP4 file (Recording dock, "Start recording") works without one. Audiobooks (Library > Audiobooks, Library > Import Audiobooks...) play any audio file the tester picks.
 
 AI access (Settings > AI access (MCP)) is off by default. When turned on, MCP clients such as Claude Desktop start the app with the command "socinus-studio.exe --mcp" (an app execution alias); it serves Bible and study tools on stdin/stdout and opens no network port. Tools that change the user's notes are off unless the user turns them on in the same settings page.
 

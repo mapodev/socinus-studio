@@ -32,8 +32,8 @@ node scripts/release/ci.mjs version X.Y.Z   # package.json, package-lock.json, t
 ```
 
 Add the `## [X.Y.Z] – YYYY-MM-DD` section to `CHANGELOG.md`, with an empty `## [Unreleased]` above
-it. It supplies the notes of `latest.json` and Help › What's New, and the release job stops without
-it. Commit the change as `chore(release): X.Y.Z`. The full checklist is in [`RELEASE.md`](RELEASE.md)
+it. It supplies the notes of `latest.json` and Help › What's New, and the release run stops in its
+first job without it or without a real date. Commit the change as `chore(release): X.Y.Z`. The full checklist is in [`RELEASE.md`](RELEASE.md)
 §1–§3.
 
 ## 2. Content package and source tests (on the Mac)

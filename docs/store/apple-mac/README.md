@@ -78,8 +78,10 @@ Look at every image before uploading it.
 
 ## Keeping it current
 
-- Describe only what the submitted build contains; the "Add when landed" texts of the Microsoft
-  listing apply here too once the features ship (shorter: the description is limited to 4,000).
-- The numbers (217 works, 63 dossiers, eight languages) follow the README and the website.
+- Describe only what the submitted build contains. The listings describe the 1.0.0 build (shortened
+  from the Microsoft texts: the description is limited to 4,000 characters). Nothing about the
+  audiobook shop, prices or buying belongs in them (App Review 3.1.1): the app itself shows only a
+  plain hint in this edition.
+- The numbers (221 works, 63 dossiers, eight languages) follow the README and the website.
 - Every later version needs "What's New", a build with a higher build number and, while the Info.plist
   has no `ITSAppUsesNonExemptEncryption`, the encryption answers again.

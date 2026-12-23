@@ -1,6 +1,6 @@
 # Socinus Studio — Feature analysis against Logos and release roadmap
 
-**Status:** draft 3, 2026-12-07 (video A tail added; lead decisions applied, see §0.1; round-2 feature ideas in §6) · **Applies to:** 0.x previews → 1.0.0 · **Companion to:** [`PLAN.md`](PLAN.md) (German; § references below point there)
+**Status:** historical analysis, draft 3 of 2026-12-07 (lead decisions in §0.1; round-2 feature ideas in §6); the 1.0.0 release (2026-12) implements the 1.0.0 scope, see [`PLAN-1.0.0-FEATURES.md`](PLAN-1.0.0-FEATURES.md), [`livestream/PLAN.md`](livestream/PLAN.md) and the [changelog](../CHANGELOG.md); status cells below that say "0.x" or "post-1.0" describe the situation at the time unless amended · **Applies to:** 0.x previews → 1.0.0 · **Companion to:** [`PLAN.md`](PLAN.md) (German; § references below point there)
 
 This document turns two Logos training videos into a concrete feature list for Socinus Studio. It records what Logos shows, what users struggle with, how each item maps to our plan and our data, where we can do better than Logos, and which preview release delivers what.
 
@@ -15,7 +15,7 @@ This document turns two Logos training videos into a concrete feature list for S
 
 | # | Decision | Effect in this document |
 |---|---|---|
-| D1 | Mobile parity stays in 0.6, trimmed to what desktop users need most: notes/highlights import from a Socinus Bible backup, reading plans, topic paths, persons | Devotionals, audiobooks, read aloud, memorisation, module import → post-1.0 (§4). **Amended 2026-12-08:** read aloud (offline OS voices) ships in 0.3.0 |
+| D1 | Mobile parity stays in 0.6, trimmed to what desktop users need most: notes/highlights import from a Socinus Bible backup, reading plans, topic paths, persons | Devotionals, audiobooks, read aloud, memorisation, module import → post-1.0 (§4). **Amended 2026-12-08:** read aloud (offline OS voices) ships in 0.3.0. **Amended 2026-12-19:** audiobooks (library, player, sync with the phone, statistics) ship in 1.0.0, without read-along ([`PLAN-1.0.0-FEATURES.md`](PLAN-1.0.0-FEATURES.md)) |
 | D2 | No generative AI in 1.0 — extractive cited answers only; an optional local model is a post-1.0 idea | L15, L16, B21, principle 6 |
 | D3 | Excerpt budget per answer: **max 3 excerpts × 300 characters**, more only on click | B21, L14, 0.3 exit criteria; each further excerpt passes `guard` and counts against the read brake. Applies to on-screen answers only; exported documents follow export rule v2 (`docs/adr/0001-export-rule-v2.md`, 2026-12-07: many verbatim quotes per document, up to 40 chapters/sections, 30,000 characters and 25 % of a work per export, one citation per quote) |
 | D4 | PLAN §5.7 "Sammlungen" are renamed **"Verse lists"** (DE "Verslisten", PL "Listy wersetów") | L27, 0.5; PLAN.md updated (§5.7, §6). The menus say "New Verse List"; the panel title (`panel.collections`) still reads "Sammlungen" / "Collections" / "Zbiory" |
@@ -272,7 +272,7 @@ Size: **S** ≤ 3 days, **M** ≤ 2 weeks, **L** > 2 weeks (one developer with a
 | L19, L24, B22 | Verse vectors in `semantic.szdb` | **Checked 2026-12-07:** Model2Vec (`potion-multilingual-128M`, bge-m3 distilled, MIT), 128 dims int8, 38,218 word pieces with Unigram scores in the file → query vectors are computed offline in Rust (`commands/semantic.rs`, same algorithm as the app). Embedded: 58,922 work paragraphs (de/en/es/fr/it/nl/pl, `block.id`) and 93,518 verse vectors (one per verse and language: de = LUT1912+ELB1905, en = KJV+BSB, pl = PLBG). Static vectors match word pieces, so a doctrinal term alone finds noise ("Trinität" → "trinken"); concept search therefore fuses the verse vectors with the works: query expanded by the closest paragraphs, verses cited by the best paragraphs (own and section-heading references) and BSB headings for events. PL works carry no Bible references yet (citations then come from the EN works) |
 | L56, L73, L74, L76 | Hand-made tables: era per book, genre per book, book dates, Psalm authors | ~500 rows total; source and licence to be decided |
 | L75 | OT quotation list | **Sourced (0.4.0, V040 F10):** Swete 1900 pp. 382–386 transcribed by hand + Toy 1884 (OCR), 321 quotations with MT/LXX numbering; shown as Hebrew | LXX | NT. TSK stays labelled as cross references |
-| B38 | Audio ↔ text alignment | Not available; post-1.0 unless the audiobook pipeline emits timestamps |
+| B38 | Audio ↔ text alignment | Not available; dropped for 1.0.0 (owner decision, no read-along for audiobooks); post-1.0 unless the audiobook pipeline emits timestamps |
 | L61 | RNT 1630 book prefaces | Checked 2026-12-17 (B31b): `library.szdb` has no prefaces per book, no headings, paragraphs or italics for the RNT (`verse_heading`/`verse_layout`/`verse_style` are absent); it has the marginal notes (`verse_note`) and the front matter of the whole edition (`version_intro`: preface, title page, address to the reader, signs, abbreviations), exported with the reading edition since the owner decision of 2026-12-17 |
 
 ---

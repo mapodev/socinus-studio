@@ -1,6 +1,6 @@
 # Socinus Studio — working rules (for humans and coding agents)
 
-Desktop app (Tauri 2 + React 19 + TypeScript, Rust core). Plan: `docs/PLAN.md`. International project: **code, comments, docs and commit messages in English**; UI texts in DE/EN/PL. Product name: **Socinus Studio** in every language. Current version line: **0.x** towards 1.0.0 (SemVer).
+Desktop app (Tauri 2 + React 19 + TypeScript, Rust core). Plan: `docs/PLAN.md`. International project: **code, comments, docs and commit messages in English**; UI texts in DE/EN/PL. Product name: **Socinus Studio** in every language. Current version line: **1.0.x** (SemVer; 1.0.0 is the first stable release).
 
 ## Layout
 - Rust commands: `src-tauri/src/commands/<area>.rs`, registered in `commands/mod.rs::handler()`.
@@ -17,7 +17,7 @@ Desktop app (Tauri 2 + React 19 + TypeScript, Rust core). Plan: `docs/PLAN.md`. 
 - Never commit: `src-tauri/src/keys/material.generated.rs`, `content/`, `*.szdb`, plaintext databases (`scripts/check-repo.mjs` enforces this as pre-commit hook; run `sh scripts/install-hooks.sh` once).
 
 ## Build and check
-- Content: `npm run pack -- --from <pipeline/out>` (fresh key material) or `--reuse`.
+- Content: `npm run pack -- --from <pipeline/out> --previous <content of the last release> --previous-material <its material.rs>` (fresh key material) or `--reuse`. `--previous` keeps the ids of works and paragraphs that the users' notes and highlights point to (`docs/adr/0014-stable-content-ids.md`); never derive reading order from ids.
 - In a worktree: copy `src-tauri/src/keys/material.generated.rs` from the main checkout and `export SOZZINI_CONTENT_DIR=<main checkout>/content`; `npm ci`.
 - Checks: `npx tsc -p tsconfig.json --noEmit`, `npx vitest run`, `cd src-tauri && cargo test --lib`.
 

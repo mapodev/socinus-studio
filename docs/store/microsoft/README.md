@@ -6,7 +6,7 @@ here is uploaded automatically; Partner Center is filled in by hand from these f
 | File | What it is |
 |---|---|
 | [`checklist.md`](checklist.md) | Every Partner Center step of the first submission, in order, with the text for the certification notes and the restricted capability |
-| [`listing.en.md`](listing.en.md), [`listing.de.md`](listing.de.md), [`listing.pl.md`](listing.pl.md) | Store listing per language: one block per Partner Center field, screenshot captions, keywords, system requirements, and "Add when landed" texts for planned features |
+| [`listing.en.md`](listing.en.md), [`listing.de.md`](listing.de.md), [`listing.pl.md`](listing.pl.md) | Store listing per language: one block per Partner Center field, screenshot captions, keywords, system requirements and the What's new text |
 | [`iarc.md`](iarc.md) | Answers for the IARC age-rating questionnaire, the expected rating and the two questions the owner decides |
 | [`screenshots/`](screenshots/) | Desktop screenshots, 1920 × 1080, one folder per language (`en`, `de`, `pl`), eight each, uploaded in file order |
 | [`app-tile-icon-300x300.png`](app-tile-icon-300x300.png) | The optional "1:1 App tile icon" for the listing, from `src-tauri/icons/icon.png` |
@@ -56,9 +56,9 @@ uploading it.
 
 ## Keeping it current
 
-- Describe only what the build being submitted contains. Planned features wait in the "Add when
-  landed" part of each listing file until they ship.
-- The numbers in the texts (217 works, 63 dossiers, eight languages) come from the README and
+- Describe only what the build being submitted contains. A feature that is planned but not in the
+  build stays out of the texts until it ships; the listing files describe the 1.0.0 build.
+- The numbers in the texts (221 works, 63 dossiers, eight languages) come from the README and
   studio.socinianism.com; update all three files when they change.
 - For every later submission: a higher package version, the `.msix` of that release, and the
   "What's new" text (empty on the first submission only).

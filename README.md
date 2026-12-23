@@ -8,9 +8,9 @@
 
 Socinus Studio is a free desktop app for studying the Bible together with the writings of the Socinians, the Polish Brethren and the early Unitarian tradition. It runs on macOS, Windows and Linux, works fully offline and needs no account. In the German interface it is called **Sozzini Studio**.
 
-The goal is a study tool that is simpler to use than Logos Bible Software and stronger where it counts for this field: everything is installed and ready on first start, and every result opens. The library of translated Socinian works (217 works in eight languages) and the Racovian New Testament of 1630 are part of the app.
+The goal is a study tool that is simpler to use than Logos Bible Software and stronger where it counts for this field: everything is installed and ready on first start, and every result opens. The library of translated Socinian works (221 works in eight languages) and the Racovian New Testament of 1630 are part of the app.
 
-> **Status: preview (0.x).** Version 0.3.0 is the second public preview. It is usable for real study, but expect rough edges, and back up your notes (File › Back Up My Data…). Report problems on the [issue tracker](https://github.com/mapodev/socinus-studio/issues). Questions, feedback and discussion are welcome in the [Socinus Studio forum](https://forum.socinianism.com/viewforum.php?f=18) (also in [German](https://forum.socinianism.com/viewforum.php?f=20) and [Polish](https://forum.socinianism.com/viewforum.php?f=22); Help › Forum… in the app).
+> **Status: version 1.0.0, the first stable release.** Studio is ready for real study and teaching. Back up your notes regularly (File › Back Up My Data…). The Mac App Store and Microsoft Store editions are in preparation; until they appear, install from the downloads below. Report problems on the [issue tracker](https://github.com/mapodev/socinus-studio/issues). Questions, feedback and discussion are welcome in the [Socinus Studio forum](https://forum.socinianism.com/viewforum.php?f=18) (also in [German](https://forum.socinianism.com/viewforum.php?f=20) and [Polish](https://forum.socinianism.com/viewforum.php?f=22); Help › Forum… in the app).
 
 ![Reader with parallel editions and the context rail](docs/screenshots/reader-parallel-light.png)
 
@@ -19,6 +19,7 @@ The goal is a study tool that is simpler to use than Logos Bible Software and st
 - [What you get](#what-you-get)
 - [Screenshots](#screenshots)
 - [Feature tour](#feature-tour)
+- [New in 1.0.0](#new-in-100)
 - [Download and installation](#download-and-installation)
 - [Privacy](#privacy)
 - [Content protection](#content-protection)
@@ -33,7 +34,7 @@ The goal is a study tool that is simpler to use than Logos Bible Software and st
 | **Bible editions** | Luther 1912, King James Version, Berean Standard Bible, Elberfelder 1905, Biblia Gdańska, Septuagint (Greek and Brenton's English), 21 further public-domain editions in more than ten languages, and the Greek and Hebrew source texts listed below |
 | **Original languages** | Greek and Hebrew words with Strong numbers, morphology in plain language, glosses, and word alignment to the main editions |
 | **Racovian New Testament (1630)** | The Socinian translation with its notes, readable side by side with other editions |
-| **Socinian library** | 217 works by Fausto Sozzini, Johannes Crell, Jonas Schlichting, Andrzej Wiszowaty, György Enyedi, Michael Servetus and others, in German, English, Polish, Spanish, French, Italian, Dutch and Japanese, with footnotes and glossaries |
+| **Socinian library** | 221 works by Fausto Sozzini, Johannes Crell, Jonas Schlichting, Andrzej Wiszowaty, György Enyedi, Michael Servetus and others, in German, English, Polish, Spanish, French, Italian, Dutch and Japanese, with footnotes and glossaries |
 | **Dispute dossiers** | 63 disputed passages (Trinity, pre-existence, atonement and more) with the received reading, the Socinian answer, original-language key words and the history of interpretation |
 | **Interface** | German, English, Polish |
 
@@ -107,16 +108,34 @@ More screenshots and how they are made: [`docs/screenshots/`](docs/screenshots/R
 - Import a Socinus Bible backup (notes, highlights, bookmarks, verse lists, reading plans, history) with a preview before merging.
 - Complete, encrypted backups with an optional password. Your notes are saved continuously; a damaged database is restored from the newest automatic snapshot.
 
-### New in 0.3.0
+### Your data and everyday comfort
 
 - **Undo and redo for everything** (⌘Z / Ctrl+Z): notes, highlights, bookmarks, plans, settings, modules and the workspace itself; a **History** panel returns to any earlier point.
 - **My Books and the Book Builder:** drop Word, ODT, HTML, Markdown, EPUB, PDF or text files (or paste text) to make personal books with recognised, clickable Bible references; compose new books from your own text, Bible passages in several editions and work quotes, and export them as PDF.
 - **Indexed imports:** imported Bibles and books get a full-text index and an outline; a verse shows where it is cited in your imported books.
 - **Complete backup** of your data to a stick or cloud folder, restored on a new computer; optional automatic backup.
 - **Bible memory** with spaced repetition, a **prayer list**, **custom reading plans**, **bookmarks with categories**, a **highlights overview**, **saved searches** and an interactive translation chart in the word study.
-- **Reading comfort:** verse stepping with ↑/↓, verse-exact back/forward history, reading typography, focus mode, read aloud with offline system voices, visual filters for Greek and Hebrew morphology, a Copy Bible Verses dialog.
+- **Reading comfort:** verse stepping with ↑/↓, verse-exact back/forward history, reading typography, focus mode, read aloud with offline system voices (the spoken word is highlighted), visual filters for Greek and Hebrew morphology, a Copy Bible Verses dialog.
 - **Automatic updates** from the GitHub releases (signed; switch off in Settings).
-- **Sync** between your computers through one file in a folder your cloud service already syncs (Dropbox, iCloud Drive, OneDrive, Google Drive and others), optionally encrypted with a passphrase; continue reading where another computer stopped. The Socinus Bible phone app joins the same file from its next version (connect it with a QR code).
+- **Sync** between your computers and the Socinus Bible phone app through one file in a folder your cloud service already syncs (Dropbox, iCloud Drive, OneDrive, Google Drive and others), optionally encrypted with a passphrase; continue reading where another computer stopped. Reading plans, reading progress and audiobook places sync too.
+
+### Live Studio
+
+- **Scenes and sources:** cameras, screen and window capture, pictures, slideshows, text with a ticker or countdown, video files, Bible verses and quiz cards, arranged on a canvas editor with layers, snapping and safe areas. Scene collections are saved automatically.
+- **Two formats at once:** every scene has a 16:9 and a 9:16 layout; both are encoded and streamed at the same time.
+- **Destinations:** up to 16, with presets for YouTube, YouTube Shorts, TikTok, Twitch, Facebook, Instagram, Kick, LinkedIn, X and custom RTMP(S) servers; switch them on and off while live. Stream keys stay in the system keychain.
+- **Production tools:** audio mixer with noise suppression, gate, compressor, limiter and equaliser; video filters; studio mode with preview, program and transitions; a panic scene; recording to video files; hotkeys (also system-wide); eleven scene templates and six platform setups; movable docks and a stats dock.
+- **Teaching on air:** verses as lower thirds, quote, word, comparison, person, timeline, map, dossier and reading-plan cards, slides, sermon run sheets and notes, all through the same content protection as the rest of Studio. A presenter dock with a clicker, an "On air" panel and drag and drop to put content on air.
+
+### Audiobooks
+
+- Import, library, player, bookmarks, sleep timer, statistics and sync with the phone as described under "New in 1.0.0". Reading aloud and audiobooks never play at once. There is no read-along text for audiobooks.
+
+### Split view, differences and templates
+
+- One reader panel can hold several panes (editions, original-language texts, modules, commentary of a module, a Socinian work that follows the verse), synchronised verse by verse even when editions number differently; each pane can be decoupled.
+- **Mark differences** against a base edition in the compare panel, the parallel view and split panes.
+- **Workspace templates** arrange the window for a task in one click; the **command palette** (⌘K / Ctrl+K) reaches everything by name.
 
 ### Slides and presentation
 
@@ -175,21 +194,33 @@ More screenshots and how they are made: [`docs/screenshots/`](docs/screenshots/R
 - Interface in German, English and Polish; first start picks the system language and a matching Bible.
 - Screen-reader labels (the reader announces verse numbers), keyboard focus that stays inside dialogs, a visible focus ring, WCAG AA contrast in all four themes, and layouts that hold at 200 % zoom.
 
+## New in 1.0.0
+
+The full list is in the [changelog](CHANGELOG.md).
+
+- **Live Studio** (Tools › Live Studio): stream and record like in OBS, built for teaching. Scenes and sources (several cameras, screen and window capture, pictures, text, video files), a canvas editor, **16:9 and 9:16 at the same time**, up to 16 destinations with presets for YouTube, TikTok, Twitch, Facebook, Instagram, Kick, LinkedIn, X and custom RTMP(S), an audio mixer with filters, video filters (chroma key, colour correction, LUT and more), studio mode with transitions, recording, hotkeys, ready-made templates and movable docks with a stats dock. Bible verses, quotes of the works, words, comparisons, persons, timeline, maps, dossiers, reading plans, slides, sermons and notes go on air from a run sheet, with a presenter dock, a clicker and an "On air" panel; drag content onto it. Needs macOS 14 or newer or Windows.
+- **Audiobooks** (Library › Audiobooks): import M4B, M4A, MP3, FLAC, Ogg, Opus, WAV and WebM files, folders or ZIP archives; a player with chapters, speed from 0.5× to 3×, sleep timer, bookmarks with notes, media keys and a Playback menu; your place, bookmarks and listening time sync with the Socinus Bible app; statistics, an optional Downloads watch (not in the Mac App Store edition) and "Open with" for `.m4b`.
+- **Split view** (View › Split View): several synchronised panes in one reader, side by side and stacked, each with its own edition, module commentary or Socinian work, and **mark differences** of every edition against a base edition.
+- **Command palette** (⌘K / Ctrl+K): every command, work, section, dossier, topic path and reading plan; the shortcut overview checks for conflicts.
+- **Workspace templates** (Window › Workspace Templates…): seven built-in layouts (Study, Parallel, Exegesis, Word Study, Read Works, Sermon Preparation, Live), your own, and import and export as files.
+- **One-click word-study report** with PDF and Markdown export; **reading plans** of the Socinus Bible app with their shared progress; **dossier pages read aloud**; the **spoken word highlighted** while the system voice reads.
+- **Tab strip menus like in VS Code**, a privacy link in Settings › About, and packages for the Microsoft Store and the Mac App Store (in preparation).
+
 ## Download and installation
 
 Installers are published on the **[GitHub Releases page](https://github.com/mapodev/socinus-studio/releases)**. Each release lists its files and a `SHA256SUMS` file to check the downloads.
 
-Current version: **0.5.0** (preview). Direct downloads:
+Current version: **1.0.0**. Direct downloads:
 
 | System | Download | Notes |
 |---|---|---|
-| macOS, Apple silicon (M1 or newer) | [`Socinus-Studio-0.5.0-macOS-aarch64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.5.0/Socinus-Studio-0.5.0-macOS-aarch64.dmg) | macOS 12 or newer |
-| macOS, Intel processor | [`Socinus-Studio-0.5.0-macOS-x86_64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v0.5.0/Socinus-Studio-0.5.0-macOS-x86_64.dmg) | macOS 12 or newer |
-| Windows 10/11 (64-bit) | [`Socinus-Studio-0.5.0-Windows-x64-setup.exe`](https://github.com/mapodev/socinus-studio/releases/download/v0.5.0/Socinus-Studio-0.5.0-Windows-x64-setup.exe) | Installer, needs WebView2 |
-| Linux x86-64 (Debian/Ubuntu) | [`Socinus-Studio-0.5.0-Linux-amd64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.5.0/Socinus-Studio-0.5.0-Linux-amd64.deb) | glibc 2.35 or newer (Ubuntu 22.04, Debian 12 or newer) |
-| Linux ARM64 (Debian/Ubuntu) | [`Socinus-Studio-0.5.0-Linux-arm64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v0.5.0/Socinus-Studio-0.5.0-Linux-arm64.deb) | glibc 2.35 or newer |
-| Linux x86-64 (any distribution) | [`Socinus-Studio-0.5.0-Linux-x86_64.AppImage`](https://github.com/mapodev/socinus-studio/releases/download/v0.5.0/Socinus-Studio-0.5.0-Linux-x86_64.AppImage) | glibc 2.35 or newer, FUSE 2 |
-| Linux ARM64 (any distribution) | [`Socinus-Studio-0.5.0-Linux-aarch64.AppImage`](https://github.com/mapodev/socinus-studio/releases/download/v0.5.0/Socinus-Studio-0.5.0-Linux-aarch64.AppImage) | glibc 2.35 or newer, FUSE 2 |
+| macOS, Apple silicon (M1 or newer) | [`Socinus-Studio-1.0.0-macOS-aarch64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v1.0.0/Socinus-Studio-1.0.0-macOS-aarch64.dmg) | macOS 12 or newer |
+| macOS, Intel processor | [`Socinus-Studio-1.0.0-macOS-x86_64.dmg`](https://github.com/mapodev/socinus-studio/releases/download/v1.0.0/Socinus-Studio-1.0.0-macOS-x86_64.dmg) | macOS 12 or newer |
+| Windows 10/11 (64-bit) | [`Socinus-Studio-1.0.0-Windows-x64-setup.exe`](https://github.com/mapodev/socinus-studio/releases/download/v1.0.0/Socinus-Studio-1.0.0-Windows-x64-setup.exe) | Installer, needs WebView2 |
+| Linux x86-64 (Debian/Ubuntu) | [`Socinus-Studio-1.0.0-Linux-amd64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v1.0.0/Socinus-Studio-1.0.0-Linux-amd64.deb) | glibc 2.35 or newer (Ubuntu 22.04, Debian 12 or newer) |
+| Linux ARM64 (Debian/Ubuntu) | [`Socinus-Studio-1.0.0-Linux-arm64.deb`](https://github.com/mapodev/socinus-studio/releases/download/v1.0.0/Socinus-Studio-1.0.0-Linux-arm64.deb) | glibc 2.35 or newer |
+| Linux x86-64 (any distribution) | [`Socinus-Studio-1.0.0-Linux-x86_64.AppImage`](https://github.com/mapodev/socinus-studio/releases/download/v1.0.0/Socinus-Studio-1.0.0-Linux-x86_64.AppImage) | glibc 2.35 or newer, FUSE 2 |
+| Linux ARM64 (any distribution) | [`Socinus-Studio-1.0.0-Linux-aarch64.AppImage`](https://github.com/mapodev/socinus-studio/releases/download/v1.0.0/Socinus-Studio-1.0.0-Linux-aarch64.AppImage) | glibc 2.35 or newer, FUSE 2 |
 
 Not sure which Mac you have? Apple menu › About This Mac shows "Chip: Apple M…" (Apple silicon) or "Processor: … Intel …" (Intel).
 
@@ -213,15 +244,15 @@ On Windows: `Get-FileHash .\Socinus-Studio-<version>-Windows-x64-setup.exe` in P
 ### Windows
 
 1. Run `Socinus-Studio-<version>-Windows-x64-setup.exe`.
-2. Preview installers are not code-signed, so Microsoft Defender SmartScreen may show "Windows protected your PC". Click **More info**, then **Run anyway**.
+2. The Windows installer is not code-signed, so Microsoft Defender SmartScreen may show "Windows protected your PC". Click **More info**, then **Run anyway**.
 3. The installer needs Microsoft Edge WebView2. Windows 11 has it; on Windows 10 the installer downloads it if it is missing (this needs an internet connection once).
 
 ### Linux
 
-- **AppImage (ARM64 only for now):** make it executable and start it:
+- **AppImage** (x86-64: `…-Linux-x86_64.AppImage`, ARM64: `…-Linux-aarch64.AppImage`): make it executable and start it:
   ```sh
-  chmod +x Socinus-Studio-<version>-Linux-aarch64.AppImage
-  ./Socinus-Studio-<version>-Linux-aarch64.AppImage
+  chmod +x Socinus-Studio-<version>-Linux-x86_64.AppImage
+  ./Socinus-Studio-<version>-Linux-x86_64.AppImage
   ```
   If it does not start, install FUSE 2 (`sudo apt install libfuse2`, on Ubuntu 24.04 `libfuse2t64`).
 - **Debian/Ubuntu package:**
@@ -243,7 +274,7 @@ Notes, highlights, settings, sessions and automatic snapshots are stored in the 
 ## Privacy
 
 - **No telemetry, no tracking, no account.** Socinus Studio sends nothing about you or your use anywhere.
-- **Offline.** All Bible texts, works, indexes and the meaning search are on your computer. The app connects to the network in two cases only. The update check (from 0.3.0): at most once a day it downloads the small file `latest.json` from this project's GitHub releases; the request carries no version, no id and no data about you. An update is downloaded and installed only when you click "Install and Restart". Turn the check off in Settings › About › Updates. The module catalogue (from 0.4.0): Module Manager › Catalogue lists free modules offline; only when you click "Update list" or "Download" does the app contact crosswire.org or ebible.org, never by itself (details: [`docs/UPDATER.md`](docs/UPDATER.md), [ADR 0007](docs/adr/0007-module-catalogue.md)).
+- **Offline.** All Bible texts, works, indexes and the meaning search are on your computer. The app connects to the network in three cases only. The update check (from 0.3.0): at most once a day it downloads the small file `latest.json` from this project's GitHub releases; the request carries no version, no id and no data about you. An update is downloaded and installed only when you click "Install and Restart". Turn the check off in Settings › About › Updates. The module catalogue (from 0.4.0): Module Manager › Catalogue lists free modules offline; only when you click "Update list" or "Download" does the app contact crosswire.org or ebible.org, never by itself (details: [`docs/UPDATER.md`](docs/UPDATER.md), [ADR 0007](docs/adr/0007-module-catalogue.md)). The Live Studio (from 0.5.0): only when you go live does it send picture and sound, straight to the streaming servers you entered.
 - **Your data stays yours.** Notes, highlights and history are kept in the app data folder above. Backups and study packs are files you create and pass on yourself; backups can be password-protected.
 - Things leave your computer only when you do it: a link you click opens in your browser, an errata report opens your mail program, a study pack or PDF is a file you share. The AI access (MCP) is off by default and, when on, answers only AI clients on the same computer.
 
@@ -299,7 +330,7 @@ npm run tauri dev
 Maintainers with access to the source databases build the encrypted packages first:
 
 ```sh
-npm run pack -- --from <socinus-bible>/pipeline/out   # writes content/*.szdb and the key material
+npm run pack -- --from <socinus-bible>/pipeline/out --previous <content of the last release>   # writes content/*.szdb and the key material
 ```
 
 **Checks** (all must pass before a commit lands on `develop`):
