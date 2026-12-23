@@ -334,7 +334,8 @@ function Figure({ label, value, lang }: { label: string; value: number; lang: Ui
 
 const COL_W = 18;
 const PLOT_H = 90;
-const LABEL_H = 34;
+/** Room for the longest abbreviation ("2 Thess", "1. Thess"), set upright. */
+const LABEL_H = 46;
 
 /** Columns for every book of the testament, books without the word as a hairline. */
 function BookColumns({ testament, study, lang }: { testament: Testament; study: WordStudy; lang: UiLang }) {

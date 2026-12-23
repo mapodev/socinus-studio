@@ -1196,6 +1196,20 @@ fn filter_ids(store: &ContentStore, f: &WorkFilter) -> Result<Option<Vec<i64>>> 
         .map(Some)
 }
 
+/// The sections with the list of the other books of the series (cover, title, blurb): catalogue
+/// pages of the printed volumes, no text of the work, so the search leaves them out.
+const SERIES_LISTS: &str = "'weitere-buecher', 'weitere-buecher-aus-dieser-reihe', 'more-books-in-this-series'";
+
+/// ` AND section_id NOT IN (…)` for [`SERIES_LISTS`]; empty when the library has none.
+fn without_series_lists(store: &ContentStore) -> Result<String> {
+    let ids: Vec<String> = store.with(Db::Library, |c| {
+        let mut stmt = c.prepare(&format!("SELECT id FROM section WHERE slug IN ({SERIES_LISTS})"))?;
+        let v = stmt.query_map([], |r| r.get::<_, i64>(0))?.map(|r| r.map(|id| id.to_string())).collect::<std::result::Result<_, _>>()?;
+        Ok(v)
+    })?;
+    Ok(if ids.is_empty() { String::new() } else { format!(" AND section_id NOT IN ({})", ids.join(",")) })
+}
+
 pub fn work_search(store: &ContentStore, query: &SearchQuery, filter: &WorkFilter, offset: i64, limit: i64) -> Result<WorkSearchPage> {
     let t0 = Instant::now();
     let (offset, limit) = clamp_page(offset, limit.min(50));
@@ -1214,7 +1228,7 @@ pub fn work_search(store: &ContentStore, query: &SearchQuery, filter: &WorkFilte
         Some(v) if v.is_empty() => return Ok(empty),
         Some(v) => format!(" AND work_id IN ({})", v.iter().map(i64::to_string).collect::<Vec<_>>().join(",")),
         None => String::new(),
-    };
+    } + &without_series_lists(store)?;
     let (mut total, mut counts) = (0i64, Vec::<(i64, i64)>::new());
     if offset == 0 {
         counts = store.with(Db::Studio, |c| {
@@ -1688,6 +1702,31 @@ mod real {
         let common = timed("Werke und (alle)", || work_search(&s, &q(&["und"]), &WorkFilter::default(), 0, 50).unwrap());
         assert!(common.total > 1000);
         assert!(!work_facets(&s).unwrap().is_empty());
+    }
+
+    /// The covers and blurbs of the other volumes are no text of a work: neither a hit nor counted.
+    #[test]
+    fn series_lists_are_not_searched() {
+        let Some(s) = store() else { return };
+        let lists: Vec<i64> = s
+            .with(Db::Library, |c| {
+                let mut stmt = c.prepare(&format!("SELECT id FROM section WHERE slug IN ({SERIES_LISTS})"))?;
+                let v = stmt.query_map([], |r| r.get(0))?.collect::<std::result::Result<Vec<_>, _>>()?;
+                Ok(v)
+            })
+            .unwrap();
+        assert!(lists.len() > 50, "{}", lists.len());
+        let p = work_search(&s, &q(&["ecclesia"]), &WorkFilter::default(), 0, 50).unwrap();
+        assert!(!p.hits.is_empty() && p.hits.iter().all(|h| !lists.contains(&h.section_id)));
+        let listed: i64 = s
+            .with(Db::Studio, |c| {
+                let ids = lists.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+                Ok(c.query_row(&format!("SELECT count(*) FROM work_fts WHERE work_fts MATCH 'ecclesia' AND section_id IN ({ids})"), [], |r| r.get(0))?)
+            })
+            .unwrap();
+        assert!(listed > 0, "the lists hold the word, otherwise this test shows nothing");
+        let all: i64 = s.with(Db::Studio, |c| Ok(c.query_row("SELECT count(*) FROM work_fts WHERE work_fts MATCH 'ecclesia'", [], |r| r.get(0))?)).unwrap();
+        assert_eq!(p.total, all - listed);
     }
 
     #[test]
