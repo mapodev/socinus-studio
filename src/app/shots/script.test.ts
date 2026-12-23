@@ -8,6 +8,7 @@ describe('screenshot script', () => {
     expect(() => parseScript({})).toThrow();
     expect(() => parseScript({ shots: [{ name: 'a' }] })).toThrow();
     expect(parseScript({ shots: [{ name: 'a', steps: [] }] })).toEqual({ setup: [], shots: [{ name: 'a', steps: [] }] });
+    expect(parseScript({ vars: { audiobooks: { folder: '/tmp/a' } }, shots: [] }).vars).toEqual({ audiobooks: { folder: '/tmp/a' } });
     expect(parseScript({ platform: 'windows', shots: [] }).platform).toBe('windows');
     expect(parseScript({ platform: 'amiga', shots: [] }).platform).toBeUndefined();
   });

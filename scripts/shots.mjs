@@ -16,11 +16,12 @@
  * Needs the content packages (`SOZZINI_CONTENT_DIR` or `content/`) and macOS.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { makeAudiobooks, makeListening } from './shots-audiobooks.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -95,10 +96,11 @@ process.on('exit', stopVite);
 const home = mkdtempSync(join(tmpdir(), 'socinus-shots-'));
 const raw = join(home, 'raw');
 mkdirSync(raw);
+const wanted = JSON.parse(readFileSync(script, 'utf8'));
 // `"demoSync": true` in the script: a Dropbox folder in the throw-away home with an unencrypted
 // sync file that two other (made-up) devices wrote, for the Settings › Sync shot. Written with the
 // reference implementation of the format (scripts/sync-vectors/ref.mjs).
-if (JSON.parse(readFileSync(script, 'utf8')).demoSync) {
+if (wanted.demoSync) {
   const { newState, putRec, hlcFmt, encodeFile } = await import(pathToFileURL(join(root, 'scripts/sync-vectors/ref.mjs')).href);
   const now = Date.now();
   const state = newState();
@@ -117,9 +119,48 @@ if (JSON.parse(readFileSync(script, 'utf8')).demoSync) {
   const file = encodeFile(state, { syncId: '5d0c1a2b3c4d5e6f708192a3b4c5d6e7', rev: 3, writtenBy: devices[0][0], writtenAt: now - devices[0][3] });
   writeFileSync(join(home, 'Dropbox', 'Socinus Sync.sscloud'), file);
 }
+// What the script gets to run: a copy with the paths of this run's demo files (`vars`).
+const chosen = wanted.shots.filter((s) => !only || only.split(',').some((n) => n.trim().replace(/\.png$/, '') === s.name.replace(/\.png$/, '')));
+const uses = (text) => JSON.stringify(chosen).includes(text);
+// `"demoAudiobooks": true`: silent files Studio recognises, and listening time (`shots-audiobooks.mjs`).
+if (wanted.demoAudiobooks && uses('$audiobooks.')) {
+  // Below the Dropbox folder: Studio opens a sync file nobody picked only in a cloud folder.
+  const audiobooks = { folder: join(home, 'Audiobooks'), listening: join(home, 'Dropbox', 'Listening', 'Socinus Sync.sscloud') };
+  console.log('shots: making the demo audiobooks …');
+  makeAudiobooks(audiobooks.folder);
+  makeListening(audiobooks.listening, JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version);
+  wanted.vars = { ...wanted.vars, audiobooks };
+}
+const handed = join(home, 'shots.json');
+writeFileSync(handed, JSON.stringify(wanted));
+// `live` steps: `src/app/shots/live.ts` is loaded into the Live Studio through the QA hook of debug
+// builds. The window first opens an empty show, or it would start with the default camera and microphone.
+const live = uses('"live":');
+const qaDir = process.env.SOZZINI_QA_DIR ?? join(home, 'qa');
+if (live) {
+  mkdirSync(qaDir, { recursive: true });
+  const shows = join(home, 'Library/Application Support', IDENTIFIER, 'live-shows');
+  mkdirSync(shows, { recursive: true });
+  const format = (id, w, h) => ({ id, name: '', base: { w, h }, output: { w, h }, fps: 30, videoKbps: 6000, active: id === 'landscape' });
+  const show = {
+    schema: 1,
+    formats: [format('landscape', 1920, 1080), format('portrait', 1080, 1920)],
+    sources: [],
+    scenes: [{ id: 'empty', name: '', items: [] }],
+    programSceneId: 'empty',
+    audio: { channels: [], master: { volumeDb: 0, limiter: true, limitDb: -1, monitorDb: 0 } },
+  };
+  writeFileSync(join(shows, 'demo.json'), JSON.stringify({ name: 'Sunday service', updatedAt: Date.now(), show }));
+  writeFileSync(join(shows, 'last'), 'demo');
+}
+const loadLive = () => {
+  const js = `const s = document.createElement('script'); s.type = 'module'; s.src = '/src/app/shots/live.ts'; document.head.append(s);`;
+  writeFileSync(join(qaDir, 'eval.tmp'), `@live\n${js}`);
+  renameSync(join(qaDir, 'eval.tmp'), join(qaDir, 'eval.js'));
+};
 // Store images (`docs/store/microsoft/shots.json`): another window size (`window`, points) and an
 // exact size for every image (`resize`, pixels, applied before the reduction below).
-const { window: winSize, resize } = JSON.parse(readFileSync(script, 'utf8'));
+const { window: winSize, resize } = wanted;
 let code = 1;
 try {
   await waitForHttp(devUrl, 60_000);
@@ -135,9 +176,12 @@ try {
         HOME: home,
         CFFIXED_USER_HOME: home,
         SOZZINI_CONTENT_DIR: contentDir,
-        SOZZINI_SHOTS: script,
+        SOZZINI_SHOTS: handed,
         SOZZINI_SHOTS_OUT: raw,
         SOZZINI_SHOTS_ONLY: only,
+        // Audiobooks play without the sound card, at real speed.
+        SOZZINI_AUDIO_NULL: '1',
+        ...(live ? { SOZZINI_QA_DIR: qaDir } : {}),
         ...(Array.isArray(winSize) ? { SOZZINI_SHOTS_SIZE: `${winSize[0]}x${winSize[1]}` } : {}),
       },
     });
@@ -146,7 +190,11 @@ try {
       app.kill('SIGTERM');
     }, 20 * 60_000);
     app.stdout.on('data', (d) => {
-      for (const line of String(d).split('\n')) if (line.startsWith('[shots]')) console.log(line);
+      for (const line of String(d).split('\n')) {
+        if (line.startsWith('[shots]')) console.log(line);
+        // The page has loaded a moment after its window was made.
+        if (live && line === '[shots] window live ready') setTimeout(loadLive, 3000);
+      }
     });
     app.stderr.on('data', (d) => {
       for (const line of String(d).split('\n')) if (/panic|error/i.test(line) && !/DevTools/.test(line)) console.error(line);
@@ -170,7 +218,7 @@ for (const name of readdirSync(raw).filter((f) => f.endsWith('.png.crop'))) {
   if (existsSync(png)) magick(png, '-crop', readFileSync(join(raw, name), 'utf8').trim(), '+repage', png);
 }
 const BACKDROP = '#dde1e6';
-for (const c of JSON.parse(readFileSync(script, 'utf8')).compose ?? []) {
+for (const c of wanted.compose ?? []) {
   const parts = c.from.map((f) => join(raw, f));
   if (!parts.every((p) => existsSync(p))) {
     if (parts.some((p) => existsSync(p))) console.error(`shots: ${c.name} needs ${c.from.join(', ')}`);

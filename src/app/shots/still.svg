@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Drawn stand-in for a camera picture in the Live Studio screenshots (demo.ts): an empty hall with
+     a lectern and an open book. No photograph, no person. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+  <defs>
+    <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4a3c33"/>
+      <stop offset="0.55" stop-color="#7a6252"/>
+      <stop offset="1" stop-color="#2c221c"/>
+    </linearGradient>
+    <linearGradient id="day" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fdf3dc"/>
+      <stop offset="0.6" stop-color="#e9cf9f"/>
+      <stop offset="1" stop-color="#b98f5c"/>
+    </linearGradient>
+    <linearGradient id="beam" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffeec8" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="#ffeec8" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="wood" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#7d4d2b"/>
+      <stop offset="0.5" stop-color="#5c361d"/>
+      <stop offset="1" stop-color="#341d0f"/>
+    </linearGradient>
+    <linearGradient id="desk" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8f5b34"/>
+      <stop offset="1" stop-color="#5f3a20"/>
+    </linearGradient>
+    <linearGradient id="left" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#fbf3e1"/>
+      <stop offset="0.8" stop-color="#f1e3c6"/>
+      <stop offset="1" stop-color="#b89f78"/>
+    </linearGradient>
+    <linearGradient id="right" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#a98f69"/>
+      <stop offset="0.2" stop-color="#ecdcbd"/>
+      <stop offset="1" stop-color="#e2cfab"/>
+    </linearGradient>
+    <radialGradient id="candle">
+      <stop offset="0" stop-color="#ffe6a8" stop-opacity="0.95"/>
+      <stop offset="0.7" stop-color="#ffc765" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#ffc765" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="vignette" cx="0.5" cy="0.45" r="0.75">
+      <stop offset="0.55" stop-color="#000" stop-opacity="0"/>
+      <stop offset="1" stop-color="#120b07" stop-opacity="0.65"/>
+    </radialGradient>
+    <filter id="far" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="17"/></filter>
+    <filter id="mid" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="9"/></filter>
+    <filter id="soft" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="26"/></filter>
+    <filter id="near" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="1.3"/></filter>
+    <path id="window" d="M0 520 V150 C0 60 55 0 110 0 C165 0 220 60 220 150 V520 Z"/>
+  </defs>
+
+  <rect width="1920" height="1080" fill="url(#wall)"/>
+  <g filter="url(#far)">
+    <!-- the end wall, a niche in the middle, windows on both sides -->
+    <path d="M640 700 V330 C640 150 780 60 960 60 C1140 60 1280 150 1280 330 V700 Z" fill="#5b483c"/>
+    <path d="M700 700 V350 C700 200 810 120 960 120 C1110 120 1220 200 1220 350 V700 Z" fill="#8d7462"/>
+    <use href="#window" x="90" y="70" fill="url(#day)"/>
+    <use href="#window" x="390" y="110" fill="url(#day)" opacity="0.92"/>
+    <use href="#window" x="1320" y="110" fill="url(#day)" opacity="0.8"/>
+    <use href="#window" x="1620" y="70" fill="url(#day)" opacity="0.72"/>
+    <g fill="#5a4537">
+      <rect x="192" y="70" width="14" height="530"/><rect x="90" y="330" width="220" height="12"/>
+      <rect x="492" y="110" width="14" height="530"/><rect x="390" y="370" width="220" height="12"/>
+      <rect x="1422" y="110" width="14" height="530"/><rect x="1320" y="370" width="220" height="12"/>
+      <rect x="1722" y="70" width="14" height="530"/><rect x="1620" y="330" width="220" height="12"/>
+    </g>
+    <!-- floor and rows of empty benches -->
+    <rect y="720" width="1920" height="360" fill="#3a2b22"/>
+    <g fill="#231811">
+      <rect x="-20" y="740" width="640" height="70" rx="10"/><rect x="-20" y="860" width="600" height="90" rx="10"/>
+      <rect x="1300" y="740" width="640" height="70" rx="10"/><rect x="1340" y="860" width="600" height="90" rx="10"/>
+    </g>
+  </g>
+  <g filter="url(#soft)">
+    <path d="M120 90 L640 150 L1130 1080 L420 1080 Z" fill="url(#beam)"/>
+    <path d="M400 130 L760 150 L1370 1080 L800 1080 Z" fill="url(#beam)" opacity="0.7"/>
+  </g>
+  <g filter="url(#mid)">
+    <g fill="url(#candle)">
+      <circle cx="700" cy="560" r="34"/><circle cx="1222" cy="556" r="34"/>
+      <circle cx="640" cy="610" r="26"/><circle cx="1286" cy="606" r="26"/>
+      <circle cx="764" cy="616" r="22"/><circle cx="1160" cy="612" r="22"/>
+    </g>
+  </g>
+
+  <!-- the lectern -->
+  <ellipse cx="970" cy="1070" rx="420" ry="60" fill="#0d0704" opacity="0.6" filter="url(#mid)"/>
+  <g filter="url(#near)">
+    <path d="M836 640 L1084 640 L1112 1080 L808 1080 Z" fill="url(#wood)"/>
+    <path d="M872 690 L1048 690 L1066 1080 L854 1080 Z" fill="#4a2b17" opacity="0.85"/>
+    <path d="M882 702 L1038 702 L1054 1080 L866 1080 Z" fill="#633c21"/>
+    <path d="M960 760 V930 M906 816 H1014" stroke="#8d5d38" stroke-width="13" fill="none"/>
+    <path d="M660 640 L1260 640 L1236 676 L684 676 Z" fill="#3f2413"/>
+    <path d="M716 470 L1204 470 L1260 640 L660 640 Z" fill="url(#desk)"/>
+    <path d="M660 628 L1260 628 L1260 648 L660 648 Z" fill="#a86f43"/>
+    <!-- the open book -->
+    <path d="M734 610 C800 588 900 588 960 616 C1020 588 1120 588 1186 610 L1158 476 C1100 456 1012 458 960 482 C908 458 820 456 762 476 Z" fill="#3b2115" transform="translate(0 12)"/>
+    <path d="M744 602 C806 580 900 580 960 608 L960 474 C908 448 824 446 768 466 Z" fill="url(#left)"/>
+    <path d="M1176 602 C1114 580 1020 580 960 608 L960 474 C1012 448 1096 446 1152 466 Z" fill="url(#right)"/>
+    <g stroke="#6f5a42" stroke-width="3.4" fill="none" opacity="0.62">
+      <path d="M790 484 C830 474 890 474 938 490"/><path d="M787 498 C830 488 890 488 938 504"/>
+      <path d="M784 512 C828 502 890 502 938 518"/><path d="M781 526 C826 516 890 516 938 532"/>
+      <path d="M778 540 C824 530 888 530 938 546"/><path d="M775 554 C822 544 888 544 938 560"/>
+      <path d="M772 568 C820 558 860 558 906 566"/>
+      <path d="M982 490 C1030 474 1090 474 1130 484"/><path d="M982 504 C1030 488 1090 488 1133 498"/>
+      <path d="M982 518 C1030 502 1092 502 1136 512"/><path d="M982 532 C1032 516 1094 516 1139 526"/>
+      <path d="M982 546 C1032 530 1096 530 1142 540"/><path d="M982 560 C1032 544 1098 544 1145 554"/>
+      <path d="M982 574 C1032 558 1080 556 1110 560"/>
+    </g>
+    <path d="M1016 462 C1022 520 1030 580 1040 668 L1056 660 L1062 672 C1050 590 1036 520 1030 458 Z" fill="#9c2f2a"/>
+  </g>
+  <rect width="1920" height="1080" fill="url(#vignette)"/>
+</svg>
