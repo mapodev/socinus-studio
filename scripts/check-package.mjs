@@ -18,6 +18,7 @@ import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { readSchema, schemaFindings } from './open-data/check-schema.mjs';
 import { openNeedles, parseKeyProbe, sampleNeedles } from './release/ci-needles.mjs';
+import { withoutOpenQuotes } from './release/open-quotes.mjs';
 
 const args = process.argv.slice(2);
 const target = args[0];
@@ -61,7 +62,8 @@ if (needlesFile) {
     [library, `SELECT json_extract(json,'$.text') FROM block WHERE length(json_extract(json,'$.text')) > 160 ORDER BY random() LIMIT ${nSamples}`],
     { encoding: 'utf8', maxBuffer: 64 << 20 },
   ).split('\n');
-  needles = sampleNeedles(rows).map((text) => ({ kind: 'Werktext', text }));
+  // Without the Bible quotes that the open data holds too; the package's own copy is searched below.
+  needles = withoutOpenQuotes(sampleNeedles(rows), new URL('../content/open.sqlite', import.meta.url)).map((text) => ({ kind: 'Werktext', text }));
 
   // 2. Schlüssel dieses Baus.
   const probe = execFileSync('cargo', ['run', '-q', '--release', '--manifest-path', 'src-tauri/Cargo.toml', '--features', 'tools', '--bin', 'key-probe'], { encoding: 'utf8' });

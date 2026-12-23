@@ -35,6 +35,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ASSETS_FILE, CONTENT_REPO_DEFAULT, NEEDLES_FILE, PART_BYTES, contentTag, materialFileHashes, planRelease, sha256File } from './ci.mjs';
 import { MIN_SAMPLES, materialBuildId, parseKeyProbe, sampleNeedles, sealNeedles } from './ci-needles.mjs';
+import { withoutOpenQuotes } from './open-quotes.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const REPO = 'mapodev/socinus-studio';
@@ -119,7 +120,9 @@ const rows = execFileSync('sqlite3', [o.library, `SELECT json_extract(json,'$.te
   encoding: 'utf8',
   maxBuffer: 64 << 20,
 }).split('\n');
-const samples = sampleNeedles(rows);
+const drawn = sampleNeedles(rows);
+const samples = withoutOpenQuotes(drawn, join(contentDir, 'open.sqlite'));
+if (samples.length < drawn.length) console.log(`  ${drawn.length - samples.length} sample(s) left out: Bible quotes that the open data holds too`);
 if (samples.length < MIN_SAMPLES) fail(`only ${samples.length} text samples from ${o.library}`);
 let probe = o['key-probe'];
 if (!probe) {
