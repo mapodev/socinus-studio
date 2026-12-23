@@ -273,7 +273,7 @@ pub fn forget_binding(dir: &Path, destination: &str) -> Result<(), LiveError> {
 /// Debug builds with the QA hook (`qahook.rs`): `$SOZZINI_QA_DIR/live-keychain.txt` with `denied`
 /// or `cancelled` makes every read of a secret fail the way a refused or cancelled keychain
 /// dialog does (the existence check is left alone, as on macOS).
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, test))]
 fn qa_refusal(dir: &std::path::Path) -> Option<LiveError> {
     match std::fs::read_to_string(dir.join("live-keychain.txt")).ok()?.trim() {
         "denied" => Some(LiveError::Keychain("access denied (QA hook)".into())),

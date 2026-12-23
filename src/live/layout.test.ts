@@ -152,12 +152,12 @@ describe('restoring a saved layout', () => {
       expect(clean, JSON.stringify(floatingGroups)).not.toBeNull();
       expect(clean!.layout.floatingGroups ?? []).toEqual([]);
     }
-    // A grid nested far deeper than any real layout (fits the 256 KiB the store accepts).
+    // A grid nested far deeper than any real layout (fits the 256 KiB the store accepts). Built as
+    // text, as it lies in the store: writing it with JSON.stringify overflows the stack of Node 24.
     const deep = saved();
-    let node: unknown = deep.grid.root;
-    for (let i = 0; i < 6000; i++) node = { type: 'branch', data: [node], size: 1 };
-    deep.grid = { ...deep.grid, root: node as Grid };
-    expect(JSON.stringify({ v: 1, layout: deep }).length).toBeLessThan(256 * 1024);
+    const nested = '{"type":"branch","size":1,"data":['.repeat(6000) + JSON.stringify(deep.grid.root) + ']}'.repeat(6000);
+    expect(nested.length).toBeLessThan(256 * 1024);
+    deep.grid = { ...deep.grid, root: JSON.parse(nested) as Grid };
     expect(cleanLayout(deep, null)).toBeNull();
   });
 });

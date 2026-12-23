@@ -2,7 +2,7 @@
 
 - Status: accepted (2026-12-23, found by the audit before 1.0.0)
 - Related: ADR 0011 (read-along data avoids block ids because the pipeline renumbers them)
-- Code: `src-tauri/src/bin/studio_pack/stable_ids.rs`, `src-tauri/src/bin/studio-pack.rs` (`--previous`, `--new-ids`), `scripts/release/ci-prepare.mjs`
+- Code: `src-tauri/src/pack/stable_ids.rs`, `src-tauri/src/bin/studio-pack.rs` (`--previous`, `--new-ids`), `scripts/release/ci-prepare.mjs`
 
 ## Context
 

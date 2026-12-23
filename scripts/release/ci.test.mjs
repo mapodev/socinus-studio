@@ -54,6 +54,21 @@ describe('tauri.linux.conf.json', () => {
   });
 });
 
+describe('src-tauri/src/bin', () => {
+  it('holds one file per program and no folder', () => {
+    // The Tauri bundler takes every entry for a program of its own and wants to pack it: a folder
+    // with a module of studio-pack stopped every installer (rehearsal of 1.0.0). Modules go to src/pack/.
+    const entries = readdirSync(new URL('../../src-tauri/src/bin/', import.meta.url), { withFileTypes: true });
+    expect(entries.filter((e) => !(e.isFile() && e.name.endsWith('.rs'))).map((e) => e.name)).toEqual([]);
+    // Each is a tool of the maintainer, built only with the feature `tools`, so none is packed.
+    const cargo = readFileSync(new URL('../../src-tauri/Cargo.toml', import.meta.url), 'utf8');
+    for (const e of entries) {
+      const bin = cargo.split('[[bin]]').slice(1).find((b) => b.includes(`name = "${e.name.slice(0, -3)}"`)) ?? '';
+      expect(bin.split(/\n\[/)[0], e.name).toContain('required-features = ["tools"]');
+    }
+  });
+});
+
 describe('checkChangelogDate', () => {
   const log = (heading) => ['# Changelog', '', '## [Unreleased]', '', heading, '', '- x', '', '## [0.5.0] – 2026-12-17', '- old', ''].join('\n');
   it('takes a real date only', () => {

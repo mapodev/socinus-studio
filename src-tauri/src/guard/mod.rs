@@ -333,8 +333,9 @@ pub fn export_units_recorded() -> u32 {
 
 /// Debug builds only (QA command `qa_guard_units`, livestream PLAN §13.5 acceptance): the units the
 /// export, dossier-read and dossier-export counters hold now, as `(export, dossier, dossier_export)`,
-/// with the stamps the MCP process wrote taken over first. Release builds have no such reader.
-#[cfg(debug_assertions)]
+/// with the stamps the MCP process wrote taken over first. Release builds have no such reader (the
+/// release tests run in the release profile: there only the test binary has it).
+#[cfg(any(debug_assertions, test))]
 pub fn qa_units() -> (u32, u32, u32) {
     let mut st = state().lock();
     let _file = lock_file(&st);

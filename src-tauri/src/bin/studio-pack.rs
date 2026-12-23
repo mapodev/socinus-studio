@@ -21,7 +21,7 @@
 //!   `open.sqlite` with `--open-data`, seals the hash and updates `manifest.json` and the file hashes
 //!   of the material; the other packages in `<dir>` stay byte for byte as they are.
 //! - `--previous <dir>`: content directory of the last released package. Its works, sections and paragraphs
-//!   keep their ids, new ones get unused ids (`studio_pack/stable_ids.rs`): highlights, notes, bookmarks and
+//!   keep their ids, new ones get unused ids (`src/pack/stable_ids.rs`): highlights, notes, bookmarks and
 //!   tabs of the users point to these ids. Its key material comes from `--previous-material <file>`, by
 //!   default the `material.generated.rs` in the source tree. A full run without `--previous` stops, unless
 //!   `--new-ids` says that nobody has data of an earlier package (tests, a fork's first package).
@@ -49,7 +49,7 @@ use rand::RngCore;
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 
-#[path = "studio_pack/stable_ids.rs"]
+#[path = "../pack/stable_ids.rs"]
 mod stable_ids;
 
 use studio_lib::content::open;

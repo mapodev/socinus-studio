@@ -201,13 +201,13 @@ describe('studio docks', () => {
 
   it('opens in the standard layout over a stale or hostile stored layout and forgets it (QA2 Live #1)', async () => {
     const good = () => JSON.parse(JSON.stringify(buildLayout(PRESETS.standard, (id) => id))) as Record<string, unknown> & { grid: Record<string, unknown> };
+    // Its grid is nested 6,000 deep, written as text: JSON.stringify overflows the stack of Node 24 on it.
     const deep = good();
-    let root: unknown = deep.grid.root;
-    for (let i = 0; i < 6000; i++) root = { type: 'branch', data: [root], size: 1 };
-    deep.grid = { ...deep.grid, root };
+    const nested = '{"type":"branch","size":1,"data":['.repeat(6000) + JSON.stringify(deep.grid.root) + ']}'.repeat(6000);
+    deep.grid = { ...deep.grid, root: 'NESTED' };
     const hostile = [{ ...good(), floatingGroups: 'stale' }, { ...good(), floatingGroups: [null] }, { ...good(), popoutGroups: { 0: 'x' } }, deep];
     for (const layout of hostile) {
-      const text = JSON.stringify({ v: 1, layout, known: null, locked: false, appearance: 'app' });
+      const text = JSON.stringify({ v: 1, layout, known: null, locked: false, appearance: 'app' }).replace('"NESTED"', () => nested);
       expect(text.length).toBeLessThan(256 * 1024);
       localStorage.setItem(LAYOUT_KEY, text);
       const { view } = await studio();
