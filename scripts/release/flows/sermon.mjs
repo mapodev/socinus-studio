@@ -271,9 +271,9 @@ export default {
               const at = await waitFor(() => { const p = q.passage('A'); return p.book === 43 && p; }, 5000, 'reader at John 3:16').catch(() => q.passage('A'));
               // Clean up: sermon, illustrations made here.
               for (const it of (await invoke('illustration_search', { query: { text: 'QA ', tag: null, ranges: [], limit: 100, offset: 0 } })).items) await invoke('illustration_delete', { id: it.id }).catch(() => null);
+              await resetLayout();
               if (S.doc != null) await invoke('user_delete_document', { id: S.doc }).catch(() => null);
               delete window.__qaSermon;
-              await resetLayout();
               return { keys, aloud, reader: !!reader, at };
             `, 60000);
             ctx.check('the pane lists the sermon text and John 3:16', r.keys.includes('45008028-45008039') && r.keys.includes('43003016-43003016'), r);

@@ -265,8 +265,9 @@ export default {
                 underChip: !!head && head.classList.contains('sermon-head') && (head.textContent ?? '').length > 0,
                 doc: doc != null,
               };
-              if (doc != null) await invoke('user_delete_document', { id: doc }).catch(() => null);
               q.close(sid);
+              await sleep(300);
+              if (doc != null) await invoke('user_delete_document', { id: doc }).catch(() => null);
               return out;
             `);
             ctx.check('a sermon on Röm 8 shows the earlier uses under its passage chip', typeof r.hint === 'string' && r.hint.includes(r.ref) && r.hint.includes(FIRST) && r.hint.includes(PLACE) && r.underChip, r);

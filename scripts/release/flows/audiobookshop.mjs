@@ -36,8 +36,7 @@ const PRE = `
   const panelOf = () => q.panels().find((x) => x.kind === 'audiobooks');
   const el = () => { const p = panelOf(); return p ? q.element(p.id) : null; };
   const bookOf = async () => (await invoke('audiobooks_list')).find((b) => b.title === ${JSON.stringify(TITLE)});
-  // log_entries' "after" counts revisions, logSeq sequence numbers: filter on both.
-  const logged = async (after, prefix) => (await invoke('log_entries', { after, limit: 5000 })).entries.filter((e) => e.seq > after && String(e.message).startsWith(prefix));
+  const logged = async (after, prefix) => (await logPages(after)).entries.filter((e) => String(e.message).startsWith(prefix));
   const importBook = async () => {
     const dialog = await waitFor(() => document.querySelector('.ab-import[role=dialog]'), 15000, 'import dialog');
     const row = await waitFor(() => dialog.querySelector('.ab-staged-row'), 20000, 'staged book');
@@ -195,7 +194,7 @@ export default {
             `);
             const t0 = Date.now();
             copyFileSync(FIXTURE, join(downloads, 'Kapitelspur – Download.m4b'));
-            const FOUND = `(await invoke('log_entries', { after: window.__qaShopSeq, limit: 5000 })).entries.filter((e) => e.seq > window.__qaShopSeq && String(e.message).startsWith('audiobook watch: found ')).length`;
+            const FOUND = `(await logPages(window.__qaShopSeq)).entries.filter((e) => String(e.message).startsWith('audiobook watch: found ')).length`;
             await until(ctx, `return ${FOUND} > 0;`, 12000, 'found');
             const foundMs = Date.now() - t0;
             // A window in the background asks when it gets the focus (QA windows never have it).

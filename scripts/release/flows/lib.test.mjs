@@ -110,3 +110,32 @@ describe('throw-away home', () => {
     expect(vars.CFFIXED_USER_HOME).toBe(process.platform === 'darwin' ? '/private/tmp/ui-flows-t/home' : undefined);
   });
 });
+
+describe('the app log in the page scripts', () => {
+  /** A log like the app's: at most 500 entries at once, oldest first, `rev` the last one given. */
+  const helpers = (log) => {
+    const invoke = async (_cmd, { after, limit }) => {
+      const changed = log.filter((e) => e.rev > after);
+      const entries = changed.slice(0, Math.min(limit, 500));
+      return { entries, rev: entries.at(-1)?.rev ?? log.at(-1)?.rev ?? 0, more: changed.length > entries.length };
+    };
+    return new Function('window', `${PAGE_HELPERS}; return { logSeq, logErrors };`)({ __TAURI_INTERNALS__: { invoke } });
+  };
+  const entry = (rev, message = 'x', target = 'app') => ({ seq: rev, rev, level: target === 'app' ? 'info' : 'warn', target, message });
+
+  it('reads past the first page: an old error is not counted again, a late one not missed', async () => {
+    const log = Array.from({ length: 1200 }, (_, i) => (i === 700 ? entry(701, 'user_get_document: not found', 'ui:ipc') : entry(i + 1)));
+    const { logSeq, logErrors } = helpers(log);
+    const seq = await logSeq();
+    expect(seq).toBe(1200);
+    expect(await logErrors(seq)).toEqual([]);
+    for (let i = 1201; i < 2000; i += 1) log.push(entry(i));
+    log.push(entry(2000, 'read_chapter: failed', 'ui:ipc'));
+    expect(await logErrors(seq)).toEqual(['warn ui:ipc: read_chapter: failed']);
+  });
+
+  it('takes the last question for a deleted audiobook for no error', async () => {
+    const { logErrors } = helpers([entry(1, 'audiobook_get: not found', 'ui:ipc'), entry(2, 'audiobook_get: disk error', 'ui:ipc')]);
+    expect(await logErrors(0)).toEqual(['warn ui:ipc: audiobook_get: disk error']);
+  });
+});

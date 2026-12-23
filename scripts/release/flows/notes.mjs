@@ -114,8 +114,8 @@ export default {
               leave(title);
               const saved = await waitFor(async () => (await stored()).title === 'Release probe note', 8000, 'title saved').then(() => true).catch(() => false);
               const listed = await waitFor(() => [...el.querySelectorAll('.notes-item-title')].some((t) => t.textContent.includes('Release probe note')), 5000, 'title in the list').then(() => true).catch(() => false);
-              await invoke('user_delete_document', { id: docId });
               await resetLayout();
+              await invoke('user_delete_document', { id: docId });
               return { saved, listed };
             `);
             ctx.check('a new title is saved', r.saved === true, r);

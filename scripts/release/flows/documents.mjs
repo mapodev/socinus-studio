@@ -327,8 +327,8 @@ export default {
                 kind: await fails('user_create_document', { title: 'QA bad', doc: {}, tags: [], kind: 'ransom', folderId: null }),
               };
               res.none = !(await invoke('user_list_documents', { filter: { tag: null, folderId: null, kind: null } })).some((d) => d.title === 'QA bad');
-              await invoke('user_delete_document', { id }).catch(() => undefined);
               await resetLayout();
+              await invoke('user_delete_document', { id }).catch(() => undefined);
               return { asked: !!confirm, still, gone, form, back, errors, ...res };
             `);
             ctx.check('deleting the study asks first, then deletes it', r.asked && r.still && r.gone && r.form, r);

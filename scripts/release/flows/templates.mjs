@@ -276,14 +276,8 @@ export default {
               }
               // Still nothing: what the QA hook did with the presses (no panel, nothing chosen …).
               const hook = await ctx.page(`
-                let after = 0;
-                const out = [];
-                for (let i = 0; i < 20; i++) {
-                  const p = await invoke('log_entries', { after, limit: 5000 });
-                  for (const e of p.entries) if (/qa hook: (panel|no open|nothing chosen)/.test(e.message)) out.push(e.message.slice(0, 60));
-                  if (!p.more) break;
-                  after = p.rev;
-                }
+                const p = await logPages(0);
+                const out = p.entries.filter((e) => /qa hook: (panel|no open|nothing chosen)/.test(e.message)).map((e) => e.message.slice(0, 60));
                 return out.slice(-4);`, 15000).catch((e) => String(e.message).slice(0, 80));
               console.log(`templates: no ${word} notice after the panel presses; qa hook: ${JSON.stringify(hook)}`);
               return String(hook);
