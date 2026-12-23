@@ -134,6 +134,10 @@ releases (`npm run pack -- --reuse`).
   (`user/safety.rs`): `user-<unix ms>-schema<old schema>.db` when the update migrates `user.db`
   (0.3.1 → 0.4.0: `…-schema13.db`), else `user-<unix ms>-before-<new version>.db`. The release tests
   check this naming on the data of every published version (`user/tests_release_upgrade.rs`).
+- Going back: an older version refuses a `user.db` with a newer schema. The way back is the newest
+  `…-schema<N>.db`, which 1.0.0 and later never clear away. Versions up to 0.5.0 do not know that
+  rule and take a snapshot at every failed start, so after about seven starts the one they could
+  read is gone: copy `user-backups/` to another place **before** installing an older version.
 - macOS: the replaced `.app` keeps working although it is only ad-hoc signed (the package is
   downloaded by the app, not by a browser, so it carries no quarantine flag) – confirm on a clean Mac.
 - Windows: the passive NSIS update keeps the user data (`%APPDATA%\de.mapodev.socinusstudio`).
