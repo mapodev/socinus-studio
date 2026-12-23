@@ -59,8 +59,9 @@ the real updater key; the bound keeps them close to the real line (`X.Y.Z-ci.N` 
 `X.Y.Z` it tests, and drafts or pre-releases are never `releases/latest`). A regular version that
 `package.json` does not declare cannot be built.
 
-**Secrets** live in the environment `release` (Settings › Environments), which only `develop`, `main`
-and tags `v*` may use:
+**Secrets** live in the environment `release` (Settings › Environments), which only `main`, branches
+`release/*` and tags `v*` may use. A run on `develop` or a feature branch stops in every job: push
+`release/X.Y.Z` first and start the test build there (`--ref release/X.Y.Z`):
 
 | Secret | What | Set by |
 |---|---|---|
@@ -111,7 +112,7 @@ the Linux and Windows releases have been built with thin LTO in Docker since 0.3
 
 ```sh
 node scripts/release/ci-prepare.mjs                          # release: package.json version, source tests first
-node scripts/release/ci-prepare.mjs --version 0.4.1-ci.1 --skip-source-tests   # test build
+node scripts/release/ci-prepare.mjs --version 1.0.1-rc.1 --ref release/1.0.1 --skip-source-tests   # test build
 gh run watch <run id> --repo mapodev/socinus-studio
 ```
 
