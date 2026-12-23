@@ -22,6 +22,8 @@ import { join } from 'node:path';
 import { sleep } from './lib.mjs';
 
 const MAC = ['darwin'];
+/** Where the Live Studio exists; on Linux its window only says so (src/live/support.ts). */
+const LIVE = ['darwin', 'win32'];
 const ID = 'qa-s9';
 
 const PRE = `
@@ -59,6 +61,8 @@ export default {
   flows: [
     {
       name: 'dock mirrors and drives the Live Studio',
+      platforms: LIVE,
+      needs: 'live',
       steps: [
         {
           name: 'the dock opens and says the Live Studio is closed',
@@ -150,6 +154,8 @@ export default {
     },
     {
       name: 'dragging studio content onto the dock',
+      platforms: LIVE,
+      needs: 'live',
       steps: [
         {
           name: 'a reader selection becomes a verse entry',
@@ -240,6 +246,7 @@ export default {
     {
       name: 'native drops onto the dock and the Live Studio window',
       platforms: MAC,
+      needs: 'live',
       steps: [
         {
           name: 'a text drag through the web view onto the dock',

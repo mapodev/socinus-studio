@@ -77,6 +77,7 @@ export default {
     {
       name: 'a lost GPU context while recording: a new engine continues the recording',
       platforms: MAC,
+      needs: 'live',
       steps: [
         {
           name: 'the Live Studio opens with its compositor',

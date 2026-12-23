@@ -222,12 +222,16 @@ export const PAGE_HELPERS = `
       }
       return faults;
     };
+    /** Deletes an audiobook over IPC (the app asks with a native dialog the hook cannot answer) and lets the panel follow. */
+    const deleteBook = async (id) => { await invoke('audiobook_delete', { id }); await sleep(700); };
     /** Highest sequence number of the app log so far. */
     const logSeq = async () => { const p = await invoke('log_entries', { after: 0, limit: 5000 }); return p.entries.reduce((m, e) => Math.max(m, e.seq), 0); };
     /** Errors of the app log after seq: window errors (ui:*), failed IPC calls, panics. */
     const logErrors = async (after) => {
       const p = await invoke('log_entries', { after, limit: 5000 });
-      return p.entries.filter((e) => e.target === 'panic' || (e.target.startsWith('ui') && (e.level === 'error' || e.target === 'ui:ipc'))).map((e) => e.level + ' ' + e.target + ': ' + String(e.message).split('\\n')[0].slice(0, 160));
+      // The page of a book deleted by deleteBook asks for it once more and goes back to the shelf.
+      const gone = (e) => e.target === 'ui:ipc' && /^audiobook_get\\b.*not.?found/i.test(String(e.message));
+      return p.entries.filter((e) => !gone(e)).filter((e) => e.target === 'panic' || (e.target.startsWith('ui') && (e.level === 'error' || e.target === 'ui:ipc'))).map((e) => e.level + ' ' + e.target + ': ' + String(e.message).split('\\n')[0].slice(0, 160));
     };
 `;
 

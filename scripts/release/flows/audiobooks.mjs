@@ -209,7 +209,7 @@ export default {
               await runAction('audiobook-stop');
               out.stopped = await waitFor(() => !pill(), 5000, 'pill gone').then(() => true, () => false);
               const b = await bookOf();
-              await invoke('audiobook_delete', { id: b.id });
+              await deleteBook(b.id);
               out.empty = !!(await waitFor(() => el().querySelector('.ab-empty'), 10000, 'empty shelf').catch(() => null));
               out.errors = await logErrors(window.__qaAudioSeq ?? 0);
               return out;

@@ -217,7 +217,7 @@ export default {
             const r = await ctx.page(`
               ${PRE}
               await invoke('audiobook_stop').catch(() => null);
-              await invoke('audiobook_delete', { id: ${JSON.stringify(b.id)} });
+              await deleteBook(${JSON.stringify(b.id)});
               await invoke('sync_unlink');
               const errors = await logErrors(window.__qaAbSyncSeq ?? 0);
               return { linked: (await invoke('sync_status')).linked, left: (await invoke('audiobooks_list')).length, errors };

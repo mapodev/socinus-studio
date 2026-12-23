@@ -117,6 +117,7 @@ export default {
     {
       name: 'a reload of the Live window ends its recording session and says so',
       platforms: MAC,
+      needs: 'live',
       steps: [
         {
           name: 'a recording without a stream runs, the Live window reloads',

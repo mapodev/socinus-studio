@@ -164,6 +164,7 @@ export default {
     {
       name: 'teaching cards on air (S6)',
       platforms: MAC,
+      needs: 'live',
       steps: [
         {
           name: 'word cards G26 and H430',
@@ -326,6 +327,7 @@ export default {
     {
       name: 'reference cards on air (S7)',
       platforms: MAC,
+      needs: 'live',
       steps: [
         {
           name: 'person cards: Sozzini with portrait, Wiszowaty with a monogram',

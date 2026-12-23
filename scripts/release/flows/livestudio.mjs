@@ -177,6 +177,7 @@ export default {
     {
       name: 'Live Studio docks: rearrange, restart, presets, reset, stats (P)',
       platforms: MAC,
+      needs: 'live',
       steps: [
         {
           name: 'the Live Studio opens in the standard layout with palette colours',

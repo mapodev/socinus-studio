@@ -169,7 +169,7 @@ export default {
               ${PRE}
               const books = (await invoke('audiobooks_list')).filter((b) => b.title === ${JSON.stringify(TITLE)}).length;
               const b = await bookOf();
-              await invoke('audiobook_delete', { id: b.id });
+              await deleteBook(b.id);
               return { dialog: !!document.querySelector('.ab-import'), books, errors: await logErrors(window.__qaShopSeq) };
             `);
             ctx.check('opening it again opens the book without asking', again === 0 && heading === TITLE && r2.dialog === false && r2.books === 1, { again, heading, ...r2 });
@@ -236,7 +236,7 @@ export default {
               ${PRE}
               const later = ${FOUND};
               const b = await bookOf();
-              await invoke('audiobook_delete', { id: b.id });
+              await deleteBook(b.id);
               return { later, notice: q.notice()?.text ?? null, errors: await logErrors(window.__qaShopSeq) };
             `);
             ctx.check('with the watch off a new file is not announced', r2.later === 0 && !/New audiobook/.test(r2.notice ?? ''), r2);

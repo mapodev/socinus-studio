@@ -20,7 +20,7 @@
  * holds it for both runs (SOZZINI_APP_LOCK_HELD), it takes none.
  *
  * The flows live in scripts/release/flows/<area>.mjs (order: flows/index.mjs). Each file exports
- * { area, covers: { panels, mcp }, shallow, flows: [{ name, platforms?, steps: [{ name, run }] }] }.
+ * { area, covers: { panels, mcp }, shallow, flows: [{ name, platforms?, needs?, steps: [{ name, run }] }] }.
  * A step calls `ctx.check(name, ok, detail, why)`: `why` (optional) holds facts without app text
  * (lib.mjs publicFacts) that the public CI log prints under a failed check. A step that throws
  * fails its flow and skips the rest of that flow; the public log names how it threw (lib.mjs
@@ -34,6 +34,7 @@ import { dirname, join } from 'node:path';
 import { acquireLock } from '../applock.mjs';
 import { App, QUIET, errorSignature, publicFacts, thrownFacts } from './flows/lib.mjs';
 import { FLOW_FILES } from './flows/index.mjs';
+import { liveGate, liveVerdict } from './flows/live-support.mjs';
 
 const argv = process.argv.slice(2);
 const onlyAt = argv.indexOf('--only');
@@ -201,6 +202,12 @@ check('first start: the reader shows a chapter', started, app.out.split('\n').sl
 startedOnce = started;
 if (!started) await finish();
 
+/** Controls without a style of the app, seen in the main window after any step: control → first place. */
+const unstyled = new Map();
+
+/** What to do with flows that need the Live Studio (flows/live-support.mjs); asked before the first. */
+let live = null;
+
 for (const file of files) {
   if (only && !only.includes(file.area)) continue;
   for (const flow of file.flows) {
@@ -213,8 +220,22 @@ for (const file of files) {
       console.log(`ui-flows: ${file.area} › ${flow.name}: skipped (${r.why})`);
       continue;
     }
+    if (flow.needs === 'live') {
+      live ??= liveGate(await liveVerdict(ctx).catch(() => ({ state: 'none', missing: [] })), process.env.GITHUB_ACTIONS === 'true');
+      if (live.skip) {
+        r.status = 'skip';
+        r.why = live.why;
+        console.log(`ui-flows: ${file.area} › ${flow.name}: skipped (${r.why})`);
+        continue;
+      }
+    }
     console.log(`ui-flows: ${file.area} › ${flow.name}`);
     current = r;
+    if (flow.needs === 'live' && !check('this machine runs the Live Studio', live.run, live.why)) {
+      r.status = 'fail';
+      current = null;
+      continue;
+    }
     for (const step of flow.steps) {
       if (!app.running()) {
         check(step.name, false, 'the app is not running');
@@ -222,6 +243,7 @@ for (const file of files) {
       }
       try {
         await step.run(ctx);
+        for (const c of await ctx.page('return unstyledControls();').catch(() => [])) if (!unstyled.has(c)) unstyled.set(c, `${file.area} › ${flow.name} › ${step.name}`);
       } catch (e) {
         // The public log learns how it threw (a wait that timed out names its label), not the message.
         check(step.name, false, e.message, thrownFacts(e));
@@ -231,6 +253,18 @@ for (const file of files) {
     if (r.failed.length) r.status = 'fail';
     current = null;
   }
+}
+
+if (results.some((r) => r.status !== 'skip')) {
+  const r = { area: 'look', flow: 'every control has a style of the app', status: 'pass', checks: 0, failed: [], facts: new Map(), why: '' };
+  results.push(r);
+  console.log(`ui-flows: ${r.area} › ${r.flow}`);
+  current = r;
+  const list = [...unstyled].map(([control, place]) => `${control} (${place})`);
+  check('no button, field or list seen in the flows keeps the web view’s default look', list.length === 0, list, { controls: list.length });
+  for (const line of list) console.log(`ui-flows:     unstyled: ${line}`);
+  if (r.failed.length) r.status = 'fail';
+  current = null;
 }
 
 await finish();

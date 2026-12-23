@@ -84,6 +84,7 @@ export default {
     {
       name: 'video filters in the Live Studio (chroma key, LUT, both formats)',
       platforms: MAC,
+      needs: 'live',
       steps: [
         {
           name: 'the Live Studio opens with its compositor',
