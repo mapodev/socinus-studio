@@ -388,8 +388,9 @@ fn own_state(c: &Connection, b: &BookRow) -> Result<Option<db::StateRow>> {
 }
 
 /// Writes Studio's state of book `id` into the records it can convert to (the record of reference
-/// and the other cuts' records another device created), each only where Studio's state is newer.
-/// Returns how many records changed.
+/// and the other cuts' records another device created): over another device's place only where
+/// Studio's state is newer, over its own earlier one always (its time may lie ahead of a clock that
+/// was corrected since). Returns how many records changed.
 pub fn publish(c: &Connection, id: &str) -> Result<usize> {
     let b = match db::get(c, id) {
         Ok(b) => b,
@@ -407,8 +408,10 @@ pub fn publish(c: &Connection, id: &str) -> Result<usize> {
     let mut changed = 0;
     for key in keys {
         let row = get(c, &key)?;
-        // a newer record stays; one of the same time only takes the end of the book heard here
-        if row.as_ref().is_some_and(|r| r.updated_at > state.updated_at || (r.updated_at == state.updated_at && r.finished_at == b.finished_at)) {
+        // another device's newer record stays; one of the same time only takes the end of the book
+        // heard here
+        let own = published_here(c, &key)?;
+        if row.as_ref().is_some_and(|r| (r.updated_at > state.updated_at && !own) || (r.updated_at == state.updated_at && r.finished_at == b.finished_at)) {
             continue;
         }
         // a record of the sync not projected yet (the first cycle with format 1.3) is no older
@@ -486,12 +489,18 @@ pub struct Newer {
 }
 
 /// The newest record of book `b` that is newer than Studio's own state (`local_updated`: the time of
-/// that state, 0 when it was never played here) and that Studio can convert.
+/// that state, 0 when it was never played here) and that Studio can convert. A record Studio
+/// published itself counts only while the book has no state here (deleted and imported again):
+/// otherwise it is an earlier save, dated later by a clock that ran ahead then.
 pub fn newer(c: &Connection, b: &BookRow, local_updated: i64) -> Result<Option<Newer>> {
     let held = held_spans(c, b)?;
+    let played = own_state(c, b)?.is_some();
     for r in records_of(c, b)? {
         if r.updated_at <= local_updated {
             break;
+        }
+        if played && written_here(c, &r.book_key)? {
+            continue;
         }
         let Some(from) = timeline(c, b, &r.book_key)? else { continue };
         let Some(position_ms) = convert(r.position_ms, &from, &held) else { continue };
@@ -588,11 +597,15 @@ fn author_of(c: &Connection, key: &str) -> Result<Option<String>> {
     Ok(crate::sync::hlc::is_device_id(&author).then_some(author))
 }
 
+/// Whether record `key` was published here ([`publish`]) and not overwritten since.
+fn published_here(c: &Connection, key: &str) -> Result<bool> {
+    Ok(c.query_row("SELECT from_here FROM audiobook_sync WHERE book_key = ?1", [key], |r| r.get::<_, i64>(0)).optional()? == Some(1))
+}
+
 /// Whether record `key` holds this device's own place: published here and not overwritten since,
 /// or stamped by this device in the sync mirror.
 fn written_here(c: &Connection, key: &str) -> Result<bool> {
-    let flagged: Option<i64> = c.query_row("SELECT from_here FROM audiobook_sync WHERE book_key = ?1", [key], |r| r.get(0)).optional()?;
-    if flagged == Some(1) {
+    if published_here(c, key)? {
         return Ok(true);
     }
     let own = crate::sync::db::meta(c, "state")?.and_then(|v| v["deviceId"].as_str().map(str::to_string));

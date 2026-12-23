@@ -273,25 +273,38 @@ pub fn schema_version(conn: &Connection) -> Result<i64> {
     Ok(conn.query_row("SELECT coalesce(max(version), 0) FROM schema_version", [], |r| r.get(0))?)
 }
 
-/// Runs all missing steps, each in its own transaction.
-pub fn migrate(conn: &mut Connection) -> Result<()> {
-    let current = schema_version(conn)?;
+/// Refuses a `user.db` whose schema a newer program version wrote (or none did).
+fn known_schema(version: i64) -> Result<()> {
     let target = schema::current_version();
-    if current > target {
+    if !(0..=target).contains(&version) {
         return Err(UserError::Invalid(format!(
-            "user.db has schema {current}, this program only knows up to {target} (a newer version of Socinus Studio is needed)"
+            "user.db has schema {version}, this program only knows up to {target} (a newer version of Socinus Studio is needed)"
         )));
     }
-    for step in current..target {
-        let tx = conn.transaction()?;
-        for ddl in schema::MIGRATIONS[step as usize] {
-            tx.execute_batch(ddl)?;
+    Ok(())
+}
+
+/// Runs all missing steps, each in its own transaction. The version is read again under the write
+/// lock of each step: the app and the MCP server may both start on the old file after an update,
+/// and the one that waited goes on from what the other left.
+pub fn migrate(conn: &mut Connection) -> Result<()> {
+    loop {
+        let version = schema_version(conn)?;
+        known_schema(version)?;
+        if version == schema::current_version() {
+            return Ok(());
         }
-        tx.execute("DELETE FROM schema_version", [])?;
-        tx.execute("INSERT INTO schema_version (version) VALUES (?1)", [step + 1])?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let step = schema_version(&tx)?;
+        if let Some(ddls) = schema::MIGRATIONS.get(step as usize) {
+            for ddl in *ddls {
+                tx.execute_batch(ddl)?;
+            }
+            tx.execute("DELETE FROM schema_version", [])?;
+            tx.execute("INSERT INTO schema_version (version) VALUES (?1)", [step + 1])?;
+        }
         tx.commit()?;
     }
-    Ok(())
 }
 
 /// Managed state: the connection (or the reason it is missing) and the backup last chosen in the
@@ -398,6 +411,48 @@ mod tests_release_upgrade;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Audit C9: after an update the app and the MCP server start on the old file at once. The one
+    /// that waited for the other's step does not run it a second time.
+    #[test]
+    fn a_step_another_process_ran_meanwhile_is_not_run_twice() {
+        let dir = std::env::temp_dir().join(format!("sozzini-user-race-{}-{}", std::process::id(), now_ms()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("user.db");
+        let open = || {
+            let mut c = Connection::open(&path).unwrap();
+            safety::configure(&mut c).unwrap();
+            c.busy_timeout(crate::budget::scaled(std::time::Duration::from_secs(20))).unwrap();
+            c
+        };
+        let step = |c: &Connection, n: usize| {
+            for ddl in schema::MIGRATIONS[n - 1] {
+                c.execute_batch(ddl).unwrap();
+            }
+            c.execute_batch(&format!("DELETE FROM schema_version; INSERT INTO schema_version (version) VALUES ({n});")).unwrap();
+        };
+        let (mut app, mut mcp) = (open(), open());
+        step(&app, 1);
+        let tx = app.transaction().unwrap();
+        step(&tx, 2);
+        std::thread::scope(|s| {
+            let waiting = s.spawn(|| migrate(&mut mcp).map_err(|e| e.to_string()));
+            // Time to read version 1 and to queue for the write lock behind this transaction.
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            tx.commit().unwrap();
+            assert_eq!(waiting.join().unwrap(), Ok(()));
+        });
+        assert_eq!(schema_version(&mcp).unwrap(), schema::current_version());
+        migrate(&mut app).unwrap();
+        // Versions no program wrote are refused, not looped over.
+        for bad in [-1, schema::current_version() + 1] {
+            app.execute("UPDATE schema_version SET version = ?1", [bad]).unwrap();
+            assert!(migrate(&mut app).is_err(), "schema {bad}");
+        }
+        drop((app, mcp));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// A snapshot (before an import, a large sync merge or a restore) is written while background
     /// work holds the store: it has its own connection and never waits for the mutex.

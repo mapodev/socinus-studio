@@ -215,6 +215,81 @@ fn a_book_imported_again_opens_at_its_own_place_without_an_offer() {
     assert_eq!(offer_for(&c, &book).unwrap().expect("the phone's place").chapter_index, 7);
 }
 
+/// Audit C3: the clock ran a day ahead while the book played, then it was corrected. The place saved
+/// last wins, here and in the record; the earlier one is no place of another device.
+#[test]
+fn an_own_record_dated_by_a_clock_that_ran_ahead_never_brings_its_old_place_back() {
+    let mut c = open_memory().unwrap();
+    add(&mut c, &mp3_set(&id(1), KIRCHE));
+    let (mp3, cat) = (held(&c, &id(1)), chapters_of(KIRCHE));
+    let key = format!("catalog:{KIRCHE}");
+    let ahead = T + 86_400_000;
+    play(&c, &id(1), start_of(&mp3, 5) + 9_000, 1.0, ahead);
+
+    // The clock is right again; the save is not published yet (a crash in between, a slow lane).
+    db::save_state(&c, &id(1), start_of(&mp3, 8) + 4_000, 1.0, Some(T), Some(T), T).unwrap();
+    let book = db::get(&c, &id(1)).unwrap();
+    assert_eq!(newer(&c, &book, local_time(&c, &book).unwrap()).unwrap(), None, "the own record is no newer place");
+    assert!(offer_for(&c, &book).unwrap().is_none());
+
+    // The publish replaces it, whatever its time, and only once.
+    assert_eq!(publish(&c, &id(1)).unwrap(), 1);
+    let r = get(&c, &key).unwrap().unwrap();
+    assert_eq!((r.position_ms, r.updated_at), (start_of(&cat, 8) + 4_000, T));
+    assert_eq!(publish(&c, &id(1)).unwrap(), 0);
+    assert_eq!(newer(&c, &book, local_time(&c, &book).unwrap()).unwrap(), None);
+
+    // A place of the phone after that is followed and never replaced by an older one from here.
+    put(&c, &phone_record(&key, KIRCHE, start_of(&cat, 20), 100, T + 60_000)).unwrap();
+    assert_eq!(publish(&c, &id(1)).unwrap(), 0);
+    assert_eq!(newer(&c, &book, local_time(&c, &book).unwrap()).unwrap().unwrap().position_ms, start_of(&mp3, 20));
+}
+
+/// The same record come back from the sync file or a backup (`from_here` 0): the stamp in the mirror
+/// still says that this device wrote it.
+#[test]
+fn an_own_record_that_came_back_is_no_newer_place() {
+    let mut c = open_memory().unwrap();
+    add(&mut c, &mp3_set(&id(1), KIRCHE));
+    let (mp3, key) = (held(&c, &id(1)), format!("catalog:{KIRCHE}"));
+    play(&c, &id(1), start_of(&mp3, 5), 1.0, T + 86_400_000);
+    db::save_state(&c, &id(1), start_of(&mp3, 8), 1.0, Some(T), Some(T), T).unwrap();
+    let own = get(&c, &key).unwrap().unwrap();
+    c.execute("UPDATE audiobook_sync SET from_here = 0", []).unwrap();
+    let book = db::get(&c, &id(1)).unwrap();
+    let place = || newer(&c, &book, local_time(&c, &book).unwrap()).unwrap();
+    assert!(place().is_some(), "without a stamp it counts as another device's");
+
+    let stamp = "1796774400000.0000.dddddddddddddddd";
+    let rec = json!({"f": {"positionMs": {"v": own.position_ms, "h": stamp}}});
+    let mirror_id = crate::sync::ids::derived_id("audiobookState", &[serde_json::Value::from(key.as_str())]).unwrap();
+    c.execute("INSERT INTO sync_record (entity, id, rec) VALUES ('audiobookState', ?1, ?2)", params![mirror_id, rec.to_string()]).unwrap();
+    let device = |d: &str| {
+        c.execute("INSERT OR REPLACE INTO sync_meta (key, value) VALUES ('state', ?1)", [json!({ "deviceId": d }).to_string()]).unwrap();
+    };
+    device("eeeeeeeeeeeeeeee");
+    assert!(place().is_some(), "written by another device");
+    device("dddddddddddddddd");
+    assert_eq!(place(), None, "written by this one");
+}
+
+/// Audit C3: the phone's place is found behind an own record with a later time.
+#[test]
+fn an_own_record_dated_ahead_does_not_hide_the_phones_place() {
+    let mut c = open_memory().unwrap();
+    add(&mut c, &mp3_set(&id(1), KIRCHE));
+    let (mp3, cat) = (held(&c, &id(1)), chapters_of(KIRCHE));
+    let inner = &cat[1..cat.len() - 1];
+    play(&c, &id(1), start_of(&mp3, 5), 1.0, T + 86_400_000);
+    db::save_state(&c, &id(1), start_of(&mp3, 8), 1.0, Some(T), Some(T), T).unwrap();
+    let cut = format!("catalog:{KIRCHE}@{}", total_seconds(inner.iter().sum()));
+    put(&c, &phone_record(&cut, KIRCHE, start_of(inner, 11), 100, T + 60_000)).unwrap();
+    let book = db::get(&c, &id(1)).unwrap();
+    let n = newer(&c, &book, local_time(&c, &book).unwrap()).unwrap().expect("the phone's place");
+    assert_eq!((n.key, n.position_ms), (cut, start_of(&mp3, 12)));
+    assert_eq!(offer_for(&c, &book).unwrap().expect("an offer").chapter_index, 12);
+}
+
 #[test]
 fn the_phones_complete_m4b_and_the_mp3_set_meet_at_the_same_sentence() {
     let mut c = open_memory().unwrap();

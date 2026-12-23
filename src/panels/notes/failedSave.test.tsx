@@ -11,6 +11,7 @@ import { translate } from '../../app/i18n';
 import { useSettings } from '../../app/store';
 import { unsavedWork } from '../../app/unsaved';
 import { TITLE_MAX } from '../../app/docTitle';
+import { timingScale } from '../../testing/budget';
 import type { PanelProps } from '../registry';
 
 const ID = 7;
@@ -82,7 +83,7 @@ async function failedStudy(panelId: string) {
   const view = render(<StudyPanel {...p} />);
   const title = await screen.findByRole('textbox', { name: translate('en', 'study.title') });
   fireEvent.change(title, { target: { value: 'too long' } });
-  await waitFor(() => expect(unsavedWork(panelId)).toHaveLength(1), { timeout: 3000 });
+  await waitFor(() => expect(unsavedWork(panelId)).toHaveLength(1), { timeout: 3000 * timingScale() });
   return { view, p, updateParameters };
 }
 
@@ -95,7 +96,7 @@ describe('a save that fails', () => {
     expect(title.getAttribute('maxlength')).toBe(String(TITLE_MAX));
     await waitFor(() => expect(user.getDocument).toHaveBeenCalledTimes(1));
     fireEvent.change(title, { target: { value: 'x'.repeat(TITLE_MAX + 50) } });
-    await waitFor(() => expect(user.updateDocument).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    await waitFor(() => expect(user.updateDocument).toHaveBeenCalledTimes(1), { timeout: 3000 * timingScale() });
     await waitFor(() => expect(unsavedWork('notes-1')).toHaveLength(1));
     // App undo in another window (`all`): the editor keeps the unsaved edit instead of reloading.
     await act(async () => changed.emit('all'));
@@ -114,10 +115,10 @@ describe('a save that fails', () => {
     const title = await screen.findByRole('textbox', { name: translate('en', 'notes.title') });
     await waitFor(() => expect(user.getDocument).toHaveBeenCalledTimes(1));
     fireEvent.change(title, { target: { value: 'too long' } });
-    await waitFor(() => expect(unsavedWork('notes-2')).toHaveLength(1), { timeout: 3000 });
+    await waitFor(() => expect(unsavedWork('notes-2')).toHaveLength(1), { timeout: 3000 * timingScale() });
     user.updateDocument.mockImplementation((id: number, t: string, doc: unknown) => Promise.resolve({ id, title: t, kind: 'note', folderId: null, doc, tags: [], createdAt: 0, updatedAt: 2 }));
     fireEvent.change(title, { target: { value: 'short' } });
-    await waitFor(() => expect(unsavedWork('notes-2')).toHaveLength(0), { timeout: 3000 });
+    await waitFor(() => expect(unsavedWork('notes-2')).toHaveLength(0), { timeout: 3000 * timingScale() });
   });
 
   it('note editor: typing again after a failure keeps the question until a save succeeds', async () => {
@@ -127,11 +128,11 @@ describe('a save that fails', () => {
     const title = await screen.findByRole('textbox', { name: translate('en', 'notes.title') });
     await waitFor(() => expect(user.getDocument).toHaveBeenCalledTimes(1));
     fireEvent.change(title, { target: { value: 'too long' } });
-    await waitFor(() => expect(unsavedWork('notes-3')).toHaveLength(1), { timeout: 3000 });
+    await waitFor(() => expect(unsavedWork('notes-3')).toHaveLength(1), { timeout: 3000 * timingScale() });
     // The next keystroke schedules another try: while it waits and runs, closing still asks.
     fireEvent.change(title, { target: { value: 'too long!' } });
     expect(unsavedWork('notes-3')).toHaveLength(1);
-    await waitFor(() => expect(user.updateDocument).toHaveBeenCalledTimes(2), { timeout: 3000 });
+    await waitFor(() => expect(user.updateDocument).toHaveBeenCalledTimes(2), { timeout: 3000 * timingScale() });
     expect(unsavedWork('notes-3')).toHaveLength(1);
   });
 
@@ -175,7 +176,7 @@ describe('a save that fails', () => {
     const title = await screen.findByRole('textbox', { name: translate('en', 'study.title') });
     expect(title.getAttribute('maxlength')).toBe(String(TITLE_MAX));
     fireEvent.change(title, { target: { value: 'y'.repeat(TITLE_MAX + 1) } });
-    await waitFor(() => expect(user.updateDocument).toHaveBeenCalled(), { timeout: 3000 });
+    await waitFor(() => expect(user.updateDocument).toHaveBeenCalled(), { timeout: 3000 * timingScale() });
     await waitFor(() => expect(unsavedWork('study-1')).toHaveLength(1));
     expect(unsavedWork()[0]!.title).toContain('y');
   });

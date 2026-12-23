@@ -420,6 +420,7 @@ impl Converter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::budget::scaled;
 
     #[test]
     fn the_callback_counts_only_what_it_played_and_ramps_the_volume() {
@@ -481,15 +482,24 @@ mod tests {
 
     #[test]
     fn the_null_output_plays_at_its_pace_only_while_running() {
+        let since = Instant::now();
         let mut o = NullOutput::new(48_000, 2, 1.0);
         o.shared().push(&vec![0.0; 48_000 * 2]);
         std::thread::sleep(Duration::from_millis(60));
         assert_eq!(o.shared().played(), 0);
         o.play().unwrap();
-        std::thread::sleep(Duration::from_millis(200));
+        let until = Instant::now() + scaled(Duration::from_secs(5));
+        while o.shared().played() < 9_600 {
+            assert!(Instant::now() < until, "0.2 s played");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // Not faster than the clock, however late this thread looks.
+        let (played, passed) = (o.shared().played(), since.elapsed());
+        assert!(played as f64 <= passed.as_secs_f64() * 48_000.0 + 512.0, "{played} in {passed:?}");
         o.pause().unwrap();
+        // A buffer begun before the pause still counts.
+        std::thread::sleep(scaled(Duration::from_millis(60)));
         let played = o.shared().played();
-        assert!((4_000..=16_000).contains(&played), "{played}");
         std::thread::sleep(Duration::from_millis(60));
         assert_eq!(o.shared().played(), played);
     }

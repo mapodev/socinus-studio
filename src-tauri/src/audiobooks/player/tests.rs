@@ -12,6 +12,7 @@ use super::output::{NullOutput, Output, Shared};
 use super::sleep::SleepOption;
 use crate::audiobooks::listening::{BookInfo, Calendar, Recorder, Slice};
 use crate::audiobooks::Container;
+use crate::budget::scaled;
 
 const MIN: i64 = 60_000;
 /// A moment in 2027 (UTC).
@@ -65,6 +66,19 @@ impl TestHost {
     fn advance(&self, ms: i64) {
         self.jump.fetch_add(ms, Ordering::SeqCst);
     }
+
+    /// What the outputs have played so far (ms at normal speed).
+    fn played_ms(&self) -> u64 {
+        self.log().outputs.iter().map(|o| o.played()).sum::<u64>() / 48
+    }
+}
+
+/// `s` stands at `want`, or as far behind it as was played since [`TestHost::played_ms`] said
+/// `before`: no assumption about how fast the machine answers.
+#[track_caller]
+fn assert_near(host: &TestHost, s: &Snapshot, want: u64, before: u64) {
+    let heard = ((host.played_ms() - before) as f64 * s.rate) as u64;
+    assert!((want.saturating_sub(100)..=want + heard + 100).contains(&s.position_ms), "{} instead of {want} (+ {heard} played)", s.position_ms);
 }
 
 impl Host for TestHost {
@@ -116,16 +130,16 @@ impl Running {
     fn ask(&self, make: impl FnOnce(Reply) -> Cmd) -> Result<Snapshot, &'static str> {
         let (reply, answer) = sync_channel(1);
         self.tx.send(make(Some(reply))).unwrap();
-        answer.recv_timeout(Duration::from_secs(10)).expect("the player answers")
+        answer.recv_timeout(scaled(Duration::from_secs(10))).expect("the player answers")
     }
 
     fn state(&self) -> Snapshot {
         self.ask(Cmd::Snapshot).unwrap()
     }
 
-    /// Waits until `f` holds for the state (polling), or fails after `secs`.
+    /// Waits until `f` holds for the state (polling), or fails after `secs` ([`scaled`]).
     fn wait(&self, secs: u64, what: &str, f: impl Fn(&Snapshot) -> bool) -> Snapshot {
-        let until = Instant::now() + Duration::from_secs(secs);
+        let until = Instant::now() + scaled(Duration::from_secs(secs));
         loop {
             let s = self.state();
             if f(&s) {
@@ -141,7 +155,7 @@ impl Drop for Running {
     fn drop(&mut self) {
         let (reply, answer) = sync_channel(1);
         if self.tx.send(Cmd::Shutdown(Some(reply))).is_ok() {
-            let _ = answer.recv_timeout(Duration::from_secs(5));
+            let _ = answer.recv_timeout(scaled(Duration::from_secs(5)));
         }
         if let Some(t) = self.thread.take() {
             let _ = t.join();
@@ -270,27 +284,33 @@ fn resume_goes_back_by_the_length_of_the_pause() {
     let r = Running::start(&host);
     let now = host.now();
     // Paused two minutes ago at 11 s: 8 s back.
+    let before = host.played_ms();
     let s = load(&r, long_book(Saved { position_ms: 11_000, rate: 1.0, paused_at: Some(now - 2 * MIN), updated_at: now - 2 * MIN, finished: false, exact: false }), true, None).unwrap();
     assert_eq!(s.rewound_ms, 8_000);
-    assert!(s.position_ms.abs_diff(3_000) < 100, "{}", s.position_ms);
+    assert_near(&host, &s, 3_000, before);
     let s = r.ask(Cmd::Pause).unwrap();
     assert_eq!(s.status, Status::Paused);
     // A place the user chose: no rewind.
     r.ask(|x| Cmd::Seek(11_500, x)).unwrap();
+    let before = host.played_ms();
     let s = r.ask(Cmd::Play).unwrap();
     assert_eq!(s.rewound_ms, 0);
-    assert!(s.position_ms.abs_diff(11_500) < 100, "{}", s.position_ms);
+    assert_near(&host, &s, 11_500, before);
     // Two hours: 10 s back.
     r.ask(Cmd::Pause).unwrap();
     host.advance(120 * MIN);
     let s = r.ask(Cmd::Play).unwrap();
     assert_eq!(s.rewound_ms, 10_000);
-    assert!(s.position_ms.abs_diff(1_500) < 150, "{}", s.position_ms);
+    assert_near(&host, &s, 1_500, before);
     // A clock set back: 5 s (here: back to the start of the file).
     r.ask(Cmd::Pause).unwrap();
     host.advance(-30 * MIN);
+    let before = host.played_ms();
     let s = r.ask(Cmd::Play).unwrap();
-    assert!(s.rewound_ms <= 5_000 && s.position_ms == 0 || s.rewound_ms == 5_000, "{s:?}");
+    assert!(s.rewound_ms <= 5_000, "{s:?}");
+    if s.rewound_ms < 5_000 {
+        assert_near(&host, &s, 0, before);
+    }
     // The pause was saved with its time, playing clears it.
     let log = host.log();
     assert!(log.saves.iter().any(|(_, s)| s.paused_at.is_some()));
@@ -337,14 +357,15 @@ fn speed_changes_the_pace_of_the_content_clock() {
     load(&r, long_book(saved(0)), false, None).unwrap();
     r.ask(|x| Cmd::Rate(2.0, x)).unwrap();
     r.ask(Cmd::Play).unwrap();
-    std::thread::sleep(Duration::from_millis(1_500));
+    r.wait(10, "3 s of the book", |s| s.position_ms >= 3_000);
     let s = r.ask(Cmd::Pause).unwrap();
-    // 1.5 s at 2× is 3 s of the book (the first 0.3 s of output were queued at once).
-    assert!((2_300..=3_600).contains(&s.position_ms), "{}", s.position_ms);
+    // The book moves on twice as far as the output plays, whatever the machine is doing.
+    let played = host.played_ms();
+    assert!((played * 17 / 10..=played * 23 / 10).contains(&s.position_ms), "{} of the book in {played} ms", s.position_ms);
     let log = host.log();
     let listened: i64 = log.listened.iter().map(|s| s.listened_ms).sum();
     let content: i64 = log.listened.iter().map(|s| s.content_ms).sum();
-    assert!((1_100..=1_900).contains(&listened), "listened {listened}");
+    assert!((played as i64 / 2..=played as i64 + 200).contains(&listened), "listened {listened} of {played}");
     assert!(content >= listened * 3 / 2, "content {content} at 2×");
 }
 
@@ -374,10 +395,11 @@ fn a_resume_into_the_chapter_before_does_not_end_the_sleep_timer_early() {
     load(&r, chapter_book(Saved { position_ms: 3_200, rate: 1.0, paused_at: Some(now - 2 * MIN), updated_at: now - 2 * MIN, finished: false, exact: false }), false, None).unwrap();
     let s = r.ask(|x| Cmd::Sleep(SleepOption::ChapterEnd, x)).unwrap();
     assert_eq!(s.sleep_remaining_ms, Some(3_800));
+    let before = host.played_ms();
     let s = r.ask(Cmd::Play).unwrap();
     assert_eq!(s.rewound_ms, 3_200, "back to the start of the file");
-    assert!(s.position_ms < 300, "{}", s.position_ms);
-    assert!(s.sleep_remaining_ms.is_some_and(|ms| (6_700..=7_000).contains(&ms)), "{:?}", s.sleep_remaining_ms);
+    assert_near(&host, &s, 0, before);
+    assert!(s.sleep_remaining_ms.is_some_and(|ms| (ms + s.position_ms).abs_diff(7_000) <= 100), "{s:?}");
     let s = r.wait(10, "the sleep timer", |s| s.status == Status::Paused);
     assert!((6_400..=7_400).contains(&s.position_ms), "{}", s.position_ms);
     // A jump moves the timer along: from chapter 2 it waits for the end of the book.
@@ -395,7 +417,7 @@ fn the_minutes_timer_runs_on_the_wall_clock_and_fades() {
     r.ask(|x| Cmd::Sleep(SleepOption::Minutes { minutes: 5 }, x)).unwrap();
     // 5 s before the end: half volume.
     host.advance(5 * MIN - 5_000);
-    let until = Instant::now() + Duration::from_secs(5);
+    let until = Instant::now() + scaled(Duration::from_secs(5));
     while host.log().positions.last().is_none_or(|p| p.volume > 0.6) {
         assert!(Instant::now() < until, "no fade");
         std::thread::sleep(Duration::from_millis(20));
@@ -442,11 +464,11 @@ fn losing_the_device_pauses_and_the_next_play_opens_a_new_one() {
     host.log().outputs[0].report_failure();
     let s = r.wait(5, "the pause", |s| s.status == Status::Paused);
     assert_eq!(s.error, Some("device-lost"));
-    let at = s.position_ms;
+    let (at, before) = (s.position_ms, host.played_ms());
     let s = r.ask(Cmd::Play).unwrap();
     assert_eq!((s.status, s.error), (Status::Playing, None));
     assert_eq!(host.log().outputs.len(), 2, "a new output");
-    assert!(s.position_ms <= at, "resumes where it stopped (or a little before)");
+    assert!(s.position_ms <= at + host.played_ms() - before, "resumes where it stopped (or a little before)");
 }
 
 #[test]
@@ -457,9 +479,10 @@ fn a_finished_book_starts_again_from_the_beginning() {
     b.saved.finished = true;
     let s = load(&r, b, false, None).unwrap();
     assert_eq!(s.status, Status::Finished);
+    let before = host.played_ms();
     let s = r.ask(Cmd::Play).unwrap();
     assert_eq!(s.status, Status::Playing);
-    assert!(s.position_ms < 200, "{}", s.position_ms);
+    assert_near(&host, &s, 0, before);
     assert_eq!(host.log().finished.first().map(|f| f.1), Some(None), "no longer finished");
 }
 
@@ -482,7 +505,7 @@ fn unloading_saves_and_goes_idle_and_only_the_named_book_is_released() {
     let host = TestHost::new(1.0);
     let r = Running::start(&host);
     load(&r, long_book(saved(0)), true, None).unwrap();
-    std::thread::sleep(Duration::from_millis(300));
+    r.wait(5, "0.3 s of the book", |s| s.position_ms >= 300);
     let s = r.ask(|x| Cmd::Unload(Some("ffffffffffffffffffffffffffffffff".into()), x)).unwrap();
     assert_eq!(s.status, Status::Playing, "another book: nothing happens");
     let s = r.ask(|x| Cmd::Unload(Some("0123456789abcdef0123456789abcdef".into()), x)).unwrap();
@@ -500,7 +523,7 @@ fn shutdown_saves_the_position() {
     {
         let r = Running::start(&host);
         load(&r, long_book(saved(2_000)), true, Some(2_000)).unwrap();
-        std::thread::sleep(Duration::from_millis(300));
+        r.wait(5, "0.3 s of the book", |s| s.position_ms >= 2_300);
     }
     let log = host.log();
     let (_, last) = log.saves.last().unwrap();
@@ -570,7 +593,7 @@ fn a_stopped_player_thread_is_noticed() {
     let service = super::Service::spawn(host.clone(), tx.clone(), rx);
     assert!(!service.gone());
     tx.send(Cmd::Shutdown(None)).unwrap();
-    let until = Instant::now() + Duration::from_secs(5);
+    let until = Instant::now() + scaled(Duration::from_secs(5));
     while !service.gone() {
         assert!(Instant::now() < until, "the thread ends");
         std::thread::sleep(Duration::from_millis(10));
@@ -624,7 +647,7 @@ fn a_full_queue_answers_busy_at_once() {
     tx.try_send(Cmd::Shutdown(None)).unwrap();
     let t = Instant::now();
     let e = super::ask(&tx, Cmd::Snapshot).unwrap_err();
-    assert!(e.to_string().contains("[audiobook:busy]") && t.elapsed() < Duration::from_secs(1), "{e}");
+    assert!(e.to_string().contains("[audiobook:busy]") && t.elapsed() < scaled(Duration::from_secs(1)), "{e}");
 }
 
 #[test]
@@ -635,7 +658,7 @@ fn a_place_of_another_device_resumes_without_the_rewind() {
     // Left there two minutes ago on the phone: no pause of this device to go back for.
     let s = load(&r, long_book(Saved { position_ms: 9_000, rate: 1.0, paused_at: None, updated_at: now - 2 * MIN, finished: false, exact: true }), true, None).unwrap();
     assert_eq!(s.rewound_ms, 0);
-    assert!(s.position_ms.abs_diff(9_000) < 100, "{}", s.position_ms);
+    assert_near(&host, &s, 9_000, 0);
 }
 
 #[test]
@@ -655,14 +678,16 @@ fn a_newer_place_is_taken_only_by_the_loaded_book_while_it_stays_where_it_was_ch
     assert!(host.log().saves.is_empty(), "not saved before it plays");
     let s = r.ask(Cmd::Play).unwrap();
     assert_eq!(s.rewound_ms, 0);
-    assert!(s.position_ms.abs_diff(9_000) < 100, "{}", s.position_ms);
+    assert_near(&host, &s, 9_000, 0);
     assert!(newer(&id, phone(1_000, false), s.changes).is_err(), "nothing is taken while it plays");
     // Heard to its end there: finished here too, the next play starts over.
     let s = r.ask(Cmd::Pause).unwrap();
     let s = newer(&id, phone(12_000, true), s.changes).unwrap();
     assert_eq!((s.status, s.position_ms), (Status::Finished, 12_000));
+    let before = host.played_ms();
     let s = r.ask(Cmd::Play).unwrap();
-    assert!(s.status == Status::Playing && s.position_ms < 200, "{s:?}");
+    assert_eq!(s.status, Status::Playing);
+    assert_near(&host, &s, 0, before);
 }
 
 #[test]
@@ -744,7 +769,8 @@ fn play_on_a_paused_book_takes_the_newer_place_of_another_device_first() {
     check(&c);
     let s = r.ask(Cmd::Play).unwrap();
     assert_eq!((s.rewound_ms, s.rate), (0, 1.5));
-    assert!(s.position_ms.abs_diff(want) < 100 && want.abs_diff(9_000) < 1_000, "{} {want}", s.position_ms);
+    assert!(want.abs_diff(9_000) < 1_000, "{want}");
+    assert_near(&host, &s, want, 0);
     // While it plays the store is not asked.
     super::take_newer(&r.tx, r.state(), |_| panic!("not checked while playing"), |_, _| panic!("no end mark")).unwrap();
     // A place the user chose during the check stays, and the other device's end mark stays out.
@@ -852,7 +878,7 @@ fn toggle_pauses_a_playing_book_unchecked_and_a_later_pause_is_not_overtaken() {
     });
     let mut got = Vec::new();
     for _ in 0..2 {
-        got.push(answers.recv_timeout(Duration::from_secs(10)).unwrap().unwrap());
+        got.push(answers.recv_timeout(scaled(Duration::from_secs(10))).unwrap().unwrap());
     }
     assert_eq!(got, [Status::Playing, Status::Paused]);
     assert_eq!(r.state().status, Status::Paused);
@@ -871,7 +897,7 @@ fn presses_behind_a_hung_one_answer_busy_and_media_keys_do_not_pile_up() {
     });
     let t = Instant::now();
     let e = super::on_lane(&LANE, Duration::from_millis(200), || Ok(engine::idle_snapshot())).unwrap_err();
-    assert!(e.to_string().contains("[audiobook:busy]") && t.elapsed() < Duration::from_secs(5), "{e} after {:?}", t.elapsed());
+    assert!(e.to_string().contains("[audiobook:busy]") && t.elapsed() < scaled(Duration::from_secs(5)), "{e} after {:?}", t.elapsed());
     let ran = Arc::new(AtomicUsize::new(0));
     let queued: Vec<bool> = (0..super::KEYS_WAITING + 3)
         .map(|_| {
@@ -883,10 +909,10 @@ fn presses_behind_a_hung_one_answer_busy_and_media_keys_do_not_pile_up() {
         .collect();
     assert_eq!(queued.iter().filter(|q| **q).count(), super::KEYS_WAITING, "the presses beyond the limit are dropped");
     drop(release);
-    assert!(LANE.drain(Duration::from_secs(10)));
+    assert!(LANE.drain(scaled(Duration::from_secs(10))));
     assert_eq!((ran.load(Ordering::SeqCst), WAITING.load(Ordering::SeqCst)), (super::KEYS_WAITING, 0));
     assert!(super::queue_key(&LANE, &WAITING, || {}), "taken again once the lane moves");
-    assert!(LANE.drain(Duration::from_secs(10)));
+    assert!(LANE.drain(scaled(Duration::from_secs(10))));
 }
 
 #[test]
@@ -908,7 +934,7 @@ fn a_busy_user_store_is_waited_for_only_briefly() {
         holding.recv().unwrap();
         let t = Instant::now();
         assert!(store.try_with(super::CHECK_WAIT, |_| Ok(())).is_none(), "held: skipped");
-        assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
+        assert!(t.elapsed() < scaled(Duration::from_secs(2)), "{:?}", t.elapsed());
         drop(release);
     });
     assert!(matches!(store.try_with(super::CHECK_WAIT, |_| Ok(1)), Some(Ok(1))));

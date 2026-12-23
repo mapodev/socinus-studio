@@ -25,6 +25,9 @@ export interface BackupPlan {
   sessions: number;
   slides: number;
   slidesBytes: number;
+  /** Scene collections of the Live Studio. */
+  shows: number;
+  showsBytes: number;
   books: BackupItem[];
   modules: BackupItem[];
   targets: BackupTarget[];
@@ -34,6 +37,8 @@ export interface BackupInclude {
   settings: boolean;
   sessions: boolean;
   slides: boolean;
+  /** Scene collections of the Live Studio, without the files of its media library. */
+  shows: boolean;
   books: boolean;
   modules: boolean;
 }
@@ -62,6 +67,7 @@ export interface BackupPreview {
   settings: number;
   sessions: number;
   slides: number;
+  shows: number;
   books: BackupItem[];
   modules: BackupItem[];
   totalBytes: number;
@@ -73,6 +79,9 @@ export interface RestoreResult {
   settings: Record<string, string> | null;
   sessions: number;
   slides: number;
+  shows: number;
+  /** Of `shows`: added beside another state of the show, which stays as it is. */
+  showsBeside: number;
   books: number;
   modules: number;
   skippedModules: number;

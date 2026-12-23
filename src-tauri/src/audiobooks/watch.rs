@@ -555,6 +555,7 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::budget::scaled;
 
     fn fixture(name: &str) -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/audio").join(name)
@@ -765,9 +766,9 @@ mod tests {
             });
         });
         events.send(bad.clone()).unwrap();
-        assert_eq!(looked.recv_timeout(Duration::from_secs(10)).unwrap(), bad);
+        assert_eq!(looked.recv_timeout(scaled(Duration::from_secs(10))).unwrap(), bad);
         let _ = events.send(good.clone());
-        let f = found_rx.recv_timeout(Duration::from_secs(10)).expect("the watch goes on after a panic");
+        let f = found_rx.recv_timeout(scaled(Duration::from_secs(10))).expect("the watch goes on after a panic");
         assert_eq!(Path::new(&f.path), good);
         drop(events);
         thread.join().unwrap();
@@ -796,13 +797,13 @@ mod tests {
         })
         .expect("watcher");
         // FSEvents starts delivering shortly after the stream starts.
-        std::thread::sleep(Duration::from_millis(300));
+        std::thread::sleep(scaled(Duration::from_millis(300)));
         std::fs::write(d.join("notes.txt"), b"x").unwrap();
         std::fs::copy(fixture("chapters.m4b"), d.join("sub").join("deep.m4b")).unwrap();
         let t0 = Instant::now();
         std::fs::copy(fixture("chapters.m4b"), d.join("Neu – Hörbuch.m4b")).unwrap();
-        let f = rx.recv_timeout(Duration::from_secs(10)).expect("announced within 10 s");
-        assert!(t0.elapsed() < Duration::from_secs(10));
+        let f = rx.recv_timeout(scaled(Duration::from_secs(10))).expect("announced within 10 s");
+        assert!(t0.elapsed() < scaled(Duration::from_secs(10)));
         assert_eq!(f.title.as_deref(), Some("Testbuch Kapitelspur"));
         assert!(f.name.ends_with(".m4b") && f.name.starts_with("Neu"), "{}", f.name);
         assert!(rx.recv_timeout(Duration::from_secs(3)).is_err(), "nothing else: no subfolder, no repeat");

@@ -6,7 +6,9 @@
 //! ```text
 //! "SZBACKUP" | header length u32 LE | header JSON | body
 //! ```
-//! - Header JSON: `{ format, version: 2, encrypted, compression: "deflate", chunk, kdf?, nonce? }`.
+//! - Header JSON: `{ format, version, encrypted, compression: "deflate", chunk, kdf?, nonce? }`;
+//!   version 3 with shows of the Live Studio (an app that does not know them says "newer version"
+//!   instead of "damaged"), else 2.
 //! - Body: a deflate stream of records. Encrypted, the deflated bytes are cut into chunks of `chunk`
 //!   bytes, each sealed with AES-256-GCM (key from the password via Argon2id, as in version 1);
 //!   nonce = 7-byte random prefix | chunk counter u32 BE | last-chunk flag; AAD = the whole header.
@@ -15,16 +17,17 @@
 //!   manifest (`M`), then the files in manifest order (`F`), last the end record (`Z`, JSON
 //!   `{entries, bytes}`). A file without the end record is truncated and rejected.
 //! - Entry names have fixed forms (`user.json`, `settings.json`, `sessions.json`, `slides/<id>.json`,
-//!   `modules/<n>.db`) and are never used as paths.
+//!   `live-shows/<id>.json`, `modules/<n>.db`) and are never used as paths.
 //!
 //! Everything streams (several GB of modules are fine); restoring extracts into a staging folder
 //! and applies nothing until every hash matched.
 //!
 //! Contents: user data (`user.json` = the version 1 data JSON, so new [`BackupData`] fields of
 //! other packages travel automatically), UI settings and layouts (`sozzini.*` local storage keys
-//! handed over by the UI), sessions, slide decks, personal books (book modules) and optionally the
-//! other imported modules. Never: content packages (`*.szdb`), key material, guard counters, the
-//! undo journal or database snapshots.
+//! handed over by the UI), sessions, slide decks, shows of the Live Studio, personal books (book
+//! modules) and optionally the other imported modules. Never: content packages (`*.szdb`), key
+//! material, guard counters, the undo journal, database snapshots or the Live Studio's media files
+//! (they can be many GB; the dialog says so).
 
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
@@ -43,12 +46,15 @@ use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 use super::backup::{self, BackupData, KdfParams};
-use super::{Result, UserError};
+use super::{autobackup, Result, UserError};
+use crate::live::show::{self, ShowCheck};
 use crate::modules::{ModuleInfo, ModuleKind};
 use crate::sessions::{self, SessionStore};
 
 pub const MAGIC: &[u8; 8] = b"SZBACKUP";
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
+/// Version of a backup without shows of the Live Studio: Socinus Studio 0.3 to 0.5 read it too.
+const VERSION_WITHOUT_SHOWS: u32 = 2;
 /// Error text of a cancelled job (the UI shows no error for it).
 pub const CANCELLED: &str = "[backup:cancelled]";
 /// Error text when the target ran out of space.
@@ -66,6 +72,9 @@ const MAX_SESSIONS_JSON: u64 = 16 * 1024 * 1024;
 /// Slide decks taken out of one backup (they are held in memory until applied).
 const MAX_SLIDES: usize = 1000;
 const MAX_SLIDES_BYTES: u64 = 64 * 1024 * 1024;
+/// Shows taken out of one backup (held in memory like the decks).
+const MAX_SHOWS: usize = 1000;
+const MAX_SHOWS_BYTES: u64 = 64 * 1024 * 1024;
 /// Per session: layout, link groups and bookkeeping (a whole session JSON is far smaller).
 const MAX_SESSION_PART: usize = 1024 * 1024;
 /// Session sequence numbers from a backup (new ids count on from the larger one).
@@ -191,6 +200,8 @@ pub struct Manifest {
     pub settings: usize,
     pub sessions: usize,
     pub slides: usize,
+    /// Shows of the Live Studio (none in backups before 1.0.0).
+    pub shows: usize,
     pub modules: Vec<ModuleEntry>,
     pub entries: Vec<EntryInfo>,
 }
@@ -218,6 +229,8 @@ pub struct Sources {
     pub sessions: Option<SessionStore>,
     /// Slide decks: id and file.
     pub slides: Vec<(String, PathBuf)>,
+    /// Shows of the Live Studio: id and file.
+    pub shows: Vec<(String, PathBuf)>,
     pub modules: Vec<ModuleSource>,
 }
 
@@ -232,6 +245,9 @@ fn entry_name_ok(name: &str) -> bool {
     }
     if let Some(id) = name.strip_prefix("slides/").and_then(|r| r.strip_suffix(".json")) {
         return valid_slide_id(id);
+    }
+    if let Some(id) = name.strip_prefix("live-shows/").and_then(|r| r.strip_suffix(".json")) {
+        return show::valid_id(id);
     }
     if let Some(n) = name.strip_prefix("modules/").and_then(|r| r.strip_suffix(".db")) {
         return !n.is_empty() && n.len() <= 6 && n.bytes().all(|b| b.is_ascii_digit());
@@ -267,6 +283,8 @@ pub const SETTINGS_KEYS: &[&str] = &[
     // Live Studio: hotkeys (package L) and own templates (package N).
     "sozzini.live.hotkeys",
     "sozzini.live.templates",
+    // Live Studio: the verses shown last (references only).
+    "sozzini.live.recentVerses",
     // Audiobooks (AB3): skip lengths and how imports keep their files.
     "sozzini.audiobooks",
 ];
@@ -599,12 +617,29 @@ fn portable_modules(modules: &[ModuleSource], scratch: &mut Option<Scratch>) -> 
     Ok(out)
 }
 
+/// The show files, read whole before the first byte is written: the Live Studio saves the open show
+/// again and again, and a file that changes size under the writer would fail the backup.
+fn read_shows(files: &[(String, PathBuf)]) -> Result<Vec<(String, Vec<u8>)>> {
+    let mut out = Vec::with_capacity(files.len());
+    for (id, path) in files.iter().filter(|(id, _)| show::valid_id(id)) {
+        match crate::fileio::read_capped(path, show::MAX_FILE_BYTES) {
+            Ok(bytes) => out.push((id.clone(), bytes)),
+            // Deleted meanwhile, or larger than the Live Studio opens itself.
+            Err(e) if e.kind() == io::ErrorKind::NotFound || crate::fileio::is_too_large(&e) => log::warn!("backup: show {id} left out: {e}"),
+            Err(e) => return Err(UserError::Io(e)),
+        }
+    }
+    Ok(out)
+}
+
 fn write_to(part: &Path, src: &Sources, password: Option<&str>, kdf: KdfParams, app_version: &str, progress: Progress) -> Result<()> {
     let mut scratch = None;
     let module_files = portable_modules(&src.modules, &mut scratch)?;
     let user = json(&src.user)?;
     let settings = src.settings.as_ref().map(json).transpose()?;
     let sessions = src.sessions.as_ref().map(json).transpose()?;
+    let shows = read_shows(&src.shows)?;
+    let version = if shows.is_empty() { VERSION_WITHOUT_SHOWS } else { VERSION };
 
     let mut plan: Vec<(String, u64, Body)> = vec![("user.json".into(), user.len() as u64, Body::Bytes(&user))];
     if let Some(s) = &settings {
@@ -622,6 +657,9 @@ fn write_to(part: &Path, src: &Sources, password: Option<&str>, kdf: KdfParams, 
         plan.push((format!("slides/{id}.json"), size, Body::File(path)));
         slides += 1;
     }
+    for (id, bytes) in &shows {
+        plan.push((format!("live-shows/{id}.json"), bytes.len() as u64, Body::Bytes(bytes)));
+    }
     let mut modules = Vec::new();
     for (i, (m, path)) in src.modules.iter().zip(&module_files).enumerate() {
         let size = std::fs::metadata(path)?.len();
@@ -631,7 +669,7 @@ fn write_to(part: &Path, src: &Sources, password: Option<&str>, kdf: KdfParams, 
     }
     let manifest = Manifest {
         format: backup::FORMAT.into(),
-        version: VERSION,
+        version,
         created_at: super::now_ms(),
         app_version: app_version.into(),
         platform: std::env::consts::OS.into(),
@@ -639,6 +677,7 @@ fn write_to(part: &Path, src: &Sources, password: Option<&str>, kdf: KdfParams, 
         settings: src.settings.as_ref().map_or(0, Map::len),
         sessions: src.sessions.as_ref().map_or(0, |s| s.sessions.len()),
         slides,
+        shows: shows.len(),
         modules,
         entries: plan.iter().map(|(name, size, _)| EntryInfo { name: name.clone(), size: *size }).collect(),
     };
@@ -647,7 +686,7 @@ fn write_to(part: &Path, src: &Sources, password: Option<&str>, kdf: KdfParams, 
     // Header (also the AAD of every chunk).
     let password = password.filter(|p| !p.is_empty());
     let mut key = None;
-    let mut header = Header { format: backup::FORMAT.into(), version: VERSION, encrypted: false, compression: "deflate".into(), chunk: CHUNK as u32, kdf: None, nonce: None };
+    let mut header = Header { format: backup::FORMAT.into(), version, encrypted: false, compression: "deflate".into(), chunk: CHUNK as u32, kdf: None, nonce: None };
     let mut prefix = [0u8; 7];
     if let Some(pw) = password {
         let mut salt = [0u8; 16];
@@ -960,6 +999,8 @@ pub struct Extracted {
     pub settings: Option<Map<String, Value>>,
     pub sessions: Option<SessionStore>,
     pub slides: Vec<(String, Value)>,
+    /// Shows of the Live Studio: id and file content (`null` when it is no JSON).
+    pub shows: Vec<(String, Value)>,
     /// Module entries with their staged files (in `staging`).
     pub modules: Vec<(ModuleEntry, PathBuf)>,
 }
@@ -971,7 +1012,7 @@ pub fn extract(path: &Path, password: Option<&str>, staging: &Path, want: Want, 
     let mut x = Extracted::default();
     let mut staged: Vec<PathBuf> = Vec::new();
     let mut by_entry: Option<HashMap<String, usize>> = None;
-    let mut slide_bytes = 0u64;
+    let (mut slide_bytes, mut show_bytes) = (0u64, 0u64);
     let r = scan(path, password, progress, &mut |m, e, data| {
         match e.name.as_str() {
             "user.json" => {
@@ -997,6 +1038,14 @@ pub fn extract(path: &Path, password: Option<&str>, staging: &Path, want: Want, 
                     if let Ok(v) = serde_json::from_slice::<Value>(&read_limited(data, e.size, MAX_SLIDE)?) {
                         x.slides.push((id, v));
                     }
+                }
+            }
+            name if name.starts_with("live-shows/") => {
+                let id = name.trim_start_matches("live-shows/").trim_end_matches(".json").to_string();
+                // Limits as for slide decks; a damaged show is not fatal, `restore_show` reports it.
+                if e.size <= show::MAX_FILE_BYTES && x.shows.len() < MAX_SHOWS && show_bytes.saturating_add(e.size) <= MAX_SHOWS_BYTES {
+                    show_bytes += e.size;
+                    x.shows.push((id, serde_json::from_slice(&read_limited(data, e.size, show::MAX_FILE_BYTES)?).unwrap_or(Value::Null)));
                 }
             }
             name if name.starts_with("modules/") => {
@@ -1102,6 +1151,49 @@ pub fn merge_sessions(store: &mut SessionStore, incoming: SessionStore, now: i64
     n
 }
 
+/// What became of a show of a backup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShowRestored {
+    Added,
+    /// The library holds another state of the show: the backup's was added beside it.
+    AddedBeside,
+    /// The library holds this very show (or it was added beside before).
+    Present,
+}
+
+/// Puts a show of a backup made at `made_at` into the show library `dir`, checked and repaired like
+/// every show written there. No show of the library is ever overwritten: the Live Studio may have
+/// it open and would save over it again. Where the library holds another state of the show, the
+/// backup's goes beside it, with the day of the backup in its name and an id of its own (made from
+/// the content, so restoring once more adds nothing).
+pub fn restore_show(dir: &Path, id: &str, file: &Value, made_at: i64) -> Result<ShowRestored> {
+    let checked = match show::check_show(&file["show"]) {
+        ShowCheck::Ok { show, .. } if show::valid_id(id) => show,
+        ShowCheck::NewerSchema => return Err(UserError::Format("show written by a newer version of Socinus Studio".into())),
+        _ => return Err(damaged("show")),
+    };
+    let mut name = crate::modules::clean_label(file["name"].as_str().unwrap_or_default(), show::MAX_NAME);
+    let mut path = dir.join(format!("{id}.json"));
+    let beside = path.exists();
+    if beside {
+        if show::load(dir, id).is_ok_and(|here| here.show.as_ref() == Some(&checked)) {
+            return Ok(ShowRestored::Present);
+        }
+        let day = format!("({})", autobackup::day(made_at));
+        name = crate::modules::clean_label(&name, show::MAX_NAME - day.len() - 1);
+        name = format!("{name} {day}").trim_start().to_string();
+        let digest = Sha256::new().chain_update(id).chain_update(json(&checked)?).finalize();
+        path = dir.join(format!("{}.json", hex::encode(&digest[..16])));
+        if path.exists() {
+            return Ok(ShowRestored::Present);
+        }
+    }
+    let updated_at = file["updatedAt"].as_i64().unwrap_or(0).min(super::now_ms());
+    std::fs::create_dir_all(dir)?;
+    crate::fileio::write_durable(&path, &json(&serde_json::json!({ "name": name, "updatedAt": updated_at, "show": checked }))?)?;
+    Ok(if beside { ShowRestored::AddedBeside } else { ShowRestored::Added })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1162,6 +1254,19 @@ mod tests {
         store
     }
 
+    const SHOW: &str = "0b8f6a52-6a4e-4a53-9d0e-2f1f5f3c7a11";
+
+    /// A show with one scene of this name and an image source from the media library.
+    fn a_show(scene: &str) -> Value {
+        serde_json::json!({
+            "schema": 1,
+            "formats": [{ "id": "landscape", "name": "", "base": { "w": 1280, "h": 720 }, "output": { "w": 1280, "h": 720 }, "fps": 30, "videoKbps": 4500, "active": true }],
+            "sources": [{ "id": "bild", "name": "Bild", "kind": "image", "mediaId": "a".repeat(64), "fit": "fit" }],
+            "scenes": [{ "id": "szene", "name": scene, "items": [] }],
+            "programSceneId": "szene",
+        })
+    }
+
     fn sources(c: &rusqlite::Connection, ms: &ModuleStore, dir: &Path) -> Sources {
         let deck = dir.join("deck.json");
         std::fs::write(&deck, br#"{"title":"Predigt","slides":[{"kind":"text","text":"Hallo"}]}"#).unwrap();
@@ -1169,11 +1274,14 @@ mod tests {
         settings.insert("sozzini.settings".into(), Value::String(r#"{"state":{"theme":"dark"}}"#.into()));
         let mut sessions = SessionStore::default();
         sessions.create(crate::sessions::SessionSeed { name: Some("Römerbrief".into()), renamed: true, ..Default::default() }, 1);
+        let library = dir.join("live-shows");
+        show::save(&library, SHOW, Some("Gottesdienst"), &a_show("Kanzel"), 1_766_000_000_000).unwrap();
         Sources {
             user: backup::collect(c).unwrap(),
             settings: Some(settings),
             sessions: Some(sessions),
             slides: vec![("predigt-1".into(), deck)],
+            shows: vec![(SHOW.into(), library.join(format!("{SHOW}.json")))],
             modules: ms.backup_rows().unwrap().into_iter().map(|(info, path, sha)| ModuleSource { info, sha, path }).collect(),
         }
     }
@@ -1221,7 +1329,7 @@ mod tests {
             assert!(!raw.windows(5).any(|w| w == b"Agape"), "no plain text in the encrypted file");
         }
         let m = verify(&file, password, &mut |_, _| true).unwrap();
-        assert_eq!((m.settings, m.sessions, m.slides, m.modules.len()), (1, 1, 1, 3));
+        assert_eq!((m.settings, m.sessions, m.slides, m.shows, m.modules.len()), (1, 1, 1, 1, 3));
         assert_eq!(m.modules.iter().filter(|e| e.is_book()).count(), 1);
         assert_eq!(read_manifest(&file, password).unwrap(), m);
 
@@ -1232,6 +1340,12 @@ mod tests {
         assert_eq!(x.user.counts(), src.user.counts());
         assert_eq!(x.settings, src.settings);
         assert_eq!(x.slides[0].1["title"], "Predigt");
+        // The show of the Live Studio (audit C4), with its name and time.
+        let library = new_dir.join("live-shows");
+        assert_eq!(restore_show(&library, &x.shows[0].0, &x.shows[0].1, m.created_at).unwrap(), ShowRestored::Added);
+        let list = show::list(&library);
+        assert_eq!(list.iter().map(|s| (s.id.as_str(), s.name.as_str(), s.updated_at)).collect::<Vec<_>>(), [(SHOW, "Gottesdienst", 1_766_000_000_000)]);
+        assert_eq!(show::load(&library, SHOW).unwrap().show, show::load(&dir.join("live-shows"), SHOW).unwrap().show);
         let mut store = SessionStore::default();
         assert_eq!(merge_sessions(&mut store, x.sessions.clone().unwrap(), i64::MAX), 1);
         assert_eq!(store.sessions[0].name, "Römerbrief");
@@ -1270,6 +1384,77 @@ mod tests {
     #[test]
     fn full_roundtrip_encrypted() {
         roundtrip(Some("geheim"));
+    }
+
+    /// Audit C4: a restore never changes a show of the library; another state of it comes in
+    /// beside it, once.
+    #[test]
+    fn a_restored_show_never_overwrites_one_of_the_library() {
+        let library = tmp("shows").join("live-shows");
+        let made_at = 1_766_400_000_000; // 2025-12-22
+        let file = |name: &str, scene: &str| serde_json::json!({ "name": name, "updatedAt": 5, "show": a_show(scene) });
+        let names = || {
+            let mut n: Vec<String> = show::list(&library).into_iter().map(|s| s.name).collect();
+            n.sort();
+            n
+        };
+        assert_eq!(restore_show(&library, SHOW, &file("Gottesdienst", "Kanzel"), made_at).unwrap(), ShowRestored::Added);
+        assert_eq!(restore_show(&library, SHOW, &file("Gottesdienst", "Kanzel"), made_at).unwrap(), ShowRestored::Present);
+
+        // Changed here since the backup.
+        show::save(&library, SHOW, None, &a_show("Kanzel, neu"), 9).unwrap();
+        let here = std::fs::read(library.join(format!("{SHOW}.json"))).unwrap();
+        assert_eq!(restore_show(&library, SHOW, &file("Gottesdienst", "Kanzel"), made_at).unwrap(), ShowRestored::AddedBeside);
+        assert_eq!(restore_show(&library, SHOW, &file("Gottesdienst", "Kanzel"), made_at).unwrap(), ShowRestored::Present, "not twice");
+        assert_eq!(names(), ["Gottesdienst", "Gottesdienst (2025-12-22)"]);
+        assert_eq!(std::fs::read(library.join(format!("{SHOW}.json"))).unwrap(), here, "the show here is untouched");
+        let copy = show::list(&library).into_iter().find(|s| s.id != SHOW).unwrap();
+        assert_eq!(show::load(&library, &copy.id).unwrap().show.unwrap()["scenes"][0]["name"], "Kanzel");
+        // A name at its limit still shows the day.
+        assert_eq!(restore_show(&library, SHOW, &file(&"x".repeat(show::MAX_NAME), "Altar"), made_at).unwrap(), ShowRestored::AddedBeside);
+        assert!(names().iter().any(|n| n.starts_with("xxx") && n.ends_with(" (2025-12-22)") && n.chars().count() == show::MAX_NAME), "{:?}", names());
+
+        // A file the Live Studio cannot read here is not overwritten either.
+        std::fs::write(library.join("kaputt.json"), b"{").unwrap();
+        assert_eq!(restore_show(&library, "kaputt", &file("Andacht", "Kanzel"), made_at).unwrap(), ShowRestored::AddedBeside);
+        assert_eq!(std::fs::read(library.join("kaputt.json")).unwrap(), b"{");
+        // What is no show, comes from a newer app or has a path for an id is refused.
+        let newer = serde_json::json!({ "name": "n", "show": { "schema": 99 } });
+        for (id, bad) in [("neu", Value::Null), ("neu", newer), ("../neu", file("n", "s"))] {
+            assert!(restore_show(&library, id, &bad, made_at).is_err(), "{id} {bad}");
+        }
+        assert!(!library.join("neu.json").exists() && !library.join("../neu.json").exists());
+    }
+
+    /// Audit C4: only a backup with shows needs this version; one without is what 0.5.0 wrote and
+    /// reads, and restores as before.
+    #[test]
+    fn a_backup_without_shows_keeps_the_format_of_earlier_versions() {
+        let dir = tmp("format");
+        let ms = modules(&dir);
+        let mut src = sources(&user_db(), &ms, &dir);
+        let header = |file: &Path| -> Value {
+            let raw = std::fs::read(file).unwrap();
+            serde_json::from_slice(&raw[12..12 + u32::from_le_bytes(raw[8..12].try_into().unwrap()) as usize]).unwrap()
+        };
+        let file = dir.join("b.szbackup");
+        write(&file, &src, None, FAST, "1.0.0", &mut |_, _| true).unwrap();
+        assert_eq!((header(&file)["version"].as_u64(), read_manifest(&file, None).unwrap().version), (Some(3), 3));
+
+        // A show deleted while the backup starts is left out, the rest is saved.
+        std::fs::remove_file(&src.shows[0].1).unwrap();
+        write(&file, &src, None, FAST, "1.0.0", &mut |_, _| true).unwrap();
+        assert_eq!(read_manifest(&file, None).unwrap().shows, 0);
+
+        src.shows.clear();
+        write(&file, &src, None, FAST, "0.5.0", &mut |_, _| true).unwrap();
+        assert_eq!(header(&file)["version"], 2);
+        let x = extract(&file, None, &dir.join("staging"), Want::default(), &mut |_, _| true).unwrap();
+        assert_eq!((x.manifest.version, x.slides.len(), x.shows.len()), (2, 1, 0));
+        // The manifest of 0.5.0 has no such field.
+        let mut old = serde_json::to_value(&x.manifest).unwrap();
+        assert!(old.as_object_mut().unwrap().remove("shows").is_some());
+        assert_eq!(serde_json::from_value::<Manifest>(old).unwrap(), x.manifest);
     }
 
     #[test]
@@ -1548,8 +1733,8 @@ mod tests {
 
     #[test]
     fn manifest_with_foreign_entry_names_is_rejected() {
-        assert!(entry_name_ok("modules/12.db") && entry_name_ok("slides/a-1.json") && entry_name_ok("user.json"));
-        for bad in ["../user.json", "modules/../x.db", "slides/A.json", "modules/x.db", "content/library.szdb", "keys.bin", "/etc/passwd"] {
+        assert!(entry_name_ok("modules/12.db") && entry_name_ok("slides/a-1.json") && entry_name_ok("live-shows/a-1.json") && entry_name_ok("user.json"));
+        for bad in ["live-shows/../a.json", "live-shows/last", "live-shows/A.json", "../user.json", "modules/../x.db", "slides/A.json", "modules/x.db", "content/library.szdb", "keys.bin", "/etc/passwd"] {
             assert!(!entry_name_ok(bad), "{bad}");
         }
         assert!(settings_key_ok("sozzini.settings") && !settings_key_ok("other.key") && !settings_key_ok("sozzini.updates"));

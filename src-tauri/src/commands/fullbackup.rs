@@ -25,7 +25,8 @@ use tauri_plugin_dialog::DialogExt;
 
 use crate::user::autobackup::{self, AutoStatus};
 use crate::user::backup::{self, Counts, ImportMode};
-use crate::user::fullbackup::{self, FileKind, ModuleSource, Sources, Want};
+use crate::live::show;
+use crate::user::fullbackup::{self, FileKind, ModuleSource, ShowRestored, Sources, Want};
 use crate::user::undo::Act;
 use crate::user::{mobile, now_ms, Result, UserError, UserStore};
 use zeroize::Zeroizing;
@@ -254,6 +255,8 @@ pub struct Include {
     pub settings: bool,
     pub sessions: bool,
     pub slides: bool,
+    /// Shows of the Live Studio (without the files of its media library).
+    pub shows: bool,
     pub books: bool,
     pub modules: bool,
 }
@@ -274,13 +277,16 @@ pub struct Plan {
     pub sessions: usize,
     pub slides: usize,
     pub slides_bytes: u64,
+    pub shows: usize,
+    pub shows_bytes: u64,
     pub books: Vec<PlanItem>,
     pub modules: Vec<PlanItem>,
     pub targets: Vec<Target>,
 }
 
-fn slide_files<R: Runtime>(app: &AppHandle<R>) -> Vec<(String, PathBuf)> {
-    let Ok(dir) = data_dir(app).map(|d| d.join("slides")) else { return Vec::new() };
+/// The `<id>.json` files of a folder of the app data (slide decks, shows: the same ids).
+fn json_files<R: Runtime>(app: &AppHandle<R>, folder: &str) -> Vec<(String, PathBuf)> {
+    let Ok(dir) = data_dir(app).map(|d| d.join(folder)) else { return Vec::new() };
     let mut out: Vec<(String, PathBuf)> = std::fs::read_dir(&dir)
         .map(|rd| {
             rd.flatten()
@@ -320,7 +326,8 @@ fn sources<R: Runtime>(app: &AppHandle<R>, store: &UserStore, inc: Include, sett
         user: store.with(|c| backup::collect(c))?,
         settings: if inc.settings { settings.map(clean_settings) } else { None },
         sessions: inc.sessions.then(|| crate::windows::sessions_snapshot(app)),
-        slides: if inc.slides { slide_files(app) } else { Vec::new() },
+        slides: if inc.slides { json_files(app, "slides") } else { Vec::new() },
+        shows: if inc.shows { json_files(app, show::DIR_NAME) } else { Vec::new() },
         modules: module_sources(inc.books, inc.modules),
     })
 }
@@ -334,14 +341,18 @@ pub async fn backup_plan(app: AppHandle) -> Result<Plan> {
 fn plan(app: &AppHandle) -> Result<Plan> {
     let store = app.state::<UserStore>();
     let data = store.with(|c| backup::collect(c))?;
-    let slides = slide_files(app);
+    let bytes = |files: &[(String, PathBuf)]| files.iter().map(|(_, p)| std::fs::metadata(p).map_or(0, |m| m.len())).sum();
+    let slides = json_files(app, "slides");
+    let shows = json_files(app, show::DIR_NAME);
     let all = module_sources(true, true);
     Ok(Plan {
         counts: serde_json::to_value(data.counts()).unwrap_or(Value::Null),
         user_bytes: serde_json::to_vec(&data).map_or(0, |v| v.len() as u64),
         sessions: crate::windows::sessions_snapshot(app).sessions.len(),
-        slides_bytes: slides.iter().map(|(_, p)| std::fs::metadata(p).map_or(0, |m| m.len())).sum(),
+        slides_bytes: bytes(&slides),
         slides: slides.len(),
+        shows_bytes: bytes(&shows),
+        shows: shows.len(),
         books: all.iter().filter(|m| m.info.kind == crate::modules::ModuleKind::Book).map(plan_item).collect(),
         modules: all.iter().filter(|m| m.info.kind != crate::modules::ModuleKind::Book).map(plan_item).collect(),
         targets: targets(),
@@ -534,6 +545,7 @@ pub struct Preview {
     pub settings: usize,
     pub sessions: usize,
     pub slides: usize,
+    pub shows: usize,
     pub books: Vec<PlanItem>,
     pub modules: Vec<PlanItem>,
     pub total_bytes: u64,
@@ -578,6 +590,7 @@ fn preview(app: &AppHandle, password: Option<&str>) -> Result<Preview> {
             settings: m.settings,
             sessions: m.sessions,
             slides: m.slides,
+            shows: m.shows,
             books: m.modules.iter().filter(|e| e.is_book()).map(item).collect(),
             modules: m.modules.iter().filter(|e| !e.is_book()).map(item).collect(),
             total_bytes: m.total_bytes(),
@@ -615,17 +628,20 @@ pub struct RestoreResult {
     pub settings: Option<Map<String, Value>>,
     pub sessions: usize,
     pub slides: usize,
+    pub shows: usize,
+    /// Of `shows`: added beside another state of the show, which stays as it is.
+    pub shows_beside: usize,
     pub books: usize,
     pub modules: usize,
     /// Modules already installed (or unusable) and therefore not copied.
     pub skipped_modules: usize,
-    /// Parts that failed after the user data was already restored (settings, slide decks).
+    /// Parts that failed after the user data was already restored (settings, slide decks, shows).
     pub warnings: Vec<String>,
 }
 
 /// Restores the chosen backup. User data is merged or replaced (snapshot first); modules,
-/// personal books, slide decks and sessions are added when missing. Nothing is applied unless
-/// the whole file checked out.
+/// personal books, slide decks, shows and sessions are added when missing. Nothing is applied
+/// unless the whole file checked out.
 #[tauri::command]
 pub async fn backup_restore(app: AppHandle, request: RestoreRequest) -> Result<RestoreResult> {
     blocking(move || restore(&app, request)).await
@@ -723,7 +739,21 @@ fn restore(app: &AppHandle, request: RestoreRequest) -> Result<RestoreResult> {
                 }
             }
         }
-        result.slides = slides_done;
+        let (mut shows, mut shows_beside) = (0, 0);
+        if inc.shows {
+            if x.shows.len() < x.manifest.shows {
+                warn("shows not restored", std::io::Error::other(format!("{} beyond the limits of a restore", x.manifest.shows - x.shows.len())));
+            }
+            for (id, file) in x.shows {
+                match fullbackup::restore_show(&dir.join(show::DIR_NAME), &id, &file, x.manifest.created_at) {
+                    Ok(ShowRestored::Added) => shows += 1,
+                    Ok(ShowRestored::AddedBeside) => (shows, shows_beside) = (shows + 1, shows_beside + 1),
+                    Ok(ShowRestored::Present) => {}
+                    Err(e) => warn(&format!("show {id} not restored"), std::io::Error::other(e.to_string())),
+                }
+            }
+        }
+        (result.slides, result.shows, result.shows_beside) = (slides_done, shows, shows_beside);
         if let (true, Some(s)) = (inc.sessions, x.sessions) {
             result.sessions = crate::windows::import_sessions(app, s);
         }
@@ -881,7 +911,7 @@ fn run_auto<R: Runtime>(app: &AppHandle<R>, quit: bool) -> Result<()> {
         }
         let store = app.try_state::<UserStore>().ok_or_else(|| UserError::Unavailable("user data".into()))?;
         // On quit never the modules (possibly GBs; the exit waits at most `QUIT_LIMIT`).
-        let inc = Include { settings: true, sessions: true, slides: true, books: true, modules: st.config.modules && !quit };
+        let inc = Include { settings: true, sessions: true, slides: true, shows: true, books: true, modules: st.config.modules && !quit };
         let target = folder.join(autobackup::file_name(now, &st.install_id));
         let settings = JOBS.settings.lock().clone();
         let mode = if quit { Mode::Quit } else { Mode::Auto };

@@ -52,7 +52,7 @@ The production folders of the owner keep, for 26 editions, the exact spoken scri
 ## Consequences
 
 - New Rust dependencies for decoding, output, resampling and media controls; the list and the licences are in "Evidence: AB0 spike". The time stretcher and the MP4 and FLAC chapter readers are Studio code. `notify` (CC0-1.0, for the Downloads watch) comes with AB5. All are compatible with AGPL-3.0-or-later.
-- Linux builds link the system's ALSA library through `cpal`: the build image and the test job need `libasound2-dev`, the `.deb` depends on `libasound2`.
+- Linux builds link the system's ALSA library through `cpal`: the build image and the test job need `libasound2-dev`, the `.deb` depends on `libasound2t64 | libasound2` (the package name since Debian 13 and Ubuntu 24.04, or the one before).
 - `user.db` migration V26 (audiobook tables mirroring the app's `FORMAT.md` step 8 and 11). Audio files are not part of backups or the sync; their state is.
 - SPEC minor 3: class A → B for the four audiobook entities, the `positionMs` timeline sentence and conversion vectors; the same minor closes `customPlan` (SPEC §7.9, plan package PH2).
 - A new optional content package `readalong.szdb`, built with `--reuse --only readalong` like `dossiers.szdb`, shipped with release builds and covered by the integrity hash list and `scripts/check-package.mjs`.
