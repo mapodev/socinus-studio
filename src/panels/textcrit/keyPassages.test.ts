@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CURATED_VARIANTS } from './variants';
-import { KEY_PASSAGES, editionLabel, keyPassageFor, keyPassageStats, keyPassagesInChapter, numberedSources, printRows } from './keyPassages';
+import { KEY_PASSAGES, editionLabel, keyPassageFor, keyPassageStats, keyPassagesInChapter, numberedSources, printRows, raisedParts } from './keyPassages';
 
 describe('key passages of the witness view', () => {
   it('has the 29 passages, unique, in canon order, with titles in all UI languages', () => {
@@ -13,6 +13,16 @@ describe('key passages of the witness view', () => {
       expect(p.to).toBeGreaterThanOrEqual(p.from);
       for (const l of ['de', 'en', 'pl'] as const) expect(p.title[l].length).toBeGreaterThan(5);
     }
+  });
+
+  it('raises what the sources write after a caret, and leaves no caret in a siglum', () => {
+    const shown = (s: string) => raisedParts(s).map((p) => (p.raised ? `<${p.text}>` : p.text)).join('');
+    expect(shown('06 (D^p)')).toBe('06 (D<p>)');
+    expect(shown('it^b*,e,ff2 syr^s,c; Ambrose')).toBe('it<b*,e,ff2> syr<s,c>; Ambrose');
+    expect(shown('Χριστοῦ (syr^pal), υἱοῦ')).toBe('Χριστοῦ (syr<pal>), υἱοῦ');
+    expect(shown('01 (א)')).toBe('01 (א)');
+    const lines = KEY_PASSAGES.flatMap((p) => [p.notes ?? '', ...p.readings.flatMap((r) => [r.witnesses_cited ?? '', ...r.witnesses_early.map((w) => w.siglum)])]);
+    expect(lines.filter((l) => shown(l).includes('^'))).toEqual([]);
   });
 
   it('covers the six curated variants with their trilingual notes', () => {

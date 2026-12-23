@@ -9,7 +9,7 @@ import { useSettings, type LinkGroup } from '../../app/store';
 import { useT } from '../../app/i18n';
 import { openDossier, openPanel } from '../../app/workspaceApi';
 import { readingLabel } from '../plans/plans';
-import { editionLabel, numberedSources, printRows, type KeyPassage } from './keyPassages';
+import { editionLabel, numberedSources, printRows, raisedParts, type KeyPassage } from './keyPassages';
 import { variantFor } from './variants';
 import { openEdition, useSourceEditions } from './shared';
 
@@ -18,6 +18,9 @@ function Refs({ ids, index }: { ids: readonly string[]; index: Map<string, numbe
   if (ns.length === 0) return null;
   return <sup className="tc-kp-refs">[{ns.join(', ')}]</sup>;
 }
+
+/** Sigla of the sources with their raised letters ("D^p" as Dᵖ). */
+const raised = (text: string) => raisedParts(text).map((s, i) => (s.raised ? <sup key={i}>{s.text}</sup> : s.text));
 
 export function KeyPassageCard({ p, group, onOpen }: { p: KeyPassage; group: LinkGroup | null; onOpen: (canon: number) => void }) {
   const t = useT();
@@ -61,7 +64,7 @@ export function KeyPassageCard({ p, group, onOpen }: { p: KeyPassage; group: Lin
                 <ul className="tc-kp-witnesses">
                   {r.witnesses_early.map((w) => (
                     <li key={w.siglum} title={w.note || undefined}>
-                      <span className="tc-kp-siglum">{w.siglum}</span> <span className="tc-kp-century">{w.century}</span>
+                      <span className="tc-kp-siglum">{raised(w.siglum)}</span> <span className="tc-kp-century">{w.century}</span>
                       {w.note && (
                         <span className="tc-kp-wnote" lang="en">
                           {' '}
@@ -76,8 +79,8 @@ export function KeyPassageCard({ p, group, onOpen }: { p: KeyPassage; group: Lin
             {(r.witnesses_cited || r.note) && (
               <details className="tc-kp-more">
                 <summary>{t('tc.kp.moreWitnesses')}</summary>
-                {r.witnesses_cited && <p lang="en">{r.witnesses_cited}</p>}
-                {r.note && <p lang="en">{r.note}</p>}
+                {r.witnesses_cited && <p lang="en">{raised(r.witnesses_cited)}</p>}
+                {r.note && <p lang="en">{raised(r.note)}</p>}
               </details>
             )}
           </li>
@@ -132,7 +135,7 @@ export function KeyPassageCard({ p, group, onOpen }: { p: KeyPassage; group: Lin
         <div className="tc-kp-block">
           <h4>{t('tc.kp.notes')}</h4>
           <p className="tc-kp-wnote" lang="en">
-            {p.notes}
+            {raised(p.notes)}
           </p>
         </div>
       )}
@@ -144,7 +147,7 @@ export function KeyPassageCard({ p, group, onOpen }: { p: KeyPassage; group: Lin
           </h4>
           <ul lang="en">
             {p.uncertain.map((u) => (
-              <li key={u}>{u}</li>
+              <li key={u}>{raised(u)}</li>
             ))}
           </ul>
         </div>
