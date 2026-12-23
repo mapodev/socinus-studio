@@ -51,7 +51,10 @@ function enableMcp(ctx) {
 
 async function withMcp(ctx, fn) {
   enableMcp(ctx);
-  const client = new McpClient(ctx.bin, ctx.app.env());
+  // The server finds the app's data by the identifier compiled in from tauri.conf.json, not by one
+  // given with `tauri build --config`: name the folder then.
+  const env = process.env.SOZZINI_QA_IDENTIFIER ? { ...ctx.app.env(), SOZZINI_DATA_DIR: ctx.app.dirs.data } : ctx.app.env();
+  const client = new McpClient(ctx.bin, env);
   try {
     const init = await client.init();
     ctx.check('the MCP server of this binary answers initialize', init.result?.serverInfo?.name === 'socinus-studio', init);
