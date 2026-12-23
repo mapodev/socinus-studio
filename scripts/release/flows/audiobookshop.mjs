@@ -21,9 +21,10 @@
  * the runner.
  */
 import { spawn } from 'node:child_process';
-import { copyFileSync, mkdirSync } from 'node:fs';
+import { copyFileSync, mkdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DEBUG_IDENTIFIER, WAIT_SCALE } from './lib.mjs';
 
 const MAC = ['darwin'];
 const FIXTURE = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'src-tauri', 'tests', 'fixtures', 'audio', 'chapters.m4b');
@@ -47,6 +48,16 @@ const PRE = `
     return { title, heading: heading.textContent };
   };
 `;
+
+/**
+ * The single-instance plugin finds the running app through one socket in /tmp per identifier, for all
+ * users of the Mac. If it belongs to somebody else, a second launch reaches nobody: say so instead of
+ * timing out. (Files opened in the Finder arrive as Apple events and are not affected.)
+ */
+function foreignSocket() {
+  const s = statSync(`/tmp/${DEBUG_IDENTIFIER.replace(/[.-]/g, '_')}_si.sock`, { throwIfNoEntry: false });
+  return s !== undefined && s.uid !== process.getuid();
+}
 
 /**
  * Starts the app a second time with `file`, as the OS does for "Open with"; resolves with its exit
@@ -75,7 +86,7 @@ async function until(ctx, body, timeoutMs, label) {
   for (;;) {
     const v = await ctx.page(body, 10000);
     if (v) return v;
-    if (Date.now() - t0 > timeoutMs) throw new Error(`timed out waiting for ${label}`);
+    if (Date.now() - t0 > timeoutMs * WAIT_SCALE) throw new Error(`timed out waiting for ${label}`);
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
 }
@@ -129,6 +140,9 @@ export default {
         {
           name: 'second launch with an .m4b',
           async run(ctx) {
+            const foreign = foreignSocket();
+            ctx.check('the instance socket is this user’s (another user of this Mac has run the app: build with another identifier and set SOZZINI_QA_IDENTIFIER)', !foreign);
+            if (foreign) return;
             // The watch is offered only where it could run: a Downloads folder (lib.mjs App.env).
             mkdirSync(join(ctx.home, 'Downloads'), { recursive: true });
             const folder = join(ctx.home, 'Documents', 'Geöffnet');

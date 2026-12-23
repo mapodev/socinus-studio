@@ -4,7 +4,28 @@
  */
 import { homedir } from 'node:os';
 import { describe, expect, it } from 'vitest';
-import { App, errorSignature, publicFacts, throwawayHome, thrownFacts } from './lib.mjs';
+import { App, errorSignature, PAGE_HELPERS, publicFacts, throwawayHome, thrownFacts } from './lib.mjs';
+
+describe('waitFor of the page scripts', () => {
+  /** The page helpers on a clock that only their own pauses move on. */
+  const page = () => {
+    let now = 0;
+    const later = (done, ms) => {
+      now += ms;
+      done();
+    };
+    const waitFor = new Function('performance', 'setTimeout', `${PAGE_HELPERS}; return waitFor;`)({ now: () => now }, later);
+    return { waitFor, now: () => now };
+  };
+
+  it('gives a slow runner four times the limit of the flow', async () => {
+    const slow = page();
+    await expect(slow.waitFor(() => slow.now() >= 15_000, 5_000, 'x')).resolves.toBe(true);
+    const never = page();
+    await expect(never.waitFor(() => false, 5_000, 'x')).rejects.toThrow('timed out waiting for x');
+    expect(never.now()).toBeGreaterThan(20_000);
+  });
+});
 
 describe('errorSignature', () => {
   it('names the command of a failed IPC call and the type of a window error', () => {

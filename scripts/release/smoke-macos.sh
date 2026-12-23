@@ -45,6 +45,13 @@ echo "smoke: codesign"
 codesign --verify --deep --strict "$app"
 echo "smoke: Gatekeeper (expected to reject ad-hoc signed builds): $(spctl --assess --type execute "$app" 2>&1 || true)"
 
+# The runners are newer than the oldest macOS the app supports, so a start proves nothing about it:
+# functions of CoreAudio from macOS 14.2 (`cpal`) must be weak imports (src-tauri/build.rs).
+if nm -arch all -mu "$app/Contents/MacOS/$bin" 2>/dev/null | grep 'ProcessTap' | grep -v ' weak external '; then
+  echo "smoke: FAILED – the app needs functions that macOS 12 to 14.1 do not have" >&2
+  exit 1
+fi
+
 mkdir -p "$work/home"
 
 # 1. Headless: the same binary as MCP server (`--mcp`, docs/MCP.md) reads John 3:16 and searches the

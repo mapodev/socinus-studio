@@ -15,7 +15,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PAGE_HELPERS, sleep } from './lib.mjs';
+import { PAGE_HELPERS, sleep, WAIT_SCALE } from './lib.mjs';
 
 const MAC = ['darwin'];
 const ANSWER = `sozzini.qa.livesession.${Date.now().toString(36)}`;
@@ -44,7 +44,7 @@ async function live(ctx, body, timeoutMs = 60000) {
     })();`,
   );
   const t0 = Date.now();
-  while (Date.now() - t0 < timeoutMs) {
+  while (Date.now() - t0 < timeoutMs * WAIT_SCALE) {
     await sleep(400);
     const text = await ctx.page(`return localStorage.getItem(${JSON.stringify(ANSWER)});`, 10000).catch(() => null);
     if (!text) continue;

@@ -3,7 +3,8 @@
  * Steps of the GitHub Actions release build (.github/workflows/release.yml,
  * docs/BUILD-INSTALLERS.md "GitHub Actions"). Each subcommand is one workflow step:
  *
- *   node scripts/release/ci.mjs plan                  version, tag, build id of this run (GITHUB_OUTPUT)
+ *   node scripts/release/ci.mjs plan                  version, tag, build id of this run (GITHUB_OUTPUT);
+ *                                                     refuses a changelog section without a real date
  *   node scripts/release/ci.mjs version <version>     stamps a test version into the five version files
  *   node scripts/release/ci.mjs material              writes the key material from SOZZINI_KEY_MATERIAL
  *                                                     (base64), masks its values, checks the build id
@@ -98,6 +99,23 @@ export function planRelease({ event, ref, pkgVersion, inputVersion, inputBuildId
   return { version, tag: `v${version}`, buildId, prerelease: version.includes('-'), stamp: version !== pkgVersion, lto };
 }
 
+/**
+ * Refuses a CHANGELOG.md whose section of `version` carries no real date (`## [1.0.0] – 2026-12-XX`,
+ * `2026-02-30`): the app shows that file as What's New. A regular version needs a section; a test
+ * version (X.Y.Z-rc.N) has none of its own, so it can be built before the date is set.
+ */
+export function checkChangelogDate(changelog, version) {
+  const heading = changelog.split(/\r?\n/).find((l) => l.startsWith(`## [${version}]`));
+  if (!heading) {
+    if (version.includes('-')) return;
+    throw new Error(`CHANGELOG.md has no section for ${version}`);
+  }
+  const date = /^ [–-] (\d{4}-\d{2}-\d{2})$/.exec(heading.slice(`## [${version}]`.length).trimEnd())?.[1];
+  const day = date ? new Date(`${date}T00:00:00Z`) : null;
+  if (!day || Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== date)
+    throw new Error(`CHANGELOG.md: "${heading.trim()}" has no release date (## [${version}] – YYYY-MM-DD)`);
+}
+
 function plan() {
   const pkgVersion = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
   let p;
@@ -111,6 +129,7 @@ function plan() {
       varBuildId: process.env.VAR_BUILD_ID,
       inputLto: process.env.INPUT_LTO,
     });
+    checkChangelogDate(readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8'), p.version);
   } catch (e) {
     fail(e.message);
   }

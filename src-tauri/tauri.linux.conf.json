@@ -3,7 +3,7 @@
   "bundle": {
     "linux": {
       "deb": {
-        "depends": ["libasound2"]
+        "depends": ["libasound2t64 | libasound2"]
       }
     }
   },

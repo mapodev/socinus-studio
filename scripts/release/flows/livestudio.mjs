@@ -22,7 +22,7 @@
  */
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PAGE_HELPERS, sleep } from './lib.mjs';
+import { PAGE_HELPERS, sleep, WAIT_SCALE } from './lib.mjs';
 
 const MAC = ['darwin'];
 const RUN = Date.now().toString(36);
@@ -48,7 +48,7 @@ async function live(ctx, body, timeoutMs = 30000) {
   );
   for (let i = 0; i < 40 && existsSync(file); i += 1) await sleep(250);
   const t0 = Date.now();
-  while (Date.now() - t0 < timeoutMs) {
+  while (Date.now() - t0 < timeoutMs * WAIT_SCALE) {
     await sleep(400);
     const text = await ctx.page(`return localStorage.getItem(${JSON.stringify(ANSWER)});`, 10000).catch(() => null);
     if (!text) continue;

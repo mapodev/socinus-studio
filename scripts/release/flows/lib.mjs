@@ -11,11 +11,19 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { tolerantScale } from '../perf.mjs';
 
 /** Identifier of debug builds (`run_identifier` in src-tauri/src/lib.rs): its own data folders. */
-export const DEBUG_IDENTIFIER = 'de.mapodev.socinusstudio.dev';
+export const DEBUG_IDENTIFIER = process.env.SOZZINI_QA_IDENTIFIER ?? 'de.mapodev.socinusstudio.dev';
+if (DEBUG_IDENTIFIER === 'de.mapodev.socinusstudio') throw new Error('SOZZINI_QA_IDENTIFIER names the installed app: the flows would run on real user data');
 /** Public CI logs (GitHub Actions) get check names only: a detail may quote a protected work. */
 export const QUIET = process.env.GITHUB_ACTIONS === 'true';
+
+/**
+ * Factor of every wait limit in the window (`waitFor`, and `evaluate` around it): the load-tolerant
+ * one of the normal test runs, so a slow runner has the time to answer.
+ */
+export const WAIT_SCALE = Number(tolerantScale());
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -32,7 +40,7 @@ export const PAGE_HELPERS = `
       if (!window.__sozziniQa) throw new Error('the test bridge did not load (src/app/qa/bridge.ts: only in debug builds made with SOZZINI_QA_BUILD=1)');
       return window.__sozziniQa;
     };
-    /** Polls fn (or a selector) until it returns something truthy. */
+    /** Polls fn (or a selector) until it returns something truthy, at most timeout × WAIT_SCALE. */
     const waitFor = async (what, timeout = 10000, label) => {
       const fn = typeof what === 'string' ? () => document.querySelector(what) : what;
       const t0 = performance.now();
@@ -40,7 +48,7 @@ export const PAGE_HELPERS = `
         let v;
         try { v = await fn(); } catch { v = null; }
         if (v) return v;
-        if (performance.now() - t0 > timeout) throw new Error('timed out waiting for ' + (label || (typeof what === 'string' ? what : 'a condition')));
+        if (performance.now() - t0 > timeout * ${WAIT_SCALE}) throw new Error('timed out waiting for ' + (label || (typeof what === 'string' ? what : 'a condition')));
         await sleep(100);
       }
     };
@@ -428,7 +436,7 @@ export class App {
     if (this.running()) this.proc.kill('SIGKILL');
   }
 
-  /** Evaluates an async function body in the window `main` and returns its JSON result. */
+  /** Evaluates an async function body in the window `main` and returns its JSON result (within `timeoutMs` × `WAIT_SCALE`). */
   async evaluate(body, timeoutMs = 30000) {
     const id = ++this.seq;
     const js = `(async () => {
@@ -439,7 +447,7 @@ export class App {
   })();`;
     writeFileSync(join(this.qa, 'eval.js'), js);
     const results = join(this.qa, 'result.txt');
-    for (let t = 0; t < timeoutMs / 250; t++) {
+    for (let t = 0; t < (timeoutMs * WAIT_SCALE) / 250; t++) {
       await sleep(250);
       if (!existsSync(results)) continue;
       for (const line of readFileSync(results, 'utf8').split('\n')) {
@@ -459,7 +467,7 @@ export class App {
       }
       if (!this.running()) throw new Error('the app is not running');
     }
-    throw new Error(`no answer from the window within ${timeoutMs} ms (is this a debug build with the QA hook?)`);
+    throw new Error(`no answer from the window within ${timeoutMs * WAIT_SCALE} ms (is this a debug build with the QA hook?)`);
   }
 
   /** Folders that may hold the app's data: under the throw-away home every app folder (as 0.4.0). */
