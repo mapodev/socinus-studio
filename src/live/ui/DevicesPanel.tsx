@@ -32,6 +32,7 @@ addTexts({
     'live.cameras.state.none': 'Keine freie Kamera: Die Quelle zeigt das Testbild. Wähle ein Gerät.',
     'live.cameras.state.missing': 'Die gewählte Kamera ist nicht angeschlossen: Die Quelle zeigt das Testbild.',
     'live.cameras.state.off': 'Aus: Die Quelle zeigt das Testbild.',
+    'live.cameras.retry': 'Erneut versuchen',
     'live.cameras.lost': 'Getrennt. Wieder angeschlossen, wird sie neu geöffnet.',
     'live.cameras.mirror.off': 'Nicht spiegeln',
     'live.cameras.mirror.preview': 'Nur im Studio-Fenster (wie ein Spiegel)',
@@ -51,6 +52,7 @@ addTexts({
     'live.cameras.state.none': 'No free camera: the source shows the test picture. Choose a device.',
     'live.cameras.state.missing': 'The chosen camera is not connected: the source shows the test picture.',
     'live.cameras.state.off': 'Off: the source shows the test picture.',
+    'live.cameras.retry': 'Try again',
     'live.cameras.lost': 'Disconnected. Plugged in again, it is reopened.',
     'live.cameras.mirror.off': 'Not mirrored',
     'live.cameras.mirror.preview': 'In the studio window only (like a mirror)',
@@ -70,6 +72,7 @@ addTexts({
     'live.cameras.state.none': 'Brak wolnej kamery: źródło pokazuje obraz testowy. Wybierz urządzenie.',
     'live.cameras.state.missing': 'Wybrana kamera nie jest podłączona: źródło pokazuje obraz testowy.',
     'live.cameras.state.off': 'Wyłączona: źródło pokazuje obraz testowy.',
+    'live.cameras.retry': 'Spróbuj ponownie',
     'live.cameras.lost': 'Odłączona. Po ponownym podłączeniu zostanie otwarta ponownie.',
     'live.cameras.mirror.off': 'Bez odbicia',
     'live.cameras.mirror.preview': 'Tylko w oknie studia (jak lustro)',
@@ -152,6 +155,13 @@ export function CameraControls({ source, captures, label }: { source: CameraSour
         <p className={`live-note${st.state === 'error' || st.state === 'missing' || st.state === 'none' ? ' live-warn' : ''}`} role="status">
           {text}
         </p>
+      ) : null}
+      {st.state === 'error' ? (
+        <div className="live-row">
+          <button type="button" onClick={() => captures.retry(source.id)}>
+            {t('live.cameras.retry')}
+          </button>
+        </div>
       ) : null}
       {st.state === 'live' && st.via === 'frames' ? <p className="live-note">{t('live.cameraFallback')}</p> : null}
     </div>

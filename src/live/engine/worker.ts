@@ -1114,10 +1114,15 @@ class Encoding {
     }
   }
 
-  /** Stops encoding output `v` (lag fallback, or its encoder failed again); the other outputs go on. */
+  /**
+   * Stops encoding output `v` (lag fallback, or its encoder failed again); the other outputs go on.
+   * What it encoded leaves first: nothing of its track follows `degraded`, which takes the track
+   * out of the window's backlog gate.
+   */
   private halt(v: VideoOut, reason: 'lag' | 'failed'): void {
     v.active = false;
     closeQuietly(v.encoder);
+    this.takeBatch();
     post({ type: 'degraded', format: v.output.format, action: 'stopped', width: v.settings.width, height: v.settings.height, reason });
   }
 

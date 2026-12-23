@@ -10,10 +10,10 @@ import { useEffect, useState } from 'react';
 import { confirmPart, confirmStep } from '../../app/confirm';
 import { addTexts, plural, useT } from '../../app/i18n';
 import { useSettings } from '../../app/store';
-import { liveApi, liveMediaUrl, type LiveMediaImport, type LiveMediaItem, type LiveShowMeta } from '../../ipc/api';
+import { listenUserDataChanged, liveApi, liveMediaUrl, type LiveMediaImport, type LiveMediaItem, type LiveShowMeta } from '../../ipc/api';
 import { liveErrorText } from '../errors';
 import { loadMedia, startShowPersistence, type ShowPersistence } from '../persist';
-import { useLive, useLiveStore, useSpeech } from '../store';
+import { listenerSet, useLive, useLiveStore, useSpeech } from '../store';
 import { NewShowDialog } from './NewShowDialog';
 import './LibraryPanel.css';
 
@@ -32,6 +32,8 @@ addTexts({
     'live.library.newName': 'Szenensammlung {n}',
     'live.library.copyName': '{name} (Kopie)',
     'live.library.deleteConfirm': 'Szenensammlung {name} löschen? Das lässt sich nicht rückgängig machen.',
+    'live.library.loseConfirm': 'Die letzten Änderungen an der Szenensammlung {name} ließen sich nicht speichern. Trotzdem wechseln und diese Änderungen verlieren?',
+    'live.library.lose': 'Wechseln',
     'live.library.offAir': 'Wechseln, Anlegen und Löschen sind während einer Sendung gesperrt.',
     'live.library.newerShow': 'Die zuletzt geöffnete Szenensammlung {name} stammt aus einer neueren Version von Socinus Studio. Sie bleibt unverändert; eine neue wurde angelegt.',
     'live.library.failed': 'Szenensammlung: {message}',
@@ -72,6 +74,8 @@ addTexts({
     'live.library.newName': 'Scene collection {n}',
     'live.library.copyName': '{name} (copy)',
     'live.library.deleteConfirm': 'Delete the scene collection {name}? This cannot be undone.',
+    'live.library.loseConfirm': 'The latest changes to the scene collection {name} could not be saved. Switch anyway and lose these changes?',
+    'live.library.lose': 'Switch',
     'live.library.offAir': 'Switching, creating and deleting are locked while on air.',
     'live.library.newerShow': 'The scene collection opened last, {name}, was saved by a newer version of Socinus Studio. It stays unchanged; a new one was created.',
     'live.library.failed': 'Scene collection: {message}',
@@ -112,6 +116,8 @@ addTexts({
     'live.library.newName': 'Kolekcja scen {n}',
     'live.library.copyName': '{name} (kopia)',
     'live.library.deleteConfirm': 'Usunąć kolekcję scen {name}? Tego nie można cofnąć.',
+    'live.library.loseConfirm': 'Ostatnich zmian w kolekcji scen {name} nie udało się zapisać. Mimo to przełączyć i utracić te zmiany?',
+    'live.library.lose': 'Przełącz',
     'live.library.offAir': 'Podczas transmisji nie można przełączać, tworzyć ani usuwać kolekcji.',
     'live.library.newerShow': 'Ostatnio otwarta kolekcja scen {name} została zapisana w nowszej wersji Socinus Studio. Pozostaje bez zmian; utworzono nową.',
     'live.library.failed': 'Kolekcja scen: {message}',
@@ -186,11 +192,20 @@ export function LibraryPanel() {
       failed: (e) => setShowNote(sp().t('live.library.failed', { message: liveErrorText(e, sp().t) })),
       newerShow: (meta) => setShowNote(sp().t('live.library.newerShow', { name: meta.name || sp().t('live.library.unnamed') })),
       saved: () => setShowNote(null),
+      loseChanges: () => {
+        const { t } = sp();
+        const name = confirmPart(store.getState().showFile?.name || t('live.library.unnamed'));
+        return confirmStep(t('live.library.loseConfirm', { name }), t('live.library.lose'));
+      },
     });
     setPersistence(p);
     void p.ready.then(refresh);
+    // A restored complete backup may have brought shows: every restore ends with this event.
+    const listeners = listenerSet();
+    listenUserDataChanged((area) => void (area === 'all' && refresh())).then(listeners.keep, () => undefined);
     loadMedia(store).catch((e: unknown) => setMediaNotes([liveErrorText(e, sp().t)]));
     return () => {
+      listeners.dispose();
       p.dispose();
       setPersistence(null);
     };

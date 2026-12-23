@@ -538,7 +538,7 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         personal::books_list, personal::books_meta, personal::books_pick, personal::books_pick_many, personal::books_create, personal::books_from_clipboard,
         personal::books_update, personal::books_set_meta, personal::books_delete,
         // Program updates from GitHub releases (V030-PLAN §14)
-        updates::update_check, updates::update_install, updates::update_flushed, updates::update_restart, updates::update_open_page, updates::update_mode,
+        updates::update_check, updates::update_download, updates::update_install, updates::update_flushed, updates::update_restart, updates::update_open_page, updates::update_mode,
         // Bookmarks with categories and visited places (V030-PLAN F1)
         bookmarks::bookmarks_list, bookmarks::bookmarks_menu, bookmarks::bookmark_add_to, bookmarks::bookmark_update, bookmarks::bookmarks_move,
         bookmarks::bookmarks_reorder, bookmarks::bookmarks_delete, bookmarks::bookmark_categories,

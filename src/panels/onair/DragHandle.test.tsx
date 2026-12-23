@@ -87,7 +87,7 @@ describe('LiveDragHandle', () => {
     expect(useUi.getState().notice).toEqual({ text: 'Save the deck first; the Live Studio reads saved slides.', error: true });
   });
 
-  it('uses a pointer drag on Windows; the click that ends a drag adds nothing', async () => {
+  it('uses a pointer drag on Windows; the click that ends a drag adds nothing, Enter after it does', async () => {
     env.platform = 'windows';
     const target = document.createElement('div');
     target.dataset.liveDrop = 'dock';
@@ -110,9 +110,17 @@ describe('LiveDragHandle', () => {
     for (const [k, v] of Object.entries({ pointerId: 1, clientX: 40, clientY: 40 })) Object.defineProperty(up, k, { value: v });
     act(() => void window.dispatchEvent(up));
     expect(drops).toEqual([{ entries: [slide], hint: null }]);
-    fireEvent.click(handle);
+    fireEvent.click(handle, { detail: 1 });
     await flush();
     expect(env.sent).toEqual([]);
+    // A drag that ended elsewhere (on the dock) brings no click to the grip: Enter afterwards still adds.
+    fireEvent.pointerDown(handle, { button: 0, pointerId: 1, clientX: 0, clientY: 0 });
+    act(() => void window.dispatchEvent(move));
+    act(() => void window.dispatchEvent(up));
+    expect(drops).toHaveLength(2);
+    fireEvent.click(handle, { detail: 0 });
+    await flush();
+    expect(env.sent).toEqual([{ message: { type: 'items', verb: 'queue', entries: [slide] }, open: true }]);
     target.remove();
   });
 });

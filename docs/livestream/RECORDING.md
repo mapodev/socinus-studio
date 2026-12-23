@@ -63,7 +63,8 @@ The recorder takes the encoded H.264 and AAC chunks the session receives in `liv
 - **Failures.**
   - The engine fails: stream and recording both end, and the files are closed.
   - The window closes: the close confirmation asks first (it names the recording while recording off air). Then the encoders stop and every batch still on its way reaches Rust before the session stops and closes the files, so the stream and the file end with the last seconds encoded (`flushForExit`; each destination still sends what is queued, at most 1.5 s). A page that does not answer the close request within 8 s is hung: Rust stops the session (files closed) and closes the window itself (`live/exit.rs`).
-  - The app quits: after the windows' quit round, a running session holds the exit until the window has flushed the same way (`live:quit-requested` → `live_quit_ready`), at most 7 s; then the app exits and stops the session as before. A restart is never held.
+  - The app quits: after the windows' quit round, a running session holds the exit until the window has flushed the same way (`live:quit-requested` → `live_quit_ready`), at most 7 s; then the app exits and stops the session as before. A restart cannot be held.
+  - A program update: "Install and Restart" asks while a session runs, before the download and again before the install and the restart if one began meanwhile. "Finish It First" goes back to the offer and goes on from there. "Restart Anyway" closes the Live Studio before the installer runs as a confirmed close does (`live:close-requested` with `true`, `live/exit.rs` `before_restart`); a window that has not closed within 14 s is closed by Rust.
 
 ## Pause
 

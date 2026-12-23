@@ -180,16 +180,18 @@ export function OnAirPanel(props: PanelProps) {
     return () => clearTimeout(id);
   }, [flash]);
 
-  /** Sends entries to the Live Studio (it opens when closed) and confirms. */
-  const deliver = async (verb: DropVerb, entries: RunItem[]) => {
-    if (entries.length === 0) return;
+  /** Sends entries to the Live Studio (it opens when closed) and confirms; false when that failed. */
+  const deliver = async (verb: DropVerb, entries: RunItem[]): Promise<boolean> => {
+    if (entries.length === 0) return true;
     try {
       await sendToLive({ type: 'items', verb, entries }, true);
       const label = entryLabel(entries[0]!, lang, t);
       if (entries.length > 1) say(t('onair.drop.added', { n: entries.length }));
       else say(t(verb === 'show' ? 'onair.drop.shownOne' : verb === 'next' ? 'onair.drop.nextOne' : 'onair.drop.addedOne', { label }));
+      return true;
     } catch (e) {
       say(t('onair.error', { reason: e instanceof Error ? e.message : String(e) }), true);
+      return false;
     }
   };
   const settle = (r: DropResult, verb: DropVerb | null) => {
@@ -268,8 +270,11 @@ export function OnAirPanel(props: PanelProps) {
     if (!typed) return;
     const verses = passageEntries(typed, lang, useSettings.getState().defaultVersion);
     const card = verses.length > 0 ? null : textEntry(typed);
-    void deliver('queue', card ? [card] : verses);
+    // The field empties at once (a second Enter sends nothing twice); what was not sent comes back.
     setText('');
+    void deliver('queue', card ? [card] : verses).then((sent) => {
+      if (!sent) setText((now) => now || text);
+    });
   };
 
   const live = view.phase === 'live';

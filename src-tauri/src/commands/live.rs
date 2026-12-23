@@ -27,6 +27,7 @@ pub const EV_CUE: &str = "live:cue";
 /// Event to the Live Studio: a destination (re)connected and needs a key frame.
 pub const EV_KEYFRAME: &str = "live:keyframe";
 /// Event to the Live Studio: the user wants to close it while on air (it asks, then `live_close`).
+/// Payload `true`: the user already chose to end the session (a program update, `live::exit`).
 pub const EV_CLOSE_REQUESTED: &str = "live:close-requested";
 
 const WINDOW_TITLE: &str = "Socinus Studio – Live";
@@ -163,8 +164,7 @@ pub async fn live_settings_set(app: AppHandle, webview: Webview, config: LiveCon
     let dir = data_dir(&app)?;
     crate::commands::blocking(move || {
         let id = identifier(&app);
-        let previous = config::load(&dir, &Keychain, &id);
-        let (cfg, moved) = config::store(&dir, config, &previous, &Keychain, &id)?;
+        let (previous, cfg, moved) = config::replace(&dir, config, &Keychain, &id)?;
         sync_session(&app.state::<LiveState>(), &dir, &Keychain, &previous, &cfg, &id);
         Ok(settings_of(&app, &dir, cfg, moved))
     })

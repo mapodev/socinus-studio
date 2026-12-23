@@ -11,7 +11,7 @@ import type { LiveSettings } from '../../ipc/api';
 
 const state = vi.hoisted(() => ({
   calls: [] as string[],
-  handlers: new Map<string, () => void>(),
+  handlers: new Map<string, (e: { payload: unknown }) => void>(),
   confirm: true,
   /** Resolves the confirm dialog when set (the dialog stays open until then). */
   answer: null as null | ((ok: boolean) => void),
@@ -19,7 +19,7 @@ const state = vi.hoisted(() => ({
 
 vi.mock('../../ipc/api', async (original) => ({
   ...(await original<typeof import('../../ipc/api')>()),
-  listenHere: async (event: string, handler: () => void) => {
+  listenHere: async (event: string, handler: (e: { payload: unknown }) => void) => {
     state.handlers.set(event, handler);
     return () => void state.handlers.delete(event);
   },
@@ -77,9 +77,9 @@ async function setup(phase: 'live' | 'recording' | 'off' = 'live') {
   return { store, engine: e };
 }
 
-async function fire(event: string) {
+async function fire(event: string, payload: unknown = null) {
   await act(async () => {
-    state.handlers.get(event)!();
+    state.handlers.get(event)!({ payload });
     await new Promise((r) => setTimeout(r, 60));
   });
 }
@@ -108,6 +108,19 @@ describe('closing and quitting while a session runs', () => {
     await act(async () => state.answer!(false));
     expect(e.stopEncoding).not.toHaveBeenCalled();
     expect(state.calls).not.toContain('close');
+  });
+
+  it('an update the user chose over the session closes the window without asking again, also while it asks (audit B)', async () => {
+    await setup();
+    await fire(LIVE_CLOSE_REQUESTED, true);
+    expect(state.calls).toEqual(['closeAck', 'flush start', 'flushed', 'close']);
+    cleanup();
+    state.calls = [];
+    await setup('recording');
+    state.answer = () => undefined;
+    await fire(LIVE_CLOSE_REQUESTED);
+    await fire(LIVE_CLOSE_REQUESTED, true);
+    expect(state.calls).toEqual(['closeAck', 'confirm', 'closeAck', 'flush start', 'flushed', 'close']);
   });
 
   it('quitting flushes the encoders before it lets the app go', async () => {

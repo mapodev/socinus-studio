@@ -24,7 +24,8 @@ Microsoft Store updates it.
 - **Dialog:** new version, current version, release date, release notes (the CHANGELOG section),
   "Install and Restart" / "Later" / "Skip This Version". A skipped version is not offered again by
   the automatic check (a manual check still shows it); a newer version is. Nothing is downloaded or
-  installed before the user clicks "Install and Restart".
+  installed before the user clicks "Install and Restart". While the Live Studio streams or records,
+  the dialog asks first (`docs/livestream/RECORDING.md`, "Failures").
 - **Install:** Rust downloads the package (progress in the dialog; 30 s connect timeout and 60 s
   read timeout – no total limit, a package is ~1 GB), verifies its minisign signature against the
   public key compiled into the binary and that the signature names the announced version
@@ -42,8 +43,8 @@ Microsoft Store updates it.
   (`https://github.com/mapodev/socinus-studio/releases/latest`). A release without a package for the
   platform (e.g. no x86_64 AppImage) also falls back to the notice.
 
-Code: `src-tauri/src/commands/updates.rs` (commands `update_check`, `update_install`,
-`update_flushed`, `update_restart`, `update_open_page`; mode rules, URL check, timeouts, flush wait
+Code: `src-tauri/src/commands/updates.rs` (commands `update_check`, `update_download`,
+`update_install`, `update_flushed`, `update_restart`, `update_open_page`; mode rules, URL check, timeouts, flush wait
 and install guard with tests), `src/ipc/updates.ts`, `src/app/updates/` (flow, dialog, settings
 section, version/skip rules with tests), `trackSave`/`settleSaves` in `src/app/autosave.ts`.
 

@@ -132,8 +132,14 @@ export class FakeTrack extends EventTarget {
   muted = false;
   readyState: 'live' | 'ended' = 'live';
   stopped = false;
-  constructor(readonly label = 'Fake microphone') {
+  constructor(
+    readonly label = 'Fake microphone',
+    readonly deviceId = '',
+  ) {
     super();
+  }
+  getSettings(): { deviceId: string } {
+    return { deviceId: this.deviceId };
   }
   stop(): void {
     this.stopped = true;

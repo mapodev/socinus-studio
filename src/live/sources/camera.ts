@@ -260,7 +260,7 @@ export class CameraCaptures {
   private readonly gens = new Map<string, number>();
   /** Device being opened per source. */
   private readonly opening = new Map<string, string>();
-  /** Device that failed to open (or was unplugged) per source: not tried again before the device list changes. */
+  /** Device that failed to open (or was unplugged) per source: not tried again before the device list changes or `retry`. */
   private readonly failed = new Map<string, string>();
   private readonly listeners = new Set<() => void>();
   private readonly unsubscribe: () => void;
@@ -316,6 +316,13 @@ export class CameraCaptures {
     const { [id]: _old, ...rest } = this.choices;
     this.choices = { ...rest, [id]: choice };
     saveChoices(this.deps.storage, this.choices);
+    this.failed.delete(id);
+    this.sync();
+  }
+
+  /** Opens the camera of source `id` again after it failed (another app may have released it). */
+  retry(id: string): void {
+    if (this.disposed) return;
     this.failed.delete(id);
     this.sync();
   }

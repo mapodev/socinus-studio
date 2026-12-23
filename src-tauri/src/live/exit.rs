@@ -12,6 +12,9 @@
 //!   [`QUIT_WAIT`], so a hung page never keeps the app alive. The session is stopped on exit as
 //!   before (`LiveState::shutdown`). Without this, the last seconds the window had encoded never
 //!   reached the stream or the file (QA 2026-12-19).
+//! - **Program update.** A restart cannot be held on `ExitRequested`, and on Windows the installer
+//!   ends the process. So the update dialog asks while a session runs, and "restart anyway" closes
+//!   the Live Studio the way a confirmed close does before the update goes on ([`before_restart`]).
 
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
@@ -19,7 +22,8 @@ use std::time::{Duration, Instant};
 use parking_lot::{Condvar, Mutex};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
-use super::{LiveState, WINDOW_LABEL};
+use super::{record, session, LiveState, WINDOW_LABEL};
+use crate::commands::live::EV_CLOSE_REQUESTED;
 
 /// How long a close request waits for the page's answer before the page counts as hung.
 pub const CLOSE_ACK_WAIT: Duration = Duration::from_secs(8);
@@ -28,6 +32,10 @@ pub const CLOSE_ACK_WAIT: Duration = Duration::from_secs(8);
 pub const QUIT_WAIT: Duration = Duration::from_secs(7);
 /// Event to the Live Studio: the app quits; flush the encoders, then `live_quit_ready`.
 pub const QUIT_REQUESTED_EVENT: &str = "live:quit-requested";
+
+/// How long a program update waits for the Live Studio to close itself: the window's own flush,
+/// then the stop of the stream and the recording's files.
+pub const RESTART_WAIT: Duration = Duration::from_secs(QUIT_WAIT.as_secs() + session::STOP_WAIT.as_secs() + record::CLOSE_WAIT.as_secs());
 
 /// The page's answers to close requests. Each request is numbered; an answer covers every request
 /// so far. One watcher at a time waits for them ([`CloseWatch::wait`]).
@@ -176,19 +184,69 @@ pub fn watch_close<R: Runtime>(app: &AppHandle<R>) {
         if state.close_watch.wait(CLOSE_ACK_WAIT) || state.close_confirmed.load(Ordering::SeqCst) {
             return;
         }
-        let Some(window) = handle.get_webview_window(WINDOW_LABEL) else { return };
+        if handle.get_webview_window(WINDOW_LABEL).is_none() {
+            return;
+        }
         log::warn!("live: the Live Studio did not answer a close request within {} s; stopping the session and closing the window", CLOSE_ACK_WAIT.as_secs());
-        state.close_confirmed.store(true, Ordering::SeqCst);
-        if let Some(session) = state.take() {
-            session.stop();
-        }
-        if let Err(e) = window.destroy() {
-            log::warn!("live: the hung Live Studio window could not be closed: {e}");
-        }
+        end_hung(&handle);
     });
     if spawned.is_err() {
         state.close_watch.end();
     }
+}
+
+/// Stops the session and closes the window without its page.
+fn end_hung<R: Runtime>(app: &AppHandle<R>) {
+    let state = app.state::<LiveState>();
+    state.close_confirmed.store(true, Ordering::SeqCst);
+    if let Some(session) = state.take() {
+        session.stop();
+    }
+    if let Some(Err(e)) = app.get_webview_window(WINDOW_LABEL).map(|w| w.destroy()) {
+        log::warn!("live: the hung Live Studio window could not be closed: {e}");
+    }
+}
+
+/// Whether a step of a program update that leads to the restart has to ask first: a stream or
+/// recording runs and the user has not chosen to end it (`end_live`).
+pub fn restart_asks(state: &LiveState, end_live: bool) -> bool {
+    state.is_active() && !end_live
+}
+
+/// Before a program update ends the app: false when it has to ask first ([`restart_asks`]). A
+/// session the user chose to end is ended here as with a confirmed close: the page hands over its
+/// last encoded seconds, saves the session and closes the window; one that does not within
+/// [`RESTART_WAIT`] is closed without it. Blocking: not on the main thread, which closes windows.
+pub fn before_restart<R: Runtime>(app: &AppHandle<R>, end_live: bool) -> bool {
+    let Some(state) = app.try_state::<LiveState>() else { return true };
+    if restart_asks(&state, end_live) {
+        return false;
+    }
+    if !state.is_active() {
+        return true;
+    }
+    log::info!("live: a program update ends the running session");
+    let closed = || !state.is_active() && app.get_webview_window(WINDOW_LABEL).is_none();
+    match app.emit_to(WINDOW_LABEL, EV_CLOSE_REQUESTED, true) {
+        Ok(()) if wait_until(RESTART_WAIT, closed) => {}
+        sent => {
+            log::warn!("live: the Live Studio did not close for the update ({sent:?}); stopping the session");
+            end_hung(app);
+        }
+    }
+    true
+}
+
+/// Polls `done` until it holds (true) or `timeout` passed (false).
+fn wait_until(timeout: Duration, done: impl Fn() -> bool) -> bool {
+    let until = Instant::now() + timeout;
+    while !done() {
+        if Instant::now() >= until {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    true
 }
 
 /// Called on `ExitRequested` once the app really quits: true holds the exit (the caller prevents
@@ -232,6 +290,37 @@ pub fn hold_exit<R: Runtime>(app: &AppHandle<R>, code: Option<i32>) -> bool {
 mod tests {
     use super::*;
     use std::sync::Arc;
+
+    /// Audit B: a program update must not end a stream or a recording unasked.
+    #[test]
+    fn an_update_asks_while_a_session_runs() {
+        let state = LiveState::default();
+        assert!(!restart_asks(&state, false), "nothing runs");
+        let start = state.begin_start().unwrap();
+        assert!(restart_asks(&state, false));
+        assert!(!restart_asks(&state, true), "the user chose to end it");
+        drop(start);
+        assert!(!restart_asks(&state, false));
+        let t = Instant::now();
+        assert!(wait_until(Duration::from_secs(10), || t.elapsed() > Duration::from_millis(60)));
+        assert!(!wait_until(Duration::from_millis(60), || false), "bounded");
+    }
+
+    /// Every step of the update that leads to the restart asks, and a session is ended before the
+    /// installer (Windows: it ends the process) and before the restart (which no hold delays).
+    #[test]
+    fn every_update_step_asks_before_it_ends_the_app() {
+        let source = include_str!("../commands/updates.rs");
+        let body = |name: &str| {
+            let from = &source[source.find(&format!("pub async fn {name}(")).unwrap()..];
+            &from[..from.find("\n}\n").unwrap()]
+        };
+        let first = |body: &str, guard: &str, step: &str| assert!(body.find(guard).expect(guard) < body.find(step).expect(step), "{guard} before {step}");
+        first(body("update_download"), "restart_asks(&live, end_live)", ".send()");
+        first(body("update_install"), "end_live_session(&app, end_live)", "FLUSH_EVENT");
+        first(body("update_install"), "end_live_session(&app, end_live)", "install_from(");
+        first(body("update_restart"), "end_live_session(&app, end_live)", "request_restart()");
+    }
 
     #[test]
     fn a_close_request_is_answered_or_times_out() {

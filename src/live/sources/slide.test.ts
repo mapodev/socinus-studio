@@ -440,6 +440,24 @@ describe('own cursor', () => {
     expect(asked).toEqual([7, 7]);
   });
 
+  it('a deck rehearsed in the preview of studio mode fetches no quote; the take does (audit B3)', async () => {
+    const follow: SlideSource = { id: 'fq', kind: 'slide', name: '', deckId: null, follow: true };
+    const { update } = painterFor(follow);
+    // The scene with the slides is cued in the preview; an empty one is on air.
+    const show = live.getState().show;
+    const slides = show.programSceneId;
+    const studio = { on: true, previewSceneId: slides, transition: { kind: 'cut' as const, ms: 300, direction: 'left' as const }, panicSceneId: null };
+    live.setState({ show: { ...show, scenes: [...show.scenes, { id: 'scene-empty', name: '', items: [] }], programSceneId: 'scene-empty', studio } });
+    update();
+    slideStateOf(live).setState({ frame: frameOf(slideMessage(presented(twelve(), { current: 2 }))) });
+    await flush();
+    expect(fetched).toEqual([]);
+    live.setState((st) => ({ show: { ...st.show, programSceneId: slides } }));
+    update();
+    await flush();
+    expect(fetched).toEqual(['7:2']);
+  });
+
   it('says so when the saved deck lost the slide', async () => {
     const deck = twelve();
     decks.set(deck.id, { ...deck, slides: deck.slides.slice(0, 2) });

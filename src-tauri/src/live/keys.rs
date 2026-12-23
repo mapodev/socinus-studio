@@ -226,11 +226,22 @@ pub fn binding_holds(dir: &Path, d: &Destination) -> Result<bool, LiveError> {
 /// preset it was entered for (a key without a record counts as entered for `before`). Otherwise
 /// the key and its record are deleted, so the settings ask for it again. If the keychain refuses
 /// the delete, the record stays and the key is still never sent ([`binding_holds`]).
+///
+/// A key entered before its destination had a server belongs to the first one saved for it (the
+/// panel offers the key field without a server too); from then on it stays with that server.
 pub fn follow_destination(store: &dyn SecretStore, dir: &Path, identifier: &str, before: &Destination, d: &Destination) -> Result<(), LiveError> {
     let _lock = BINDINGS.lock();
     let mut all = read_bindings(dir);
     let bound = all.get(&d.id).cloned().unwrap_or_else(|| KeyBinding::of(before));
     if bound == KeyBinding::of(d) {
+        return Ok(());
+    }
+    if bound.endpoint.is_empty() && bound.preset == d.preset && KeyBinding::of(before).endpoint.is_empty() {
+        // Without a record, the first read binds the key to `d` as it is now ([`binding_holds`]).
+        if let Some(record) = all.get_mut(&d.id) {
+            *record = KeyBinding::of(d);
+            write_bindings(dir, &all)?;
+        }
         return Ok(());
     }
     match delete_key(store, identifier, &d.id) {

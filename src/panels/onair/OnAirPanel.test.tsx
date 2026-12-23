@@ -206,4 +206,28 @@ describe('OnAirPanel', () => {
     await flush();
     expect(container.querySelector('.onair-flash.is-error')?.textContent).toBe('The Live Studio did not answer: too large');
   });
+
+  it('gives typed text back when it could not be sent, unless something else was typed meanwhile', async () => {
+    bridge.state = STATE;
+    render(<OnAirPanel {...props} />);
+    await flush();
+    const input = screen.getByRole<HTMLInputElement>('textbox', { name: 'Add a passage or text' });
+    bridge.fail = 'not open';
+    fireEvent.change(input, { target: { value: 'A longer announcement' } });
+    fireEvent.submit(input.closest('form')!);
+    // A second Enter while it is under way sends nothing twice.
+    expect(input.value).toBe('');
+    fireEvent.submit(input.closest('form')!);
+    await flush();
+    expect(input.value).toBe('A longer announcement');
+    fireEvent.submit(input.closest('form')!);
+    fireEvent.change(input, { target: { value: 'Next one' } });
+    await flush();
+    expect(input.value).toBe('Next one');
+    bridge.fail = null;
+    fireEvent.submit(input.closest('form')!);
+    await flush();
+    expect(input.value).toBe('');
+    expect(bridge.sent).toHaveLength(1);
+  });
 });

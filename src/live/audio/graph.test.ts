@@ -6,14 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import { videoSettings } from '../encode';
 import { defaultShow, type LiveShow, type Source } from '../scene/model';
 import type { StripParams } from './dsp';
-import { AudioMixer, DEVICE_WAIT_MS, type AudioSink, type MixerDeps } from './graph';
+import { AudioMixer, DEVICE_STABLE_MS, DEVICE_WAIT_MS, type AudioSink, type MixerDeps } from './graph';
 import { AudioOffers, mediaElementAudio } from './inputs';
 import { DEFAULT_MIX, newDeviceChannel, newFilter, newMediaChannel, newToneChannel, type AudioChannel, type AudioMix } from './model';
 import { CHANNEL_PROCESSOR, MASTER_PROCESSOR } from './protocol';
 import { FakeAudioContext, FakeGain, FakeMediaSource, FakeOscillator, FakeStream, FakeTrack, FakeWorkletNode, installFakeAudio } from './testAudio';
 
 let ctx: FakeAudioContext;
-let deps: MixerDeps & { gum: Mock<(c: MediaStreamConstraints) => Promise<FakeStream>>; audio: HTMLAudioElement[] };
+let deps: MixerDeps & { gum: Mock<(c: MediaStreamConstraints) => Promise<FakeStream>>; audio: HTMLAudioElement[]; time: number; listed: string[]; lost: unknown[]; changed: Set<() => void> };
 const flush = async () => {
   for (let i = 0; i < 5; i++) await Promise.resolve();
 };
@@ -34,8 +34,18 @@ beforeEach(() => {
       return el as unknown as HTMLAudioElement;
     },
     mediaUrl: (id) => `livemedia://localhost/${id}`,
-    now: () => 1234,
+    microphones: async () => deps.listed,
+    onDeviceChange: (listener) => {
+      deps.changed.add(listener);
+      return () => void deps.changed.delete(listener);
+    },
+    onLost: (e) => void deps.lost.push(e),
+    now: () => deps.time,
     audio,
+    time: 1234,
+    listed: ['builtin', 'usb'],
+    lost: [],
+    changed: new Set(),
   };
 });
 
@@ -109,6 +119,138 @@ describe('AudioMixer', () => {
     const stream = (await deps.gum.mock.results[1]!.value) as FakeStream;
     stream.tracks[0]!.dispatchEvent(new Event('ended'));
     expect(mixer.statusOf('mic-1').input).toBe('ended');
+  });
+
+  /** The system lists `ids` from now on and says so. */
+  const plugged = async (...ids: string[]) => {
+    deps.listed = ids;
+    deps.changed.forEach((l) => l());
+    await flush();
+  };
+  /** The capture opened last ends, as when its device is unplugged. */
+  const unplug = async () => {
+    ((await deps.gum.mock.results.at(-1)!.value) as FakeStream).tracks[0]!.dispatchEvent(new Event('ended'));
+    await flush();
+  };
+  const usb = () => withChannels([newDeviceChannel('mic-1', 'usb')]);
+
+  it('an unplugged microphone is reported and opened again when it is plugged in again (audit B1)', async () => {
+    const { mixer } = await started(usb());
+    deps.time += 60_000;
+    deps.listed = ['builtin'];
+    await unplug();
+    expect(mixer.statusOf('mic-1').input).toBe('ended');
+    expect(deps.lost.map(String)).toEqual(['Error: [live] microphone: the microphone was disconnected']);
+    await plugged('builtin');
+    expect(deps.gum).toHaveBeenCalledTimes(1);
+    await plugged('builtin', 'usb');
+    expect(deps.gum).toHaveBeenCalledTimes(2);
+    expect(mixer.statusOf('mic-1').input).toBe('running');
+    // Also with its first second on air, and when the system says so before the track ends.
+    await plugged('builtin');
+    await unplug();
+    await plugged('builtin', 'usb');
+    expect(mixer.statusOf('mic-1').input).toBe('running');
+    // A loose plug the list never showed missing.
+    deps.time += DEVICE_STABLE_MS;
+    await unplug();
+    expect(deps.gum).toHaveBeenCalledTimes(4);
+    expect(mixer.statusOf('mic-1').input).toBe('running');
+    mixer.dispose();
+    expect(deps.changed.size).toBe(0);
+  });
+
+  it('a microphone that keeps failing is not opened in a loop, only after it was gone (audit B1)', async () => {
+    // Opening announces a device change, as macOS may.
+    deps.gum.mockImplementation(async () => {
+      queueMicrotask(() => deps.changed.forEach((l) => l()));
+      throw new DOMException('busy', 'NotReadableError');
+    });
+    const { mixer } = await started(usb());
+    await plugged('builtin', 'usb');
+    await plugged('builtin', 'usb');
+    expect(deps.gum).toHaveBeenCalledTimes(1);
+    expect(mixer.statusOf('mic-1').input).toBe('error');
+    await plugged('builtin');
+    await plugged('builtin', 'usb');
+    await plugged('builtin', 'usb');
+    expect(deps.gum).toHaveBeenCalledTimes(2);
+    // A capture that ends at once every time does not loop either.
+    deps.gum.mockImplementation(async () => {
+      const track = new FakeTrack('USB mic', 'usb');
+      setTimeout(() => track.dispatchEvent(new Event('ended')), 0);
+      return new FakeStream([track]);
+    });
+    await plugged('builtin');
+    await plugged('builtin', 'usb');
+    await new Promise((r) => setTimeout(r, 5));
+    await plugged('builtin', 'usb');
+    await new Promise((r) => setTimeout(r, 5));
+    expect(deps.gum).toHaveBeenCalledTimes(3);
+    expect(mixer.statusOf('mic-1').input).toBe('ended');
+  });
+
+  it('a channel switched to another microphone stays there when the old one comes back (audit B1)', async () => {
+    const { mixer, offers } = await started(usb());
+    deps.time += 60_000;
+    deps.listed = ['builtin'];
+    await unplug();
+    mixer.apply(withChannels([newDeviceChannel('mic-1', 'builtin')]), offers);
+    await flush();
+    await plugged('builtin', 'usb');
+    expect(deps.gum).toHaveBeenCalledTimes(2);
+    expect(deps.gum).toHaveBeenLastCalledWith(expect.objectContaining({ audio: expect.objectContaining({ deviceId: { exact: 'builtin' } }) as unknown }));
+    expect(mixer.statusOf('mic-1').input).toBe('running');
+  });
+
+  it("the system's default microphone goes on with the next one and back to the lost one (audit B1)", async () => {
+    let system = 'usb';
+    deps.gum.mockImplementation(async () => new FakeStream([new FakeTrack(system, system)]));
+    const { mixer } = await started();
+    expect(mixer.statusOf('mic-1').label).toBe('usb');
+    deps.time += 60_000;
+    system = 'builtin';
+    deps.listed = ['builtin'];
+    await unplug();
+    expect(mixer.statusOf('mic-1')).toMatchObject({ input: 'running', label: 'builtin' });
+    await plugged('builtin');
+    expect(deps.gum).toHaveBeenCalledTimes(2);
+    system = 'usb';
+    await plugged('builtin', 'usb');
+    expect(mixer.statusOf('mic-1')).toMatchObject({ input: 'running', label: 'usb' });
+    // Nothing is lost any more: further changes leave the running capture alone.
+    await plugged('builtin', 'usb', 'webcam');
+    expect(deps.gum).toHaveBeenCalledTimes(3);
+  });
+
+  it("the system's default microphone goes back to the lost one without another event in between, and tries that once (audit B1)", async () => {
+    let system = 'usb';
+    deps.gum.mockImplementation(async () => new FakeStream([new FakeTrack(system, system)]));
+    const { mixer } = await started();
+    deps.time += 60_000;
+    // The system says so first, then the capture ends and the current default takes over.
+    system = 'builtin';
+    await plugged('builtin');
+    expect(deps.gum).toHaveBeenCalledTimes(1);
+    await unplug();
+    expect(mixer.statusOf('mic-1')).toMatchObject({ input: 'running', label: 'builtin' });
+    system = 'usb';
+    await plugged('builtin', 'usb');
+    expect(deps.gum).toHaveBeenCalledTimes(3);
+    expect(mixer.statusOf('mic-1')).toMatchObject({ input: 'running', label: 'usb' });
+    // The system keeps its new default this time, and opening announces a change, as macOS may.
+    system = 'builtin';
+    await plugged('builtin');
+    await unplug();
+    expect(deps.gum).toHaveBeenCalledTimes(4);
+    deps.gum.mockImplementation(async () => {
+      setTimeout(() => deps.changed.forEach((l) => l()), 0);
+      return new FakeStream([new FakeTrack(system, system)]);
+    });
+    await plugged('builtin', 'usb');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(deps.gum).toHaveBeenCalledTimes(5);
+    expect(mixer.statusOf('mic-1')).toMatchObject({ input: 'running', label: 'builtin' });
   });
 
   it('says it waits for permission when the system never answers, and opens the device again on retry', async () => {

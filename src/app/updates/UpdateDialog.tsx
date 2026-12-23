@@ -2,7 +2,8 @@
  * The update dialog (V030-PLAN §14): version, release notes and "Install and restart" / "Later" /
  * "Skip this version", then the download progress. Mounted once per workspace window; the main
  * window also runs the quiet daily check, and every window writes its pending edits when an update
- * is about to be installed. The Microsoft Store edition only says that the Store updates it.
+ * is about to be installed. While the Live Studio streams or records it asks before it goes on. The
+ * Microsoft Store edition only says that the Store updates it.
  */
 import { useEffect, useRef } from 'react';
 import { version as APP_VERSION } from '../../../package.json';
@@ -12,7 +13,7 @@ import { useDialogFocus } from '../focusTrap';
 import { useT } from '../i18n';
 import { Markdown } from '../Markdown';
 import { useSettings } from '../store';
-import { checkForUpdates, closeUpdate, flushPendingEdits, installUpdate, loadUpdateMode, skipVersion, startupCheck, storeKey, useUpdateDialog } from './updates';
+import { checkForUpdates, closeUpdate, finishLiveFirst, flushPendingEdits, installUpdate, loadUpdateMode, skipVersion, startupCheck, storeKey, useUpdateDialog } from './updates';
 import './texts';
 import './updates.css';
 
@@ -43,7 +44,7 @@ export function UpdateDialog() {
   if (!open) return null;
   const info = 'info' in phase ? phase.info : null;
   const date = info?.date ? new Date(info.date).toLocaleDateString(lang) : null;
-  const title = phase.kind === 'available' || phase.kind === 'downloading' || phase.kind === 'installing' ? t('updates.title') : t('updates.titleCheck');
+  const title = info && phase.kind !== 'error' ? t('updates.title') : t('updates.titleCheck');
 
   return (
     <div className="upd-backdrop" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && closeUpdate()}>
@@ -91,13 +92,24 @@ export function UpdateDialog() {
           </div>
         )}
         {phase.kind === 'installing' && <p role="status">{t('updates.installing')}</p>}
+        {phase.kind === 'live' && <p role="alert">{t('updates.live')}</p>}
         <div className="upd-actions">
           {phase.kind === 'available' && (
             <button type="button" className="upd-skip" onClick={() => skipVersion(phase.info.version)}>
               {t('updates.skip')}
             </button>
           )}
-          {!busy && (
+          {phase.kind === 'live' && (
+            <>
+              <button type="button" onClick={() => void installUpdate(phase.info, phase.from, true)}>
+                {t('updates.liveAnyway')}
+              </button>
+              <button type="button" className="primary" onClick={finishLiveFirst}>
+                {t('updates.liveFirst')}
+              </button>
+            </>
+          )}
+          {!busy && phase.kind !== 'live' && (
             <button type="button" onClick={closeUpdate}>
               {phase.kind === 'available' ? t('updates.later') : t('updates.close')}
             </button>
@@ -108,7 +120,7 @@ export function UpdateDialog() {
             </button>
           )}
           {phase.kind === 'available' && phase.info.mode === 'install' && (
-            <button type="button" className="primary" onClick={() => void installUpdate(phase.info)}>
+            <button type="button" className="primary" onClick={() => void installUpdate(phase.info, phase.from)}>
               {t('updates.install')}
             </button>
           )}

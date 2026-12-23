@@ -6,11 +6,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FileUp, X } from 'lucide-react';
 import { addTexts, useT } from '../../app/i18n';
-import { liveApi } from '../../ipc/api';
+import { liveApi, type LivePreset } from '../../ipc/api';
 import { liveErrorText } from '../errors';
 import { platformName, platformOf } from '../platforms';
 import { checkShow, type LiveShow } from '../scene/model';
-import { useLive, useLiveStore } from '../store';
+import { changeConfig } from '../settingsQueue';
+import { useLiveStore } from '../store';
 import { loadOwn, saveOwn, withoutOwn, type OwnShow, type OwnTemplates } from '../templates/own';
 import { buildShowTemplate, formatsLabel, planDestinations, SHOW_TEMPLATES, type ShowTemplate } from '../templates/shows';
 import { Sketches } from './TemplatesPanel';
@@ -78,7 +79,6 @@ const storage = (): Storage | null => (typeof localStorage === 'undefined' ? nul
 export function NewShowDialog({ defaultName, onCreate, onClose }: { defaultName: string; onCreate: (name: string, show?: LiveShow) => Promise<void>; onClose: () => void }) {
   const t = useT();
   const store = useLiveStore();
-  const config = useLive((s) => s.settings.config);
   const [name, setName] = useState(defaultName);
   const [choice, setChoice] = useState<Choice>({ kind: 'blank' });
   const [withDestinations, setWithDestinations] = useState(true);
@@ -121,15 +121,17 @@ export function NewShowDialog({ defaultName, onCreate, onClose }: { defaultName:
     if (choice.kind === 'own') return create(choice.own.show, label);
     const show = buildShowTemplate(choice.tpl, t);
     if (withDestinations) {
-      const plan = planDestinations(choice.tpl, config, show.formats);
-      if (plan.added.length > 0 || plan.rerouted.length > 0) {
-        try {
-          store.setState({ settings: await liveApi.setSettings(plan.config) });
-          if (plan.added.length > 0) store.setState({ message: t('live.newShow.added', { list: plan.added.map((p) => platformName(platformOf(p), t)).join(', ') }) });
-        } catch (e) {
-          setError(liveErrorText(e, t));
-          return;
-        }
+      try {
+        let added: LivePreset[] = [];
+        await changeConfig(store, (config) => {
+          const plan = planDestinations(choice.tpl, config, show.formats);
+          added = plan.added;
+          return plan.added.length > 0 || plan.rerouted.length > 0 ? plan.config : config;
+        });
+        if (added.length > 0) store.setState({ message: t('live.newShow.added', { list: added.map((p) => platformName(platformOf(p), t)).join(', ') }) });
+      } catch (e) {
+        setError(liveErrorText(e, t));
+        return;
       }
     }
     return create(show, label);

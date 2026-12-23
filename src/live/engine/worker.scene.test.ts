@@ -8,6 +8,7 @@
  * viewports), the preview region of studio mode and a secondary output whose encoder fails again.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { decodeBatch, TRACK_VIDEO_PORTRAIT } from '../batch';
 import { videoSettings } from '../encode';
 import { layerQuad, QUAD_LENGTH, slideOffsets } from './fit';
 import { LAG_GRACE_MS, LAG_SECONDS, MAX_RECOVERIES } from './outputs';
@@ -140,7 +141,7 @@ class FakeVideoEncoder {
     if (n > 0) this.lagging = setTimeout(deliver, 500);
   }
   readonly rec = { config: null as VideoEncoderConfig | null, configs: [] as VideoEncoderConfig[], frames: [] as { init: VideoFrameInit; size: [number, number]; source: unknown }[], keys: [] as boolean[] };
-  constructor(private readonly init?: { output: (chunk: unknown, meta?: unknown) => void }) {
+  constructor(readonly init?: { output: (chunk: unknown, meta?: unknown) => void }) {
     encoders.push(this.rec);
     fakeEncoders.push(this);
   }
@@ -882,6 +883,25 @@ describe('compositor worker studio mode (package I)', () => {
     send({ type: 'sourceRemove', id: 'cam' });
     await frame(2);
     expect([atlasOf().width, atlasOf().height]).toEqual([2000, 1280]);
+    await stop();
+  });
+
+  it('what a stopped output encoded leaves before it is said to be stopped, nothing of its track after (audit B5)', async () => {
+    send({ type: 'canvas', outputs: [landscape, portrait], display: 'landscape' });
+    await start();
+    await vi.advanceTimersByTimeAsync(200);
+    for (let i = 0; i < MAX_RECOVERIES; i++) send({ type: 'qaFailOutput', format: 'portrait' });
+    posted.length = 0;
+    // A chunk of this tick waits in the batch when the encoder fails for good.
+    fakeEncoders.at(-1)!.init!.output({ timestamp: 1000, byteLength: 1, type: 'delta', copyTo: () => undefined });
+    send({ type: 'qaFailOutput', format: 'portrait' });
+    await vi.advanceTimersByTimeAsync(200);
+    const order = posted.flatMap((m) => {
+      if (m.type === 'degraded') return ['stopped'];
+      if (m.type !== 'batch') return [];
+      return decodeBatch(new Uint8Array(m.bytes)).some((e) => e.track === TRACK_VIDEO_PORTRAIT) ? ['portrait'] : [];
+    });
+    expect(order).toEqual(['portrait', 'stopped']);
     await stop();
   });
 

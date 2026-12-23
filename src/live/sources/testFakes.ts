@@ -140,7 +140,7 @@ export function picture(id: string, patch: Partial<LiveMediaItem> = {}): LiveMed
 }
 
 export function env(patch: Partial<PaintEnv> = {}): PaintEnv {
-  return { box: { w: 1280, h: 720 }, scale: 1, maxSide: 1920, fps: 30, onAir: true, media: new Map(), ...patch };
+  return { box: { w: 1280, h: 720 }, scale: 1, maxSide: 1920, fps: 30, onAir: true, inProgram: true, starts: 0, media: new Map(), ...patch };
 }
 
 /** Lets pending promise callbacks run. */

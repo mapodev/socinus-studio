@@ -170,6 +170,53 @@ describe('show persistence', () => {
     p.dispose();
   });
 
+  it('a show whose changes cannot be saved is not replaced without asking (audit B10)', async () => {
+    disk.shows.set('a', { name: 'A', show: show720(), updatedAt: 1 });
+    disk.shows.set('b', { name: 'B', show: renamed(show720(), 'in b'), updatedAt: 2 });
+    disk.last = 'a';
+    const store = createLiveStore(settings());
+    const loseChanges = vi.fn(async () => false);
+    const failed = vi.fn();
+    const p = startShowPersistence(store, { failed, loseChanges });
+    await p.ready;
+    const name = () => store.getState().show.scenes[0]!.name;
+    // The disk is full: the autosave failed a while ago and was reported.
+    disk.failSaves = 99;
+    store.setState((s) => ({ show: renamed(s.show, 'edited a') }));
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    expect(failed).toHaveBeenCalledTimes(1);
+    await p.open('b');
+    await p.create('Fresh');
+    expect(loseChanges).toHaveBeenCalledTimes(2);
+    expect([store.getState().showFile!.id, name()]).toEqual(['a', 'edited a']);
+    // The user gives them up: B opens, and nothing of A is written over it.
+    loseChanges.mockResolvedValue(true);
+    await p.open('b');
+    expect([store.getState().showFile!.id, name()]).toEqual(['b', 'in b']);
+    disk.failSaves = 0;
+    disk.saves = [];
+    p.dispose();
+    expect(disk.saves).toEqual([]);
+  });
+
+  it('changes a full disk refused are written before switching once there is room again (audit B10)', async () => {
+    disk.shows.set('a', { name: 'A', show: show720(), updatedAt: 1 });
+    disk.shows.set('b', { name: 'B', show: show720(), updatedAt: 2 });
+    disk.last = 'a';
+    const store = createLiveStore(settings());
+    const loseChanges = vi.fn(async () => false);
+    const p = startShowPersistence(store, { failed: vi.fn(), loseChanges });
+    await p.ready;
+    disk.failSaves = 1;
+    store.setState((s) => ({ show: renamed(s.show, 'edited a') }));
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    await p.open('b');
+    expect(loseChanges).not.toHaveBeenCalled();
+    expect((disk.shows.get('a')!.show as LiveShow).scenes[0]!.name).toBe('edited a');
+    expect(store.getState().showFile!.id).toBe('b');
+    p.dispose();
+  });
+
   it('never touches a show of a newer app and starts a new one', async () => {
     disk.shows.set('future', { name: 'Future', show: null, updatedAt: 9, readOnly: true });
     disk.last = 'future';

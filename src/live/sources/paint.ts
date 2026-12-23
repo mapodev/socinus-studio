@@ -23,8 +23,15 @@ export interface PaintEnv {
   maxSide: number;
   /** Frame rate of the displayed output (ticker steps). */
   fps: number;
-  /** Shown in the scene on air: slideshows advance and tickers run only then. */
+  /** Runs: shown in the program, the scene going out or the preview of studio mode. Slideshows advance and tickers run only then. */
   onAir: boolean;
+  /**
+   * Shown in the program or the scene going out, not only in the preview of studio mode: countdowns
+   * from going on air run and quotes are fetched only then.
+   */
+  inProgram: boolean;
+  /** How often a broadcast, or a recording alone, has started: countdowns from going on air start again with it. */
+  starts: number;
   /** The media library by id (pictures that are gone show nothing). */
   media: ReadonlyMap<string, LiveMediaItem>;
 }

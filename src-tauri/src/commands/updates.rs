@@ -48,15 +48,15 @@ pub const STORE_EDITION: bool = cfg!(feature = "store");
 
 #[derive(Default)]
 pub struct UpdateState {
-    /// The update found by the last check, kept for `update_install`.
+    /// The update found by the last check, kept for `update_download` and `update_install`.
     pending: Mutex<Option<Update>>,
-    /// Set while `update_install` runs: a second call is refused.
+    /// Set while `update_download` or `update_install` runs: a second call is refused.
     installing: AtomicBool,
     /// Workspace windows that have not confirmed their flush yet (`update_flushed`).
     unflushed: Mutex<HashSet<String>>,
 }
 
-/// Clears `UpdateState::installing` however `update_install` ends.
+/// Clears `UpdateState::installing` however the command that took it ends.
 struct InstallGuard<'a>(&'a AtomicBool);
 
 impl<'a> InstallGuard<'a> {
@@ -311,12 +311,21 @@ fn install_from(update: &Update, path: &std::path::Path) -> Result<(), String> {
     update.install(&map[..]).map_err(|e| e.to_string())
 }
 
-/// Downloads the pending update to a file, lets every workspace window write its pending edits and
-/// waits for their confirmation (at most [`FLUSH_TIMEOUT`]), saves the windows, then verifies and
-/// installs on a blocking thread. On Windows the installer ends the process itself; elsewhere the
-/// frontend calls `update_restart` next.
+/// Ends a stream or recording the user chose to end (`end_live`) before the app goes away; false:
+/// one runs and the user has to be asked first (`live::exit::before_restart`).
+async fn end_live_session(app: &AppHandle, end_live: bool) -> Result<bool, String> {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || crate::live::exit::before_restart(&app, end_live)).await.map_err(|e| e.to_string())
+}
+
+/// Downloads the pending update to a file; `update_install` installs it. False: nothing was
+/// downloaded, a stream or recording runs that the restart would end, and the user has to be asked
+/// first (`end_live`: the user was).
 #[tauri::command]
-pub async fn update_install(app: AppHandle, state: State<'_, UpdateState>) -> Result<(), String> {
+pub async fn update_download(app: AppHandle, state: State<'_, UpdateState>, live: State<'_, crate::live::LiveState>, end_live: bool) -> Result<bool, String> {
+    if crate::live::exit::restart_asks(&live, end_live) {
+        return Ok(false);
+    }
     let _guard = InstallGuard::take(&state.installing).ok_or("the update is already being installed")?;
     let update = state.pending.lock().clone().ok_or("no update to install")?;
     let path = package_path(&app)?;
@@ -354,6 +363,22 @@ pub async fn update_install(app: AppHandle, state: State<'_, UpdateState>) -> Re
         let _ = std::fs::remove_file(&path);
         return Err(e);
     }
+    Ok(true)
+}
+
+/// Installs the downloaded update: lets every workspace window write its pending edits and waits
+/// for their confirmation (at most [`FLUSH_TIMEOUT`]), saves the windows, then verifies and
+/// installs on a blocking thread. On Windows the installer ends the process itself; elsewhere the
+/// frontend calls `update_restart` next. False: nothing was installed, a stream or recording
+/// (perhaps started during the download) runs and the user has to be asked first.
+#[tauri::command]
+pub async fn update_install(app: AppHandle, state: State<'_, UpdateState>, end_live: bool) -> Result<bool, String> {
+    let _guard = InstallGuard::take(&state.installing).ok_or("the update is already being installed")?;
+    let update = state.pending.lock().clone().ok_or("no update to install")?;
+    let path = package_path(&app)?;
+    if !end_live_session(&app, end_live).await? {
+        return Ok(false);
+    }
     *state.unflushed.lock() = crate::windows::workspace_windows(&app).iter().map(|w| w.label().to_string()).collect();
     let _ = app.emit(FLUSH_EVENT, ());
     // The windows flush asynchronously (IPC + one SQLite commit each, `src/app/autosave.ts`) and
@@ -373,7 +398,7 @@ pub async fn update_install(app: AppHandle, state: State<'_, UpdateState>) -> Re
     .map_err(|e| e.to_string())?;
     installed?;
     *state.pending.lock() = None;
-    Ok(())
+    Ok(true)
 }
 
 /// A window has written its pending edits (answer to [`FLUSH_EVENT`]).
@@ -385,13 +410,18 @@ pub fn update_flushed(window: WebviewWindow, state: State<'_, UpdateState>) {
 /// Restarts into the installed version through the normal exit path (windows are saved). A
 /// restart cannot be held on `ExitRequested`, so the quit round runs first: edits typed since the
 /// install's flush are written and the user-db lane drained (`quitsave::save_then`). While a quit
-/// round already runs, that quit ends the app (the update is used at the next start).
+/// round already runs, that quit ends the app (the update is used at the next start). False: no
+/// restart, a stream or recording runs and the user has to be asked first.
 #[tauri::command]
-pub fn update_restart(app: AppHandle) {
+pub async fn update_restart(app: AppHandle, end_live: bool) -> Result<bool, String> {
+    if !end_live_session(&app, end_live).await? {
+        return Ok(false);
+    }
     let restart = app.clone();
     if crate::commands::quitsave::save_then(&app, move || restart.request_restart()) == crate::commands::quitsave::Begin::Through {
         app.request_restart();
     }
+    Ok(true)
 }
 
 /// Opens the release download page in the system browser.

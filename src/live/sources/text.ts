@@ -7,8 +7,9 @@
  * A static text is painted once per change (text, style, box size, font loaded). A ticker paints a
  * frame per step while its scene is on air (at the output's frame rate, at most 30 per second),
  * measuring and laying out only when the text or box changes; off air it rests at its start.
- * A countdown (package N) shows the time left where the text says `{time}`: it starts when its scene
- * goes on air and paints again once a second (`formatCountdown`).
+ * A countdown (package N) shows the time left where the text says `{time}` and paints again once a
+ * second (`formatCountdown`). A duration starts when its scene goes to program (the preview of
+ * studio mode shows its full time) and again when the broadcast, or a recording alone, starts.
  * The text never enters the DOM of the stream; it is only what the user typed (no protected works).
  */
 import { COUNTDOWN_MARK, type TextAlign, type TextCountdown, type TextSource } from '../scene/model';
@@ -53,7 +54,7 @@ export function secondsUntil(at: string, now: Date): number {
   return Math.max(0, Math.ceil(left));
 }
 
-/** The time a countdown shows: `onAirFor` = seconds its scene has been on air (null: off air). */
+/** The time a countdown shows: `onAirFor` = seconds it has been running (null: not running). */
 export function countdownLabel(cd: TextCountdown, onAirFor: number | null, now: Date): string {
   if (cd.mode === 'until') return formatCountdown(secondsUntil(cd.at, now));
   return formatCountdown(cd.seconds - Math.floor(onAirFor ?? 0));
@@ -62,6 +63,15 @@ export function countdownLabel(cd: TextCountdown, onAirFor: number | null, now: 
 /** A text that shows a countdown (it has one and says where). */
 export function hasCountdown(source: TextSource): source is TextSource & { countdown: TextCountdown } {
   return source.countdown != null && source.text.includes(COUNTDOWN_MARK);
+}
+
+/**
+ * The run of a countdown: `false` while it stands still. A duration runs in the program and starts
+ * again with every new value (the next broadcast); a time of day runs in the preview too.
+ */
+function countdownRun(source: TextSource & { countdown: TextCountdown }, env: PaintEnv): number | null | false {
+  if (source.countdown.mode === 'until') return env.onAir ? null : false;
+  return env.inProgram ? env.starts : false;
 }
 
 export interface TextLine {
@@ -246,8 +256,8 @@ export function textPainter(sink: Sink, deps: Pick<PaintDeps, 'canvas' | 'fontRe
     ticker = null;
   };
 
-  /** A countdown on air: when its scene went on air, and the time last painted. */
-  let countdown: { timer: ReturnType<typeof setInterval>; start: number; label: string } | null = null;
+  /** A running countdown: when it started, the start of the broadcast it belongs to, and the time last painted. */
+  let countdown: { timer: ReturnType<typeof setInterval>; start: number; run: number | null; label: string } | null = null;
   const stopCountdown = () => {
     if (countdown) clearInterval(countdown.timer);
     countdown = null;
@@ -301,12 +311,13 @@ export function textPainter(sink: Sink, deps: Pick<PaintDeps, 'canvas' | 'fontRe
         return;
       }
       stopTicker();
-      // A countdown runs while its scene is on air; off air it shows its full time (or the time
-      // left until its time of day, as of this paint).
+      // Not running, it shows its full time (or the time left until its time of day, as of this paint).
       let timed: TextSource = source;
       if (hasCountdown(source)) {
-        if (!env.onAir) stopCountdown();
-        else if (!countdown) countdown = { timer: setInterval(checkCountdown, 250), start: deps.now(), label: '' };
+        const run = countdownRun(source, env);
+        if (run === false) stopCountdown();
+        else if (!countdown) countdown = { timer: setInterval(checkCountdown, 250), start: deps.now(), run, label: '' };
+        else if (countdown.run !== run) Object.assign(countdown, { start: deps.now(), run });
         const label = labelOf(source);
         if (countdown) countdown.label = label;
         timed = { ...source, text: source.text.replaceAll(COUNTDOWN_MARK, label) };
@@ -337,7 +348,7 @@ export function textPainter(sink: Sink, deps: Pick<PaintDeps, 'canvas' | 'fontRe
         ticker.start = now - ((now - ticker.start) * before.tickerSpeed) / source.tickerSpeed;
       }
       // The name and the ticker's speed do not change the picture (the speed is read every step).
-      const next = JSON.stringify([{ ...source, name: '', tickerSpeed: 0 }, env.box, env.scale, env.onAir && (source.ticker || hasCountdown(source)), env.fps]);
+      const next = JSON.stringify([{ ...source, name: '', tickerSpeed: 0 }, env.box, env.scale, env.onAir && source.ticker, hasCountdown(source) && countdownRun(source, env), env.fps]);
       want = { source, env };
       if (next === key) return;
       key = next;

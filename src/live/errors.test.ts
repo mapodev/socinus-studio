@@ -30,6 +30,7 @@ describe('live error texts', () => {
     expect(liveErrorKey('[live] video unsupported: avc1.640028 1920×1080')?.key).toBe('live.err.videoUnsupported');
     expect(liveErrorKey('[live] audio unsupported: mp4a.40.2 44100 Hz')?.key).toBe('live.err.audioUnsupported');
     expect(liveErrorKey('[live] microphone rate: 44100 Hz, stream 48000 Hz')?.key).toBe('live.err.micRate');
+    expect(liveErrorKey('[live] microphone: the microphone was disconnected')?.key).toBe('live.err.micEnded');
     expect(liveErrorKey('[live] compositor: GL context lost')?.key).toBe('live.err.compositor');
     expect(liveErrorKey('[live] engine timeout: stop')?.key).toBe('live.err.engineTimeout');
     expect(liveErrorKey('[live] push: not live')?.key).toBe('live.err.push');

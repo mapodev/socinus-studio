@@ -72,7 +72,7 @@ Automated: `npx vitest run src/live/templates src/live/ui/TemplatesPanel.test.ts
 
 By hand:
 1. "Templates" → "Scene from a template …": eleven templates, each sketched in 16:9 and 9:16 (red: what the apps cover); "9:16" hides the landscape-only ones. Add "Sermon": a new scene on program (cued in studio mode), one undo step; its title, verse lower third and camera can be edited like any scene. Check each template in both formats in the preview, with "Safe areas" and the TikTok zone on in 9:16: no text under the apps' buttons.
-2. "Starting soon": the countdown runs from 5:00 while the scene is on air; in "Service" it counts to 10:00 (text source → "Countdown").
+2. "Starting soon": the countdown runs from 5:00 once the scene is in the program and starts again from 5:00 when you go live; in the preview of studio mode it stands at 5:00; in "Service" it counts to 10:00 (text source → "Countdown").
 3. "Scene collection" → "New …" → "YouTube and TikTok at once" with "Set up destinations": a new collection with both formats on (1080p30), the starting-soon scene on program, "Destinations" shows YouTube (16:9) and TikTok (9:16) without keys.
 4. "Scene as a template" / "Collection as a template": they appear under "Own templates" in the gallery and in "New …"; deleting removes them.
 5. "Export …" writes a `.json` file through the save dialog; "New …" → "From a file …" opens it as a new collection (on another machine pictures and videos stay empty until imported).

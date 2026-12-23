@@ -27,6 +27,11 @@ const state = vi.hoisted(() => ({
   starts: [] as string[][],
   outputs: [] as string[][],
   status: null as LiveSessionStatus | null,
+  /** What reached Rust, in order. */
+  calls: [] as string[],
+  /** Rust answers a save / a start only once this resolves. */
+  saving: null as Promise<void> | null,
+  starting: null as Promise<void> | null,
 }));
 
 const settings = (): LiveSettings => ({
@@ -46,11 +51,15 @@ vi.mock('../ipc/api', async (original) => ({
   liveApi: {
     settings: async () => settings(),
     setSettings: async (config: LiveConfig) => {
+      state.calls.push('settings');
+      await state.saving;
+      state.calls.push('settings saved');
       state.saved.push(structuredClone(config));
       state.config = structuredClone(config);
       return settings();
     },
     keySet: async (id: string, key: string) => {
+      state.calls.push('key');
       state.keySet.push([id, key]);
       state.keys.push(id);
     },
@@ -63,6 +72,7 @@ vi.mock('../ipc/api', async (original) => ({
     start: async (req: { destinations: string[]; outputs: { format: string }[] }) => {
       state.starts.push(req.destinations);
       state.outputs.push(req.outputs.map((o) => o.format));
+      await state.starting;
     },
     stop: async () => undefined,
   },
@@ -110,6 +120,9 @@ beforeEach(() => {
   state.starts = [];
   state.outputs = [];
   state.status = null;
+  state.calls = [];
+  state.saving = null;
+  state.starting = null;
   Object.defineProperty(navigator, 'mediaDevices', {
     configurable: true,
     value: { enumerateDevices: async () => [], addEventListener: () => undefined, removeEventListener: () => undefined },
@@ -202,6 +215,59 @@ describe('Live Studio destinations', () => {
     expect(document.body.innerHTML).not.toContain(secret);
     expect(JSON.stringify(state.saved)).not.toContain(secret);
     expect(screen.getByText('The key is in the keychain.')).toBeTruthy();
+  });
+
+  /** A promise the test resolves. */
+  function gate(): { wait: Promise<void>; open: () => void } {
+    let open: () => void = () => undefined;
+    const wait = new Promise<void>((r) => (open = r));
+    return { wait, open };
+  }
+  const rowOf = (name: string) => screen.getByText(name, { selector: '.live-dest-name' }).closest('li')!;
+
+  it('keeps every one of several quick changes, the key bound after the server typed before it (audit B9)', async () => {
+    render(<LiveStudio />);
+    await settle();
+    const row = rowOf('Twitch');
+    await click(within(row).getByRole('button', { name: 'Edit' }));
+    const saving = gate();
+    state.saving = saving.wait;
+    // The server is typed; the clicks that leave the field come before its save is answered.
+    const server = within(row).getByRole('textbox', { name: 'Server URL' });
+    await act(async () => void fireEvent.change(server, { target: { value: 'rtmps://new/app' } }));
+    await act(async () => void fireEvent.blur(server));
+    await act(async () => void fireEvent.click(checkbox('YouTube')));
+    await act(async () => void fireEvent.change(within(row).getByPlaceholderText('Paste key'), { target: { value: 'abcd-1234' } }));
+    await click(within(row).getByRole('button', { name: 'Save key' }));
+    expect(state.calls).toEqual(['settings']);
+    saving.open();
+    await settle();
+    expect(state.calls).toEqual(['settings', 'settings saved', 'settings', 'settings saved', 'key']);
+    expect(state.config.destinations.map((d) => [d.id, d.server, d.enabled])).toEqual([
+      ['yt', 'rtmps://host/app', false],
+      ['tw', 'rtmps://new/app', true],
+      ['tiktok', 'rtmps://host/app', true],
+    ]);
+    expect(checkbox('YouTube').checked).toBe(false);
+  });
+
+  it('locks the destinations while a start is under way (audit B11)', async () => {
+    render(<LiveStudio />);
+    await settle();
+    const row = rowOf('Twitch');
+    await click(within(row).getByRole('button', { name: 'Edit' }));
+    const server = within(row).getByRole<HTMLInputElement>('textbox', { name: 'Server URL' });
+    const add = screen.getByRole<HTMLButtonElement>('button', { name: 'Add' });
+    expect([server.disabled, add.disabled]).toEqual([false, false]);
+    const starting = gate();
+    state.starting = starting.wait;
+    await click(screen.getByRole('button', { name: 'Go live' }));
+    // The keychain dialog may be open now: a change would be saved without reaching the session.
+    expect([server.disabled, add.disabled]).toEqual([true, true]);
+    expect(within(row).getByText('The broadcast is starting: destinations cannot be changed meanwhile.')).toBeTruthy();
+    starting.open();
+    await settle();
+    expect(add.disabled).toBe(false);
   });
 
   it("puts a platform's setting on the routed format", async () => {

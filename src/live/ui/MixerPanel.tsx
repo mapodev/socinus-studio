@@ -24,7 +24,7 @@ import { dbToFader, faderToDb, gainToDb, mixOf, newDeviceChannel, newMediaChanne
 import { echoRisk, patchChannel, withMix } from '../audio/plan';
 import { newId } from '../scene/model';
 import { provideVideoAudio } from '../sources/video';
-import { useLive, useLiveStore, type LiveStore } from '../store';
+import { useFail, useLive, useLiveStore, type LiveStore } from '../store';
 import { EditorMenu, type MenuLine } from './CanvasEditor';
 import { ChannelSettings, MasterSettings } from './MixerSettings';
 import mixerWorkletUrl from '../audio/worklet.ts?worker&url';
@@ -176,7 +176,7 @@ export function mixerSupported(): boolean {
   return typeof AudioContext === 'function' && typeof AudioWorkletNode === 'function';
 }
 
-function browserDeps(): MixerDeps {
+function browserDeps(onLost: MixerDeps['onLost']): MixerDeps {
   return {
     createContext: () => new AudioContext({ sampleRate: AUDIO.sampleRate, latencyHint: 'interactive' }),
     workletUrl: mixerWorkletUrl,
@@ -186,6 +186,13 @@ function browserDeps(): MixerDeps {
       return await r.arrayBuffer();
     },
     getUserMedia: (c) => navigator.mediaDevices.getUserMedia(c),
+    microphones: async () => (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput').map((d) => d.deviceId),
+    onDeviceChange: (listener) => {
+      const md = navigator.mediaDevices as MediaDevices | undefined;
+      md?.addEventListener('devicechange', listener);
+      return () => md?.removeEventListener('devicechange', listener);
+    },
+    onLost,
     createAudio: (url) => {
       const el = new Audio();
       el.crossOrigin = 'anonymous';
@@ -207,6 +214,7 @@ const SHOW_WAIT_MS = 3000;
 function useMixer(store: LiveStore): MixerState {
   const [state, setState] = useState<MixerState>({ mixer: null, failure: null, unsupported: false });
   const engineGen = useLive((s) => s.engineGen);
+  const { deviceFail } = useFail();
 
   useEffect(() => {
     if (!mixerSupported()) {
@@ -215,7 +223,7 @@ function useMixer(store: LiveStore): MixerState {
     }
     let alive = true;
     let running: AudioMixer | null = null;
-    AudioMixer.start(browserDeps()).then(
+    AudioMixer.start(browserDeps((e) => deviceFail(e, 'microphone'))).then(
       (m) => {
         if (!alive) return m.dispose();
         running = m;
@@ -231,7 +239,7 @@ function useMixer(store: LiveStore): MixerState {
       if (running && byStore.get(store) === running) byStore.delete(store);
       running?.dispose();
     };
-  }, [store]);
+  }, [store, deviceFail]);
 
   // Devices open only for the saved show, not for the default one shown while it loads (else the
   // system microphone would open and close at every start of a show without one). Persistence

@@ -142,6 +142,7 @@ export const LIVE_KEYFRAME = 'live:keyframe';
 /**
  * Event to the Live Studio: the user wants to close it while on air. Answer at once with
  * `closeAck` (else Rust takes the page for hung and closes it), then confirm, flush and `close`.
+ * Payload `true`: the user already chose to end the session (a program update), nothing to confirm.
  */
 export const LIVE_CLOSE_REQUESTED = 'live:close-requested';
 /** Event to the Live Studio: the app quits while a session runs; flush the encoders, then `quitReady`. */

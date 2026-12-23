@@ -278,6 +278,26 @@ describe('CameraCaptures', () => {
     expect(errors).toHaveLength(1);
   });
 
+  it('tries a camera that failed again when asked, with the same choice (audit B4)', async () => {
+    const busy = new Set(['usb']);
+    const { runner, asked } = setup([cam('c1', 'usb')], [dev('usb')], { busy });
+    await flush();
+    // Still held by the other app: it fails again and can be tried once more.
+    runner.retry('c1');
+    await flush();
+    expect(asked).toHaveLength(2);
+    expect(runner.statusOf('c1').state).toBe('error');
+    busy.clear();
+    runner.retry('c1');
+    await flush();
+    expect(asked).toHaveLength(3);
+    expect(runner.statusOf('c1').state).toBe('live');
+    // A running camera is not opened again.
+    runner.retry('c1');
+    await flush();
+    expect(asked).toHaveLength(3);
+  });
+
   it('a chosen device that is not connected is not replaced by another camera', async () => {
     const { runner, asked } = setup([cam('c1', 'gone')], [dev('front')]);
     await flush();

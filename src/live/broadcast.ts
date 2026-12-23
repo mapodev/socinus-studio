@@ -20,6 +20,7 @@ import { primaryVideo, startOutputs } from './engine/composition';
 import type { FailCause, LiveEngine } from './engine';
 import { liveErrorText } from './errors';
 import { activeFormats, type LiveShow } from './scene/model';
+import { changeConfig } from './settingsQueue';
 import type { HaltedOutput, LiveState, LiveStore, Speech } from './store';
 
 /**
@@ -64,8 +65,8 @@ export async function closeRecording(store: LiveStore, sp: Speech): Promise<void
  * goes away anyway.
  */
 export async function flushForExit(store: LiveStore): Promise<void> {
-  const { engine, phase } = store.getState();
-  if (!engine || !encoding(phase)) return;
+  const { engine } = store.getState();
+  if (!engine || !encoding(store)) return;
   try {
     await engine.stopEncoding();
   } catch (e) {
@@ -87,6 +88,7 @@ function keepsRecording(state: LiveState): boolean {
 export async function endBroadcast(store: LiveStore, sp: Speech, why: string | null, withRecording = false): Promise<void> {
   const recording = keepsRecording(store.getState());
   if (recording && !withRecording) return endStreamOnly(store, sp, why);
+  if (recording) endingBoth.add(store);
   store.setState({ phase: 'stopping' });
   const engine = store.getState().engine;
   let problem: unknown = null;
@@ -101,6 +103,7 @@ export async function endBroadcast(store: LiveStore, sp: Speech, why: string | n
       problem ??= e;
     }
     if (recording) await closeRecording(store, sp);
+    endingBoth.delete(store);
   }
   store.setState({ status: null, phase: 'off' });
   if (why) store.setState({ message: why });
@@ -116,16 +119,14 @@ export async function endBroadcast(store: LiveStore, sp: Speech, why: string | n
  * rejoins at the next key frame). Ids that are gone are skipped. False when saving failed.
  */
 async function setEnabled(store: LiveStore, sp: Speech, ids: readonly string[], enabled: boolean): Promise<boolean> {
-  const config = store.getState().settings.config;
-  if (!config.destinations.some((d) => ids.includes(d.id) && d.enabled !== enabled)) {
-    if (enabled) markTurnedOff(ids, false);
-    return true;
-  }
-  // Marked before saving them off, so a crash right after never leaves them off unmarked.
-  if (!enabled) markTurnedOff(ids, true);
+  if (ids.length === 0) return true;
   try {
-    const saved = await liveApi.setSettings({ ...config, destinations: config.destinations.map((d) => (ids.includes(d.id) ? { ...d, enabled } : d)) });
-    store.setState({ settings: saved });
+    await changeConfig(store, (config) => {
+      if (!config.destinations.some((d) => ids.includes(d.id) && d.enabled !== enabled)) return config;
+      // Marked before saving them off, so a crash right after never leaves them off unmarked.
+      if (!enabled) markTurnedOff(ids, true);
+      return { ...config, destinations: config.destinations.map((d) => (ids.includes(d.id) ? { ...d, enabled } : d)) };
+    });
     if (enabled) markTurnedOff(ids, false);
     return true;
   } catch (e) {
@@ -186,9 +187,18 @@ export async function restoreTurnedOff(settings: LiveSettings): Promise<LiveSett
   }
 }
 
-/** Encoders run for the stream or for a recording off air: an output can stop and resume. */
-function encoding(phase: LiveState['phase']): boolean {
-  return phase === 'live' || phase === 'recording';
+/** Broadcasts being ended together with their recording (`endBroadcast`): nothing encodes on. */
+const endingBoth = new WeakSet<LiveStore>();
+
+/**
+ * Encoders run for the stream or for a recording off air: an output can stop and resume, a failed
+ * engine is made again. Also while a stream joins a running recording (`starting`) or leaves it
+ * (`stopping`): the recording goes on through both.
+ */
+function encoding(store: LiveStore): boolean {
+  const state = store.getState();
+  if (state.phase === 'live' || state.phase === 'recording') return true;
+  return state.phase !== 'off' && keepsRecording(state) && !endingBoth.has(store);
 }
 
 /**
@@ -200,7 +210,7 @@ function encoding(phase: LiveState['phase']): boolean {
  */
 export async function outputHalted(store: LiveStore, sp: Speech, format: string, reason: HaltedOutput['reason']): Promise<void> {
   const state = store.getState();
-  if (!encoding(state.phase) || state.halted.some((h) => h.format === format)) return;
+  if (!encoding(store) || state.halted.some((h) => h.format === format)) return;
   const destinations = state.phase === 'live' ? state.settings.config.destinations.filter((d) => d.enabled && d.output === format).map((d) => d.id) : [];
   store.setState((s) => ({ halted: [...s.halted, { format, reason, destinations }] }));
   await setEnabled(store, sp, destinations, false);
@@ -211,14 +221,14 @@ export async function outputHalted(store: LiveStore, sp: Speech, format: string,
  * when it is not stopped, not live, or the encoder could not start (the message line says why).
  */
 export async function resumeOutput(store: LiveStore, sp: Speech, format: string): Promise<boolean> {
-  const { engine, phase, halted } = store.getState();
+  const { engine, halted } = store.getState();
   const h = halted.find((x) => x.format === format);
-  if (!h || !engine || !encoding(phase)) return false;
+  if (!h || !engine || !encoding(store)) return false;
   // Out of the list while resuming, so a second request (a destination turned on) does nothing.
   store.setState((s) => ({ halted: s.halted.filter((x) => x !== h) }));
   const r = await engine.resumeOutput(format);
   if (!r.ok) {
-    if (encoding(store.getState().phase)) store.setState((s) => ({ halted: [...s.halted, h], message: sp.t('live.encoderFailed', { message: liveErrorText(r.error ?? '', sp.t) }) }));
+    if (encoding(store)) store.setState((s) => ({ halted: [...s.halted, h], message: sp.t('live.encoderFailed', { message: liveErrorText(r.error ?? '', sp.t) }) }));
     // The broadcast ended meanwhile: its end did not see these destinations.
     else await setEnabled(store, sp, h.destinations, true);
     return false;
@@ -260,15 +270,11 @@ async function endStreamOnly(store: LiveStore, sp: Speech, why: string | null): 
  * stop the stream and the recording (Rust side too) and say why.
  */
 export function engineFailed(store: LiveStore, sp: Speech, m: string, cause: FailCause = 'worker'): void {
+  if (encoding(store)) {
+    void (cause === 'push' ? endAfterFailure(store, sp, m) : restartEngine(store, sp, m));
+    return;
+  }
   const phase = store.getState().phase;
-  if ((phase === 'live' || phase === 'recording') && cause !== 'push') {
-    void restartEngine(store, sp, m);
-    return;
-  }
-  if (phase === 'recording') {
-    void endRecordingOnly(store, sp, sp.t('live.record.ended', { message: liveErrorText(m, sp.t) }));
-    return;
-  }
   if (phase === 'off') {
     // Nothing was on air: say what failed and make a new engine, so the preview and the editor
     // work again (a dead engine drops every scene change). At most one new engine per
@@ -295,16 +301,28 @@ export function engineFailed(store: LiveStore, sp: Speech, m: string, cause: Fai
     return;
   }
   const why = sp.t('live.broadcastEnded', { message: liveErrorText(m, sp.t) });
-  if (phase !== 'live' && phase !== 'starting') return store.setState({ message: why });
+  if (phase !== 'starting') return store.setState({ message: why });
   void endBroadcast(store, sp, why, true);
 }
 
 /** The stream and the recording end after a failure the engine restart could not mend. */
-function endAfterFailure(store: LiveStore, sp: Speech, m: string): Promise<void> {
+async function endAfterFailure(store: LiveStore, sp: Speech, m: string): Promise<void> {
+  // A stream that is ending already leaves its recording behind: that ends then.
+  if (store.getState().phase === 'stopping') await stopped(store);
   const phase = store.getState().phase;
-  if (phase === 'recording') return endRecordingOnly(store, sp, sp.t('live.record.ended', { message: liveErrorText(m, sp.t) }));
-  if (phase === 'live') return endBroadcast(store, sp, sp.t('live.broadcastEnded', { message: liveErrorText(m, sp.t) }), true);
-  return Promise.resolve();
+  if (phase === 'recording') await endRecordingOnly(store, sp, sp.t('live.record.ended', { message: liveErrorText(m, sp.t) }));
+  else if (phase !== 'off') await endBroadcast(store, sp, sp.t('live.broadcastEnded', { message: liveErrorText(m, sp.t) }), true);
+}
+
+/** Resolves when phase `stopping` is over. */
+function stopped(store: LiveStore): Promise<void> {
+  return new Promise((resolve) => {
+    const off = store.subscribe((s) => {
+      if (s.phase === 'stopping') return;
+      off();
+      resolve();
+    });
+  });
 }
 
 /** Engines made again while on air at most within `ENGINE_RESTART_WINDOW_MS`; one more failure ends the broadcast. */
@@ -353,11 +371,11 @@ async function restartEngine(store: LiveStore, sp: Speech, first: string): Promi
     let failed: LiveEngine = old;
     for (;;) {
       // The broadcast ended meanwhile (its end cancels a start under way): nothing to continue.
-      if (!encoding(store.getState().phase)) return;
+      if (!encoding(store)) return;
       if (!takeRestart(store)) return await endAfterFailure(store, sp, reason);
       store.setState((s) => ({ message: sp.t('live.engineRestarting', { message: liveErrorText(reason, sp.t) }), engineKey: s.engineKey + 1 }));
       const next = await engineAfter(store, failed, true);
-      if (!encoding(store.getState().phase)) return;
+      if (!encoding(store)) return;
       if (!next) {
         reason = '[live] engine timeout: start';
         continue;
@@ -372,7 +390,7 @@ async function restartEngine(store: LiveStore, sp: Speech, first: string): Promi
         continue;
       }
       // The broadcast ended while the new engine started: it encodes for nothing.
-      if (!encoding(store.getState().phase)) {
+      if (!encoding(store)) {
         await next.stopEncoding().catch(() => undefined);
         return;
       }

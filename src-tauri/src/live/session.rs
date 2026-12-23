@@ -1414,17 +1414,33 @@ mod tests {
         });
         let keys = Arc::new(std::sync::atomic::AtomicU32::new(0));
         let k = keys.clone();
-        let hooks = Hooks::network(Box::new(move || {
+        let network = Hooks::network(Box::new(move || {
             k.fetch_add(1, Ordering::SeqCst);
         }));
+        // When the worker connects, noted on its own thread: the backoff lies between two of these.
+        let tries = Arc::new(Mutex::new(Vec::new()));
+        let noted = tries.clone();
+        let hooks = Hooks {
+            connect: Box::new(move |target, stop| {
+                noted.lock().push(Instant::now());
+                (network.connect)(target, stop)
+            }),
+            request_key: network.request_key,
+        };
         let target = Target::new(&format!("rtmp://127.0.0.1:{port}/live"), "drop-key").unwrap();
         let session = Session::start(&[landscape()], vec![DestinationSpec { id: "d".into(), output: OutputFormat::Landscape, target }], hooks).unwrap();
-        // Backoffs of 1 s and 2 s: at most three connections within 4.5 s (one a second before).
-        std::thread::sleep(Duration::from_millis(4500));
-        let n = accepted.load(Ordering::SeqCst);
+        let until = Instant::now() + scaled(Duration::from_secs(10));
+        while tries.lock().len() < 3 {
+            assert!(Instant::now() < until, "{} connections", tries.lock().len());
+            std::thread::sleep(Duration::from_millis(20));
+        }
         session.stop();
-        assert!((1..=3).contains(&n), "{n} connections in 4.5 s");
-        assert!(keys.load(Ordering::SeqCst) <= 3, "one key frame per connection at most");
+        // Backoffs of 1 s and 2 s (1 s each time before); a busy machine only makes them longer.
+        let tries = tries.lock();
+        let (first, second) = (tries[1] - tries[0], tries[2] - tries[1]);
+        assert!(first >= Duration::from_secs(1) && second >= Duration::from_secs(2), "{first:?}, {second:?}");
+        assert!(accepted.load(Ordering::SeqCst) >= 1, "the server took a connection");
+        assert!(keys.load(Ordering::SeqCst) as usize <= tries.len(), "one key frame per connection at most");
     }
 
     #[test]

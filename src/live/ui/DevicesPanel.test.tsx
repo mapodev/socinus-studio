@@ -134,6 +134,21 @@ describe('DevicesPanel', () => {
     expect(localStorage.getItem(LEGACY_CAMERA_KEY)).toBeNull();
   });
 
+  it('a camera that failed to open has a "Try again" (audit B4)', async () => {
+    const md = navigator.mediaDevices as unknown as { getUserMedia: (c: MediaStreamConstraints) => Promise<unknown> };
+    const open = md.getUserMedia;
+    md.getUserMedia = async () => {
+      throw new DOMException('in use', 'NotReadableError');
+    };
+    await mount([two[0]!]);
+    expect(screen.getByText(/The camera is in use by another app/)).toBeTruthy();
+    md.getUserMedia = open;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    for (let i = 0; i < 5; i++) await act(async () => undefined);
+    expect(opened).toEqual(['front']);
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
   it('says when the show has no camera', async () => {
     await mount([]);
     expect(screen.getByText(/This show has no camera source/)).toBeTruthy();

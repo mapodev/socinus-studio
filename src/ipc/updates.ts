@@ -28,9 +28,15 @@ export interface UpdateProgress {
 export const updatesApi = {
   /** Newer version or null (up to date). */
   check: () => invoke<UpdateInfo | null>('update_check'),
-  /** Downloads, verifies and installs the update found by the last check (Windows: the installer ends the app). */
-  install: () => invoke<void>('update_install'),
-  restart: () => invoke<void>('update_restart'),
+  /**
+   * The steps of an update. Each answers false, and does nothing, while the Live Studio streams or
+   * records and the user has not chosen to end that (`endLive`: `install` and `restart` end it first).
+   */
+  /** Downloads the update found by the last check. */
+  download: (endLive: boolean) => invoke<boolean>('update_download', { endLive }),
+  /** Verifies and installs the downloaded update (Windows: the installer ends the app). */
+  install: (endLive: boolean) => invoke<boolean>('update_install', { endLive }),
+  restart: (endLive: boolean) => invoke<boolean>('update_restart', { endLive }),
   openPage: () => invoke<void>('update_open_page'),
   /** How this build is updated (`store`: by the Microsoft Store, the app never checks). */
   mode: () => invoke<UpdateMode>('update_mode'),

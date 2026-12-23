@@ -33,6 +33,12 @@ export interface MixerDeps {
   /** The RNNoise module's bytes; null where it cannot be loaded (noise suppression is then off). */
   rnnoiseBytes(): Promise<ArrayBuffer | null>;
   getUserMedia(constraints: MediaStreamConstraints): Promise<MediaStream>;
+  /** Ids of the system's audio inputs. */
+  microphones(): Promise<string[]>;
+  /** Calls `listener` when devices come or go; returns the unsubscribe. */
+  onDeviceChange(listener: () => void): () => void;
+  /** A captured device went away (the message line). */
+  onLost(error: unknown): void;
   /** A detached `<audio>` element for `url` (media library), CORS-enabled. */
   createAudio(url: string): HTMLAudioElement;
   mediaUrl(id: string): string;
@@ -68,6 +74,15 @@ interface Live {
   element: HTMLAudioElement | null;
   osc: OscillatorNode | null;
   toneGain: GainNode | null;
+  /** The device that is captured (the track's settings) and since when (`MixerDeps.now`). */
+  device: string;
+  since: number;
+  /** Channel on the system's default device: the one it lost, until it is back. */
+  lost: string;
+  /** `lost` was seen missing: once listed again, the channel goes back to it, once. */
+  gone: boolean;
+  /** The device may be opened again without the user (`followDevices`): once, not in a loop. */
+  mayRetry: boolean;
   offs: (() => void)[];
   status: ChannelStatus;
   paramsKey: string;
@@ -88,6 +103,9 @@ const MASTER_KEY = '#master';
  * without an end), instead of "Starting …" for ever. A late answer still connects it.
  */
 export const DEVICE_WAIT_MS = 8000;
+
+/** A capture that ran this long is opened again when it ends, also if its device was never seen missing. */
+export const DEVICE_STABLE_MS = 10_000;
 
 /** Numbers for tracks and elements, so an input key names the offered object itself. */
 const objectIds = new WeakMap<object, number>();
@@ -129,6 +147,8 @@ export class AudioMixer {
   private rnnoiseBytes: ArrayBuffer | null = null;
   private rnnoiseFailed = false;
   private masterKey = '';
+  private readonly offDeviceChange: () => void;
+  private deviceSeq = 0;
   private disposed = false;
   /** Bumped by every status change (snapshot for `useSyncExternalStore`). */
   version = 0;
@@ -174,6 +194,7 @@ export class AudioMixer {
     this.monitor = ctx.createGain();
     this.monitor.connect(ctx.destination);
     this.master.port.onmessage = (e: MessageEvent<FromMaster>) => this.fromMaster(e.data);
+    this.offDeviceChange = deps.onDeviceChange(() => void this.followDevices());
     ctx.onstatechange = () => {
       if (this.disposed) return;
       // WebKit interrupts a context when another app takes the audio device; resume it.
@@ -326,7 +347,7 @@ export class AudioMixer {
     });
     node.connect(this.master, 0, 0);
     node.connect(this.monitor, 1, 0);
-    const live: Live = { node, key: '', gen: 0, input: null, stream: null, element: null, osc: null, toneGain: null, offs: [], status: IDLE, paramsKey: '', rnnoiseSent: false, suppression: null, suppressionDetail: '' };
+    const live: Live = { node, key: '', gen: 0, input: null, stream: null, element: null, osc: null, toneGain: null, device: '', since: 0, lost: '', gone: false, mayRetry: false, offs: [], status: IDLE, paramsKey: '', rnnoiseSent: false, suppression: null, suppressionDetail: '' };
     node.port.onmessage = (e: MessageEvent<FromChannel>) => {
       const m = e.data;
       if (m.type === 'meter') this.meters.get(id)?.forEach((l) => l(m));
@@ -414,6 +435,7 @@ export class AudioMixer {
 
   private async connectDevice(live: Live, c: DeviceChannel): Promise<void> {
     const gen = live.gen;
+    if (c.deviceId) this.setLost(live, '');
     this.setStatus(live, { input: 'starting', error: null, label: '' });
     const waiting = setTimeout(() => {
       if (gen === live.gen && !this.disposed && live.status.input === 'starting') this.setStatus(live, { input: 'waiting' });
@@ -425,7 +447,10 @@ export class AudioMixer {
         video: false,
       });
     } catch (e) {
-      if (gen === live.gen && !this.disposed) this.setStatus(live, { input: 'error', error: e });
+      if (gen === live.gen && !this.disposed) {
+        live.mayRetry = false;
+        this.setStatus(live, { input: 'error', error: e });
+      }
       return;
     } finally {
       clearTimeout(waiting);
@@ -444,12 +469,64 @@ export class AudioMixer {
     source.connect(live.node);
     live.input = source;
     live.stream = stream;
-    this.watchTrack(live, track);
+    live.device = track.getSettings?.().deviceId || c.deviceId;
+    live.since = this.deps.now();
+    live.mayRetry = false;
+    if (live.device === live.lost) this.setLost(live, '');
+    this.watchTrack(live, track, () => {
+      if (!c.deviceId) this.setLost(live, live.device);
+      if (this.deps.now() - live.since >= DEVICE_STABLE_MS) live.mayRetry = true;
+      this.deps.onLost(new Error('[live] microphone: the microphone was disconnected'));
+      // It may be back already (a loose plug), or the system's default is another device now.
+      void this.followDevices();
+    });
     this.setStatus(live, { input: track.muted ? 'muted' : 'running', label: track.label });
   }
 
-  private watchTrack(live: Live, track: MediaStreamTrack): void {
-    const ended = () => this.setStatus(live, { input: 'ended' });
+  private setLost(live: Live, device: string): void {
+    live.lost = device;
+    live.gone = false;
+  }
+
+  /**
+   * The system's devices changed, or a captured one ended: opens the device of each channel that
+   * lost it, or failed to open it, once it is listed again. A channel on the system's default takes
+   * the current default meanwhile and goes back when the device it lost returns. A device that
+   * fails again waits until it has been seen missing: opening a device can itself announce a
+   * change, which must not make a loop. A channel switched to another device is left alone.
+   */
+  private async followDevices(): Promise<void> {
+    const seq = ++this.deviceSeq;
+    let ids: string[];
+    try {
+      ids = await this.deps.microphones();
+    } catch {
+      return;
+    }
+    if (this.disposed || seq !== this.deviceSeq) return;
+    for (const { channel } of this.shown) {
+      const live = this.live.get(channel.id);
+      if (!live || channel.kind !== 'device') continue;
+      const own = channel.deviceId || live.lost;
+      const listed = own ? ids.includes(own) : ids.length > 0;
+      if (!listed) {
+        live.mayRetry = true;
+        live.gone = live.lost !== '';
+      }
+      const { input } = live.status;
+      const down = input === 'ended' || input === 'error';
+      // Not `mayRetry`: opening the current default meanwhile has used that up.
+      const back = live.gone && listed && (down || input === 'running' || input === 'muted');
+      if (back) live.gone = false;
+      if (back || (live.mayRetry && down && (channel.deviceId ? listed : ids.length > 0))) this.retry(channel.id);
+    }
+  }
+
+  private watchTrack(live: Live, track: MediaStreamTrack, onEnded?: () => void): void {
+    const ended = () => {
+      this.setStatus(live, { input: 'ended' });
+      onEnded?.();
+    };
     const muted = () => this.setStatus(live, { input: track.muted ? 'muted' : 'running' });
     track.addEventListener('ended', ended);
     track.addEventListener('mute', muted);
@@ -602,6 +679,7 @@ export class AudioMixer {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.offDeviceChange();
     if (this.last) this.last.offers.routesElements = false;
     for (const id of [...this.live.keys()]) this.destroy(id);
     this.sink?.setAudioFeed(null);

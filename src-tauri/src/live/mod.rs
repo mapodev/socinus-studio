@@ -303,9 +303,10 @@ impl LiveState {
         }
     }
 
-    /// A session runs or a start is under way.
+    /// A session runs or a start is under way. A cancelled start (it may still hang in a keychain
+    /// dialog) counts as off, as the window shows it: closing and quitting do not ask or wait.
     pub fn is_active(&self) -> bool {
-        !matches!(*self.session.lock(), Slot::Idle)
+        !matches!(*self.session.lock(), Slot::Idle | Slot::Starting { cancelled: true, .. })
     }
 
     /// Stops the running session on a background thread (the window closed); a start under way
@@ -512,6 +513,18 @@ mod tests {
         assert!(guard.finish(idle_session()).is_err());
         assert!(state.with_session(|_| ()).is_none(), "the cancelled session is not installed");
         assert!(state.begin_start().is_ok());
+    }
+
+    /// Audit B12: closing the window right after "Cancel" asked whether to end a broadcast.
+    #[test]
+    fn a_cancelled_start_is_not_active() {
+        let state = LiveState::default();
+        let guard = state.begin_start().unwrap();
+        assert!(state.is_active(), "a start under way");
+        assert!(state.take().is_none(), "stop cancels it");
+        assert!(!state.is_active());
+        assert!(guard.finish(idle_session()).is_err(), "it still installs nothing");
+        assert!(!state.is_active());
     }
 
     #[test]

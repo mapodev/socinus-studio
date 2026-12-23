@@ -1245,6 +1245,7 @@ impl Drop for Recording {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::budget::scaled;
     use crate::live::flv::tests::{AVCC, WEBKIT_ESDS};
     use crate::live::session::TRACK_VIDEO_LANDSCAPE;
 
@@ -1347,10 +1348,12 @@ mod tests {
         shared.lock().queued = WRITE_QUEUE_BYTES - 10;
         r.video_config(&AVCC);
         r.video(0, true, &[0, 0, 0, 2, 0x65, 0x88], false);
+        // The deadline is scaled with the bound, so waiting for it fails the test at every scale.
+        let wait = scaled(CLOSE_WAIT);
         let start = Instant::now();
-        r.close(start + CLOSE_WAIT);
-        let files = r.join(start + CLOSE_WAIT);
-        assert!(start.elapsed() < CLOSE_WAIT / 5, "the stop took {:?}", start.elapsed());
+        r.close(start + wait);
+        let files = r.join(start + wait);
+        assert!(start.elapsed() < wait / 5, "the stop took {:?}", start.elapsed());
         assert!(files.is_empty());
         assert_eq!(shared.lock().dropped, 1, "the last fragment is counted as dropped");
     }
@@ -1591,7 +1594,7 @@ mod tests {
         // The writer looks again at the next fragment (2 s on) once its check interval passed.
         std::thread::sleep(DISK_CHECK_EVERY + Duration::from_millis(100));
         feed_seconds(&mut r, &[TRACK_VIDEO_LANDSCAPE], 3_000_000, 4);
-        let until = Instant::now() + Duration::from_secs(5);
+        let until = Instant::now() + scaled(Duration::from_secs(5));
         while r.status().state != RecordState::Stopped {
             assert!(Instant::now() < until, "the stop mark did not stop the recording");
             std::thread::sleep(Duration::from_millis(20));
@@ -1625,7 +1628,7 @@ mod tests {
 
     /// The status once the writer has looked at the disk (it does so when it starts, on its thread).
     fn status_with_free(r: &Recording) -> RecordStatus {
-        let until = Instant::now() + Duration::from_secs(5);
+        let until = Instant::now() + scaled(Duration::from_secs(5));
         loop {
             let s = r.status();
             if s.free_bytes.is_some() {
@@ -1647,14 +1650,14 @@ mod tests {
         r.set_paused(true);
         // The writer runs on its own thread: the disk fills up only once it opened the file (on a
         // loaded machine it had not yet, and no file was left to close).
-        let opened = Instant::now() + Duration::from_secs(10);
+        let opened = Instant::now() + scaled(Duration::from_secs(10));
         while r.status().bytes == 0 {
             assert!(Instant::now() < opened, "the writer never opened the file");
             std::thread::sleep(Duration::from_millis(10));
         }
         // Nothing reaches the writer while paused; it looks at the disk on its own.
         free.store(STOP_FREE - 1, std::sync::atomic::Ordering::SeqCst);
-        let until = Instant::now() + DISK_CHECK_EVERY * 3;
+        let until = Instant::now() + scaled(DISK_CHECK_EVERY * 3);
         while r.status().state != RecordState::Stopped {
             assert!(Instant::now() < until, "the stop mark did not stop the paused recording");
             std::thread::sleep(Duration::from_millis(20));
@@ -1716,9 +1719,9 @@ mod tests {
             Arc::new(move |folder: &Path, stem: &str, part: u32| Ok((Box::new(MemFile { disk: disk.clone(), pos: 0 }) as Box<dyn Sink>, folder.join(file_name(stem, part)))))
         }
 
-        /// Waits up to 10 s for `what` of the disk.
+        /// Waits up to 10 s ([`scaled`]) for `what` of the disk.
         fn wait_for(&self, what: &str, done: impl Fn(&DiskState) -> bool) {
-            let until = Instant::now() + Duration::from_secs(10);
+            let until = Instant::now() + scaled(Duration::from_secs(10));
             while !done(&*self.state()) {
                 assert!(Instant::now() < until, "the disk never saw {what}");
                 std::thread::sleep(Duration::from_millis(5));
@@ -1836,7 +1839,7 @@ mod tests {
         let dir = temp_dir("budget");
         let writer = Writer { folder: dir.clone(), stem: "budget".into(), format: "portrait".into(), shared: shared.clone(), free: no_free_check(), create: Disk::default().create(), file: None, last_check: None, last_sync: Instant::now() };
         let thread = std::thread::spawn(move || writer.run(rx));
-        let until = Instant::now() + Duration::from_secs(10);
+        let until = Instant::now() + scaled(Duration::from_secs(10));
         while shared.lock().queued > 0 {
             assert!(Instant::now() < until, "the writer never freed the budget");
             std::thread::sleep(Duration::from_millis(5));
@@ -1862,7 +1865,7 @@ mod tests {
             let mut r = Recording::with_io(spec(&dir, 1), no_free_check(), disk.create()).unwrap();
             configs(&mut r, &[TRACK_VIDEO_LANDSCAPE]);
             feed_seconds(&mut r, &[TRACK_VIDEO_LANDSCAPE], 0, 9);
-            let until = Instant::now() + Duration::from_secs(10);
+            let until = Instant::now() + scaled(Duration::from_secs(10));
             while r.status().state != RecordState::Stopped {
                 assert!(Instant::now() < until, "the full disk did not stop the recording");
                 std::thread::sleep(Duration::from_millis(5));

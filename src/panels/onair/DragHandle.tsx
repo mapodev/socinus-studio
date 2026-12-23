@@ -46,7 +46,10 @@ export function LiveDragHandle({ entries, label, hint, className }: LiveDragHand
   const t = useT();
   const pointer = PLATFORM === 'windows';
   const stop = useRef<(() => void) | null>(null);
-  /** A pointer drag ran: the click that ends it adds nothing. */
+  /**
+   * A pointer drag ran: the click that ends it adds nothing. A drag that ends elsewhere brings no
+   * click here, so Enter and Space (`detail` 0) never count as its end.
+   */
   const dragged = useRef(false);
   useEffect(() => () => stop.current?.(), []);
   const title = t(pointer ? 'onair.drag.handlePointer' : 'onair.drag.handle');
@@ -76,10 +79,9 @@ export function LiveDragHandle({ entries, label, hint, className }: LiveDragHand
       }
       onClick={(e) => {
         e.stopPropagation();
-        if (dragged.current) {
-          dragged.current = false;
-          return;
-        }
+        const endsDrag = dragged.current && e.detail !== 0;
+        dragged.current = false;
+        if (endsDrag) return;
         void queueEntries(entries(), label, hint?.() ?? null);
       }}
     >

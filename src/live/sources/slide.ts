@@ -208,7 +208,7 @@ export function slidePainter(ctx: PainterContext, fontsReady: () => Promise<void
         const q = got.get(qk);
         // Attribution from the guard's answer (the slide's labels are editable).
         if (q) slide = { ...slide, text: q.truncated ? `${q.text} …` : q.text, author: q.author ?? slide.author, work: q.workTitle || slide.work };
-        else if (env.onAir && !asked.has(qk) && qk !== refused) {
+        else if (env.inProgram && !asked.has(qk) && qk !== refused) {
           // Only for the program: a deck rehearsed in the preview charges nothing.
           asked.add(qk);
           const ref = slide.quote;

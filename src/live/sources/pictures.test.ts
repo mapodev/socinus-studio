@@ -88,6 +88,26 @@ describe('paint surroundings', () => {
     expect(inFormat({ ...studio, studio: { ...studio.studio, on: false } }).get('t2')!.onAir).toBe(false);
   });
 
+  it('knows what is in the program, not only in the preview of studio mode (audit B2, B3)', () => {
+    const image = newPictureSource('image', 'img', '', '');
+    const show = showWith(
+      [text('t1'), text('t2'), image],
+      [{ id: 'i1', sourceId: 't1' }],
+      [
+        { id: 'i2', sourceId: 't2' },
+        { id: 'i3', sourceId: 'img' },
+      ],
+    );
+    const studio = { ...show, studio: { on: true, previewSceneId: 'scene-2', transition: { kind: 'cut' as const, ms: 300, direction: 'left' as const }, panicSceneId: null } };
+    const cued = inFormat(studio).get('t2')!;
+    expect([cued.onAir, cued.inProgram]).toEqual([true, false]);
+    expect(inFormat(studio).get('t1')!.inProgram).toBe(true);
+    const once = paintEnvs(studio, new Map()).get('img')!;
+    expect([once.onAir, once.inProgram]).toEqual([true, false]);
+    // Going out in a transition, it is still in the program.
+    expect(inFormat(studio, 'landscape', { sceneId: 'scene-2', until: 0 }).get('t2')!.inProgram).toBe(true);
+  });
+
   it('decodes pictures once, for the largest active output; text, painted colours and provided kinds per format (package SW)', () => {
     const image = newPictureSource('image', 'img', '', '');
     const radial: Source = { id: 'r', kind: 'colour', name: '', colour: '#000000', colour2: '#ffffff', angle: 0, shape: 'radial', stops: [] };
@@ -178,6 +198,51 @@ describe('picture runner', () => {
     await flush();
     expect(engine.sourceForget.mock.calls).toEqual([['t1', 'portrait']]);
     runner.dispose();
+  });
+
+  it('starts countdowns again when the broadcast or a recording alone starts, not when the engine restarts on air (audit B2)', async () => {
+    vi.useFakeTimers();
+    try {
+      let now = 0;
+      const cd = text('t1', { text: '{time}', countdown: { mode: 'duration', seconds: 300, at: '10:00' } });
+      const store = createLiveStore(settings);
+      store.setState({ show: showWith([cd], [{ id: 'i1', sourceId: 't1' }]) });
+      const c = fakeCanvases();
+      const runner = startPictureSources(store, () => undefined, deps({ canvas: c.make as never, now: () => now }));
+      const engine = () => store.setState({ engine: { closed: false, sourceBitmap: vi.fn(), sourceForget: vi.fn() } as unknown as LiveEngine });
+      const after = async (ms: number) => {
+        now += ms;
+        await vi.advanceTimersByTimeAsync(300);
+        return c.canvases.at(-1)!.ctx.calls.filter((k) => k.op === 'fillText').at(-1)!.args[0];
+      };
+      engine();
+      await flush();
+      expect(await after(290_000)).toBe('0:10');
+      store.setState({ phase: 'starting' });
+      expect(await after(5000)).toBe('0:05');
+      store.setState({ phase: 'live' });
+      expect(await after(0)).toBe('5:00');
+      expect(await after(10_000)).toBe('4:50');
+      // The engine fails on air and is made again: the time goes on.
+      engine();
+      expect(await after(10_000)).toBe('4:40');
+      // A recording joins the broadcast, the stream ends and the recording goes on: still the same run.
+      store.setState({ recording: { step: 'starting', status: null, formats: ['landscape'] } });
+      store.setState({ recording: { step: 'on', status: null, formats: ['landscape'] } });
+      store.setState({ phase: 'stopping' });
+      store.setState({ phase: 'recording' });
+      expect(await after(10_000)).toBe('4:30');
+      store.setState({ phase: 'off', recording: null });
+      expect(await after(0)).toBe('4:30');
+      // A recording alone: from the full time once it runs.
+      store.setState({ phase: 'recording', recording: { step: 'starting', status: null, formats: ['landscape'] } });
+      expect(await after(0)).toBe('4:30');
+      store.setState({ recording: { step: 'on', status: null, formats: ['landscape'] } });
+      expect(await after(0)).toBe('5:00');
+      runner.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('drops pictures without an engine and closes them', async () => {

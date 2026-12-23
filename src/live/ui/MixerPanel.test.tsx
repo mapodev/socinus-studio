@@ -110,6 +110,30 @@ describe('MixerPanel', () => {
     expect(strips().getByRole('slider', { name: 'Volume of Studio mic' })).toBeTruthy();
   });
 
+  it('an unplugged microphone is said in the message line and runs again once it is back (audit B1)', async () => {
+    const tracks: FakeTrack[] = [];
+    let listed: string[] = [];
+    let changed: () => void = () => undefined;
+    Object.assign(navigator.mediaDevices, {
+      getUserMedia: async () => {
+        tracks.push(new FakeTrack('Studio mic', 'usb'));
+        return new FakeStream([tracks.at(-1)!]);
+      },
+      enumerateDevices: async () => listed.map((deviceId) => ({ kind: 'audioinput', deviceId, label: deviceId, groupId: 'g' })),
+      addEventListener: (type: string, l: () => void) => void (type === 'devicechange' && (changed = l)),
+    });
+    const store = await mount();
+    expect(tracks).toHaveLength(1);
+    await act(async () => void tracks[0]!.dispatchEvent(new Event('ended')));
+    expect(store.getState().message).toContain('The microphone was disconnected.');
+    expect(strips().getByRole('button', { name: 'Try again' })).toBeTruthy();
+    listed = ['usb'];
+    await act(async () => changed());
+    await settle();
+    expect(tracks).toHaveLength(2);
+    expect(strips().queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
   it('solo puts a channel alone on the monitor (not saved) and warns about echo for a microphone', async () => {
     const store = await mount();
     const solo = strips().getByRole('button', { name: 'Hear Studio mic alone (solo)' });

@@ -5,6 +5,7 @@
 use std::fs;
 use std::path::Path;
 
+use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
 use super::keys::{self, SecretStore};
@@ -16,6 +17,8 @@ pub const FILE_NAME: &str = "live.json";
 const MAX_DESTINATIONS: usize = 16;
 const MAX_NAME_CHARS: usize = 60;
 const MAX_FILE_BYTES: u64 = 256 * 1024;
+/// Settings commands run on blocking threads: one read-modify-write of the file at a time.
+static FILE: Mutex<()> = Mutex::new(());
 
 /// Platform presets of a destination (PLAN §8, §12 package J). Servers, limits and hints of each
 /// platform live in `src/live/platforms.ts`, cited from the platforms' own documentation; Rust
@@ -185,6 +188,11 @@ fn move_file_keys(found: &[UrlKey], cfg: &LiveConfig, dir: &Path, secrets: &dyn 
 /// without them; if that fails they are left out of the result, the file stays as it is and
 /// [`store`] refuses to overwrite it until they could be moved.
 pub fn load(dir: &Path, secrets: &dyn SecretStore, identifier: &str) -> LiveConfig {
+    let _lock = FILE.lock();
+    load_locked(dir, secrets, identifier)
+}
+
+fn load_locked(dir: &Path, secrets: &dyn SecretStore, identifier: &str) -> LiveConfig {
     let (cfg, found) = read(dir);
     if !found.is_empty() {
         if let Err(e) = move_file_keys(&found, &cfg, dir, secrets, identifier).and_then(|()| save(dir, &cfg)) {
@@ -194,13 +202,23 @@ pub fn load(dir: &Path, secrets: &dyn SecretStore, identifier: &str) -> LiveConf
     cfg
 }
 
+/// Replaces the saved configuration with one from the Live Studio ([`store`]). Returns what was
+/// saved before, what is saved now and the destinations whose key came from the server URL. Two
+/// saves never mix: the second one compares with what the first one wrote.
+pub fn replace(dir: &Path, cfg: LiveConfig, secrets: &dyn SecretStore, identifier: &str) -> Result<(LiveConfig, LiveConfig, Vec<String>), LiveError> {
+    let _lock = FILE.lock();
+    let previous = load_locked(dir, secrets, identifier);
+    let (saved, moved) = store(dir, cfg, &previous, secrets, identifier)?;
+    Ok((previous, saved, moved))
+}
+
 /// Saves a configuration from the Live Studio: sanitised, keys pasted into server URLs stored
 /// in `secrets` and bound to those servers (before the file is written), the key of a destination
 /// whose server endpoint or preset changed deleted ([`keys::follow_destination`]: it is entered
 /// again for the new server), and the keys of destinations that `previous` had and `cfg` no
 /// longer has deleted. Returns the saved configuration and the destinations whose key came from
 /// the URL.
-pub fn store(dir: &Path, cfg: LiveConfig, previous: &LiveConfig, secrets: &dyn SecretStore, identifier: &str) -> Result<(LiveConfig, Vec<String>), LiveError> {
+fn store(dir: &Path, cfg: LiveConfig, previous: &LiveConfig, secrets: &dyn SecretStore, identifier: &str) -> Result<(LiveConfig, Vec<String>), LiveError> {
     let (cfg, found) = sanitize(cfg)?;
     // Keys still in the file on disk (an earlier move failed) must reach the keychain before the
     // file is replaced, or they would be lost.
@@ -424,6 +442,77 @@ mod tests {
         custom.destinations[0].preset = Preset::Custom;
         store(&dir, custom, &yt, &secrets, "app").unwrap();
         assert!(!keys::has_key(&secrets, "app", "youtube").unwrap());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Audit B6: the panel offers the key field of a destination that has no server yet.
+    #[test]
+    fn a_key_entered_before_the_server_binds_to_the_first_one_saved() {
+        let dir = temp_dir("bind-first");
+        let secrets = keys::MemoryStore::default();
+        let custom = |server: &str| LiveConfig { destinations: vec![dest("custom", server)], video: VideoPreset::P720p30 };
+        let has = || keys::has_key(&secrets, "app", "custom").unwrap();
+        let empty = custom("");
+        save(&dir, &empty).unwrap();
+        keys::store_bound_key(&secrets, &dir, "app", &empty.destinations[0], "first-key").unwrap();
+        let (first, _) = store(&dir, custom("rtmp://one.example.net/live"), &empty, &secrets, "app").unwrap();
+        assert!(has(), "the server typed after the key keeps it");
+        assert!(keys::binding_holds(&dir, &first.destinations[0]).unwrap());
+        assert!(!keys::binding_holds(&dir, &custom("rtmp://two.example.net/live").destinations[0]).unwrap(), "bound to the first server only");
+        // From here on as before: another server, or none, needs the key again.
+        store(&dir, custom("rtmp://two.example.net/live"), &first, &secrets, "app").unwrap();
+        assert!(!has());
+        keys::store_bound_key(&secrets, &dir, "app", &first.destinations[0], "first-key").unwrap();
+        let (cleared, _) = store(&dir, empty.clone(), &first, &secrets, "app").unwrap();
+        assert!(!has(), "clearing the server never frees a bound key for the next one");
+        // Another platform is not the destination the key was entered for.
+        keys::store_bound_key(&secrets, &dir, "app", &cleared.destinations[0], "first-key").unwrap();
+        store(&dir, youtube_as("custom"), &cleared, &secrets, "app").unwrap();
+        assert!(!has());
+        // A key from before bindings (no record): kept, and bound to that server on the first read.
+        keys::store_key(&secrets, "app", "custom", "old-key").unwrap();
+        let (first, _) = store(&dir, custom("rtmp://one.example.net/live"), &empty, &secrets, "app").unwrap();
+        assert!(has());
+        store(&dir, custom("rtmp://two.example.net/live"), &first, &secrets, "app").unwrap();
+        assert!(!has());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn youtube_as(id: &str) -> LiveConfig {
+        let mut cfg = youtube("rtmps://a.rtmps.youtube.com/live2");
+        cfg.destinations[0].id = id.into();
+        cfg
+    }
+
+    /// Audit B9: saves run on blocking threads; each one compares with what the one before wrote.
+    #[test]
+    fn saves_at_the_same_time_run_one_after_the_other() {
+        let dir = temp_dir("queue");
+        let secrets = keys::MemoryStore::default();
+        let named = |name: String| LiveConfig { destinations: vec![Destination { name, ..dest("x", "") }], video: VideoPreset::P720p30 };
+        let name = |cfg: &LiveConfig| cfg.destinations[0].name.clone();
+        replace(&dir, named("start".into()), &secrets, "app").unwrap();
+        let steps = std::thread::scope(|s| {
+            let (dir, secrets) = (&dir, &secrets);
+            let threads: Vec<_> = (0..4)
+                .map(|t| {
+                    s.spawn(move || {
+                        let save = |i| {
+                            let (before, after, _) = replace(dir, named(format!("{t}-{i}")), secrets, "app").expect("no save fails because of another");
+                            (name(&before), name(&after))
+                        };
+                        (0..25).map(save).collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            threads.into_iter().flat_map(|t| t.join().unwrap()).collect::<std::collections::HashMap<_, _>>()
+        });
+        assert_eq!(steps.len(), 100, "no save was compared with the same state as another one");
+        let mut at = "start".to_string();
+        for _ in 0..100 {
+            at = steps[&at].clone();
+        }
+        assert_eq!(name(&load(&dir, &secrets, "app")), at, "the last save is on disk");
         let _ = fs::remove_dir_all(&dir);
     }
 

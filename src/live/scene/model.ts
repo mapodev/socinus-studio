@@ -153,7 +153,8 @@ export interface TextSource extends SourceBase<'text'> {
 }
 /**
  * A countdown of a text source (package N, "Starting soon"): `duration` counts `seconds` down from
- * the moment its scene goes on air (again from the start each time); `until` counts down to the
+ * the moment its scene comes into the program (again from the start each time, and when the
+ * broadcast or a recording starts); `until` counts down to the
  * time of day `at` ("HH:MM", the computer's local time). Both stop at 0:00.
  */
 export interface TextCountdown {

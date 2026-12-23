@@ -204,7 +204,7 @@ export function quizCardOf(payload: unknown): LowerThird | null {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Recent verses (references only, kept on this computer).
+// Recent verses (references only, in local storage; a full backup takes them along).
 
 export interface RecentVerse {
   ranges: [number, number][];
@@ -212,7 +212,9 @@ export interface RecentVerse {
   label: string;
 }
 
-export const HISTORY_KEY = 'socinus.live.recentVerses';
+export const HISTORY_KEY = 'sozzini.live.recentVerses';
+/** The key of builds before 1.0.0, outside the app's namespace: its value is taken over once. */
+const OLD_HISTORY_KEY = 'socinus.live.recentVerses';
 export const MAX_HISTORY = 12;
 
 /** `list` with `entry` first (an earlier entry of the same passage and edition goes), at most `MAX_HISTORY`. */
@@ -221,10 +223,26 @@ export function withRecent(list: readonly RecentVerse[], entry: RecentVerse): Re
   return [entry, ...list.filter((e) => key(e) !== key(entry))].slice(0, MAX_HISTORY);
 }
 
-/** The recent verses saved on this computer (broken entries are left out). */
-export function loadRecent(storage: Pick<Storage, 'getItem'> | null = safeStorage()): RecentVerse[] {
+type RecentStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+/** The saved list, moved from the old key to the new one when only that has it. */
+function savedRecent(storage: RecentStorage): string | null {
+  const saved = storage.getItem(HISTORY_KEY);
+  const old = storage.getItem(OLD_HISTORY_KEY);
+  if (old === null) return saved;
   try {
-    const raw: unknown = JSON.parse(storage?.getItem(HISTORY_KEY) ?? '[]');
+    if (saved === null) storage.setItem(HISTORY_KEY, old);
+    storage.removeItem(OLD_HISTORY_KEY);
+  } catch {
+    // Full storage: the old key stays and is read again next time.
+  }
+  return saved ?? old;
+}
+
+/** The recent verses saved on this computer (broken entries are left out). */
+export function loadRecent(storage: RecentStorage | null = safeStorage()): RecentVerse[] {
+  try {
+    const raw: unknown = JSON.parse((storage && savedRecent(storage)) ?? '[]');
     if (!Array.isArray(raw)) return [];
     return raw
       .filter((e): e is RecentVerse => {

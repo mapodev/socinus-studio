@@ -21,16 +21,17 @@ export function SessionPanel() {
   // Closing the window while on air: Rust held the close and asks through this event.
   const asking = useRef(false);
   useEffect(() => {
-    const closeRequested = async () => {
+    // `chosen`: the user already chose to end the session (a program update restarts the app).
+    const closeRequested = async (chosen: boolean) => {
       // Answered at once, before asking: a page that does not answer is closed by Rust as hung.
       void liveApi.closeAck().catch(() => undefined);
-      if (asking.current) return;
+      if (asking.current && !chosen) return;
       asking.current = true;
       try {
         const { t } = speech.current;
         // Recording off air (package K): closing stops the recording (its files are closed).
         const recordingOnly = store.getState().phase === 'recording';
-        if (await confirmStep(t(recordingOnly ? 'live.record.closeConfirm' : 'live.closeConfirm'), t('live.closeConfirmOk'))) {
+        if (chosen || (await confirmStep(t(recordingOnly ? 'live.record.closeConfirm' : 'live.closeConfirm'), t('live.closeConfirmOk')))) {
           // The last encoded seconds reach the stream and the file before Rust stops the session.
           await flushForExit(store);
           // The window goes away: the session is saved without its dialog (the preaching log has it).
@@ -49,7 +50,7 @@ export function SessionPanel() {
       // '' while the run clock is not started (the cue only moves "Follow the sermon", package S4).
       if (typeof e.payload?.label === 'string' && e.payload.label) store.getState().recorder?.mark(Date.now(), { label: e.payload.label });
     }).then(listeners.keep, fail);
-    void listenHere(LIVE_CLOSE_REQUESTED, () => void closeRequested()).then(listeners.keep, fail);
+    void listenHere<boolean | null>(LIVE_CLOSE_REQUESTED, (e) => void closeRequested(e.payload === true)).then(listeners.keep, fail);
     // The app quits while a session runs: Rust holds the exit until the last batches are handed over.
     void listenHere(LIVE_QUIT_REQUESTED, () => {
       void flushForExit(store)

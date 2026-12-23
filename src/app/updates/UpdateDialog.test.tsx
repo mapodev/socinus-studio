@@ -5,8 +5,9 @@ import type { UpdateInfo, UpdateMode } from '../../ipc/updates';
 
 const api = vi.hoisted(() => ({
   check: vi.fn<() => Promise<UpdateInfo | null>>(),
-  install: vi.fn<() => Promise<void>>(),
-  restart: vi.fn<() => Promise<void>>(),
+  download: vi.fn<(endLive: boolean) => Promise<boolean>>(),
+  install: vi.fn<(endLive: boolean) => Promise<boolean>>(),
+  restart: vi.fn<(endLive: boolean) => Promise<boolean>>(),
   openPage: vi.fn<() => Promise<void>>(),
   onProgress: vi.fn(() => Promise.resolve(() => undefined)),
   onFlush: vi.fn(() => Promise.resolve(() => undefined)),
@@ -30,6 +31,7 @@ beforeEach(() => {
   useUpdatePrefs.setState({ lastCheck: null, skipped: null });
   useUpdateDialog.setState({ phase: { kind: 'closed' } });
   for (const f of Object.values(api)) f.mockClear();
+  for (const step of [api.download, api.install, api.restart]) step.mockReset().mockResolvedValue(true);
 });
 afterEach(cleanup);
 
@@ -83,9 +85,8 @@ describe('update flow', () => {
   });
 
   it('installs, then restarts; a failure stays visible with the download page', async () => {
-    api.install.mockResolvedValue();
-    api.restart.mockResolvedValue();
     await installUpdate(INFO);
+    expect(api.download).toHaveBeenCalledOnce();
     expect(api.install).toHaveBeenCalledOnce();
     expect(api.restart).toHaveBeenCalledOnce();
     expect(useUpdateDialog.getState().phase.kind).toBe('installing');
@@ -97,6 +98,56 @@ describe('update flow', () => {
     expect(api.restart).toHaveBeenCalledOnce();
     expect(screen.getByText(/signature mismatch/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Open Download Page' })).toBeTruthy();
+  });
+
+  describe('while the Live Studio streams or records (audit B)', () => {
+    const offered = async () => {
+      api.check.mockResolvedValue(INFO);
+      render(<UpdateDialog />);
+      await act(() => checkForUpdates(true));
+    };
+    const click = (name: string) => act(async () => void fireEvent.click(screen.getByRole('button', { name })));
+    const liveRuns = () => screen.queryByRole('alert')?.textContent?.startsWith('A broadcast or recording is running in the Live Studio.') ?? false;
+
+    it('asks before anything is downloaded; "Finish It First" goes back to the offer', async () => {
+      api.download.mockResolvedValue(false);
+      await offered();
+      await click('Install and Restart');
+      expect(liveRuns()).toBe(true);
+      expect(api.download.mock.calls).toEqual([[false]]);
+      expect(api.install).not.toHaveBeenCalled();
+      await click('Finish It First');
+      expect(liveRuns()).toBe(false);
+      expect(api.restart).not.toHaveBeenCalled();
+      // The stream has ended meanwhile.
+      api.download.mockResolvedValue(true);
+      await click('Install and Restart');
+      expect(api.restart.mock.calls).toEqual([[false]]);
+    });
+
+    it('asks again for a stream that began during the download, and does not download twice', async () => {
+      api.install.mockResolvedValueOnce(false);
+      await offered();
+      await click('Install and Restart');
+      expect(liveRuns()).toBe(true);
+      expect(api.restart).not.toHaveBeenCalled();
+      await click('Finish It First');
+      await click('Install and Restart');
+      expect(api.download).toHaveBeenCalledOnce();
+      expect(api.install.mock.calls).toEqual([[false], [false]]);
+      expect(api.restart).toHaveBeenCalledOnce();
+    });
+
+    it('"Restart Anyway" tells every further step to end the session', async () => {
+      api.restart.mockResolvedValueOnce(false);
+      await offered();
+      await click('Install and Restart');
+      expect(liveRuns()).toBe(true);
+      await click('Restart Anyway');
+      expect(api.restart.mock.calls).toEqual([[false], [true]]);
+      expect(api.install).toHaveBeenCalledOnce();
+      expect(liveRuns()).toBe(false);
+    });
   });
 
   it('runs the automatic check at most once a day and not when switched off', () => {

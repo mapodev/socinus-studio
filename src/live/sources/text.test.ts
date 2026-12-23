@@ -229,22 +229,25 @@ describe('text painter', () => {
     expect(x()).toBeCloseTo(20 * PADDING);
   });
 
-  it('runs a countdown from going on air, paints once a second and starts again on air', async () => {
+  /** The text of the last picture. */
+  const shownIn = (c: ReturnType<typeof fakeCanvases>) => {
+    const calls = c.canvases.at(-1)!.ctx.calls;
+    const start = calls.map((k) => k.op).lastIndexOf('clearRect');
+    return calls.slice(start).filter((k) => k.op === 'fillText').map((k) => k.args[0]).join(' ');
+  };
+
+  it('runs a countdown from going to program, paints once a second and starts again in the program', async () => {
     const now = { t: 0 };
     const { c, sent, p } = setup(now);
-    const shown = () => {
-      const calls = c.canvases.at(-1)!.ctx.calls;
-      const start = calls.map((k) => k.op).lastIndexOf('clearRect');
-      return calls.slice(start).filter((k) => k.op === 'fillText').map((k) => k.args[0]).join(' ');
-    };
+    const shown = () => shownIn(c);
     const cd = text({ text: 'Starting in {time}', countdown: { mode: 'duration', seconds: 120, at: '10:00' } });
-    const e = env({ box: { w: 400, h: 60 }, onAir: false });
+    const e = env({ box: { w: 400, h: 60 }, onAir: false, inProgram: false });
     p.update(cd, e);
     await flush();
     expect(shown()).toBe('Starting in 2:00');
     vi.advanceTimersByTime(3000);
     expect(sent).toHaveLength(1);
-    p.update(cd, { ...e, onAir: true });
+    p.update(cd, { ...e, onAir: true, inProgram: true });
     await flush();
     expect(shown()).toBe('Starting in 2:00');
     now.t = 1000;
@@ -265,9 +268,59 @@ describe('text painter', () => {
     const resting = sent.length;
     vi.advanceTimersByTime(5000);
     expect(sent).toHaveLength(resting);
-    p.update(cd, { ...e, onAir: true });
+    p.update(cd, { ...e, onAir: true, inProgram: true });
     await flush();
     expect(shown()).toBe('Starting in 2:00');
+    p.dispose();
+  });
+
+  it('a duration rests in the preview of studio mode and starts again with the broadcast; a time of day runs on (audit B2)', async () => {
+    const now = { t: 0 };
+    const { c, sent, p } = setup(now);
+    const cd = text({ text: 'Starting in {time}', countdown: { mode: 'duration', seconds: 120, at: '10:00' } });
+    const preview = env({ box: { w: 400, h: 60 }, onAir: true, inProgram: false });
+    p.update(cd, preview);
+    await flush();
+    now.t = 60_000;
+    vi.advanceTimersByTime(1000);
+    await flush();
+    expect(shownIn(c)).toBe('Starting in 2:00');
+    expect(sent).toHaveLength(1);
+    // Taken to program: it starts now, not a minute ago.
+    const program = { ...preview, inProgram: true };
+    p.update(cd, program);
+    await flush();
+    now.t = 90_000;
+    vi.advanceTimersByTime(250);
+    await flush();
+    expect(shownIn(c)).toBe('Starting in 1:30');
+    // The broadcast starts: from the full time. The same start again (other changes) keeps it running.
+    p.update(cd, { ...program, starts: 1 });
+    await flush();
+    expect(shownIn(c)).toBe('Starting in 2:00');
+    now.t = 95_000;
+    vi.advanceTimersByTime(250);
+    await flush();
+    p.update({ ...cd, colour: '#ff0000' }, { ...program, starts: 1 });
+    await flush();
+    expect(shownIn(c)).toBe('Starting in 1:55');
+    p.dispose();
+  });
+
+  it('a countdown to a time of day runs in the preview too, and a broadcast start changes nothing', async () => {
+    vi.setSystemTime(new Date(2026, 11, 20, 9, 58, 0));
+    const { c, sent, p } = setup();
+    const cd = text({ text: 'Starting in {time}', countdown: { mode: 'until', seconds: 5, at: '10:00' } });
+    const preview = env({ box: { w: 400, h: 60 }, onAir: true, inProgram: false });
+    p.update(cd, preview);
+    await flush();
+    vi.advanceTimersByTime(30_000);
+    await flush();
+    expect(shownIn(c)).toBe('Starting in 1:30');
+    const n = sent.length;
+    p.update(cd, { ...preview, starts: 1 });
+    await flush();
+    expect(sent).toHaveLength(n);
     p.dispose();
   });
 

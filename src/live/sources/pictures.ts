@@ -97,18 +97,20 @@ function decodeSide(show: LiveShow): number {
 /**
  * Paint surroundings, per format of `formats` (`paintedFormats`), of every source a scene uses
  * that is painted per format (`paintsPerFormat`; pure): source id → format id → surroundings.
- * `outgoing`: the scene going out while a transition runs (it keeps running until it is gone).
+ * `outgoing`: the scene going out while a transition runs (it keeps running until it is gone);
+ * `starts`: how often a broadcast or a recording alone has started.
  */
 export function formatEnvs(
   show: LiveShow,
   media: ReadonlyMap<string, LiveMediaItem>,
   formats: readonly CanvasFormat[],
   outgoing: LiveState['outgoing'] = null,
+  starts = 0,
 ): Map<string, Map<string, ProvidedPaintEnv>> {
   const out = new Map<string, Map<string, ProvidedPaintEnv>>();
   if (formats.length === 0) return out;
   const program = show.scenes.find((s) => s.id === show.programSceneId) ?? show.scenes[0];
-  const onAir = runningSources(show, program, outgoing);
+  const { inProgram, onAir } = runningSources(show, program, outgoing);
   const items = itemsBySource(show, program);
   const maxSide = decodeSide(show);
   for (const source of show.sources) {
@@ -123,6 +125,8 @@ export function formatEnvs(
         maxSide,
         fps: format.fps,
         onAir: onAir.has(source.id),
+        inProgram: inProgram.has(source.id),
+        starts,
         media,
         format,
         layout,
@@ -134,15 +138,16 @@ export function formatEnvs(
   return out;
 }
 
-/** Sources visible in the scene on air, the scene going out and the preview of studio mode (they run: slideshows, tickers). */
-function runningSources(show: LiveShow, program: Scene | undefined, outgoing: LiveState['outgoing']): Set<string> {
-  const onAir = new Set(program?.items.filter((i) => i.visible).map((i) => i.sourceId) ?? []);
-  const alsoRunning = [cuedSceneId(show), ...runningSceneIds(show, outgoing)];
-  for (const scene of show.scenes) {
-    if (scene === program || !alsoRunning.includes(scene.id)) continue;
-    for (const item of scene.items) if (item.visible) onAir.add(item.sourceId);
-  }
-  return onAir;
+/**
+ * Sources visible in the program and the scene going out (`inProgram`), and those with the ones of
+ * the preview of studio mode (`onAir`: they run — slideshows, tickers).
+ */
+function runningSources(show: LiveShow, program: Scene | undefined, outgoing: LiveState['outgoing']): { inProgram: Set<string>; onAir: Set<string> } {
+  const visibleIn = (scenes: readonly (Scene | undefined)[]) => scenes.flatMap((scene) => scene?.items.filter((i) => i.visible).map((i) => i.sourceId) ?? []);
+  const running = runningSceneIds(show, outgoing);
+  const cued = cuedSceneId(show);
+  const inProgram = new Set(visibleIn([program, ...show.scenes.filter((s) => running.includes(s.id))]));
+  return { inProgram, onAir: new Set([...inProgram, ...visibleIn(show.scenes.filter((s) => s.id === cued))]) };
 }
 
 /** The item that decides how a source is painted: its first in the scene on air, else its first anywhere. */
@@ -160,14 +165,14 @@ function itemsBySource(show: LiveShow, program: Scene | undefined): Map<string, 
  * Paint surroundings of every picture a scene uses that is painted once for every format (images
  * and slideshows; `formatEnvs` has the others), in the first active format (pure; the runner adds
  * the media). `outgoing`: the scene going out while a transition runs (it keeps running until it
- * is gone).
+ * is gone); `starts`: how often a broadcast or a recording alone has started.
  */
-export function paintEnvs(show: LiveShow, media: ReadonlyMap<string, LiveMediaItem>, outgoing: LiveState['outgoing'] = null): Map<string, PaintEnv> {
+export function paintEnvs(show: LiveShow, media: ReadonlyMap<string, LiveMediaItem>, outgoing: LiveState['outgoing'] = null, starts = 0): Map<string, PaintEnv> {
   const format = activeFormats(show)[0] ?? show.formats[0];
   const out = new Map<string, PaintEnv>();
   if (!format) return out;
   const program = show.scenes.find((s) => s.id === show.programSceneId) ?? show.scenes[0];
-  const onAir = runningSources(show, program, outgoing);
+  const { inProgram, onAir } = runningSources(show, program, outgoing);
   const items = itemsBySource(show, program);
   const maxSide = decodeSide(show);
   for (const source of show.sources) {
@@ -179,6 +184,8 @@ export function paintEnvs(show: LiveShow, media: ReadonlyMap<string, LiveMediaIt
       maxSide,
       fps: format.fps,
       onAir: onAir.has(source.id),
+      inProgram: inProgram.has(source.id),
+      starts,
       media,
     });
   }
@@ -213,6 +220,12 @@ function painterFor(store: LiveStore, source: Source, sink: Sink, deps: PaintDep
   return makePainter(source, sink, deps, onError);
 }
 
+/** The viewers see the program from now on: the broadcast is on air, or a recording alone runs. */
+function justStarted(s: LiveState, prev: LiveState): boolean {
+  if (s.phase === 'live') return prev.phase === 'starting';
+  return s.phase === 'recording' && s.recording?.step === 'on' && prev.recording?.step === 'starting';
+}
+
 export interface PictureSources {
   /** Next (+1) or previous (−1) picture of a slideshow; false when it has no painter. */
   step: (sourceId: string, delta: 1 | -1) => boolean;
@@ -230,6 +243,8 @@ export function startPictureSources(store: LiveStore, onError: PaintError, deps:
   let engine = store.getState().engine;
   let queued = false;
   let disposed = false;
+  /** Broadcasts and recordings alone started so far (`PaintEnv.starts`); a restarted engine is no start. */
+  let starts = 0;
 
   const sinkFor =
     (id: string, format: string | null): Sink =>
@@ -245,8 +260,8 @@ export function startPictureSources(store: LiveStore, onError: PaintError, deps:
     if (disposed) return;
     const s = store.getState();
     const media = new Map((s.media?.items ?? []).map((m) => [m.id, m]));
-    const once = paintEnvs(s.show, media, s.outgoing);
-    const perFormat = formatEnvs(s.show, media, paintedFormats(s.show, s.editor.formatId), s.outgoing);
+    const once = paintEnvs(s.show, media, s.outgoing, starts);
+    const perFormat = formatEnvs(s.show, media, paintedFormats(s.show, s.editor.formatId), s.outgoing, starts);
     const newEngine = s.engine !== engine;
     engine = s.engine;
     const seen = new Set<string>();
@@ -291,6 +306,10 @@ export function startPictureSources(store: LiveStore, onError: PaintError, deps:
     queueMicrotask(sync);
   };
   const unsubscribe = store.subscribe((s, prev) => {
+    if (justStarted(s, prev)) {
+      starts += 1;
+      queue();
+    }
     if (s.show !== prev.show || s.media !== prev.media || s.engine !== prev.engine || s.outgoing !== prev.outgoing || s.editor.formatId !== prev.editor.formatId || s.phase !== prev.phase) queue();
   });
   queue();

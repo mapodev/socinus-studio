@@ -30,6 +30,10 @@ export function storeKey(key: 'store' | 'storeLabel' | 'storeHint', platform: Pl
   return `updates.${platform === 'macos' ? key.replace('store', 'appStore') : key}`;
 }
 
+/** The steps of "Install and restart" (`updatesApi`), in order. */
+export type UpdateStep = 'download' | 'install' | 'restart';
+const STEPS: readonly UpdateStep[] = ['download', 'install', 'restart'];
+
 export type UpdatePhase =
   | { kind: 'closed' }
   /** A Store edition: "Check for Updates…" says the Store updates the app. */
@@ -37,7 +41,10 @@ export type UpdatePhase =
   | { kind: 'checking' }
   | { kind: 'current' }
   | { kind: 'error'; message: string; info: UpdateInfo | null }
-  | { kind: 'available'; info: UpdateInfo }
+  /** `from`: the step to go on with (what was done before a running stream or recording was finished). */
+  | { kind: 'available'; info: UpdateInfo; from?: UpdateStep }
+  /** A stream or recording runs, which `from` would lead to ending: the user decides. */
+  | { kind: 'live'; info: UpdateInfo; from: UpdateStep }
   | { kind: 'downloading'; info: UpdateInfo; percent: number | null }
   | { kind: 'installing'; info: UpdateInfo };
 
@@ -113,23 +120,34 @@ export function skipVersion(version: string): void {
   setPhase({ kind: 'closed' });
 }
 
-/** Downloads (with progress), installs and restarts. */
-export async function installUpdate(info: UpdateInfo): Promise<void> {
+/**
+ * Downloads (with progress), installs and restarts. While the Live Studio streams or records it
+ * asks first (phase `live`), again when that started only during the download; `endLive`: the user
+ * chose to restart anyway. `from`: the step to go on with.
+ */
+export async function installUpdate(info: UpdateInfo, from: UpdateStep = 'download', endLive = false): Promise<void> {
   if (busy()) return;
-  setPhase({ kind: 'downloading', info, percent: null });
+  setPhase(from === 'download' ? { kind: 'downloading', info, percent: null } : { kind: 'installing', info });
   const stop = await updatesApi.onProgress((p) => {
     const phase = useUpdateDialog.getState().phase;
     if (phase.kind === 'downloading') setPhase({ ...phase, percent: percent(p.downloaded, p.total) });
   });
   try {
-    await updatesApi.install();
-    setPhase({ kind: 'installing', info });
-    await updatesApi.restart();
+    for (const step of STEPS.slice(STEPS.indexOf(from))) {
+      if (!(await updatesApi[step](endLive))) return setPhase({ kind: 'live', info, from: step });
+      if (step === 'download') setPhase({ kind: 'installing', info });
+    }
   } catch (e) {
     setPhase({ kind: 'error', message: errorTextNow(e), info });
   } finally {
     stop();
   }
+}
+
+/** "Finish it first": back to the offer; "Install and restart" then goes on where it stopped. */
+export function finishLiveFirst(): void {
+  const { phase } = useUpdateDialog.getState();
+  if (phase.kind === 'live') setPhase({ kind: 'available', info: phase.info, from: phase.from });
 }
 
 /**

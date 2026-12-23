@@ -27,6 +27,11 @@ export interface PersistHooks {
   /** The last show was written by a newer app: it stays untouched and a new show was started. */
   newerShow?: (meta: LiveShowMeta) => void;
   saved?: (meta: LiveShowMeta) => void;
+  /**
+   * The current show has changes that could not be saved and another one is about to open: true =
+   * open it and lose them. Without this hook the current show stays.
+   */
+  loseChanges?: () => Promise<boolean>;
   /** What `checkShow` repaired in a loaded show (English, for the log). */
   repaired?: (repairs: string[]) => void;
 }
@@ -36,7 +41,7 @@ export interface ShowPersistence {
   ready: Promise<void>;
   /** Writes pending changes now. */
   flush: () => Promise<void>;
-  /** Switches to a saved show; pending changes of the current one are written first. */
+  /** Switches to a saved show; pending changes of the current one are written first (`loseChanges` when they cannot be). */
   open: (id: string) => Promise<void>;
   /** Starts a new show (from the quality preset, or `show`, e.g. a template), saved at once under `name`. */
   create: (name: string, show?: LiveShow) => Promise<void>;
@@ -79,6 +84,8 @@ export function startShowPersistence(store: LiveStore, hooks: PersistHooks, timi
         succeeded();
         hooks.saved?.(meta);
       } catch (e) {
+        // Still unsaved: closing, hiding, switching and the next change try again.
+        autosave.failed();
         failed(e);
         throw e;
       }
@@ -110,6 +117,18 @@ export function startShowPersistence(store: LiveStore, hooks: PersistHooks, timi
     if (disposed) return;
     succeeded();
     apply(show, { id, name: meta.name });
+  };
+
+  /** Before another show replaces the current one: its changes are written, or the user gives them up. */
+  const mayReplace = async (): Promise<boolean> => {
+    try {
+      await autosave.flush();
+      return true;
+    } catch {
+      if (!(await hooks.loseChanges?.())) return false;
+      autosave.cancel();
+      return true;
+    }
   };
 
   const freshShow = (): LiveShow => {
@@ -170,16 +189,15 @@ export function startShowPersistence(store: LiveStore, hooks: PersistHooks, timi
     flush: () => autosave.flush().catch(() => undefined),
     open: (id) =>
       step(async () => {
-        await autosave.flush().catch(() => undefined);
-        await load(id);
+        if (await mayReplace()) await load(id);
       }),
     create: (name, show) =>
       step(async () => {
-        await autosave.flush().catch(() => undefined);
-        await startNew(show ?? freshShow(), name);
+        if (await mayReplace()) await startNew(show ?? freshShow(), name);
       }),
     duplicate: (name) =>
       step(async () => {
+        // The copy takes the changes along, also those that could not be saved.
         await autosave.flush().catch(() => undefined);
         await startNew(store.getState().show, name);
       }),

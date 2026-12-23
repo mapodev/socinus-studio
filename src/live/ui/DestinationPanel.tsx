@@ -20,6 +20,7 @@ import type { VideoSettings } from '../encode';
 import { liveErrorText } from '../errors';
 import { applySetting, fitFormat, platformName, platformOf, PLATFORMS, routeIssues, serverAllowed, type Platform, type PlatformSetting, type RouteIssue } from '../platforms';
 import type { CanvasFormat } from '../scene/model';
+import { changeConfig, inOrder } from '../settingsQueue';
 import { useFail, useLive, useLiveStore } from '../store';
 import { formatName } from './CanvasEditor';
 import './DestinationPanel.css';
@@ -80,10 +81,9 @@ export function DestinationPanel() {
   /** Bumped when a save moved a key out of the URL: the server field starts again from the saved URL. */
   const [savedRev, setSavedRev] = useState(0);
 
-  const saveConfig = async (next: LiveConfig): Promise<boolean> => {
+  const saveConfig = async (change: (config: LiveConfig) => LiveConfig): Promise<boolean> => {
     try {
-      const saved = await liveApi.setSettings(next);
-      store.setState({ settings: saved });
+      const saved = await changeConfig(store, change);
       if (saved.movedKeys.length > 0) {
         // The saved URL may equal the one before; restart the field so the pasted key disappears.
         setSavedRev((r) => r + 1);
@@ -96,27 +96,36 @@ export function DestinationPanel() {
     }
   };
 
-  const updateDest = (id: string, patch: Partial<LiveDestination>) =>
-    saveConfig({ ...config, destinations: config.destinations.map((d) => (d.id === id ? { ...d, ...patch } : d)) });
+  const updateDest = (id: string, patch: DestPatch) =>
+    saveConfig((c) => ({ ...c, destinations: c.destinations.map((d) => (d.id === id ? { ...d, ...(typeof patch === 'function' ? patch(d) : patch) } : d)) }));
 
   const addDestination = async () => {
-    const d = newDestination(addPreset, platformName(platformOf(addPreset), t), config, formats);
-    if (await saveConfig({ ...config, destinations: [...config.destinations, d] })) setOpen(d.id);
+    let id = '';
+    const add = (c: LiveConfig): LiveConfig => {
+      const d = newDestination(addPreset, platformName(platformOf(addPreset), t), c, formats);
+      id = d.id;
+      return { ...c, destinations: [...c.destinations, d] };
+    };
+    if (await saveConfig(add)) setOpen(id);
   };
 
   const removeDestination = async (d: LiveDestination) => {
     if (!(await confirmStep(t('live.dest.removeConfirm', { name: confirmPart(d.name) }), t('live.dest.removeOk')))) return;
     // Rust deletes the key of a destination that is gone.
-    if (await saveConfig({ ...config, destinations: config.destinations.filter((x) => x.id !== d.id) })) setOpen(null);
+    if (await saveConfig((c) => ({ ...c, destinations: c.destinations.filter((x) => x.id !== d.id) }))) setOpen(null);
   };
 
   /** Off and on again: Rust restarts a destination that gave up. */
   const retry = async (d: LiveDestination) => {
-    if (await updateDest(d.id, { enabled: false })) {
-      const latest = store.getState().settings.config;
-      await saveConfig({ ...latest, destinations: latest.destinations.map((x) => (x.id === d.id ? { ...x, enabled: true } : x)) });
-    }
+    if (await updateDest(d.id, { enabled: false })) await updateDest(d.id, { enabled: true });
   };
+
+  /** Stores or removes a key after the changes made before it (it is bound to the server saved then). */
+  const changeKey = (run: () => Promise<void>) =>
+    inOrder(store, async () => {
+      await run();
+      store.setState({ settings: await liveApi.settings() });
+    });
 
   /** Puts new encoder settings on a canvas format of the show (autosaved like every show edit). */
   const setFormat = (id: string, change: (f: CanvasFormat) => CanvasFormat) =>
@@ -127,6 +136,8 @@ export function DestinationPanel() {
 
   const statusOf = (id: string) => status?.destinations.find((s) => s.id === id);
   const full = config.destinations.length >= MAX_DESTINATIONS;
+  // The session being started has read the destinations already: a change now would not reach it.
+  const starting = phase === 'starting';
   return (
     <section className="live-section">
       <h2>{t('live.dest.title')}</h2>
@@ -134,7 +145,7 @@ export function DestinationPanel() {
       <ul className="live-dest-list">
         {config.destinations.map((d) => {
           const s = statusOf(d.id);
-          const editable = offAir || !isActive(s);
+          const editable = !starting && (offAir || !isActive(s));
           return (
             <li key={d.id} className="live-dest" data-state={s?.state ?? (d.enabled ? 'on' : 'off')}>
               <DestinationRow
@@ -158,10 +169,11 @@ export function DestinationPanel() {
                   dest={d}
                   editable={editable}
                   offAir={offAir}
+                  starting={starting}
                   hasKey={settings.keys.includes(d.id)}
                   formats={formats}
                   onUpdate={(patch) => void updateDest(d.id, patch)}
-                  onKeysChanged={async () => store.setState({ settings: await liveApi.settings() })}
+                  onKeyChange={changeKey}
                   onRemove={() => void removeDestination(d)}
                   onFormat={(change) => setFormat(d.output, (f) => change(f, platformsOn(f.id)))}
                 />
@@ -171,14 +183,14 @@ export function DestinationPanel() {
         })}
       </ul>
       <div className="live-row">
-        <select aria-label={t('live.dest.addPlatform')} value={addPreset} disabled={full} onChange={(e) => setAddPreset(e.target.value as LivePreset)}>
+        <select aria-label={t('live.dest.addPlatform')} value={addPreset} disabled={full || starting} onChange={(e) => setAddPreset(e.target.value as LivePreset)}>
           {PLATFORMS.map((p) => (
             <option key={p.id} value={p.id}>
               {platformName(p, t)}
             </option>
           ))}
         </select>
-        <button type="button" disabled={full} onClick={() => void addDestination()}>
+        <button type="button" disabled={full || starting} onClick={() => void addDestination()}>
           {t('live.dest.add')}
         </button>
       </div>
@@ -254,22 +266,27 @@ function DestinationRow({ dest, status, warnings, goesLive, formats, keys, onAir
   );
 }
 
+/** A change of one destination, or how to make it from the destination as saved last. */
+type DestPatch = Partial<LiveDestination> | ((d: LiveDestination) => Partial<LiveDestination>);
+
 interface EditorProps {
   dest: LiveDestination;
-  /** Off air, or turned off / gave up while live. */
+  /** Off air, or turned off / gave up while live; never while a start is under way. */
   editable: boolean;
   offAir: boolean;
+  starting: boolean;
   hasKey: boolean;
   formats: readonly CanvasFormat[];
-  onUpdate: (patch: Partial<LiveDestination>) => void;
-  onKeysChanged: () => Promise<void>;
+  onUpdate: (patch: DestPatch) => void;
+  /** Runs a change of the stream key in its turn and shows the result. */
+  onKeyChange: (run: () => Promise<void>) => Promise<void>;
   onRemove: () => void;
   /** Changes the routed format, given the platforms of every destination on it. */
   onFormat: (change: (f: CanvasFormat, platforms: Platform[]) => CanvasFormat) => void;
 }
 
 /** Settings of one destination: platform, name, route, server, key, hints, limits. */
-function DestinationEditor({ dest, editable, offAir, hasKey, formats, onUpdate, onKeysChanged, onRemove, onFormat }: EditorProps) {
+function DestinationEditor({ dest, editable, offAir, starting, hasKey, formats, onUpdate, onKeyChange, onRemove, onFormat }: EditorProps) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const { fail } = useFail();
@@ -285,23 +302,26 @@ function DestinationEditor({ dest, editable, offAir, hasKey, formats, onUpdate, 
 
   const choosePreset = (p: LivePreset) => {
     const next = platformOf(p);
-    const previousName = platformName(platformOf(dest.preset), t);
-    onUpdate({
-      preset: p,
-      // A server the user typed stays when the new platform has none of its own.
-      server: next.server || (platform.server && dest.server === platform.server ? '' : dest.server),
-      name: !dest.name || dest.name === previousName ? platformName(next, t) : dest.name,
-      output: routeFor(p, formats, dest.output),
+    onUpdate((d) => {
+      const previous = platformOf(d.preset);
+      return {
+        preset: p,
+        // A server the user typed stays when the new platform has none of its own.
+        server: next.server || (previous.server && d.server === previous.server ? '' : d.server),
+        name: !d.name || d.name === platformName(previous, t) ? platformName(next, t) : d.name,
+        output: routeFor(p, formats, d.output),
+      };
     });
   };
 
   const saveKey = async () => {
     if (!keyInput.trim()) return;
     try {
-      await liveApi.keySet(dest.id, keyInput);
-      setKeyInput('');
-      setKeyNote(null);
-      await onKeysChanged();
+      await onKeyChange(async () => {
+        await liveApi.keySet(dest.id, keyInput);
+        setKeyInput('');
+        setKeyNote(null);
+      });
     } catch (e) {
       fail(e);
     }
@@ -311,9 +331,10 @@ function DestinationEditor({ dest, editable, offAir, hasKey, formats, onUpdate, 
     // The key cannot be shown again: removing it means pasting it from the platform once more.
     if (!(await confirmStep(t('live.keyRemoveConfirm', { name: confirmPart(dest.name) }), t('live.keyRemoveOk')))) return;
     try {
-      await liveApi.keyDelete(dest.id);
-      setKeyNote(t('live.keyRemoved'));
-      await onKeysChanged();
+      await onKeyChange(async () => {
+        await liveApi.keyDelete(dest.id);
+        setKeyNote(t('live.keyRemoved'));
+      });
     } catch (e) {
       fail(e);
     }
@@ -322,7 +343,7 @@ function DestinationEditor({ dest, editable, offAir, hasKey, formats, onUpdate, 
   const setting = platform.settings[settingIndex];
   return (
     <div className="live-dest-editor">
-      {!editable && <p className="live-note">{t('live.dest.lockedLive')}</p>}
+      {!editable && <p className="live-note">{t(starting ? 'live.dest.lockedStarting' : 'live.dest.lockedLive')}</p>}
       <label className="live-field">
         <span>{t('live.preset')}</span>
         <select value={dest.preset} disabled={!editable} onChange={(e) => choosePreset(e.target.value as LivePreset)}>
