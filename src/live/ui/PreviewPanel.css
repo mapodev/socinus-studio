@@ -1,7 +1,8 @@
 /*
- * Program preview (PreviewPanel.tsx). The wrap keeps a 16:9 box at full width whatever format is
- * shown; the canvas is letterboxed and centred in it (PreviewPanel sizes it with `fitViewport`,
- * like the editor's overlay), so a 9:16 preview never grows the page.
+ * Program preview (PreviewPanel.tsx). The wrap is a 16:9 box; for a narrower format it takes the
+ * whole stage (`data-tall`, StudioLayout.css). The canvas is letterboxed and centred in it
+ * (PreviewPanel sizes it with `fitViewport`, like the editor's overlay), so a 9:16 preview never
+ * grows the page.
  */
 .live-preview {
   position: relative;
@@ -30,6 +31,19 @@
   font: 11px var(--font-mono);
   opacity: 0.85;
   pointer-events: none;
+}
+
+/* On a small picture it would cover too much of it (the status line below has the rate too). */
+@container (max-width: 640px) {
+  .live-preview-stats {
+    display: none;
+  }
+}
+
+@container (max-width: 1280px) {
+  .live-views[data-studio='on'] .live-preview-stats {
+    display: none;
+  }
 }
 
 /*

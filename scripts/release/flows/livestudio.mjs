@@ -3,6 +3,9 @@
  *
  *  - open: the Live Studio shows every dock of the standard layout (a tab per dock, the program
  *    without one), every dock colour from the palette (no white tab strip in the dark studio).
+ *  - sheets: in the standard layout the channel settings of the mixer, the scene templates, the
+ *    hotkeys and the new-collection dialog are whole and on top (a dock cuts what is fixed in it),
+ *    Esc closes each; the studio content's take button holds its label, its looks show.
  *  - hostile layout: a stored layout nested far too deep, with junk floating and popout groups,
  *    opens the standard layout after a reload and is forgotten (QA2 Live #1).
  *  - rearrange: through the dock menu (Shift+F10 on a tab): the stats dock moves left of the
@@ -13,8 +16,8 @@
  *  - stats: a recording without a stream (the test picture) fills the stats dock: CPU, frame
  *    time, the output's measured bitrate and the recording's average bitrate; then it stops.
  *  - appearance: "Like the app" follows the app's scheme.
- * Snapshots of the window (`live-docks-dark.png`, `live-stats-recording.png`, `live-docks-app.png`)
- * go to the work folder, and are copied to SOZZINI_UI_SHOTS when that names a folder.
+ * Snapshots of the window (`live-docks-dark.png`, `live-mixer-sheet.png`, `live-templates-sheet.png`,
+ * `live-stats-recording.png`, `live-docks-app.png`) go to the work folder, and are copied to SOZZINI_UI_SHOTS when that names a folder.
  *
  * The Live window cannot send the QA hook's result event (its capabilities only listen), so its
  * scripts leave their answer in local storage, which the window `main` shares and reads. The web
@@ -128,6 +131,38 @@ const OPEN_LIVE = `
   await runAction('live-studio');
   return true;`;
 
+/**
+ * Live-window snippet: is an open sheet whole and on top? Its box lies inside the window, and at the
+ * middle of its title and of its close button the page has an element of the sheet itself (a sheet
+ * cut by its dock, or under another one, has not).
+ */
+const SHEET = `
+  const sheet = async (selector) => {
+    const el = await waitFor(selector, 10000, selector);
+    await sleep(300);
+    const r = el.getBoundingClientRect();
+    const hit = (part) => {
+      if (!part) return false;
+      const b = part.getBoundingClientRect();
+      const at = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+      return !!at && el.contains(at);
+    };
+    return {
+      box: [r.left, r.top, r.right, r.bottom].map(Math.round),
+      window: [window.innerWidth, window.innerHeight],
+      inside: r.width > 100 && r.height > 60 && r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight,
+      title: hit(el.querySelector('h3')),
+      close: hit(el.querySelector('button[aria-label="Close"], button[aria-label="Cancel"]')),
+      focus: el.contains(document.activeElement),
+    };
+  };
+  const escape = async (selector) => {
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+    await sleep(300);
+    return !document.querySelector(selector);
+  };
+`;
+
 /** Live-window snippet: waits until the docks are there. */
 const READY = `
   await waitFor(() => document.querySelectorAll('.live-layout .dv-tab .live-tab').length >= 10, 30000, 'docks');
@@ -164,6 +199,78 @@ export default {
             const lum = (c) => rgb(c).reduce((a, v) => a + v, 0) / 3;
             ctx.check('the dark studio has a dark tab strip and a dark color scheme', lum(r.strip) < 90 && lum(r.page) < 90 && /dark/.test(r.scheme), r);
             ctx.check('snapshot of the docks (dark)', await snapLive(ctx, 'live-docks-dark.png'));
+          },
+        },
+        {
+          // Before 1.0.0 the mixer's channel settings and the scene templates opened inside their
+          // dock, which cut them away.
+          name: 'sheets opened from a dock are whole and on top of the window',
+          async run(ctx) {
+            const ok = (s) => !!s && s.inside && s.title && s.close && s.focus;
+            const mixer = await live(
+              ctx,
+              `${STATE}${SHEET}
+              const settings = await waitFor(() => document.querySelector('.live-mixer button[aria-label^="Settings of"]'), 30000, 'mixer channel');
+              click(settings);
+              return sheet('.live-mixer-sheet');`,
+              60000,
+            );
+            ctx.check('mixer channel settings: inside the window, title and close button reachable', ok(mixer), mixer);
+            ctx.check('snapshot of the channel settings', await snapLive(ctx, 'live-mixer-sheet.png'));
+            const templates = await live(
+              ctx,
+              `${STATE}${SHEET}
+              const closed = await escape('.live-mixer-sheet');
+              click(tab('templates'));
+              click(await waitFor(() => document.querySelector('.live-templates button[aria-expanded]'), 5000, 'templates button'));
+              return { closed, sheet: await sheet('.live-templates-sheet') };`,
+              30000,
+            );
+            ctx.check('Esc closes the channel settings', templates.closed, templates);
+            ctx.check('scene templates: inside the window, title and close button reachable', ok(templates.sheet), templates.sheet);
+            ctx.check('snapshot of the scene templates', await snapLive(ctx, 'live-templates-sheet.png'));
+            const rest = await live(
+              ctx,
+              `${STATE}${SHEET}
+              const out = { templatesClosed: await escape('.live-templates-sheet') };
+              click(tab('hotkeys'));
+              click(await waitFor(() => document.querySelector('.live-hotkeys button[aria-expanded]'), 5000, 'hotkeys button'));
+              out.hotkeys = await sheet('.live-hotkeys-sheet');
+              out.hotkeysClosed = await escape('.live-hotkeys-sheet');
+              click(tab('library'));
+              click(await waitFor(() => [...document.querySelectorAll('.live-pane-library button')].find((b) => b.textContent.trim() === 'New …' && !b.disabled), 15000, 'new collection'));
+              out.newShow = await sheet('.live-newshow');
+              out.newShowClosed = await escape('.live-newshow');
+              click(tab('stats'));
+              return out;`,
+              60000,
+            );
+            ctx.check('hotkeys: inside the window, title and close button reachable', ok(rest.hotkeys), rest.hotkeys);
+            ctx.check('new collection: inside the window, title and close button reachable', ok(rest.newShow), rest.newShow);
+            ctx.check('Esc closes each of them', rest.templatesClosed && rest.hotkeysClosed && rest.newShowClosed, rest);
+          },
+        },
+        {
+          name: 'the studio content dock: the take button holds its label, the looks show',
+          async run(ctx) {
+            const r = await live(
+              ctx,
+              `${STATE}
+              click(tab('content'));
+              const take = await waitFor('.live-content-take', 10000);
+              await sleep(300);
+              const b = take.getBoundingClientRect();
+              const text = document.createRange();
+              text.selectNodeContents(take);
+              const t = text.getBoundingClientRect();
+              const looks = [...document.querySelectorAll('.live-content .live-bible-swatch')].map((s) => ({ w: Math.round(s.getBoundingClientRect().width), h: Math.round(s.getBoundingClientRect().height), painted: getComputedStyle(s).backgroundImage.includes('gradient') }));
+              click(tab('sources'));
+              return { button: [b.left, b.top, b.right, b.bottom].map(Math.round), text: [t.left, t.top, t.right, t.bottom].map(Math.round), looks };`,
+              30000,
+            );
+            const [b, t] = [r.button, r.text];
+            ctx.check('the label lies inside the take button', t[0] >= b[0] && t[1] >= b[1] && t[2] <= b[2] && t[3] <= b[3], r);
+            ctx.check('every look is a painted swatch', r.looks.length > 1 && r.looks.every((s) => s.painted && s.w === 26 && s.h === 20), r.looks);
           },
         },
         {

@@ -5,11 +5,14 @@
   gap: 4px;
 }
 
-.live-side button.live-content-take {
+/* Stronger than `.live-side button.live-bible-icon` (VersePanel.css), whatever the file order. */
+.live-side .live-content-controls button.live-content-take {
   flex: 1;
   display: inline-flex;
+  align-items: center;
   gap: 6px;
   justify-content: center;
+  height: auto;
 }
 
 .live-content-status {

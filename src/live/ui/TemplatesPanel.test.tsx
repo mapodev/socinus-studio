@@ -61,6 +61,8 @@ describe('TemplatesPanel', () => {
     const store = mount(<TemplatesPanel />);
     await click(screen.getByRole('button', { name: 'Scene from a template …' }));
     const gallery = screen.getByRole('dialog', { name: 'Scene templates' });
+    // Outside the dock, which would cut it (Sheet.tsx).
+    expect(gallery.closest('.live-templates')).toBeNull();
     for (const tpl of SCENE_TEMPLATES) expect(within(gallery).getByRole('button', { name: `Add “${translate('en', `live.templates.scene.${tpl.id}`)}”` })).toBeTruthy();
     expect(within(gallery).getAllByRole('button', { name: /^Add “/ })).toHaveLength(SCENE_TEMPLATES.length);
     expect(within(gallery).getAllByRole('img', { name: / in 16:9$/ })).toHaveLength(SCENE_TEMPLATES.length);
@@ -138,6 +140,15 @@ describe('NewShowDialog', () => {
     );
     return { store, created, closed };
   }
+
+  it('covers the window, not the dock it was opened from, and Esc closes it', async () => {
+    const { closed } = open();
+    const dialog = screen.getByRole('dialog', { name: 'New scene collection' });
+    expect(dialog.closest('.live-newshow-backdrop')!.parentElement).toBe(document.body);
+    expect(document.activeElement).toBe(dialog);
+    await act(async () => void fireEvent.keyDown(dialog, { key: 'Escape' }));
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
 
   it('creates a blank collection under the given name', async () => {
     const { created, closed } = open();

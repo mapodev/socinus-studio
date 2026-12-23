@@ -4,7 +4,7 @@
  * the system-wide switch per key and what stands against a key (reserved, moved, refused by the
  * system).
  */
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { Globe, Keyboard, Plus, RotateCcw, TriangleAlert, X } from 'lucide-react';
 import { useStore } from 'zustand';
 import { confirmStep } from '../../app/confirm';
@@ -40,6 +40,7 @@ import type { LiveShow } from '../scene/model';
 import { useLive, useLiveStore, useSpeech, type LiveStore } from '../store';
 import { channelName } from './MixerPanel';
 import { sceneLabel } from './ScenesPanel';
+import { Sheet } from './Sheet';
 import './HotkeysPanel.css';
 
 addTexts({
@@ -155,6 +156,7 @@ export function HotkeysPanel() {
   const actions = useActions();
   const detail = useDetail(store);
   const [open, setOpen] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
 
   // The keys work as long as the Live Studio is open (the panel is part of its shell).
   useEffect(() => {
@@ -169,7 +171,7 @@ export function HotkeysPanel() {
     <section className="live-section live-hotkeys" aria-labelledby="live-hotkeys-title">
       <div className="live-row">
         <h2 id="live-hotkeys-title">{t('live.hotkeys.title')}</h2>
-        <button type="button" className="live-primary-soft" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <button ref={opener} type="button" className="live-primary-soft" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
           <Keyboard size={14} aria-hidden />
           {t('live.hotkeys.edit')}
         </button>
@@ -196,7 +198,7 @@ export function HotkeysPanel() {
           <TriangleAlert size={12} aria-hidden /> {t('live.hotkeys.problems', { n: problems })}
         </p>
       ) : null}
-      {open ? <HotkeysSheet onClose={() => setOpen(false)} /> : null}
+      {open ? <HotkeysSheet opener={opener} onClose={() => setOpen(false)} /> : null}
     </section>
   );
 }
@@ -206,7 +208,7 @@ interface Note {
   text: string;
 }
 
-function HotkeysSheet({ onClose }: { onClose: () => void }) {
+function HotkeysSheet({ opener, onClose }: { opener: RefObject<HTMLButtonElement | null>; onClose: () => void }) {
   const t = useT();
   const store = useLiveStore();
   const state = hotkeysOf(store);
@@ -216,18 +218,6 @@ function HotkeysSheet({ onClose }: { onClose: () => void }) {
   const detail = useDetail(store);
   const [capture, setCapture] = useState<{ action: string; slot: number } | null>(null);
   const [note, setNote] = useState<Note | null>(null);
-  const ref = useRef<HTMLDivElement>(null);
-  const close = useRef(onClose);
-  close.current = onClose;
-
-  useEffect(() => {
-    ref.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented) close.current();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
 
   // While a key is recorded, no hotkey runs.
   useEffect(() => {
@@ -279,7 +269,7 @@ function HotkeysSheet({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div ref={ref} className="live-hotkeys-sheet" role="dialog" aria-label={t('live.hotkeys.title')} tabIndex={-1}>
+    <Sheet className="live-hotkeys-sheet" label={t('live.hotkeys.title')} opener={opener} onClose={onClose}>
       <div className="live-hotkeys-sheet-head">
         <h3>{t('live.hotkeys.title')}</h3>
         <button type="button" title={t('live.hotkeys.resetConfirm')} onClick={() => void reset()}>
@@ -367,7 +357,7 @@ function HotkeysSheet({ onClose }: { onClose: () => void }) {
           );
         })}
       </div>
-    </div>
+    </Sheet>
   );
 }
 

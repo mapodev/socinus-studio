@@ -33,9 +33,18 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: () => Promise.resolve(() => undefined) }));
 
 const { FullExport, Restore } = await import('./FullBackup');
+const { BackupDialog } = await import('./BackupDialog');
 const { useSettings } = await import('../../app/store');
 
 afterEach(cleanup);
+
+describe('BackupDialog', () => {
+  it('covers the window, not the dock panel it was opened from', async () => {
+    render(<BackupDialog mode="export" onClose={() => undefined} />);
+    await act(async () => undefined);
+    expect(screen.getByRole('dialog').closest('.backup-backdrop')!.parentElement).toBe(document.body);
+  });
+});
 
 describe('full backup to a cloud folder', () => {
   it('recommends a password while none is set', async () => {

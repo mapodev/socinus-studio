@@ -3,7 +3,8 @@
  * (formats, encoder settings, destinations without keys, scenes), one of the user's own show
  * templates, or a show read from a file ("Import …"). The new show is saved at once and opened.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { FileUp, X } from 'lucide-react';
 import { addTexts, useT } from '../../app/i18n';
 import { liveApi, type LivePreset } from '../../ipc/api';
@@ -14,6 +15,7 @@ import { changeConfig } from '../settingsQueue';
 import { useLiveStore } from '../store';
 import { loadOwn, saveOwn, withoutOwn, type OwnShow, type OwnTemplates } from '../templates/own';
 import { buildShowTemplate, formatsLabel, planDestinations, SHOW_TEMPLATES, type ShowTemplate } from '../templates/shows';
+import { useSheetKeys } from './Sheet';
 import { Sketches } from './TemplatesPanel';
 import './TemplatesPanel.css';
 
@@ -86,17 +88,7 @@ export function NewShowDialog({ defaultName, onCreate, onClose }: { defaultName:
   const [error, setError] = useState<string | null>(null);
   const [own, setOwn] = useState<OwnTemplates>(() => loadOwn(storage()));
   const ref = useRef<HTMLDivElement>(null);
-  const close = useRef(onClose);
-  close.current = onClose;
-
-  useEffect(() => {
-    ref.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented) close.current();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  useSheetKeys(ref, onClose);
 
   // The templates as shows (for their sketches and to create one).
   const built = useMemo(() => new Map(SHOW_TEMPLATES.map((tpl) => [tpl.id, buildShowTemplate(tpl, t)])), [t]);
@@ -160,7 +152,8 @@ export function NewShowDialog({ defaultName, onCreate, onClose }: { defaultName:
   const selected = (c: Choice) =>
     c.kind === choice.kind && (c.kind === 'blank' || (c.kind === 'template' && choice.kind === 'template' && c.tpl.id === choice.tpl.id) || (c.kind === 'own' && choice.kind === 'own' && c.own.id === choice.own.id));
 
-  return (
+  // In `document.body`: a dock cuts fixed elements at its edges (`Sheet.tsx`).
+  return createPortal(
     <div className="live-newshow-backdrop" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div ref={ref} className="live-newshow" role="dialog" aria-modal="true" aria-label={t('live.newShow.title')} tabIndex={-1}>
         <div className="live-templates-sheet-head">
@@ -254,6 +247,7 @@ export function NewShowDialog({ defaultName, onCreate, onClose }: { defaultName:
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

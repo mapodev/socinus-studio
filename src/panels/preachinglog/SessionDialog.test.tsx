@@ -59,6 +59,11 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('SessionDialog', () => {
+  it('covers the window, not the dock panel it was opened from', () => {
+    render(<SessionDialog entry={entry()} onClose={() => undefined} />);
+    expect(screen.getByRole('dialog').closest('.pl-backdrop')!.parentElement).toBe(document.body);
+  });
+
   it('shows the YouTube chapters and the description and copies each', async () => {
     render(<SessionDialog entry={entry()} onClose={() => undefined} />);
     const dialog = screen.getByRole('dialog', { name: 'Sitzungsprotokoll' });

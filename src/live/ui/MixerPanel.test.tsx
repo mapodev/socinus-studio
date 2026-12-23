@@ -171,7 +171,10 @@ describe('MixerPanel', () => {
     await settle();
     const channels = mixOf(store.getState().show).channels;
     expect(channels.map((c) => c.kind)).toEqual(['device', 'tone']);
-    const sheet = within(screen.getByRole('dialog', { name: 'Settings of Test tone 1000 Hz' }));
+    const dialog = screen.getByRole('dialog', { name: 'Settings of Test tone 1000 Hz' });
+    // Outside the dock, which would cut it (Sheet.tsx).
+    expect(dialog.closest('.live-dock')).toBeNull();
+    const sheet = within(dialog);
     fireEvent.change(sheet.getByRole('combobox', { name: 'Add filter …' }), { target: { value: 'voice' } });
     expect(mixOf(store.getState().show).channels[1]!.filters.map((f) => f.kind)).toEqual(['suppress', 'gate', 'compressor', 'limiter']);
     fireEvent.click(sheet.getByRole('checkbox', { name: 'Noise gate on' }));

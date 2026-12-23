@@ -28,6 +28,7 @@ import { moveChannel, moveFilter, patchChannel, removeChannel } from '../audio/p
 import { newId } from '../scene/model';
 import { useLive } from '../store';
 import { channelName, dbLabel, setMix, useDraft, useMixerContext } from './MixerPanel';
+import { Sheet } from './Sheet';
 
 addTexts({
   de: {
@@ -239,21 +240,10 @@ function Slider(props: { label: string; value: number; min: number; max: number;
   );
 }
 
-function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+function SettingsSheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   const t = useT();
-  const ref = useRef<HTMLDivElement>(null);
-  const close = useRef(onClose);
-  close.current = onClose;
-  useEffect(() => {
-    ref.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') close.current();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
   return (
-    <div ref={ref} className="live-mixer-sheet" role="dialog" aria-label={title} tabIndex={-1}>
+    <Sheet className="live-mixer-sheet" label={title} onClose={onClose}>
       <div className="live-mixer-sheet-head">
         <h3>{title}</h3>
         <button type="button" aria-label={t('live.mixer.close')} title={t('live.mixer.close')} onClick={onClose}>
@@ -261,7 +251,7 @@ function Sheet({ title, onClose, children }: { title: string; onClose: () => voi
         </button>
       </div>
       <div className="live-mixer-sheet-body">{children}</div>
-    </div>
+    </Sheet>
   );
 }
 
@@ -304,7 +294,7 @@ export function ChannelSettings({ id, onClose }: { id: string; onClose: () => vo
   const monitored = channel.kind === 'device' && channel.monitor !== 'off';
 
   return (
-    <Sheet title={t('live.mixer.settings', { name })} onClose={onClose}>
+    <SettingsSheet title={t('live.mixer.settings', { name })} onClose={onClose}>
       <label className="live-field">
         <span>{t('live.mixer.name')}</span>
         <input type="text" maxLength={80} placeholder={channelName({ ...channel, name: '' }, t, { sources: show.sources, media: media?.items ?? null, label: status.label })} defaultValue={channel.name} onBlur={(e) => e.target.value !== channel.name && commit({ name: e.target.value.trim() })} />
@@ -417,7 +407,7 @@ export function ChannelSettings({ id, onClose }: { id: string; onClose: () => vo
           </button>
         ) : null}
       </div>
-    </Sheet>
+    </SettingsSheet>
   );
 }
 
@@ -520,7 +510,7 @@ export function MasterSettings({ onClose }: { onClose: () => void }) {
   const commit = (patch: Partial<MasterBus>) => setMix(store, (mix) => ({ ...mix, master: { ...mix.master, ...patch } }));
   const preview = (patch: Partial<MasterBus>) => mixer.previewMaster({ ...mixOf(store.getState().show).master, ...patch });
   return (
-    <Sheet title={t('live.mixer.settings', { name: t('live.mixer.master') })} onClose={onClose}>
+    <SettingsSheet title={t('live.mixer.settings', { name: t('live.mixer.master') })} onClose={onClose}>
       <Slider label={t('live.mixer.masterVolume')} value={Math.max(-60, master.volumeDb)} min={-60} max={10} step={0.5} format={(v) => dbLabel(v, t)} preview={(v) => preview({ volumeDb: v })} commit={(v) => commit({ volumeDb: v })} />
       <label className="live-check">
         <input type="checkbox" checked={master.limiter} onChange={(e) => commit({ limiter: e.target.checked })} />
@@ -529,6 +519,6 @@ export function MasterSettings({ onClose }: { onClose: () => void }) {
       <Slider label={t('live.mixer.limitDb')} value={master.limitDb} min={-20} max={0} step={0.5} format={fixed(1, ' dBFS')} preview={(v) => preview({ limitDb: v })} commit={(v) => commit({ limitDb: v })} />
       <Slider label={t('live.mixer.monitorDb')} value={Math.max(-60, master.monitorDb)} min={-60} max={10} step={0.5} format={(v) => dbLabel(v, t)} preview={(v) => preview({ monitorDb: v })} commit={(v) => commit({ monitorDb: v })} />
       <p className="live-note">{t('live.mixer.monitorOut')}</p>
-    </Sheet>
+    </SettingsSheet>
   );
 }

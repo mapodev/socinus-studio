@@ -111,6 +111,7 @@
 .ds-works > .ds-link { align-self: flex-start; margin-top: 4px; }
 
 /* Read aloud (PH3): the section being read and the player bar, kept at the bottom of the page. */
+.ds-page [data-speak-section] { scroll-margin-top: 24px; }
 .ds-page [data-speak-section].is-speaking {
   border-radius: 8px;
   background: color-mix(in srgb, var(--c-accent) 9%, transparent);

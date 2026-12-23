@@ -124,8 +124,10 @@
   height: 4px;
   border-radius: 2px;
   overflow: hidden;
+  /* The hold mark is a 2 px image, outside the bar at 0 %: as stops of one gradient, all of them at
+     0 % or before, WebKit filled the whole empty bar with the mark's colour. */
   background:
-    linear-gradient(to right, transparent calc(var(--hold) - 2px), var(--c-text) calc(var(--hold) - 2px) var(--hold), transparent var(--hold)),
+    linear-gradient(var(--c-text), var(--c-text)) calc(var(--hold) - 2px) 0 / 2px 100% no-repeat,
     var(--c-background);
 }
 
@@ -210,11 +212,12 @@
   color: var(--c-danger);
 }
 
-/* Settings sheet. */
+/* Settings sheet, at the window's right edge: in the standard layout the mixer's meters, the
+   preview and the controls stay in view while a channel is set up. */
 .live-mixer-sheet {
   position: fixed;
   z-index: 1500;
-  right: 376px;
+  right: 16px;
   bottom: 16px;
   display: flex;
   flex-direction: column;

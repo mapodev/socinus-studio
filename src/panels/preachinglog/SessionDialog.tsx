@@ -5,6 +5,7 @@
  * window and the preaching log panel; calls only the commands the Live Studio may call.
  */
 import { useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useT } from '../../app/i18n';
 import { useSettings } from '../../app/store';
 import { errorText } from '../../app/userData';
@@ -79,7 +80,8 @@ export function SessionDialog({ entry: initial, onClose, onChange }: { entry: Pr
       return t('preaching.verseListDone', { name: created.name });
     });
 
-  return (
+  // In `document.body`: a dock panel is the containing block of fixed elements and cuts them.
+  return createPortal(
     <div className="pl-backdrop" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div ref={ref} className="pl-dialog" role="dialog" aria-modal="true" aria-labelledby="pl-dialog-title">
         <h2 id="pl-dialog-title">{t('preaching.dialogTitle')}</h2>
@@ -143,6 +145,7 @@ export function SessionDialog({ entry: initial, onClose, onChange }: { entry: Pr
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

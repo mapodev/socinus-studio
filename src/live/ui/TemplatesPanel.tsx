@@ -4,7 +4,7 @@
  * the user's own templates, and saves the edited scene or the whole show as an own template. New
  * shows from templates: `NewShowDialog`.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState, type RefObject } from 'react';
 import { LayoutTemplate, Trash2, X } from 'lucide-react';
 import { confirmPart, confirmStep } from '../../app/confirm';
 import { addTexts, useT } from '../../app/i18n';
@@ -16,6 +16,7 @@ import { addOwnScene, loadOwn, ownSceneOf, ownShowOf, saveOwn, withOwn, withoutO
 import { addSceneTemplate, SCENE_TEMPLATES, type SceneTemplate, type TemplateFormat } from '../templates/scenes';
 import { editScenes } from './CanvasEditor';
 import { sceneLabel } from './ScenesPanel';
+import { Sheet } from './Sheet';
 import { TemplatePreview } from './TemplatePreview';
 import './TemplatesPanel.css';
 
@@ -153,6 +154,7 @@ export function TemplatesPanel() {
   const store = useLiveStore();
   const show = useLive((s) => s.show);
   const [open, setOpen] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
   const [saving, setSaving] = useState<'scene' | 'show' | null>(null);
   const [name, setName] = useState('');
   const [note, setNote] = useState<string | null>(null);
@@ -190,7 +192,7 @@ export function TemplatesPanel() {
     <section className="live-section live-templates" aria-labelledby="live-templates-title">
       <div className="live-row">
         <h2 id="live-templates-title">{t('live.templates.title')}</h2>
-        <button type="button" className="live-primary-soft" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <button ref={opener} type="button" className="live-primary-soft" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
           <LayoutTemplate size={14} aria-hidden />
           {t('live.templates.addScene')}
         </button>
@@ -225,29 +227,17 @@ export function TemplatesPanel() {
           {note}
         </p>
       ) : null}
-      {open ? <SceneGallery own={own} setOwn={setOwn} onNote={setNote} onClose={() => setOpen(false)} /> : null}
+      {open ? <SceneGallery opener={opener} own={own} setOwn={setOwn} onNote={setNote} onClose={() => setOpen(false)} /> : null}
     </section>
   );
 }
 
-function SceneGallery({ own, setOwn, onNote, onClose }: { own: OwnTemplates; setOwn: (o: OwnTemplates) => boolean; onNote: (n: string) => void; onClose: () => void }) {
+function SceneGallery({ opener, own, setOwn, onNote, onClose }: { opener: RefObject<HTMLButtonElement | null>; own: OwnTemplates; setOwn: (o: OwnTemplates) => boolean; onNote: (n: string) => void; onClose: () => void }) {
   const t = useT();
   const store = useLiveStore();
   const destinations = useLive((s) => s.settings.config.destinations);
   const scenes = useTemplateScenes();
   const [filter, setFilter] = useState<'all' | Exclude<TemplateFormat, 'both'>>('all');
-  const ref = useRef<HTMLDivElement>(null);
-  const close = useRef(onClose);
-  close.current = onClose;
-
-  useEffect(() => {
-    ref.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented) close.current();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
 
   const addWith = (make: (show: LiveShow) => { show: LiveShow; sceneId: string } | null, label: string) => {
     const made: { id: string | null } = { id: null };
@@ -271,7 +261,7 @@ function SceneGallery({ own, setOwn, onNote, onClose }: { own: OwnTemplates; set
 
   const shown = SCENE_TEMPLATES.filter((tpl) => filter === 'all' || tpl.best === 'both' || tpl.best === filter);
   return (
-    <div ref={ref} className="live-templates-sheet" role="dialog" aria-label={t('live.templates.gallery')} tabIndex={-1}>
+    <Sheet className="live-templates-sheet" label={t('live.templates.gallery')} opener={opener} onClose={onClose}>
       <div className="live-templates-sheet-head">
         <h3>{t('live.templates.gallery')}</h3>
         <span className="live-segments" role="group" aria-label={t('live.templates.filter')}>
@@ -318,7 +308,7 @@ function SceneGallery({ own, setOwn, onNote, onClose }: { own: OwnTemplates; set
           ))}
         </ul>
       </div>
-    </div>
+    </Sheet>
   );
 }
 

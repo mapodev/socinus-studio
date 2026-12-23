@@ -70,6 +70,11 @@ export function PreviewPanel() {
   const fps = useLive((s) => s.stats?.fps ?? null);
   const frameMs = useLive((s) => s.stats?.frameMs ?? null);
   const studioOn = useLive((s) => studioOf(s.show).on);
+  // The displayed format is narrower than 16:9 (9:16, 1:1).
+  const tall = useLive((s) => {
+    const { w, h } = displayFormat(s.show, s.editor.formatId).base;
+    return w * 9 < h * 16;
+  });
   const canvasWrapRef = useRef<HTMLDivElement | null>(null);
 
   // The canvas is made here, not in JSX: control of a canvas moves to the worker once
@@ -146,7 +151,7 @@ export function PreviewPanel() {
 
   // The wrap stays the first child whatever the mode: the engine's canvas lives in it.
   return (
-    <div className="live-views" data-studio={studioOn ? 'on' : 'off'}>
+    <div className="live-views" data-studio={studioOn ? 'on' : 'off'} data-tall={tall || undefined}>
       <div className="live-canvas-wrap live-preview" ref={canvasWrapRef}>
         <CanvasEditor />
         {fps !== null && frameMs !== null && (

@@ -88,7 +88,8 @@ describe('HotkeysPanel', () => {
   it('records a key by pressing it; Escape cancels; the key is saved and works', async () => {
     const store = setup();
     await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Edit …' })));
-    expect(sheet()).toBeTruthy();
+    // Outside the dock, which would cut it (Sheet.tsx).
+    expect(sheet().closest('.live-hotkeys')).toBeNull();
     expect(row('Scene 2 · Talk')).toBeTruthy();
     await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Add a key for “Scene 2 · Talk”' })));
     const capture = screen.getByRole('button', { name: /^Press the keys/ });
