@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { dynamicItems, staticItems } from './builtins';
 import { rankItems } from './rank';
 import { formatKeys, matchesKeys } from '../actions';
-import { useSettings } from '../store';
+import { useLinks, useSettings } from '../store';
+import { setDockApi } from '../workspaceApi';
 
 const ids = (q: string, lang: 'de' | 'en' | 'pl' = 'de') => dynamicItems(q, lang).map((i) => i.id);
 const labels = (q: string, lang: 'de' | 'en' | 'pl' = 'de') => dynamicItems(q, lang).map((i) => i.label);
@@ -36,6 +37,20 @@ describe('one box: built-in items', () => {
   it('offers lexicon and word study for Strong numbers', () => {
     expect(ids('G26')).toEqual(['strong', 'strong-study', 'strong-report']);
     expect(ids('h430')).toEqual(['strong', 'strong-study', 'strong-report']);
+  });
+
+  it('shows the Strong number asked for, also when the open panel follows another link group', () => {
+    for (const [query, id, component] of [['report G26', 'intent-report', 'wordstudy'], ['study G26', 'intent-study', 'wordstudy'], ['G26', 'strong-report', 'wordstudy'], ['G26', 'strong-study', 'wordstudy'], ['G26', 'strong', 'lexicon']] as const) {
+      for (const group of ['B', null]) {
+        useLinks.getState().setWord('A', { testament: 'OT', strong: 1 });
+        const panel = { params: { group, testament: 'NT', strong: 3056 } as Record<string, unknown>, api: { component, updateParameters: (p: Record<string, unknown>) => void (panel.params = p), setActive: () => undefined } };
+        setDockApi({ panels: [panel] } as never);
+        dynamicItems(query, 'en').find((i) => i.id === id)!.run();
+        setDockApi(null);
+        expect(useLinks.getState().word.A).toMatchObject({ testament: 'NT', strong: 26 });
+        expect(panel.params.group, `${query} (${id}), group ${group}`).toBe('A');
+      }
+    }
   });
 
   it('understands commands with arguments', () => {

@@ -228,6 +228,28 @@ describe('WorkFollower', () => {
     expect(read).toHaveBeenCalledTimes(2);
   });
 
+  it('a passage the user opened replaces the waiting read, also after a reading pause', () => {
+    const { f, read, show } = follower({ cachedSections: [9] });
+    f.rest(v(1, 1), loc(1));
+    vi.advanceTimersByTime(300);
+    expect(f.rest(v(1, 2), loc(2))).toBeGreaterThan(0);
+    // The user steps to another passage on 1:2: the read waiting for it is off, and so is the next rest there.
+    f.supersede(v(1, 2));
+    vi.advanceTimersByTime(FOLLOW_SPACING_MS * 3);
+    expect(f.rest(v(1, 2), loc(2))).toBe(0);
+    expect(read.mock.calls.map((c) => c[0].sectionId)).toEqual([1]);
+    expect(show).not.toHaveBeenCalled();
+    // The same while a refused read waits for the end of the guard's pause.
+    f.rest(v(1, 3), loc(3));
+    f.pause(5 * 60_000);
+    f.supersede(v(1, 3));
+    vi.advanceTimersByTime(10 * 60_000);
+    expect(read.mock.calls.map((c) => c[0].sectionId)).toEqual([1, 3]);
+    // The next verse is followed as before.
+    f.rest(v(1, 4), loc(4));
+    expect(read.mock.calls.map((c) => c[0].sectionId)).toEqual([1, 3, 4]);
+  });
+
   it('counts reads the user asks for in the spacing; reset follows the same verse again', () => {
     const { f, read } = follower();
     f.noteRead();

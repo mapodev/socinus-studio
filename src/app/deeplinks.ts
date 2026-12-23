@@ -21,7 +21,7 @@ import { addTexts, translate } from './i18n';
 import { errorTextNow } from './userData';
 import { useLinks, useSettings, type Passage } from './store';
 import { useUi } from './ui';
-import { openDocument, openDossier, openPanel, openWork } from './workspaceApi';
+import { openDocument, openDossier, openPanel, openWord, openWork } from './workspaceApi';
 import { usePack } from './studypack/store';
 
 addTexts({
@@ -103,8 +103,7 @@ export async function openLink(link: DeepLink): Promise<void> {
       openPanel('reader', link.version ? { version: link.version } : {}, { reuse: true });
       return;
     case 'word':
-      useLinks.getState().setWord('A', { testament: link.testament, strong: link.number });
-      openPanel('lexicon', {}, { reuse: true });
+      openWord('lexicon', { testament: link.testament, strong: link.number });
       return;
     case 'work':
       return openWorkLink(link);

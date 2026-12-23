@@ -195,7 +195,7 @@ export function BookPanel(props: PanelProps) {
         <p className="mb-empty">{t('book.pick')}</p>
       ) : (
         <div className="mb-wrap">
-          <nav className="mb-side" aria-label={t('book.toc')}>
+          <nav className="mb-side" aria-label={t('modules.book.toc')}>
             <input type="search" value={query} placeholder={t('book.search')} spellCheck={false} onChange={(e) => setQuery(e.target.value)} aria-label={t('book.search')} />
             {hits ? (
               hits.length === 0 ? (

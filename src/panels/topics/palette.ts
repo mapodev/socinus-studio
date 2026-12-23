@@ -33,7 +33,7 @@ export function curatedTopicItems(query: string, lang: UiLang): PaletteItem[] {
     hint: translate(lang, 'palette.topic'),
     section: 'go' as const,
     fixedScore: 690 - n,
-    run: () => openPanel('topics', { pathId: path.id, own: null }, { reuse: true }),
+    run: () => openPanel('topics', { pathId: path.id, own: null, step: null }, { reuse: true }),
   }));
 }
 
@@ -50,7 +50,7 @@ export function ownTopicItems(list: readonly OwnPathSummary[], query: string, la
       hint: translate(lang, 'palette.ownTopic'),
       section: 'go' as const,
       fixedScore: 700 - n,
-      run: () => openPanel('topics', { own: p.id, pathId: null }, { reuse: true }),
+      run: () => openPanel('topics', { own: p.id, pathId: null, step: null }, { reuse: true }),
     }));
 }
 

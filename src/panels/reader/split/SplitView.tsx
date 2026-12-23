@@ -89,6 +89,13 @@ export interface SplitHost {
   setDiff: (c: DiffChange) => void;
 }
 
+/** Gives the focus to `el` once a popover is gone, unless the click that closed it went to another control. */
+function refocus(el: () => HTMLElement | null | undefined): void {
+  window.requestAnimationFrame(() => {
+    if (document.activeElement == null || document.activeElement === document.body) el()?.focus();
+  });
+}
+
 const sameRef = (a: ChapterRef | null | undefined, b: ChapterRef | null | undefined) => a?.book === b?.book && a?.chapter === b?.chapter;
 const byId = (a: string, b: string) => (a === MAIN ? -1 : b === MAIN ? 1 : Number(a.slice(1)) - Number(b.slice(1)));
 
@@ -620,15 +627,12 @@ export const SplitView = memo(function SplitView({ state, host }: { state: Split
   /** The work chooser closes (a pick, Escape, a click outside): focus goes back to the pane's source picker. */
   const closeChooser = (id: string) => {
     setChoosing(null);
-    window.requestAnimationFrame(() => {
-      const select = document.querySelector<HTMLSelectElement>(`[data-pane="${id}"] select.sv-source`);
-      // Not when the click outside went to another control.
-      if (select && (document.activeElement == null || document.activeElement === document.body)) select.focus();
-    });
+    // Within this split view: other readers have panes of the same ids.
+    refocus(() => rootRef.current?.querySelector<HTMLSelectElement>(`[data-pane="${id}"] select.sv-source`));
   };
   const closePicker = useCallback(() => {
     setPicking((p) => {
-      if (p) window.requestAnimationFrame(() => scrollEls.current.get(p)?.focus());
+      if (p) refocus(() => scrollEls.current.get(p));
       return null;
     });
   }, []);

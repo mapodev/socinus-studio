@@ -9,6 +9,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AudiobookCatalogItem, AudiobookDetail, AudiobookItem, AudiobookOffer, AudiobookStage, ListeningStats } from '../../ipc/api';
+import { timingScale } from '../../testing/budget';
 import type { PanelProps } from '../registry';
 
 const books = vi.hoisted(() => ({
@@ -278,7 +279,7 @@ describe('book page', () => {
     const note = await screen.findByRole('textbox', { name: 'Bookmark note' });
     note.focus();
     fireEvent.change(note, { target: { value: 'Scripture' } });
-    await waitFor(() => expect(books.setBookmarkNote).toHaveBeenCalledWith('m1', 'Scripture'), { timeout: 2000 });
+    await waitFor(() => expect(books.setBookmarkNote).toHaveBeenCalledWith('m1', 'Scripture'), { timeout: 2000 * timingScale() });
     fireEvent.change(note, { target: { value: 'Scripture alone' } });
     // ⌘W while typing: the textarea goes without a blur event.
     unmount();
@@ -308,6 +309,22 @@ describe('book page', () => {
     await act(async () => fail(new Error('not found')));
     await act(async () => new Promise((r) => setTimeout(r, 20)));
     expect(document.querySelector('.ab-error')).toBeNull();
+  });
+
+  it('a bookmark that could not be deleted keeps saving its note', async () => {
+    books.deleteBookmark.mockRejectedValue(new Error('database is locked'));
+    books.setBookmarkNote.mockResolvedValue({});
+    const { unmount } = render(<AudiobooksPanel {...props({ bookId: 'b1', tab: 'bookmarks', nav: 1 })} />);
+    const note = await screen.findByRole('textbox', { name: 'Bookmark note' });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete bookmark' }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    fireEvent.change(note, { target: { value: 'Scripture' } });
+    fireEvent.blur(note);
+    await waitFor(() => expect(books.setBookmarkNote).toHaveBeenCalledWith('m1', 'Scripture'));
+    // Also the save when the row goes without a blur.
+    fireEvent.change(note, { target: { value: 'Scripture alone' } });
+    unmount();
+    expect(books.setBookmarkNote).toHaveBeenLastCalledWith('m1', 'Scripture alone');
   });
 
   it('the save when the row goes says nothing when the bookmark was deleted elsewhere (QA2 #14)', async () => {

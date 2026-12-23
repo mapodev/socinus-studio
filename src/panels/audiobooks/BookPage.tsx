@@ -228,7 +228,8 @@ const ChapterRow = memo(function ChapterRow({ bookId, span, state, heard, playin
 function BookmarkList({ book, spans, focus, onFocused, onError }: { book: AudiobookDetail; spans: ChapterSpan[]; focus: string | null; onFocused: () => void; onError: (e: string | null) => void }) {
   const t = useT();
   const marks = useMemo(() => sortedBookmarks(book.bookmarks), [book.bookmarks]);
-  const remove = async (b: AudiobookBookmark) => {
+  /** Whether it was deleted: a row whose bookmark stays goes on saving its note. */
+  const remove = async (b: AudiobookBookmark): Promise<boolean> => {
     onError(null);
     try {
       await audiobooksApi.deleteBookmark(b.id);
@@ -236,21 +237,23 @@ function BookmarkList({ book, spans, focus, onFocused, onError }: { book: Audiob
         text: t('audiobooks.bm.deleted'),
         action: { label: t('audiobooks.bm.undo'), run: () => void audiobooksApi.addBookmark(book.id, b.positionMs, b.note).catch((e: unknown) => onError(audioErrorText(e))) },
       });
+      return true;
     } catch (e) {
       onError(audioErrorText(e));
+      return false;
     }
   };
   if (marks.length === 0) return <p className="ab-none">{t('audiobooks.bm.empty')}</p>;
   return (
     <ul className="ab-bookmarks">
       {marks.map((b) => (
-        <BookmarkRow key={b.id} book={book} mark={b} spans={spans} autoFocus={focus === b.id} onFocused={onFocused} onDelete={(note) => void remove({ ...b, note })} onError={onError} />
+        <BookmarkRow key={b.id} book={book} mark={b} spans={spans} autoFocus={focus === b.id} onFocused={onFocused} onDelete={(note) => remove({ ...b, note })} onError={onError} />
       ))}
     </ul>
   );
 }
 
-function BookmarkRow({ book, mark, spans, autoFocus, onFocused, onDelete, onError }: { book: AudiobookDetail; mark: AudiobookBookmark; spans: ChapterSpan[]; autoFocus: boolean; onFocused: () => void; onDelete: (note: string | null) => void; onError: (e: string | null) => void }) {
+function BookmarkRow({ book, mark, spans, autoFocus, onFocused, onDelete, onError }: { book: AudiobookDetail; mark: AudiobookBookmark; spans: ChapterSpan[]; autoFocus: boolean; onFocused: () => void; onDelete: (note: string | null) => Promise<boolean>; onError: (e: string | null) => void }) {
   const t = useT();
   const [note, setNote] = useState(mark.note ?? '');
   const [saving, setSaving] = useState(false);
@@ -366,7 +369,9 @@ function BookmarkRow({ book, mark, spans, autoFocus, onFocused, onDelete, onErro
       </div>
       <button type="button" className="ab-icon" onClick={() => {
           gone.current = true;
-          onDelete(note.trim() === '' ? null : note);
+          void onDelete(note.trim() === '' ? null : note).then((deleted) => {
+            gone.current = deleted;
+          });
         }} aria-label={t('audiobooks.bm.delete')} title={t('audiobooks.bm.delete')}>
         <X size={15} aria-hidden />
       </button>

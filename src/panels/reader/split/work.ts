@@ -60,7 +60,7 @@ export function citingLocations(index: readonly WorkRefEntry[], canon: number, o
     for (const l of e.locations) hits.push({ sectionId: l.sectionId, blockId: l.blockId, canonFrom: e.canonFrom, canonTo: e.canonTo });
   }
   const pos = (id: number) => order.get(id) ?? Number.MAX_SAFE_INTEGER;
-  hits.sort((a, b) => span(a) - span(b) || pos(a.sectionId) - pos(b.sectionId) || a.blockId - b.blockId);
+  hits.sort((a, b) => span(a) - span(b) || pos(a.sectionId) - pos(b.sectionId));
   const seen = new Set<number>();
   return hits.filter((l) => !seen.has(l.blockId) && (seen.add(l.blockId), true));
 }
@@ -231,6 +231,17 @@ export class WorkFollower {
   /** A read failed: the next rest on the same verse tries again. */
   failed(): void {
     this.done = null;
+  }
+
+  /**
+   * The user opened a passage in the pane or clicked a reference in it: a read still waiting (also one
+   * waiting for the end of a reading pause) must not replace it, and the leader's verse `key` counts as
+   * handled.
+   */
+  supersede(key: number | null): void {
+    this.clearPending();
+    this.last = null;
+    this.done = key;
   }
 
   /** Following starts over (coupled again, a section shown by hand): the next rest is followed even on the same verse. */

@@ -356,6 +356,16 @@ export function matchesKeys(
   return key === '=' && k === '+';
 }
 
+/** Shortcuts that also work while typing in a text field. */
+export const GLOBAL_IN_INPUTS = new Set([
+  'zoom-in', 'zoom-out', 'zoom-reset', 'close-all', 'palette', 'settings', 'new-note', 'new-deck', 'search', 'shortcuts', 'home', 'close-panel', 'context-rail',
+  'find-everywhere', 'find-in-panel', 'goto-passage', 'fullscreen', 'next-panel', 'prev-panel', 'print', 'ask', 'notes', 'new-window',
+  // audiobook transport (function keys type nothing): notes can be taken while listening
+  'audiobook-play-pause', 'audiobook-skip-back', 'audiobook-skip-forward', 'audiobook-prev-chapter', 'audiobook-next-chapter',
+  // the panes of the split view (F6): a pane's edition picker keeps the focus after a choice
+  'split-next-pane', 'split-prev-pane',
+]);
+
 /** Action for a key event, if any. */
 export function actionForKey(e: KeyboardEvent): string | null {
   for (const [id, def] of actions) if (def.keys && matchesKeys(def.keys, e)) return id;

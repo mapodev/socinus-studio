@@ -8,10 +8,10 @@ import { ArrowLeft, BookOpen, Trash2 } from 'lucide-react';
 import { inTauri, trainerApi, userApi, type Collection, type DeckSpec, type DeckWords, type Testament, type TrainerDeck, type TrainerState, type VocabCard } from '../../ipc/api';
 import type { WordListEntry } from '../../ipc/wordlist';
 import { useT } from '../../app/i18n';
-import { useLinks, useSettings } from '../../app/store';
+import { useLinks, useSettings, type LinkGroup } from '../../app/store';
 import { errorText } from '../../app/userData';
 import { confirmStep } from '../../app/confirm';
-import { openPanel } from '../../app/workspaceApi';
+import { openWord } from '../../app/workspaceApi';
 import { bookName } from '../../core/bibleref';
 import { parseSpans } from '../preachinglog/passages';
 import { dayNumber } from '../plans/plans';
@@ -224,12 +224,14 @@ function Session({
   queue,
   words,
   cards,
+  group,
   onSaved,
   onEnd,
 }: {
   queue: string[];
   words: ReadonlyMap<string, WordListEntry>;
   cards: ReadonlyMap<string, VocabCard>;
+  group: LinkGroup | null;
   onSaved: (c: VocabCard) => void;
   onEnd: (n: number) => void;
 }) {
@@ -281,11 +283,6 @@ function Session({
     }
   };
 
-  const openWord = () => {
-    useLinks.getState().setWord('A', { testament: word.testament, strong: word.strong });
-    openPanel('wordstudy', {}, { reuse: true });
-  };
-
   return (
     <div className="tr-card" ref={box} tabIndex={-1} onKeyDown={onKey} aria-label={t('trainer.card', { i: pos + 1, n: list.length })}>
       <div className="tr-progress">
@@ -321,7 +318,7 @@ function Session({
               </button>
             ))}
           </div>
-          <button type="button" className="tr-link" onClick={openWord}>
+          <button type="button" className="tr-link" onClick={() => openWord('wordstudy', { testament: word.testament, strong: word.strong }, group ?? 'A')}>
             <BookOpen size={13} aria-hidden /> {t('trainer.wordStudy')}
           </button>
         </>
@@ -335,7 +332,7 @@ function Session({
   );
 }
 
-export function VocabTab({ state, cards, onSaved, reload }: { state: TrainerState; cards: ReadonlyMap<string, VocabCard>; onSaved: (c: VocabCard) => void; reload: () => void }) {
+export function VocabTab({ state, cards, group, onSaved, reload }: { state: TrainerState; cards: ReadonlyMap<string, VocabCard>; group: LinkGroup | null; onSaved: (c: VocabCard) => void; reload: () => void }) {
   const t = useT();
   const [deckId, setDeckId] = useState<number | null>(state.decks[0]?.id ?? null);
   const [session, setSession] = useState<string[] | null>(null);
@@ -374,6 +371,7 @@ export function VocabTab({ state, cards, onSaved, reload }: { state: TrainerStat
           queue={session}
           words={byKey}
           cards={cards}
+          group={group}
           onSaved={onSaved}
           onEnd={(n) => {
             setSession(null);

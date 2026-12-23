@@ -2,7 +2,7 @@
 import type { DockviewApi, DockviewGroupPanel } from 'dockview-react';
 import { panelDef, type PanelParams } from '../panels/registry';
 import { translate, type UiLang } from './i18n';
-import { useSettings, type LinkGroup } from './store';
+import { useLinks, useSettings, type LinkGroup, type WordFocus } from './store';
 import { recordWork } from './recent';
 
 let dock: DockviewApi | null = null;
@@ -54,6 +54,15 @@ export function openPanel(kind: string, params: PanelParams = {}, opts: { reuse?
         ? { referencePanel: active.id, direction: opts.position === 'below' ? 'below' : opts.position === 'within' ? 'within' : 'right' }
         : undefined,
   });
+}
+
+/**
+ * Shows a word in the lexicon or word study: sets it as the word of link group `group` and opens the
+ * panel in that group, as an open one that is reused may follow another group.
+ */
+export function openWord(kind: 'lexicon' | 'wordstudy', word: WordFocus, group: LinkGroup = 'A'): void {
+  useLinks.getState().setWord(group, word);
+  openPanel(kind, { group }, { reuse: true });
 }
 
 /** Opens a work (panel `work`, an existing one is reused), optionally at a block. */

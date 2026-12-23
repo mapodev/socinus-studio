@@ -64,7 +64,51 @@ describe('touchesProtected', () => {
   });
 });
 
+describe('a selection that only reaches the edge of protected text', () => {
+  // A triple click selects up to the start of the next block: no character of it.
+  it('does not touch it; one character does', () => {
+    stops.push(installSelectionGuard(document));
+    document.body.innerHTML = '<p id="a">Free before</p><div class="work-text" id="w"><p id="s">Guarded</p></div><p id="b">Free after</p>';
+    const text = (id: string) => document.getElementById(id)!.firstChild!;
+    const w = document.getElementById('w')!;
+    for (const [node, offset] of [[w, 0], [document.getElementById('s')!, 0], [text('s'), 0]] as const) {
+      expect(touchesProtected(select(text('a'), 0, node, offset))).toBe(false);
+      expect(fire(text('a'), 'copy').defaultPrevented).toBe(false);
+      expect(selectionTextIn(document.getElementById('a'))).toBe('Free before');
+    }
+    expect(touchesProtected(select(text('s'), 7, text('b'), 4))).toBe(false);
+    for (const r of [select(text('a'), 0, text('s'), 1), select(text('s'), 6, text('b'), 4), select(text('a'), 0, w, 1)]) {
+      expect(touchesProtected(r)).toBe(true);
+    }
+    // Within protected text everything stays refused.
+    expect(touchesProtected(select(w, 0, text('s'), 0))).toBe(true);
+  });
+});
+
 describe('the guard of a workspace window', () => {
+  it('lets a row, tab or slide inside such a selection be dragged: the press drops the selection first', () => {
+    stops.push(installSelectionGuard(document));
+    const { main, work, p3 } = splitView();
+    const row = document.createElement('div');
+    row.setAttribute('draggable', 'true');
+    row.innerHTML = '<span>Bookmark</span>';
+    work.after(row);
+    const press = (target: Element) => target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
+    // Never the selection itself: without the press, and when the selected text is what is dragged.
+    select(textOf(main), 0, textOf(p3), 5);
+    expect(fire(row, 'dragstart').defaultPrevented).toBe(true);
+    press(main.querySelector('.t')!);
+    expect(document.getSelection()!.isCollapsed).toBe(false);
+    expect(fire(textOf(main), 'dragstart').defaultPrevented).toBe(true);
+    press(row.querySelector('span')!);
+    expect(document.getSelection()!.toString()).toBe('');
+    expect(fire(row, 'dragstart').defaultPrevented).toBe(false);
+    // A free selection is left as it is.
+    select(textOf(p3), 0, textOf(p3), 5);
+    press(row);
+    expect(document.getSelection()!.toString()).toBe('Being');
+  });
+
   it('cancels copy, cut and drag of a selection that runs across a work pane', () => {
     stops.push(installSelectionGuard(document));
     const { main, p3 } = splitView();

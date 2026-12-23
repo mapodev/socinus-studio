@@ -3,7 +3,7 @@ import { registerPaletteSource, type PaletteItem } from '../../app/CommandPalett
 import { api, inTauri } from '../../ipc/api';
 import { useLinks, useSettings } from '../../app/store';
 import { translate } from '../../app/i18n';
-import { openPanel, openWork } from '../../app/workspaceApi';
+import { openPanel, openWord, openWork } from '../../app/workspaceApi';
 import { parseQuery } from './query';
 import { lexiconSuggestions } from './paletteLexicon';
 import './texts';
@@ -66,10 +66,7 @@ registerPaletteSource(async (raw, signal) => {
       id: `sl-${sid}`,
       label: `${sid} ${e.lemma ?? ''} ${e.gloss?.text ?? ''}`.trim(),
       hint: tr('palette.search.lexicon'),
-      run: () => {
-        useLinks.getState().setWord('A', { testament: e.testament, strong: e.number });
-        openPanel('lexicon', {}, { reuse: true });
-      },
+      run: () => openWord('lexicon', { testament: e.testament, strong: e.number }),
     });
   }
   items.push({

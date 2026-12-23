@@ -202,6 +202,41 @@ describe('WorkPane, follow verse', () => {
     expect(strip()).toContain('passage 2 of 2');
   });
 
+  it('a passage opened in the strip is not replaced by the read still waiting for the verse', async () => {
+    const { el, props } = pane({ rest: { key: v(5, 1), seq: 1 } });
+    const view = render(el);
+    await flush();
+    expect(reads()).toEqual([3]);
+    // Romans 3:24 within the spacing: its first passage (section 2) waits, the user takes the second.
+    view.rerender(<WorkPane {...props} rest={{ key: v(3, 24), seq: 2 }} />);
+    await flush();
+    expect(reads()).toEqual([3]);
+    fireEvent.click(document.querySelector('[aria-label="Next passage on this verse"]')!);
+    await flush();
+    expect(reads()).toEqual([3, 4]);
+    await flush(FOLLOW_SPACING_MS * 3);
+    expect(reads()).toEqual([3, 4]);
+    expect(target()).toBe('41');
+    expect(strip()).toContain('passage 2 of 2');
+  });
+
+  it('a Bible reference clicked in the pane drops the read still waiting', async () => {
+    const { el, props } = pane({ rest: { key: v(5, 1), seq: 1 } });
+    const view = render(el);
+    await flush();
+    // Romans 7:1 (section 1) waits; the user clicks Romans 3:24 in the paragraphs of section 3.
+    view.rerender(<WorkPane {...props} rest={{ key: v(7, 1), seq: 2 }} />);
+    await flush();
+    fireEvent.click(document.querySelector('#r1-p2w-b32 .bref')!);
+    // The reader still loads the chapter: nothing is read meanwhile, nor after its rest there.
+    await flush(FOLLOW_SPACING_MS * 2);
+    expect(reads()).toEqual([3]);
+    view.rerender(<WorkPane {...props} rest={{ key: v(3, 24), seq: 3 }} />);
+    await flush(FOLLOW_SPACING_MS * 2);
+    expect(reads()).toEqual([3]);
+    expect(document.querySelector('[data-section="3"]')).not.toBeNull();
+  });
+
   it('a read still under way does not replace the passage a later rest shows at once (QA2 #4)', async () => {
     const { el, props } = pane();
     const view = render(el);

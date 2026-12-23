@@ -134,8 +134,8 @@ export const WorkPane = memo(function WorkPane(props: WorkPaneProps) {
   shownRef.current = shown;
   const targetRef = useRef(target.block);
   targetRef.current = target.block;
-  const live = useRef({ coupled, resting: props.resting });
-  live.current = { coupled, resting: props.resting };
+  const live = useRef({ coupled, resting: props.resting, verse: rest?.key ?? null });
+  live.current = { coupled, resting: props.resting, verse: rest?.key ?? null };
   /** A Bible reference clicked in the pane: the rest it causes keeps the pane where it is. */
   const hold = useRef<[number, number] | null>(null);
 
@@ -246,6 +246,7 @@ export const WorkPane = memo(function WorkPane(props: WorkPaneProps) {
   const openByUser = useCallback(
     (sectionId: number | null, blockId: number | null) => {
       setNotice(null);
+      follower.supersede(live.current.verse);
       const sec = sectionId != null ? (shownRef.current?.section.id === sectionId ? shownRef.current : cache.current.get(sectionId)) : undefined;
       if (sec) {
         gen.current += 1;
@@ -275,6 +276,8 @@ export const WorkPane = memo(function WorkPane(props: WorkPaneProps) {
     const h = hold.current;
     if (h && rest.key >= h[0] && rest.key <= h[1]) {
       // The reader went to a reference of this pane: the pane stays on the paragraph that cites it.
+      follower.supersede(rest.key);
+      setNotice(null);
       const at = locs.findIndex((l) => l.blockId === targetRef.current);
       setCiting({ key: rest.key, locs, at: Math.max(0, at) });
       return;
@@ -397,12 +400,14 @@ export const WorkPane = memo(function WorkPane(props: WorkPaneProps) {
       onRef: (ref) => {
         setPop(null);
         hold.current = [ref.canonFrom, ref.canonTo];
+        // A read still waiting must not fire while the reader is on its way there.
+        follower.supersede(null);
         go(passageOf(ref.canonFrom, ref.canonTo));
       },
       onFootnote: (note, number, el) => setPop({ kind: 'footnote', anchor: { rect: el.getBoundingClientRect() }, note, number, glossary: new Map((shownRef.current?.glossary ?? []).map((g) => [g.key, g])) }),
       onGlossary: (entry, el) => setPop({ kind: 'glossary', anchor: { rect: el.getBoundingClientRect() }, entry }),
     }),
-    [go],
+    [go, follower],
   );
   const closePop = useCallback(() => setPop(null), []);
   const stored = useUserData(() => (slug && inTauri() ? userApi.highlightsWork(slug, workLang) : Promise.resolve([] as Highlight[])), ['highlights'], [slug, workLang]);

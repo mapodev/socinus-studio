@@ -335,6 +335,33 @@ describe('SplitView integration (plan 1.0.0 PC3)', () => {
     expect(live.textContent?.replace('\u200b', '')).toBe('All panes synchronised');
   });
 
+  it('the passage picker closed by a click into another field leaves the focus there; Escape gives it to the pane', async () => {
+    setup(4);
+    await flush();
+    const place = document.querySelector<HTMLButtonElement>('[data-pane="p2"] button.sv-place')!;
+    const field = document.createElement('textarea');
+    document.body.appendChild(field);
+    const frame = () => act(async () => new Promise((r) => requestAnimationFrame(() => r(undefined))));
+    act(() => place.click());
+    expect(document.querySelector('.rd-picker')).not.toBeNull();
+    act(() => {
+      fireEvent.mouseDown(field);
+      field.focus();
+    });
+    await frame();
+    expect(document.querySelector('.rd-picker')).toBeNull();
+    expect(document.activeElement).toBe(field);
+    act(() => place.click());
+    const input = document.querySelector<HTMLInputElement>('.rd-picker-input')!;
+    input.focus();
+    act(() => {
+      fireEvent.keyDown(input, { key: 'Escape' });
+    });
+    (document.activeElement as HTMLElement | null)?.blur();
+    await frame();
+    expect(document.activeElement).toBe(document.querySelector('[data-stub="p2"]'));
+  });
+
   it('the pane label names its place, edition and coupling', async () => {
     setup(3, three);
     await flush();
@@ -425,6 +452,21 @@ describe('SplitView work panes (plan 1.0.0 PC4)', () => {
     (document.activeElement as HTMLElement | null)?.blur();
     await act(async () => new Promise((r) => requestAnimationFrame(() => r(undefined))));
     expect(document.activeElement).toBe(document.querySelector('[data-pane="p2"] select.sv-source'));
+  });
+
+  it('the work chooser gives the focus back within its own reader (pane ids repeat in every split view)', async () => {
+    setup(3);
+    setup(3);
+    await flush();
+    const selects = [...document.querySelectorAll<HTMLSelectElement>('[data-pane="p2"] select.sv-source')];
+    expect(selects).toHaveLength(2);
+    act(() => {
+      fireEvent.change(selects[1]!, { target: { value: 'work:choose' } });
+    });
+    act(() => document.querySelector<HTMLButtonElement>('[data-chooser]')!.click());
+    (document.activeElement as HTMLElement | null)?.blur();
+    await act(async () => new Promise((r) => requestAnimationFrame(() => r(undefined))));
+    expect(selects.indexOf(document.activeElement as HTMLSelectElement)).toBe(1);
   });
 
   it('reading freely keeps the section shown; ‹ › decouple a following pane and step its sections', async () => {

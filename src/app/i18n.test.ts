@@ -1,16 +1,32 @@
 /**
  * Completeness check of the UI texts (milestone 0.8): every key the code uses exists in DE, EN and
- * PL, no text is empty, no text is an obviously untranslated copy of the English one, and the
- * `{placeholders}` agree across languages. The menu model (native macOS menu + in-app menu bar)
+ * PL, no text is empty, no text is an obviously untranslated copy of the English one, no key is
+ * registered twice with different texts, and the `{placeholders}` agree across languages. The menu model (native macOS menu + in-app menu bar)
  * is checked the same way.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { dictionaries, UI_LANGS } from './i18n';
 import { installMenuActions } from './menu/menuActions';
 import { MENUS, walk, type Label } from './menu/model';
+
+/** Keys registered again with another text: the module loaded last would win. */
+const clashes = vi.hoisted(() => new Set<string>());
+vi.mock('./i18n', async (original) => {
+  const real = await original<typeof import('./i18n')>();
+  const addTexts: typeof real.addTexts = (texts) => {
+    for (const l of real.UI_LANGS) {
+      for (const [k, v] of Object.entries(texts[l] ?? {})) {
+        const before = real.dictionaries()[l][k];
+        if (before !== undefined && before !== v) clashes.add(`${l}: ${k} = ${JSON.stringify(before)} / ${JSON.stringify(v)}`);
+      }
+    }
+    real.addTexts(texts);
+  };
+  return { ...real, addTexts };
+});
 
 const SRC = fileURLToPath(new URL('..', import.meta.url));
 
@@ -73,6 +89,10 @@ describe('UI texts DE/EN/PL', () => {
     const all = new Set(UI_LANGS.flatMap((l) => Object.keys(d[l])));
     const missing = [...all].flatMap((k) => UI_LANGS.filter((l) => !(k in d[l])).map((l) => `${l}: ${k}`));
     expect(missing).toEqual([]);
+  });
+
+  it('registers no key twice with different texts', () => {
+    expect([...clashes].sort()).toEqual([]);
   });
 
   it('has no empty texts', () => {

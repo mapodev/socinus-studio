@@ -26,12 +26,22 @@ const EDITOR = '[contenteditable]:not([contenteditable="false"])';
 
 const elementOf = (n: Node | null): Element | null => (n instanceof Element ? n : (n?.parentElement ?? null));
 
-/** Whether `range` lies in, or covers any part of, a container of protected text. */
+/** Whether `range` covers a character of `el` (a triple click ends a selection at the start of the next block). */
+function coversText(range: Range, el: Element): boolean {
+  if (!range.intersectsNode(el)) return false;
+  const part = el.ownerDocument.createRange();
+  part.selectNodeContents(el);
+  if (range.compareBoundaryPoints(Range.START_TO_START, part) > 0) part.setStart(range.startContainer, range.startOffset);
+  if (range.compareBoundaryPoints(Range.END_TO_END, part) < 0) part.setEnd(range.endContainer, range.endOffset);
+  return part.toString() !== '';
+}
+
+/** Whether `range` lies in a container of protected text or covers any of its text. */
 export function touchesProtected(range: Range): boolean {
   const common = elementOf(range.commonAncestorContainer);
   if (!common) return false;
   if (common.closest(PROTECTED_TEXT)) return true;
-  for (const el of common.querySelectorAll(PROTECTED_TEXT)) if (range.intersectsNode(el)) return true;
+  for (const el of common.querySelectorAll(PROTECTED_TEXT)) if (coversText(range, el)) return true;
   return false;
 }
 
@@ -75,7 +85,9 @@ export function refusesSelection(doc: Document, target: EventTarget | null, kind
 
 /**
  * Workspace windows: cancels copy, cut and drags of selections that touch protected text (capture
- * phase, before any panel's handler). Returns the cleanup.
+ * phase, before any panel's handler). A press on a draggable element (a tab, a row, a slide) inside
+ * such a selection drops the selection, so that the element can be dragged and the web view has no
+ * selected text to put on the drag. Returns the cleanup.
  */
 export function installSelectionGuard(doc: Document): () => void {
   const onClip = (e: ClipboardEvent) => {
@@ -84,12 +96,18 @@ export function installSelectionGuard(doc: Document): () => void {
   const onDrag = (e: DragEvent) => {
     if (refusesSelection(doc, e.target, 'drag')) e.preventDefault();
   };
+  const onPress = (e: MouseEvent) => {
+    if (e.button !== 0 || !elementOf(e.target as Node | null)?.closest('[draggable="true"]')) return;
+    if (refusesSelection(doc, e.target, 'drag')) doc.getSelection()?.removeAllRanges();
+  };
   doc.addEventListener('copy', onClip, true);
   doc.addEventListener('cut', onClip, true);
   doc.addEventListener('dragstart', onDrag, true);
+  doc.addEventListener('mousedown', onPress, true);
   return () => {
     doc.removeEventListener('copy', onClip, true);
     doc.removeEventListener('cut', onClip, true);
     doc.removeEventListener('dragstart', onDrag, true);
+    doc.removeEventListener('mousedown', onPress, true);
   };
 }

@@ -10,7 +10,7 @@ import { PANELS } from '../../panels/registry';
 import { formatKeys, listActions, newNote, newSlideDeck, openAtPassage, runAction, sharePassage } from '../actions';
 import { translate, UI_LANGS, type UiLang } from '../i18n';
 import { useLinks, useSettings } from '../store';
-import { openPanel } from '../workspaceApi';
+import { openPanel, openWord } from '../workspaceApi';
 import { parseIntent } from './intents';
 import { parsePassages } from '../copyverses/passages';
 import { openCopyVerses } from '../copyverses/store';
@@ -105,7 +105,7 @@ function currentRef(): Ref {
 /** Opens the word study of a Strong number in its report view (`report`: a time stamp the panel reacts to). */
 function openReport(testament: 'OT' | 'NT', strong: number): void {
   useLinks.getState().setWord('A', { testament, strong });
-  openPanel('wordstudy', { report: Date.now() }, { reuse: true });
+  openPanel('wordstudy', { group: 'A', report: Date.now() }, { reuse: true });
 }
 
 /** Items for passages, Strong numbers and commands with an argument (fixed scores, always kept). */
@@ -186,10 +186,7 @@ export function dynamicItems(query: string, lang: UiLang): PaletteItem[] {
             hint: tr('panel.wordstudy'),
             section: 'command',
             fixedScore: 2000,
-            run: () => {
-              useLinks.getState().setWord('A', { testament, strong });
-              openPanel('wordstudy', {}, { reuse: true });
-            },
+            run: () => openWord('wordstudy', { testament, strong }),
           });
         }
         break;
@@ -235,9 +232,8 @@ export function dynamicItems(query: string, lang: UiLang): PaletteItem[] {
     const testament = strong[1]!.toUpperCase() === 'H' ? 'OT' : 'NT';
     const number = Number(strong[2]);
     const sid = `${strong[1]!.toUpperCase()}${number}`;
-    const focus = () => useLinks.getState().setWord('A', { testament, strong: number });
-    items.push({ id: 'strong', label: sid, hint: tr('panel.lexicon'), section: 'go', fixedScore: 1900, run: () => { focus(); openPanel('lexicon', {}, { reuse: true }); } });
-    items.push({ id: 'strong-study', label: tr('intent.study', { w: sid }), hint: tr('panel.wordstudy'), section: 'go', fixedScore: 1850, run: () => { focus(); openPanel('wordstudy', {}, { reuse: true }); } });
+    items.push({ id: 'strong', label: sid, hint: tr('panel.lexicon'), section: 'go', fixedScore: 1900, run: () => openWord('lexicon', { testament, strong: number }) });
+    items.push({ id: 'strong-study', label: tr('intent.study', { w: sid }), hint: tr('panel.wordstudy'), section: 'go', fixedScore: 1850, run: () => openWord('wordstudy', { testament, strong: number }) });
     items.push({ id: 'strong-report', label: tr('intent.report', { w: sid }), hint: tr('panel.wordstudy'), section: 'go', fixedScore: 1840, run: () => openReport(testament, number) });
   }
   return items;

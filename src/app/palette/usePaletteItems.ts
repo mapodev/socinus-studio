@@ -13,10 +13,9 @@ const SUGGESTED = [
   'action-settings', 'action-shortcuts',
 ];
 
-/** Items for `query`: recent first when empty; source hits after the built-ins. */
-export function paletteItemsSync(query: string, lang: UiLang, extra: readonly PaletteItem[] = []): PaletteItem[] {
+/** Items for `query`: recent first when empty; source hits (`extra`) after the built-ins (`statics`). */
+function paletteItemsSync(query: string, lang: UiLang, statics: readonly PaletteItem[], extra: readonly PaletteItem[]): PaletteItem[] {
   const recent = loadRecent();
-  const statics = staticItems(lang);
   if (!query.trim()) {
     // Recent items with arguments ("Joh 3,16") are rebuilt from their query.
     const fromRecent: PaletteItem[] = [];
@@ -80,9 +79,8 @@ export function usePaletteItems(query: string, active = true): PaletteItem[] {
     };
   }, [query, active]);
 
-  return useMemo(() => {
-    if (!active) return [];
-    return paletteItemsSync(query, lang, query.trim() ? extra : []);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the items read the scheme from the store (checked entries)
-  }, [query, extra, lang, scheme, active]);
+  // Built once per query, not again for every source that answers.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the items read the app's state (scheme, menus) from the stores
+  const statics = useMemo(() => (active ? staticItems(lang) : []), [query, lang, scheme, active]);
+  return useMemo(() => (active ? paletteItemsSync(query, lang, statics, query.trim() ? extra : []) : []), [query, extra, lang, statics, active]);
 }

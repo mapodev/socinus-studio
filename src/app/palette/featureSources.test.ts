@@ -182,7 +182,10 @@ describe('topic paths', () => {
     const items = await topicItems('Einheit Gottes');
     expect(items[0]).toMatchObject({ id: 'own-topic-7', hint: 'Eigener Themenpfad' });
     items[0]!.run();
-    expect(calls.open[0]).toEqual(['topics', { own: 7, pathId: null }]);
+    // `step: null`: the panel may be in the middle of another walk; the chosen path opens in its overview.
+    expect(calls.open[0]).toEqual(['topics', { own: 7, pathId: null, step: null }]);
+    curatedTopicItems('Trinity', 'en').find((i) => i.id === 'topic-trinity')!.run();
+    expect(calls.open[1]).toEqual(['topics', { pathId: 'trinity', own: null, step: null }]);
   });
 });
 

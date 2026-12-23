@@ -27,7 +27,7 @@ import { getDockApi, openPanel, retitlePanels, setDockApi } from './workspaceApi
 import { connectWindow, flushLayout, restoreWorkspace, startWindowSync } from './windows/workspace';
 import { connectTabMenus, tabContextMenu } from './windows/tabMenu';
 import { DOCK_THEME, dndStrategyFor } from './windows/tabDrag';
-import { actionForKey, formatKeys, IS_MAC, runAction } from './actions';
+import { actionForKey, formatKeys, GLOBAL_IN_INPUTS, IS_MAC, runAction } from './actions';
 import { AppMenuBar, MenuDialogs } from './menu/AppMenu';
 import { installMenuActions } from './menu/menuActions';
 import { connectDockContext, connectNativeMenu } from './menu/native';
@@ -72,14 +72,6 @@ const components = Object.fromEntries(PANELS.map((p) => [p.id, withBoundary(p.co
 const KNOWN_PANELS: ReadonlySet<string> = new Set(PANELS.map((p) => p.id));
 
 installMenuActions();
-
-/** Shortcuts that also work while typing in a text field. */
-const GLOBAL_IN_INPUTS = new Set([
-  'zoom-in', 'zoom-out', 'zoom-reset', 'close-all', 'palette', 'settings', 'new-note', 'new-deck', 'search', 'shortcuts', 'home', 'close-panel', 'context-rail',
-  'find-everywhere', 'find-in-panel', 'goto-passage', 'fullscreen', 'next-panel', 'prev-panel', 'print', 'ask', 'notes', 'new-window',
-  // audiobook transport (function keys type nothing): notes can be taken while listening
-  'audiobook-play-pause', 'audiobook-skip-back', 'audiobook-skip-forward', 'audiobook-prev-chapter', 'audiobook-next-chapter',
-]);
 
 /** Settings (⌘,) load on first open: their code (MCP, sync, backup, licences) is not part of the start chunk. */
 const SettingsDialog = lazy(() => import('./SettingsDialog').then((m) => ({ default: m.SettingsDialog })));

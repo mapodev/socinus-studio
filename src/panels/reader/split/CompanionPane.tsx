@@ -46,20 +46,38 @@ import type { PaneMode } from './state';
 import { usePaneFind } from './usePaneFind';
 import { useDiffPane, type ReaderDiff } from '../diffMarks';
 
-/** A pane's own navigation target. */
-/** The first verse at the top of a pane's scroll element: its chapter section and local number. */
+/** Room a jump leaves above the line its verse starts on, as the reader leaves it. */
+const JUMP_ROOM = 8;
+
+/**
+ * The verse at the top of a pane's scroll element: its chapter section and local number. The first one
+ * not scrolled away, except its last words on or above the first line another verse starts on, where
+ * a jump to that verse put it: the pane reopens there and must not move up a verse each time.
+ */
 export function topVerse(sc: HTMLElement | null): { book: number; chapter: number; verse: number } | null {
   if (!sc) return null;
   const top = sc.getBoundingClientRect().top;
-  for (const el of sc.querySelectorAll<HTMLElement>(`[${SECTION_ATTR}] [data-verse]`)) {
-    if (el.getBoundingClientRect().bottom <= top + 1) continue;
+  const placeOf = (el: HTMLElement) => {
     const [book, chapter] = (el.closest(`[${SECTION_ATTR}]`)?.getAttribute(SECTION_ATTR) ?? '').split(':').map(Number);
     const verse = Number(el.dataset.verse);
     return book && chapter && Number.isInteger(verse) && verse > 0 ? { book, chapter, verse } : null;
+  };
+  let first: HTMLElement | null = null;
+  let before: string | undefined;
+  for (const el of sc.querySelectorAll<HTMLElement>(`[${SECTION_ATTR}] [data-verse]`)) {
+    // A verse in several pieces (paragraphs, poetry lines) starts with its first one.
+    const starts = el.dataset.verse !== before;
+    before = el.dataset.verse;
+    if (el.getBoundingClientRect().bottom <= top + 1) continue;
+    first ??= el;
+    const line = (el.getClientRects()[0] ?? el.getBoundingClientRect()).top - top;
+    if (line > JUMP_ROOM + 1) break;
+    if (starts && line >= -1) return placeOf(el);
   }
-  return null;
+  return first && placeOf(first);
 }
 
+/** A pane's own navigation target. */
 export interface PaneJump {
   ref: ChapterRef;
   verse?: number;
@@ -194,8 +212,7 @@ export const CompanionPane = memo(function CompanionPane(props: CompanionPanePro
     pendingJump.current = null;
     const verse = j.verse ? sc.querySelector<HTMLElement>(`[${SECTION_ATTR}="${refKey(j.ref)}"] [data-verse="${j.verse}"]`) : null;
     const rect = verse?.getClientRects()[0];
-    // A little room above the verse, as the reader leaves it.
-    sc.scrollTop = rect ? sc.scrollTop + rect.top - sc.getBoundingClientRect().top - 8 : top;
+    sc.scrollTop = rect ? sc.scrollTop + rect.top - sc.getBoundingClientRect().top - JUMP_ROOM : top;
   });
 
   const plainHebrew = (hebrewAccents && hebrewVowels) || !isHebrew(lang);

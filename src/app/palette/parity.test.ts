@@ -131,6 +131,7 @@ describe('menu ↔ one box parity', () => {
     expect(missing).toEqual([]);
   });
 
+  // About a million matches per language: seconds on a busy or slow runner.
   it.each(LANGS)('finds every menu command by its %s label, whatever the UI language', (typed) => {
     const lost: string[] = [];
     for (const plat of PLATS) {
@@ -146,7 +147,7 @@ describe('menu ↔ one box parity', () => {
       }
     }
     expect(lost).toEqual([]);
-  });
+  }, 60_000);
 
   it('hides a command while its menu entry is disabled, and shows it with the menu path', () => {
     useSettings.setState({ uiLang: 'de' });

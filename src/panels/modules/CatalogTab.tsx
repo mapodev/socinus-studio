@@ -11,7 +11,7 @@ import { useT } from '../../app/i18n';
 import { useSettings } from '../../app/store';
 import { inTauri } from '../../ipc/api';
 import { catalogApi, type CatalogEntry, type CatalogView } from '../../ipc/catalog';
-import { modulesApi, type ModuleInfo } from '../../ipc/modules';
+import { moduleErrorCode, modulesApi, type ModuleInfo } from '../../ipc/modules';
 import { useModuleError } from './moduleError';
 import { installable, useModuleImport } from './importStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -97,7 +97,9 @@ const NO_ENTRIES: CatalogEntry[] = [];
 
 export default function CatalogTab({ hidden }: { hidden: boolean }) {
   const t = useT();
-  const explain = useModuleError();
+  const explainModule = useModuleError();
+  // `modules.err.busy` names a running search index; the catalogue is busy with a download of its own.
+  const explain = (e: unknown) => (moduleErrorCode(e) === 'busy' ? t('catalog.busy') : explainModule(e));
   const lang = useSettings((s) => s.uiLang);
   const { revision, bump } = useModuleImport(useShallow((s) => ({ revision: s.revision, bump: s.bump })));
   const [view, setView] = useState<CatalogView | null>(null);

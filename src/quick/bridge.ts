@@ -12,7 +12,7 @@ import type { QuickTarget } from '../ipc/quick';
 import { translate, type UiLang } from '../app/i18n';
 import { PLATFORM } from '../app/platform';
 import { useLinks, useSettings } from '../app/store';
-import { openPanel } from '../app/workspaceApi';
+import { openPanel, openWord } from '../app/workspaceApi';
 import { registerAction } from '../app/actions';
 import { localDate } from '../panels/home/home';
 import { PLANS, appReadingPlan, dayLabel, dayNumber, readingPassage, todayReadings } from '../panels/plans/plans';
@@ -39,8 +39,7 @@ export function openTarget(target: QuickTarget): void {
       break;
     }
     case 'strong':
-      useLinks.getState().setWord('A', { testament: target.testament, strong: target.number });
-      openPanel('wordstudy', {}, { reuse: true });
+      openWord('wordstudy', { testament: target.testament, strong: target.number });
       break;
     case 'word':
       openPanel('search', { query: target.text }, { reuse: true });
