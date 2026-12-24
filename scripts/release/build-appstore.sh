@@ -163,18 +163,22 @@ case "$phase" in
     /usr/libexec/PlistBuddy -c "Add :com.apple.developer.team-identifier string $team" "$work/entitlements.plist"
     plutil -lint "$work/entitlements.plist" >/dev/null
 
+    # Readable by everyone inside the bundle: App Store Connect rejects a 0600 profile (error 90255).
+    cp "$APPSTORE_PROFILE" "$work/embedded.provisionprofile"
+    chmod 644 "$work/embedded.provisionprofile"
+
     log "tauri bundle (app) – Mac App Store $short ($APPSTORE_BUILD_NUMBER), signing identity '$APPSTORE_APP_IDENTITY'"
     rm -rf "$target_dir/universal-apple-darwin/release/bundle/macos"
     override=$(node -e '
       const [ver, build, id, ent, prof] = process.argv.slice(1);
       process.stdout.write(JSON.stringify({ version: ver, bundle: { macOS: { signingIdentity: id, entitlements: ent, bundleVersion: build, files: { "embedded.provisionprofile": prof } } } }));
-    ' "$short" "$APPSTORE_BUILD_NUMBER" "$APPSTORE_APP_IDENTITY" "$work/entitlements.plist" "$APPSTORE_PROFILE")
+    ' "$short" "$APPSTORE_BUILD_NUMBER" "$APPSTORE_APP_IDENTITY" "$work/entitlements.plist" "$work/embedded.provisionprofile")
     CI=true npx tauri bundle --target universal-apple-darwin --bundles app --config "$conf" --config "$override"
     app="$target_dir/universal-apple-darwin/release/bundle/macos/Socinus Studio.app"
     check_app "$app"
     [ -f "$app/Contents/embedded.provisionprofile" ] || die "embedded.provisionprofile missing"
     codesign -d --entitlements :- "$app" 2>/dev/null | grep -q "<string>$app_id</string>" || die "application identifier missing in the signature"
-    codesign -dv "$app" 2>&1 | grep -q "^Authority=Apple Distribution\|^Authority=3rd Party Mac Developer Application" || die "not signed with an App Store distribution identity"
+    codesign -dvv "$app" 2>&1 | grep -q "^Authority=Apple Distribution\|^Authority=3rd Party Mac Developer Application" || die "not signed with an App Store distribution identity"
     plist="$app/Contents/Info.plist"
     [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" = "$short" ] || die "CFBundleShortVersionString is not $short"
     [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")" = "$APPSTORE_BUILD_NUMBER" ] || die "CFBundleVersion is not $APPSTORE_BUILD_NUMBER"
