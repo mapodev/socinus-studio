@@ -36,6 +36,9 @@ addTexts({
     'updates.appStore': 'Installiert ist Socinus Studio {version} aus dem Mac App Store. Updates kommen über den App Store, der neue Versionen selbst installiert.',
     'updates.appStoreLabel': 'Über den Mac App Store',
     'updates.appStoreHint': 'Diese Ausgabe wird vom Mac App Store aktualisiert. Das Programm selbst sucht nie nach Updates und sendet dafür keine Anfragen.',
+    'updates.snapStore': 'Installiert ist Socinus Studio {version} aus dem Snap Store. Updates kommen über den Snap Store, der neue Versionen selbst installiert.',
+    'updates.snapStoreLabel': 'Über den Snap Store',
+    'updates.snapStoreHint': 'Diese Ausgabe wird vom Snap Store aktualisiert. Das Programm selbst sucht nie nach Updates und sendet dafür keine Anfragen.',
   },
   en: {
     'updates.title': 'Update Available',
@@ -71,6 +74,9 @@ addTexts({
     'updates.appStore': 'You have Socinus Studio {version} from the Mac App Store. Updates come from the App Store, which installs new versions itself.',
     'updates.appStoreLabel': 'Through the Mac App Store',
     'updates.appStoreHint': 'This edition is updated by the Mac App Store. The app itself never checks for updates and sends no requests for them.',
+    'updates.snapStore': 'You have Socinus Studio {version} from the Snap Store. Updates come from the Snap Store, which installs new versions itself.',
+    'updates.snapStoreLabel': 'Through the Snap Store',
+    'updates.snapStoreHint': 'This edition is updated by the Snap Store. The app itself never checks for updates and sends no requests for them.',
   },
   pl: {
     'updates.title': 'Dostępna nowa wersja',
@@ -106,5 +112,8 @@ addTexts({
     'updates.appStore': 'Zainstalowano Socinus Studio {version} z Mac App Store. Aktualizacje dostarcza App Store, który sam instaluje nowe wersje.',
     'updates.appStoreLabel': 'Przez Mac App Store',
     'updates.appStoreHint': 'Ta edycja jest aktualizowana przez Mac App Store. Sam program nigdy nie sprawdza aktualizacji i nie wysyła w tym celu żadnych zapytań.',
+    'updates.snapStore': 'Zainstalowano Socinus Studio {version} z Snap Store. Aktualizacje dostarcza Snap Store, który sam instaluje nowe wersje.',
+    'updates.snapStoreLabel': 'Przez Snap Store',
+    'updates.snapStoreHint': 'Ta edycja jest aktualizowana przez Snap Store. Sam program nigdy nie sprawdza aktualizacji i nie wysyła w tym celu żadnych zapytań.',
   },
 });

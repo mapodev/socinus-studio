@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // The Store editions (Rust `update_mode` answers "store", Cargo feature `store`): the app never
 // checks for updates, and where the updater was, it says that the Store updates it (the Microsoft
-// Store on Windows, the Mac App Store on macOS).
+// Store on Windows, the Mac App Store on macOS, the Snap Store on Linux).
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UpdateInfo, UpdateMode } from '../../ipc/updates';
@@ -16,6 +16,13 @@ const api = vi.hoisted(() => ({
   flushed: vi.fn<() => Promise<void>>(() => Promise.resolve()),
   mode: vi.fn<() => Promise<UpdateMode>>(() => Promise.resolve('store')),
 }));
+const os = vi.hoisted(() => ({ platform: 'windows' as import('../platform').Platform }));
+vi.mock('../platform', async (orig) => ({
+  ...(await orig<typeof import('../platform')>()),
+  get PLATFORM() {
+    return os.platform;
+  },
+}));
 vi.mock('../../ipc/updates', () => ({ updatesApi: api }));
 vi.mock('../../ipc/api', async (orig) => ({ ...(await orig<typeof import('../../ipc/api')>()), inTauri: () => true }));
 vi.mock('../../ipc/windows', async (orig) => ({ ...(await orig<typeof import('../../ipc/windows')>()), currentLabel: () => 'main' }));
@@ -28,6 +35,7 @@ const { translate, UI_LANGS } = await import('../i18n');
 const { useSettings } = await import('../store');
 
 beforeEach(() => {
+  os.platform = 'windows';
   useSettings.setState({ uiLang: 'en', autoUpdateCheck: true });
   useUpdatePrefs.setState({ lastCheck: null, skipped: null });
   useUpdateDialog.setState({ phase: { kind: 'closed' } });
@@ -90,7 +98,8 @@ describe('Mac App Store edition', () => {
     expect(storeKey('storeLabel', 'macos')).toBe('updates.appStoreLabel');
     expect(storeKey('storeHint', 'macos')).toBe('updates.appStoreHint');
     expect(storeKey('storeHint', 'windows')).toBe('updates.storeHint');
-    expect(storeKey('store', 'linux')).toBe('updates.store');
+    expect(storeKey('store', 'linux')).toBe('updates.snapStore');
+    expect(storeKey('storeHint', 'linux')).toBe('updates.snapStoreHint');
   });
 
   it('has the App Store texts in every language', () => {
@@ -99,6 +108,26 @@ describe('Mac App Store edition', () => {
         const text = translate(lang, storeKey(key, 'macos'), { version: '1.0.0' });
         expect(text, `${lang} ${key}`).toContain('App Store');
         expect(text).not.toContain('Microsoft');
+      }
+    }
+  });
+});
+
+describe('Snap Store edition', () => {
+  it('names the Snap Store in the dialog and in Settings, in every language', async () => {
+    os.platform = 'linux';
+    render(<UpdateDialog />);
+    await act(() => checkForUpdates(true));
+    expect(screen.getByRole('dialog').textContent).toContain(`You have Socinus Studio ${version} from the Snap Store.`);
+    expect(api.check).not.toHaveBeenCalled();
+    cleanup();
+    render(<UpdateSettings />);
+    expect(screen.getByText('Through the Snap Store')).toBeTruthy();
+    for (const lang of UI_LANGS) {
+      for (const key of ['store', 'storeLabel', 'storeHint'] as const) {
+        const text = translate(lang, storeKey(key, 'linux'), { version });
+        expect(text, `${lang} ${key}`).toContain('Snap Store');
+        expect(text).not.toMatch(/Microsoft|App Store/);
       }
     }
   });

@@ -142,7 +142,8 @@ pub fn install_mode(os: &str, debug: bool, appimage: bool, store: bool) -> Mode 
 }
 
 fn current_mode() -> Mode {
-    install_mode(std::env::consts::OS, cfg!(debug_assertions), std::env::var_os("APPIMAGE").is_some(), STORE_EDITION)
+    let store = STORE_EDITION || crate::sandbox::in_snap();
+    install_mode(std::env::consts::OS, cfg!(debug_assertions), std::env::var_os("APPIMAGE").is_some(), store)
 }
 
 /// Whether a build asks the release endpoint at all: never a debug build, never the Store edition.

@@ -4,6 +4,10 @@ All notable changes to Socinus Studio are documented here. The format follows [K
 
 ## [Unreleased]
 
+### Added
+
+- **Snap Store edition for Linux** (amd64 and arm64): the released `.deb` in a strictly confined snap. The Snap Store keeps it up to date, so the app shows no update notice of its own there, and Settings › AI access shows the command that starts the snap.
+
 ## [1.0.0] – 2026-12-24
 
 The first stable release. The Live Studio grows into a complete streaming and recording studio, comparable to OBS but built for teaching: scenes and sources, 16:9 and 9:16 at once, audio mixer, filters, studio mode, recording, hotkeys and ready-made templates, with Bible verses, quotes, words, persons, maps, dossiers and slides on air. Audiobooks become part of your library, with a player, bookmarks, a sleep timer and sync with the Socinus Bible app. The Bible reader can be split into synchronised panes, differences between editions can be marked, ⌘K reaches every command, work and dossier, and workspace templates arrange the window for a task in one click. Studio is also prepared for the Microsoft Store and the Mac App Store. Installations of 0.3.x to 0.5.x update themselves (or use Check for Updates…).

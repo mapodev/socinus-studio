@@ -24,10 +24,11 @@ export const useUpdatePrefs = create<UpdatePrefs>()(persist((): UpdatePrefs => (
 
 /**
  * Text key of a Store notice for this platform: the Store editions are the Mac App Store build on
- * macOS and the Microsoft Store MSIX on Windows (`update_mode` answers `store` for both).
+ * macOS, the Microsoft Store MSIX on Windows and the snap on Linux (`update_mode` answers `store`).
  */
 export function storeKey(key: 'store' | 'storeLabel' | 'storeHint', platform: Platform = PLATFORM): string {
-  return `updates.${platform === 'macos' ? key.replace('store', 'appStore') : key}`;
+  const store = platform === 'macos' ? 'appStore' : platform === 'linux' ? 'snapStore' : 'store';
+  return `updates.${key.replace('store', store)}`;
 }
 
 /** The steps of "Install and restart" (`updatesApi`), in order. */

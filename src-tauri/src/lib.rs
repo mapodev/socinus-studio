@@ -143,6 +143,7 @@ pub fn run() {
                 let _ = handle.emit("app-log-error", ());
             });
             let edition = match (commands::updates::STORE_EDITION, cfg!(target_os = "macos")) {
+                (false, _) if sandbox::in_snap() => ", Snap Store edition",
                 (false, _) => "",
                 (true, true) => ", Mac App Store edition",
                 (true, false) => ", Microsoft Store edition",

@@ -1,0 +1,57 @@
+name: Snap package
+
+# Builds the snap from the released .deb of the version in snap/snapcraft.yaml, installs it on a clean
+# Ubuntu runner and starts it in its strict confinement. Uploading to the Snap Store is a manual step
+# (docs/STORES.md, Snap Store).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: snap-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  snap:
+    name: Snap ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        id: build
+        # The runner is the base of the snap (Ubuntu 24.04 = core24) and thrown away afterwards.
+        run: |
+          sudo snap install snapcraft --classic
+          sudo snapcraft pack --destructive-mode --verbosity=verbose
+          sudo chown "$(id -u)" ./*.snap
+          ls -la ./*.snap
+          echo "snap=$(ls ./*.snap)" >> "$GITHUB_OUTPUT"
+      - name: Install and start in strict confinement
+        env:
+          SNAP_FILE: ${{ steps.build.outputs.snap }}
+        run: sh scripts/release/smoke-snap.sh "$SNAP_FILE"
+      - name: Logs of the test
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: snap-test-${{ matrix.arch }}
+          path: snap-test
+          if-no-files-found: ignore
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: snap-${{ matrix.arch }}
+          path: ${{ steps.build.outputs.snap }}
+          compression-level: 0
+          retention-days: 7

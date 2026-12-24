@@ -52,6 +52,21 @@ pub fn active() -> bool {
     }
 }
 
+/// The command snapd puts on the PATH for our snap. The program file inside the snap cannot be
+/// started from outside: it needs the libraries and the data folder snapd gives it.
+pub const SNAP_COMMAND: &str = "/snap/bin/socinus-studio";
+
+/// Whether snapd runs this process as our own snap (Snap Store edition, `docs/STORES.md`). The snap
+/// holds the program of the `.deb`, so it is told apart at run time.
+pub fn in_snap() -> bool {
+    cfg!(target_os = "linux") && is_our_snap(std::env::var("SNAP_NAME").ok().as_deref())
+}
+
+/// A `.deb` started from another snap (a terminal, an editor) inherits that snap's name.
+fn is_our_snap(snap_name: Option<&str>) -> bool {
+    snap_name == Some("socinus-studio")
+}
+
 /// The key of a personal book's source file.
 pub fn book_key(path: &Path) -> String {
     use sha2::{Digest, Sha256};
@@ -442,6 +457,13 @@ mod tests {
 
     // One test at a time touches the process-wide run state.
     static SERIAL: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn only_our_own_snap_counts_as_the_snap_store_edition() {
+        assert!(is_our_snap(Some("socinus-studio")));
+        assert!(!is_our_snap(Some("ghostty")), "a .deb started from a terminal that is a snap");
+        assert!(!is_our_snap(None));
+    }
 
     #[test]
     fn a_remembered_place_is_restored_at_the_next_start() {

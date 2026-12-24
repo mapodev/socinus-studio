@@ -1,0 +1,111 @@
+# Snap Store edition (Linux): the released .deb in a strictly confined snap. The Live Studio does not
+# run on Linux, so the snap asks for neither camera nor microphone.
+name: socinus-studio
+title: Socinus Studio
+base: core24
+version: '1.0.0'
+grade: stable
+confinement: strict
+compression: lzo
+website: https://studio.socinianism.com
+contact: https://studio.socinianism.com/support/
+source-code: https://github.com/mapodev/socinus-studio
+issues: https://github.com/mapodev/socinus-studio/issues
+icon: snap/local/icon.png
+summary: Bible study with the library of the Socinians
+description: |
+  Socinus Studio is a free desktop app for studying the Bible together with the writings of the Socinians, the Polish Brethren and the early Unitarian tradition. Bible editions, Greek and Hebrew texts, lexica and a library of 221 translated works come with the app. It works offline and needs no account.
+
+  * 27 Bible editions in more than ten languages, among them the King James Version, the Berean Standard Bible, Luther 1912, Biblia Gdańska and the Septuagint
+  * Greek and Hebrew source texts, and the Racovian New Testament of 1630 with its marginal notes
+  * Parallel, interlinear and split views; word study by Strong number with full lexica
+  * 221 works by Fausto Sozzini, Johannes Crell, Jonas Schlichting and others, with footnotes
+  * 63 dossiers on disputed passages: the received reading, the Socinian answer and the key words
+  * Meaning search and answers from verbatim excerpts with their sources, without generative AI
+  * Notes, Bible studies, sermons, reading plans, memory verses and a Bible quiz
+  * Slides with presenter view, book-quality PDFs, audiobooks with chapters and bookmarks
+  * Imports MyBible, Zefania, e-Sword, theWord, OSIS, USFM, SWORD, EPUB, PDF, Word and Markdown
+
+  No telemetry and no advertising. The program code is open source (GNU AGPL 3.0 or later). The translations of the works are protected: you can read everything in the app and quote it with citations. The Live Studio (streaming) is not available on Linux. Interface in English, German and Polish.
+
+platforms:
+  amd64:
+  arm64:
+
+layout:
+  /usr/share/alsa:
+    bind: $SNAP/usr/share/alsa
+  /etc/asound.conf:
+    bind-file: $SNAP/etc/asound.conf
+  /usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/alsa-lib:
+    bind: $SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/alsa-lib
+
+slots:
+  # Second launches and links reach the running window over the session bus.
+  single-instance:
+    interface: dbus
+    bus: session
+    name: de.mapodev.socinusstudio.SingleInstance
+  # Now playing and media keys of the audiobook player.
+  mpris:
+    interface: mpris
+    name: socinus_studio
+
+apps:
+  socinus-studio:
+    command: usr/bin/sozzini-studio
+    desktop: usr/share/applications/socinus-studio.desktop
+    extensions: [gnome]
+    plugs:
+      - network
+      - home
+      - removable-media
+      - audio-playback
+      - password-manager-service
+      - screen-inhibit-control
+      - unity7
+    slots:
+      - single-instance
+      - mpris
+
+parts:
+  socinus-studio:
+    plugin: nil
+    build-packages: [curl, dpkg]
+    stage-packages:
+      - libayatana-appindicator3-1
+      - libasound2t64
+      - libasound2-data
+      - libasound2-plugins
+    override-pull: |
+      craftctl default
+      deb="Socinus-Studio-$CRAFT_PROJECT_VERSION-Linux-$CRAFT_ARCH_BUILD_FOR.deb"
+      base="https://github.com/mapodev/socinus-studio/releases/download/v$CRAFT_PROJECT_VERSION"
+      curl -fsSL --retry 5 -o "$deb" "$base/$deb"
+      curl -fsSL --retry 5 -o SHA256SUMS "$base/SHA256SUMS"
+      sha256sum -c SHA256SUMS --ignore-missing --strict
+    override-build: |
+      craftctl default
+      dpkg -x "$CRAFT_PART_SRC/Socinus-Studio-$CRAFT_PROJECT_VERSION-Linux-$CRAFT_ARCH_BUILD_FOR.deb" "$CRAFT_PART_INSTALL"
+      apps="$CRAFT_PART_INSTALL/usr/share/applications"
+      sed 's|^Icon=.*|Icon=${SNAP}/meta/gui/icon.png|' "$apps/Socinus Studio.desktop" > "$apps/socinus-studio.desktop"
+      rm "$apps/Socinus Studio.desktop"
+
+  alsa-pulse:
+    plugin: dump
+    source: snap/local
+    organize:
+      asound.conf: etc/asound.conf
+    prime: [etc/asound.conf]
+
+  # Stage packages bring older copies of libraries the GNOME platform snap already has (librsvg broke
+  # its SVG loader). The platform's copies win: drop ours.
+  cleanup:
+    after: [socinus-studio, alsa-pulse]
+    plugin: nil
+    build-snaps: [gnome-46-2404]
+    override-prime: |
+      craftctl default
+      lib="usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR"
+      cd "/snap/gnome-46-2404/current/$lib"
+      for f in *.so*; do rm -f "$CRAFT_PRIME/$lib/$f"; done

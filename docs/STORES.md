@@ -1,14 +1,15 @@
-# Store editions: Mac App Store and Microsoft Store
+# Store editions: Mac App Store, Microsoft Store and Snap Store
 
-From 1.0.0 Socinus Studio ships through three channels at the same time:
+From 1.0.0 Socinus Studio ships through four channels at the same time:
 
 | Channel | Package | Updates | Built by |
 |---|---|---|---|
 | Website (GitHub releases, studio.socinianism.com) | `.dmg`, `setup.exe`, `.deb`, `.AppImage` | the app's own updater (`latest.json`, [`UPDATER.md`](UPDATER.md)) | `release.yml`, jobs `build`, `build-macos`/`sign-macos`/`verify-macos` |
 | Microsoft Store | `.msix` (Windows x64) | the Microsoft Store | `release.yml`, Windows job (`build-msix.sh`), [`RELEASING.md` §8](RELEASING.md#8-microsoft-store-marcin) |
 | Mac App Store | `.pkg` (universal: Apple silicon + Intel) | the Mac App Store | `release.yml`, jobs `appstore-*` (`build-appstore.sh`), [`RELEASING.md` §9](RELEASING.md#9-mac-app-store-owner) |
+| Snap Store (Linux) | `.snap` (amd64, arm64) | the Snap Store | `snap.yml` from the released `.deb` ([Snap Store edition](#snap-store-edition)) |
 
-Both store editions are the same code built with the Cargo feature `store`. It removes the program
+The Mac App Store and Microsoft Store editions are the same code built with the Cargo feature `store`. It removes the program
 updater: Help › Check for Updates… and Settings › Updates say that the store updates the app
 ("Microsoft Store" on Windows, "App Store" on macOS, `src/app/updates/updates.ts` `storeKey`); the
 updater plugin is not registered (`lib.rs`), so the app never asks the update endpoint. Content, features, the content protection and the data
@@ -242,6 +243,37 @@ capabilities that reach personal data must have a privacy policy (it has one). S
 which the app does not use. When Windows turns the camera off for the app (or for all apps), WebView2
 refuses the request and the Live Studio says that access was denied; "No camera (test picture)" still
 works.
+
+## Snap Store edition
+
+The snap (`snap/snapcraft.yaml`, name `socinus-studio`, base core24, strict confinement) is not a
+build of its own: it packs the `.deb` of the GitHub release, checked against its `SHA256SUMS`, so
+the program and the content are byte for byte those of the release.
+
+- **Told apart at run time.** `sandbox::in_snap` (`SNAP_NAME`) switches the updater off (the Snap
+  Store updates the app) and shows `/snap/bin/socinus-studio` as the command for MCP clients. The
+  snap of 1.0.0 predates this and still shows the notice of the `.deb`.
+- **Data** is in `~/snap/socinus-studio/current/.local/share/de.mapodev.socinusstudio`, apart from
+  a `.deb` or AppImage; a backup or the sync file moves it.
+- **Permissions.** Connected by itself: home (without hidden folders), network, audio playback,
+  desktop. By hand: `sudo snap connect socinus-studio:removable-media` (USB sticks) and
+  `…:password-manager-service` (keyring; without it the sync passphrase is kept in a file only the
+  user can read). Neither camera nor microphone: the Live Studio does not run on Linux.
+- **Sound** goes through the PulseAudio plugin of ALSA (`snap/local/asound.conf`).
+
+**Build and test:** `gh workflow run snap.yml` builds both architectures on Ubuntu runners, installs
+the snap, starts it up to the first readable chapter, starts it a second time, plays a sound, runs the
+MCP probe and prints the report of the store's `review-tools` (`scripts/release/smoke-snap.sh`).
+
+**Release a version:** set `version` in `snap/snapcraft.yaml` to the released version, run the
+workflow, then
+
+```sh
+gh run download <run> -n snap-amd64 -n snap-arm64
+snapcraft login
+snapcraft upload --release=stable snap-amd64/socinus-studio_<version>_amd64.snap
+snapcraft upload --release=stable snap-arm64/socinus-studio_<version>_arm64.snap
+```
 
 ## Owner steps, in order
 
