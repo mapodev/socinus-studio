@@ -74,7 +74,7 @@ afterEach(() => {
 const TEXTS = {
   de: { title: 'Rakówer NT 1630 als Leseausgabe', save: 'Speichern …', tooLarge: 'höchstens 2600 Verse', saved: 'Gespeichert (42 Seiten)', cancelled: 'Abgebrochen', twoColumns: 'Zwei Spalten', endnotes: 'Als Anmerkungen nach jedem Buch' , all: 'Ganzes Neues Testament' },
   en: { title: 'RNT 1630 Reading Edition', save: 'Save…', tooLarge: 'at most 2600 verses', saved: 'Saved (42 pages)', cancelled: 'Cancelled', twoColumns: 'Two columns', endnotes: 'As notes after each book' , all: 'Whole New Testament' },
-  pl: { title: 'NT Rakowski 1630 jako wydanie do czytania', save: 'Zapisz…', tooLarge: 'najwyżej 2600 wersetów', saved: 'Zapisano (42 stron)', cancelled: 'Anulowano', twoColumns: 'Dwie kolumny', endnotes: 'Jako przypisy po każdej księdze' , all: 'Cały Nowy Testament' },
+  pl: { title: 'NT Rakowski 1630 jako wydanie do czytania', save: 'Zapisz…', tooLarge: 'najwyżej 2600 wersetów', saved: 'Zapisano (42 strony)', cancelled: 'Anulowano', twoColumns: 'Dwie kolumny', endnotes: 'Jako przypisy po każdej księdze' , all: 'Cały Nowy Testament' },
 } as const;
 
 async function openDialog(lang: 'de' | 'en' | 'pl', chosen: number[] = []) {

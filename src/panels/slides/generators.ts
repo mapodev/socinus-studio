@@ -9,7 +9,7 @@
  * - takes work quotes only as references (text comes later through the export guard) and keeps
  *   them inside the guard's limits (`planQuotes`, `fitToGuard`), so an exported PDF loses nothing.
  */
-import { formatReference, type Lang } from '../../core/bibleref';
+import { formatReference, type DisplayLang } from '../../core/bibleref';
 import {
   closingSlide,
   formatRange,
@@ -69,7 +69,8 @@ export interface GenLabels {
 }
 
 export interface GenContext {
-  lang: Lang;
+  /** Reference language of the edition (`refLang`). */
+  lang: DisplayLang;
   labels: GenLabels;
   /** Theme limit for splitting verses. */
   maxChars: number;
@@ -101,7 +102,7 @@ function fill(template: string, vars: Record<string, string | number>): string {
   return template.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? ''));
 }
 
-function refOf(from: number, to: number, lang: Lang): string {
+function refOf(from: number, to: number, lang: DisplayLang): string {
   return formatReference(from, to === from ? undefined : to, lang, 'short').replace(/(\d)-(\d)/g, '$1–$2');
 }
 
@@ -465,7 +466,7 @@ export interface CompareEdition {
 }
 
 /** Aligns verses of two or three editions by canon ID (first edition gives the order). */
-export function compareRows(editions: readonly CompareEdition[], lang: Lang): CompareRow[] {
+export function compareRows(editions: readonly CompareEdition[], lang: DisplayLang): CompareRow[] {
   const first = editions[0];
   if (!first) return [];
   const maps = editions.map((e) => new Map(e.verses.map((v) => [v.canonId, v])));

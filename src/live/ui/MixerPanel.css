@@ -1,0 +1,410 @@
+/* Audio mixer (MixerPanel.tsx, MixerSettings.tsx): channel strips in the dock, settings sheet. */
+
+/* The mixer is a fourth dock column next to scenes, layers and properties (narrower columns, so
+   it does not wrap below the dock's fixed height on a 1280-pixel window). */
+.live-dock:has(> .live-mixer) {
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+.live-mixer-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.live-mixer-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  margin: 4px 6px 0;
+  font-size: 11.5px;
+  color: var(--c-text-secondary);
+}
+
+.live-mixer-note.is-warning {
+  color: var(--c-danger);
+}
+
+.live-mixer-note svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+.live-mixer-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 4px 6px;
+  list-style: none;
+  overflow-y: auto;
+}
+
+.live-mixer-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 4px 6px;
+  border-bottom: 1px solid var(--c-separator);
+}
+
+/* The master strip sits below the scrolling channel list, never over a channel. */
+.live-mixer-master {
+  flex: none;
+  margin: 0;
+  padding: 0 6px 2px;
+  list-style: none;
+  border-top: 1px solid var(--c-separator);
+  background: var(--c-surface);
+}
+
+.live-mixer-row.is-master {
+  border-bottom: 0;
+}
+
+.live-mixer-top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.live-mixer-icon,
+.live-mixer-flag {
+  flex: none;
+  color: var(--c-text-secondary);
+}
+
+.live-mixer-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-mixer-row.is-master .live-mixer-name {
+  font-weight: 600;
+}
+
+.live-mixer-limiter {
+  padding: 0 4px;
+  border: 1px solid var(--c-separator);
+  border-radius: 4px;
+  font-size: 10px;
+}
+
+.live-mixer-db {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--c-text-secondary);
+}
+
+/* Meter: −60…0 dBFS; green below −20, yellow to −9, red above (OBS). */
+.live-mixer-meter {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.live-mixer-bars {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.live-mixer-bar {
+  --rms: 0%;
+  --peak: 0%;
+  --hold: 0%;
+  position: relative;
+  height: 4px;
+  border-radius: 2px;
+  overflow: hidden;
+  /* The hold mark is a 2 px image, outside the bar at 0 %: as stops of one gradient, all of them at
+     0 % or before, WebKit filled the whole empty bar with the mark's colour. */
+  background:
+    linear-gradient(var(--c-text), var(--c-text)) calc(var(--hold) - 2px) 0 / 2px 100% no-repeat,
+    var(--c-background);
+}
+
+.live-mixer-bar::before,
+.live-mixer-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to right, var(--c-success) 0 66.7%, var(--c-mark-yellow) 66.7% 85%, var(--c-danger) 85% 100%);
+}
+
+.live-mixer-bar::before {
+  clip-path: inset(0 calc(100% - var(--rms)) 0 0);
+}
+
+.live-mixer-bar::after {
+  opacity: 0.4;
+  clip-path: inset(0 calc(100% - var(--peak)) 0 0);
+}
+
+.live-mixer-row.is-muted .live-mixer-bar::before,
+.live-mixer-row.is-muted .live-mixer-bar::after {
+  filter: grayscale(1);
+  opacity: 0.35;
+}
+
+.live-mixer-clip {
+  flex: none;
+  width: 7px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--c-background);
+  border: 1px solid var(--c-separator);
+}
+
+.live-mixer-clip[data-on='true'] {
+  background: var(--c-danger);
+  border-color: var(--c-danger);
+}
+
+.live-mixer-state {
+  margin: 0;
+  font-size: 11px;
+  color: var(--c-text-secondary);
+}
+
+.live-mixer-state.is-error,
+.live-mixer-error {
+  color: var(--c-danger);
+}
+
+.live-mixer-controls {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.live-mixer-fader {
+  flex: 1;
+  min-width: 0;
+  margin: 0 4px 0 0;
+  accent-color: var(--c-accent);
+}
+
+.live-dock .live-mixer-controls button {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+}
+
+.live-dock .live-mixer-controls button[aria-pressed='true'] {
+  background: var(--c-accent-surface);
+  border-color: var(--c-accent);
+  color: var(--c-accent);
+}
+
+.live-mixer-row.is-muted .live-mixer-controls button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--c-danger) 14%, var(--c-surface));
+  border-color: var(--c-danger);
+  color: var(--c-danger);
+}
+
+/* Settings sheet, at the window's right edge: in the standard layout the mixer's meters, the
+   preview and the controls stay in view while a channel is set up. */
+.live-mixer-sheet {
+  position: fixed;
+  z-index: 1500;
+  right: 16px;
+  bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  width: 340px;
+  max-height: calc(100vh - 32px);
+  background: var(--c-sheet);
+  color: var(--c-text);
+  border: 1px solid var(--c-separator);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--c-shadow) 24%, transparent);
+  font-size: 12.5px;
+  outline: none;
+}
+
+.live-mixer-sheet-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 8px 8px 12px;
+  border-bottom: 1px solid var(--c-separator);
+}
+
+.live-mixer-sheet-head h3 {
+  flex: 1;
+  margin: 0;
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-mixer-sheet button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--c-text);
+  background: var(--c-surface);
+  border: 1px solid var(--c-separator);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.live-mixer-sheet button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.live-mixer-sheet-head button,
+.live-mixer-filter-head button {
+  padding: 3px 4px;
+}
+
+.live-mixer-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px 12px;
+  overflow-y: auto;
+}
+
+.live-mixer-sheet input[type='text'],
+.live-mixer-sheet select {
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--c-text);
+  background: var(--c-background);
+  border: 1px solid var(--c-separator);
+  border-radius: 6px;
+  padding: 4px 7px;
+  min-width: 0;
+}
+
+.live-mixer-group {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 8px 10px 10px;
+  border: 1px solid var(--c-separator);
+  border-radius: 8px;
+}
+
+.live-mixer-group legend {
+  padding: 0 4px;
+  font-weight: 600;
+}
+
+.live-mixer-slider {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 8px;
+  font-size: 12px;
+  color: var(--c-text-secondary);
+}
+
+.live-mixer-slider input {
+  grid-column: 1;
+  min-width: 0;
+  accent-color: var(--c-accent);
+}
+
+.live-mixer-slider output {
+  grid-column: 2;
+  grid-row: 2;
+  min-width: 64px;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--c-text);
+}
+
+.live-mixer-segments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.live-mixer-sheet .live-mixer-segments button[aria-checked='true'] {
+  background: var(--c-accent-surface);
+  border-color: var(--c-accent);
+  color: var(--c-accent);
+}
+
+.live-mixer-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.live-mixer-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 8px 8px;
+  border: 1px solid var(--c-separator);
+  border-radius: 7px;
+  background: var(--c-background);
+}
+
+.live-mixer-filter.is-off .live-mixer-slider {
+  opacity: 0.5;
+}
+
+.live-mixer-filter-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.live-mixer-filter-head .live-check {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.live-mixer-filter-head button {
+  flex: none;
+}
+
+.live-mixer-activity {
+  flex: none;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--c-accent);
+}
+
+.live-mixer-sheet-foot {
+  justify-content: flex-end;
+}
+
+.live-mixer-sheet button.live-mixer-danger {
+  margin-left: auto;
+  color: var(--c-danger);
+}
+
+/* "Try again" / "Start audio" under a channel or the paused note. */
+.live-dock .live-mixer-retry {
+  margin-left: 6px;
+  padding: 0 6px;
+  font-size: 11px;
+}

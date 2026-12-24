@@ -23,7 +23,7 @@ fn migration_is_v24_and_keeps_older_data() {
     use crate::user::schema::{current_version, MIGRATIONS};
     let at = MIGRATIONS.iter().position(|m| *m == MIGRATION).expect("registered");
     assert_eq!(at + 1, 24, "reading progress is schema V24");
-    assert_eq!(current_version(), 25);
+    assert!(current_version() >= 25);
     // A database of V22 (before this feature) migrates and keeps its data.
     let mut c = Connection::open_in_memory().unwrap();
     {
@@ -38,7 +38,7 @@ fn migration_is_v24_and_keeps_older_data() {
         tx.commit().unwrap();
     }
     crate::user::migrate(&mut c).unwrap();
-    assert_eq!(crate::user::schema_version(&c).unwrap(), 25);
+    assert_eq!(crate::user::schema_version(&c).unwrap(), current_version());
     let kept: i64 = c.query_row("SELECT count(*) FROM tag WHERE name = 'kept'", [], |r| r.get(0)).unwrap();
     assert_eq!(kept, 1);
     assert_eq!(mark(&c, &[ch(1, 1)], None, NOW).unwrap(), 1);
@@ -76,7 +76,7 @@ fn migration_v25_lets_other_devices_readings_in_and_keeps_every_row() {
     }
     let before = snapshot(&c);
     crate::user::migrate(&mut c).unwrap();
-    assert_eq!(crate::user::schema_version(&c).unwrap(), 25);
+    assert_eq!(crate::user::schema_version(&c).unwrap(), crate::user::schema::current_version());
     assert_eq!(snapshot(&c), before, "every reading kept");
     let ids: Vec<i64> = c.prepare("SELECT id FROM reading_log ORDER BY id").unwrap().query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
     assert_eq!(ids, vec![1, 3], "ids kept");

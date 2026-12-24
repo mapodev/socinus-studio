@@ -34,13 +34,37 @@ export const SETTINGS_KEYS: readonly string[] = [
   'sozzini.forumCard',
   'sozzini.bookmarks.sort',
   'sozzini.readingProgress',
+  // Live Studio: hotkeys (package L) and own templates (package N).
+  'sozzini.live.hotkeys',
+  'sozzini.live.templates',
+  // Live Studio: the verses shown last (references only).
+  'sozzini.live.recentVerses',
+  // Audiobooks (AB3): skip lengths and how imports keep their files.
+  'sozzini.audiobooks',
 ];
 /**
  * App keys that never travel (update check state, the one-time report and forum hints, the first
  * start with the forum feature, the dismissed sync place offer and the teleprompter's run state —
- * mirror and speed fit this machine's prompter glass, the deck link this machine's slides).
+ * mirror and speed fit this machine's prompter glass, the deck link this machine's slides — and
+ * the Live Studio's camera choices, device ids of this machine, its follow switches, the
+ * operator's per computer, the one-time rights hint for streaming from own books, its dock
+ * layout, which fits this computer's screen, and the destinations it turned off for a stopped
+ * output, which this computer's next Live Studio turns on again).
  */
-export const SETTINGS_EXCLUDED: readonly string[] = ['sozzini.updates', 'sozzini.reportHint', 'sozzini.forumHint', 'sozzini.forumSince', 'sozzini.sync.placeOfferDismissed', 'sozzini.prompter'];
+export const SETTINGS_EXCLUDED: readonly string[] = [
+  'sozzini.updates',
+  'sozzini.reportHint',
+  'sozzini.forumHint',
+  'sozzini.forumSince',
+  'sozzini.sync.placeOfferDismissed',
+  'sozzini.prompter',
+  'sozzini.live.camera',
+  'sozzini.live.cameras',
+  'sozzini.live.follow',
+  'sozzini.live.bookRightsHint',
+  'sozzini.live.layout',
+  'sozzini.live.turnedOffForHalt',
+];
 
 const settingKey = (key: string | null | undefined): key is string => !!key && SETTINGS_KEYS.includes(key);
 /** Larger single values stay out (nothing the app writes comes close). */
@@ -101,20 +125,20 @@ export function formatBytes(n: number, lang: string): string {
 const sum = (items: { size: number }[]) => items.reduce((a, b) => a + b.size, 0);
 
 /** Sizes of the parts of a full backup (before compression). */
-export function partBytes(plan: BackupPlan): { books: number; modules: number; slides: number; user: number } {
-  return { books: sum(plan.books), modules: sum(plan.modules), slides: plan.slidesBytes, user: plan.userBytes };
+export function partBytes(plan: BackupPlan): { books: number; modules: number; slides: number; shows: number; user: number } {
+  return { books: sum(plan.books), modules: sum(plan.modules), slides: plan.slidesBytes, shows: plan.showsBytes, user: plan.userBytes };
 }
 
 /** What is preselected: everything, imported modules only while they are not huge. */
 export function defaultInclude(plan: BackupPlan): BackupInclude {
   const modules = plan.modules.length > 0 && sum(plan.modules) <= MODULES_PRESELECT_BYTES;
-  return { settings: true, sessions: true, slides: true, books: true, modules };
+  return { settings: true, sessions: true, slides: true, shows: true, books: true, modules };
 }
 
 /** Estimated size of a full backup with this choice (upper bound: before compression). */
 export function selectionBytes(plan: BackupPlan, inc: BackupInclude): number {
   const p = partBytes(plan);
-  return p.user + (inc.slides ? p.slides : 0) + (inc.books ? p.books : 0) + (inc.modules ? p.modules : 0) + (inc.settings ? 64 * 1024 : 0);
+  return p.user + (inc.slides ? p.slides : 0) + (inc.shows ? p.shows : 0) + (inc.books ? p.books : 0) + (inc.modules ? p.modules : 0) + (inc.settings ? 64 * 1024 : 0);
 }
 
 export type SpaceState = 'ok' | 'tight' | 'insufficient' | 'unknown';
@@ -168,6 +192,7 @@ export function restoreChoices(p: BackupPreview): (keyof BackupInclude)[] {
   if (p.settings > 0) out.push('settings');
   if (p.sessions > 0) out.push('sessions');
   if (p.slides > 0) out.push('slides');
+  if (p.shows > 0) out.push('shows');
   if (p.books.length > 0) out.push('books');
   if (p.modules.length > 0) out.push('modules');
   return out;
@@ -176,10 +201,10 @@ export function restoreChoices(p: BackupPreview): (keyof BackupInclude)[] {
 /** Everything a backup holds is restored unless the user unticks it. */
 export function restoreInclude(p: BackupPreview): BackupInclude {
   const has = new Set(restoreChoices(p));
-  return { settings: has.has('settings'), sessions: has.has('sessions'), slides: has.has('slides'), books: has.has('books'), modules: has.has('modules') };
+  return { settings: has.has('settings'), sessions: has.has('sessions'), slides: has.has('slides'), shows: has.has('shows'), books: has.has('books'), modules: has.has('modules') };
 }
 
-/** Whether a restore needs the window to reload (settings, layouts, modules are read at start). */
+/** Whether a restore needs the window to reload (settings, layouts, modules are read at start; shows only by the Live Studio, which lists them itself). */
 export function needsReload(p: BackupPreview, inc: BackupInclude): boolean {
   return p.kind === 'full' && (inc.settings || inc.sessions || inc.books || inc.modules || inc.slides);
 }

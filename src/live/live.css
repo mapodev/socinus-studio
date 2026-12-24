@@ -24,20 +24,6 @@ body.live {
   margin: 0;
 }
 
-.live-studio {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 360px;
-  height: 100vh;
-}
-
-.live-main {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
-  padding: 16px;
-}
-
 .live-onair {
   align-self: flex-start;
   padding: 4px 10px;

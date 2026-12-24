@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SerializedDockview } from 'dockview-react';
-import { sanitizeLayout } from './session';
+import { MAX_GRID_DEPTH, sanitizeLayout } from './session';
 
 const known = new Set(['home', 'reader', 'lexicon', 'notes']);
 
@@ -96,6 +96,23 @@ describe('sanitizeLayout (session restore)', () => {
     expect(sanitizeLayout('garbage', known)).toBeNull();
     expect(sanitizeLayout({ grid: {}, panels: {} }, known)).toBeNull();
     expect(sanitizeLayout(layout(), new Set(['nothing']))).toBeNull();
+  });
+
+  it('drops floating and popout groups that are no list of objects; refuses a grid nested past the bound', () => {
+    for (const junk of ['x', 5, { a: 1 }, [null, 3, 'y']]) {
+      const out = sanitizeLayout({ ...layout(), floatingGroups: junk, popoutGroups: junk }, known)!;
+      expect(views(out)).toEqual(['reader-1', 'lexicon-1']);
+      expect(out.floatingGroups ?? []).toEqual([]);
+      expect(out.popoutGroups ?? []).toEqual([]);
+    }
+    const nest = (depth: number) => {
+      let root: unknown = { type: 'leaf', data: { id: 'g1', views: ['reader-1'] }, size: 1 };
+      for (let i = 0; i < depth; i++) root = { type: 'branch', data: [root], size: 1 };
+      return { ...layout(), grid: { ...layout().grid, root }, floatingGroups: [] };
+    };
+    expect(sanitizeLayout(nest(MAX_GRID_DEPTH), known)).not.toBeNull();
+    expect(sanitizeLayout(nest(MAX_GRID_DEPTH + 1), known)).toBeNull();
+    expect(sanitizeLayout(nest(6000), known)).toBeNull();
   });
 
   it('survives a JSON round trip', () => {

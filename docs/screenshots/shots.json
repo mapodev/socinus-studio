@@ -1,4 +1,8 @@
 {
+  "window": [
+    1440,
+    864
+  ],
   "setup": [
     {
       "lang": "en"
@@ -962,6 +966,7 @@
     }
   ],
   "demoSync": true,
+  "demoAudiobooks": true,
   "shots": [
     {
       "name": "reader-parallel-light.png",
@@ -3856,6 +3861,1615 @@
         },
         {
           "call": "syncApi.unlink"
+        }
+      ]
+    },
+    {
+      "name": "live-studio-dark.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "dark"
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "BSB"
+              }
+            }
+          ]
+        },
+        {
+          "call": "demo.still",
+          "as": "still"
+        },
+        {
+          "call": "demo.openLive",
+          "args": [
+            {
+              "docks": {
+                "orientation": "row",
+                "children": [
+                  {
+                    "split": [
+                      {
+                        "tabs": [
+                          "scenes"
+                        ],
+                        "size": 50
+                      },
+                      {
+                        "tabs": [
+                          "layers"
+                        ],
+                        "size": 50
+                      }
+                    ],
+                    "size": 17
+                  },
+                  {
+                    "split": [
+                      {
+                        "tabs": [
+                          "program"
+                        ],
+                        "size": 66
+                      },
+                      {
+                        "split": [
+                          {
+                            "tabs": [
+                              "mixer"
+                            ],
+                            "size": 64
+                          },
+                          {
+                            "tabs": [
+                              "controls"
+                            ],
+                            "size": 36
+                          }
+                        ],
+                        "size": 34
+                      }
+                    ],
+                    "size": 57
+                  },
+                  {
+                    "tabs": [
+                      "verses",
+                      "content"
+                    ],
+                    "size": 26
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "live": [
+            {
+              "call": "stage.show",
+              "args": [
+                {
+                  "template": "service",
+                  "scene": "sermon",
+                  "picture": "$still.id",
+                  "pictureName": "Pulpit camera",
+                  "texts": {
+                    "sermonTitle": "God so loved the world"
+                  }
+                }
+              ]
+            },
+            {
+              "call": "stage.sound",
+              "args": [
+                [
+                  {
+                    "name": "Pulpit",
+                    "hz": 220,
+                    "levelDb": -16,
+                    "volumeDb": 0,
+                    "filters": [
+                      "gate",
+                      "compressor",
+                      "limiter"
+                    ]
+                  },
+                  {
+                    "name": "Music",
+                    "hz": 440,
+                    "levelDb": -22,
+                    "volumeDb": -8
+                  }
+                ]
+              ]
+            },
+            {
+              "wait": ".live-bible-edition option[value=BSB]"
+            },
+            {
+              "input": ".live-bible-edition",
+              "value": "BSB"
+            },
+            {
+              "input": ".live-bible-go input",
+              "value": "John 3:16"
+            },
+            {
+              "click": ".live-bible-go button"
+            },
+            {
+              "wait": ".live-bible-preview.is-on-air"
+            }
+          ]
+        },
+        {
+          "sleep": 1500
+        },
+        {
+          "capture": "live-studio-dark.png",
+          "window": "live"
+        },
+        {
+          "call": "demo.closeLive"
+        }
+      ]
+    },
+    {
+      "name": "live-canvas-portrait-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "BSB"
+              }
+            }
+          ]
+        },
+        {
+          "call": "demo.still",
+          "as": "still"
+        },
+        {
+          "call": "demo.openLive",
+          "args": [
+            {
+              "docks": {
+                "orientation": "row",
+                "children": [
+                  {
+                    "split": [
+                      {
+                        "tabs": [
+                          "scenes"
+                        ],
+                        "size": 45
+                      },
+                      {
+                        "tabs": [
+                          "layers",
+                          "verses"
+                        ],
+                        "size": 55
+                      }
+                    ],
+                    "size": 24
+                  },
+                  {
+                    "tabs": [
+                      "program"
+                    ],
+                    "size": 76
+                  }
+                ]
+              },
+              "appearance": "app"
+            }
+          ]
+        },
+        {
+          "live": [
+            {
+              "call": "stage.show",
+              "args": [
+                {
+                  "template": "youtube-tiktok",
+                  "scene": "sermon",
+                  "picture": "$still.id",
+                  "pictureName": "Pulpit camera",
+                  "texts": {
+                    "sermonTitle": "God so loved the world"
+                  }
+                }
+              ]
+            },
+            {
+              "wait": ".live-bible-edition option[value=BSB]"
+            },
+            {
+              "input": ".live-bible-edition",
+              "value": "BSB"
+            },
+            {
+              "input": ".live-bible-go input",
+              "value": "John 3:16"
+            },
+            {
+              "click": ".live-bible-go button"
+            },
+            {
+              "wait": ".live-bible-preview.is-on-air"
+            },
+            {
+              "click": ".live-editor-formats button",
+              "text": "9:16"
+            },
+            {
+              "input": ".live-editor-select",
+              "value": "tiktok"
+            },
+            {
+              "call": "stage.select",
+              "args": [
+                "verse"
+              ]
+            }
+          ]
+        },
+        {
+          "sleep": 1500
+        },
+        {
+          "capture": "live-canvas-portrait-light.png",
+          "window": "live"
+        },
+        {
+          "call": "demo.closeLive"
+        }
+      ]
+    },
+    {
+      "name": "live-destinations-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "BSB"
+              }
+            }
+          ]
+        },
+        {
+          "call": "demo.still",
+          "as": "still"
+        },
+        {
+          "call": "demo.openLive",
+          "args": [
+            {
+              "docks": {
+                "orientation": "row",
+                "children": [
+                  {
+                    "tabs": [
+                      "program"
+                    ],
+                    "size": 41
+                  },
+                  {
+                    "tabs": [
+                      "destinations"
+                    ],
+                    "size": 33
+                  },
+                  {
+                    "tabs": [
+                      "formats"
+                    ],
+                    "size": 26
+                  }
+                ]
+              },
+              "appearance": "app"
+            }
+          ]
+        },
+        {
+          "live": [
+            {
+              "call": "stage.show",
+              "args": [
+                {
+                  "template": "youtube-tiktok",
+                  "scene": "sermon",
+                  "picture": "$still.id",
+                  "pictureName": "Pulpit camera",
+                  "texts": {
+                    "sermonTitle": "God so loved the world"
+                  }
+                }
+              ]
+            },
+            {
+              "wait": ".live-bible-edition option[value=BSB]"
+            },
+            {
+              "input": ".live-bible-edition",
+              "value": "BSB"
+            },
+            {
+              "input": ".live-bible-go input",
+              "value": "John 3:16"
+            },
+            {
+              "click": ".live-bible-go button"
+            },
+            {
+              "wait": ".live-bible-preview.is-on-air"
+            },
+            {
+              "call": "stage.destinations",
+              "args": [
+                [
+                  {
+                    "id": "yt",
+                    "name": "YouTube",
+                    "preset": "youtube",
+                    "server": "",
+                    "output": "landscape",
+                    "enabled": true
+                  },
+                  {
+                    "id": "tt",
+                    "name": "TikTok",
+                    "preset": "tiktok",
+                    "server": "rtmps://push.example.com/live/",
+                    "output": "portrait",
+                    "enabled": true
+                  },
+                  {
+                    "id": "own",
+                    "name": "Parish server",
+                    "preset": "custom",
+                    "server": "rtmps://stream.example.org/app",
+                    "output": "landscape",
+                    "enabled": false
+                  }
+                ],
+                [
+                  "yt",
+                  "tt"
+                ]
+              ]
+            },
+            {
+              "click": ".live-dest .live-icon-button"
+            }
+          ]
+        },
+        {
+          "sleep": 1500
+        },
+        {
+          "capture": "live-destinations-light.png",
+          "window": "live"
+        },
+        {
+          "call": "demo.closeLive"
+        }
+      ]
+    },
+    {
+      "name": "live-mixer-filters-dark.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "dark"
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "BSB"
+              }
+            }
+          ]
+        },
+        {
+          "call": "demo.still",
+          "as": "still"
+        },
+        {
+          "call": "demo.openLive",
+          "args": [
+            {
+              "docks": {
+                "orientation": "row",
+                "children": [
+                  {
+                    "split": [
+                      {
+                        "tabs": [
+                          "scenes"
+                        ],
+                        "size": 50
+                      },
+                      {
+                        "tabs": [
+                          "layers"
+                        ],
+                        "size": 50
+                      }
+                    ],
+                    "size": 17
+                  },
+                  {
+                    "split": [
+                      {
+                        "tabs": [
+                          "program"
+                        ],
+                        "size": 66
+                      },
+                      {
+                        "split": [
+                          {
+                            "tabs": [
+                              "mixer"
+                            ],
+                            "size": 64
+                          },
+                          {
+                            "tabs": [
+                              "controls"
+                            ],
+                            "size": 36
+                          }
+                        ],
+                        "size": 34
+                      }
+                    ],
+                    "size": 57
+                  },
+                  {
+                    "tabs": [
+                      "verses",
+                      "content"
+                    ],
+                    "size": 26
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "live": [
+            {
+              "call": "stage.show",
+              "args": [
+                {
+                  "template": "service",
+                  "scene": "sermon",
+                  "picture": "$still.id",
+                  "pictureName": "Pulpit camera",
+                  "texts": {
+                    "sermonTitle": "God so loved the world"
+                  }
+                }
+              ]
+            },
+            {
+              "call": "stage.sound",
+              "args": [
+                [
+                  {
+                    "name": "Pulpit",
+                    "hz": 220,
+                    "levelDb": -16,
+                    "volumeDb": 0,
+                    "filters": [
+                      "gate",
+                      "compressor",
+                      "limiter"
+                    ]
+                  },
+                  {
+                    "name": "Music",
+                    "hz": 440,
+                    "levelDb": -22,
+                    "volumeDb": -8
+                  }
+                ]
+              ]
+            },
+            {
+              "wait": ".live-bible-edition option[value=BSB]"
+            },
+            {
+              "input": ".live-bible-edition",
+              "value": "BSB"
+            },
+            {
+              "input": ".live-bible-go input",
+              "value": "John 3:16"
+            },
+            {
+              "click": ".live-bible-go button"
+            },
+            {
+              "wait": ".live-bible-preview.is-on-air"
+            },
+            {
+              "click": ".live-mixer-row button[aria-label*=\"ettings\"]"
+            },
+            {
+              "wait": ".live-mixer-sheet"
+            },
+            {
+              "scrollTop": ".live-mixer-sheet-body",
+              "to": 508
+            }
+          ]
+        },
+        {
+          "sleep": 1500
+        },
+        {
+          "capture": "live-mixer-filters-dark.png",
+          "window": "live"
+        },
+        {
+          "call": "demo.closeLive"
+        }
+      ]
+    },
+    {
+      "name": "live-templates-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "BSB"
+              }
+            }
+          ]
+        },
+        {
+          "call": "demo.still",
+          "as": "still"
+        },
+        {
+          "call": "demo.openLive",
+          "args": [
+            {
+              "docks": {
+                "orientation": "row",
+                "children": [
+                  {
+                    "split": [
+                      {
+                        "tabs": [
+                          "scenes"
+                        ],
+                        "size": 50
+                      },
+                      {
+                        "tabs": [
+                          "layers"
+                        ],
+                        "size": 50
+                      }
+                    ],
+                    "size": 17
+                  },
+                  {
+                    "split": [
+                      {
+                        "tabs": [
+                          "program"
+                        ],
+                        "size": 66
+                      },
+                      {
+                        "split": [
+                          {
+                            "tabs": [
+                              "mixer"
+                            ],
+                            "size": 64
+                          },
+                          {
+                            "tabs": [
+                              "controls"
+                            ],
+                            "size": 36
+                          }
+                        ],
+                        "size": 34
+                      }
+                    ],
+                    "size": 57
+                  },
+                  {
+                    "tabs": [
+                      "templates",
+                      "library"
+                    ],
+                    "size": 26
+                  }
+                ]
+              },
+              "appearance": "app"
+            }
+          ]
+        },
+        {
+          "live": [
+            {
+              "call": "stage.show",
+              "args": [
+                {
+                  "template": "study",
+                  "scene": "bible-study",
+                  "picture": "$still.id",
+                  "pictureName": "Pulpit camera",
+                  "texts": {
+                    "sermonTitle": "God so loved the world"
+                  }
+                }
+              ]
+            },
+            {
+              "click": ".live-templates .live-primary-soft"
+            },
+            {
+              "wait": ".live-templates-sheet"
+            },
+            {
+              "scrollTop": ".live-templates-sheet-body",
+              "to": 0
+            }
+          ]
+        },
+        {
+          "sleep": 1500
+        },
+        {
+          "capture": "live-templates-light.png",
+          "window": "live"
+        },
+        {
+          "call": "demo.closeLive"
+        }
+      ]
+    },
+    {
+      "name": "live-word-card-dark.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "dark"
+        },
+        {
+          "layout": [
+            {
+              "kind": "sermon",
+              "params": {
+                "documentId": "$sermon.id"
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".sermon-action"
+        },
+        {
+          "click": ".sermon-action"
+        },
+        {
+          "wait": ".panel.slides"
+        },
+        {
+          "sleep": 800
+        },
+        {
+          "call": "api.listWorks",
+          "pick": {
+            "title": "Saviour",
+            "lang": "en"
+          },
+          "as": "servatore"
+        },
+        {
+          "call": "demo.deck",
+          "as": "deck"
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "BSB"
+              }
+            }
+          ]
+        },
+        {
+          "call": "demo.still",
+          "as": "still"
+        },
+        {
+          "call": "demo.openLive",
+          "args": [
+            {
+              "docks": {
+                "orientation": "row",
+                "children": [
+                  {
+                    "split": [
+                      {
+                        "tabs": [
+                          "program"
+                        ],
+                        "size": 68
+                      },
+                      {
+                        "split": [
+                          {
+                            "tabs": [
+                              "scenes"
+                            ],
+                            "size": 34
+                          },
+                          {
+                            "tabs": [
+                              "layers"
+                            ],
+                            "size": 66
+                          }
+                        ],
+                        "size": 32
+                      }
+                    ],
+                    "size": 68
+                  },
+                  {
+                    "split": [
+                      {
+                        "tabs": [
+                          "content"
+                        ],
+                        "size": 34
+                      },
+                      {
+                        "tabs": [
+                          "verses"
+                        ],
+                        "size": 38
+                      },
+                      {
+                        "tabs": [
+                          "controls"
+                        ],
+                        "size": 28
+                      }
+                    ],
+                    "size": 32
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "live": [
+            {
+              "call": "stage.show",
+              "args": [
+                {
+                  "template": "service",
+                  "scene": "sermon",
+                  "picture": "$still.id",
+                  "pictureName": "Pulpit camera",
+                  "texts": {
+                    "sermonTitle": "God so loved the world"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "call": "demo.runSheet",
+          "args": [
+            "$servatore.id",
+            "$deck.id"
+          ]
+        },
+        {
+          "live": [
+            {
+              "click": ".live-run-name",
+              "nth": 1
+            },
+            {
+              "sleep": 1200
+            },
+            {
+              "scroll": "#live-bible-run"
+            }
+          ]
+        },
+        {
+          "sleep": 1500
+        },
+        {
+          "capture": "live-word-card-dark.png",
+          "window": "live"
+        },
+        {
+          "call": "demo.closeLive"
+        }
+      ]
+    },
+    {
+      "name": "on-air-panel-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "layout": [
+            {
+              "kind": "sermon",
+              "params": {
+                "documentId": "$sermon.id"
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".sermon-action"
+        },
+        {
+          "click": ".sermon-action"
+        },
+        {
+          "wait": ".panel.slides"
+        },
+        {
+          "sleep": 800
+        },
+        {
+          "call": "api.listWorks",
+          "pick": {
+            "title": "Saviour",
+            "lang": "en"
+          },
+          "as": "servatore"
+        },
+        {
+          "call": "demo.deck",
+          "as": "deck"
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "BSB"
+              }
+            }
+          ]
+        },
+        {
+          "call": "demo.still",
+          "as": "still"
+        },
+        {
+          "call": "demo.openLive",
+          "args": [
+            {
+              "docks": {
+                "orientation": "row",
+                "children": [
+                  {
+                    "tabs": [
+                      "program"
+                    ],
+                    "size": 70
+                  },
+                  {
+                    "tabs": [
+                      "content",
+                      "verses"
+                    ],
+                    "size": 30
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "live": [
+            {
+              "call": "stage.show",
+              "args": [
+                {
+                  "template": "service",
+                  "scene": "sermon",
+                  "picture": "$still.id",
+                  "pictureName": "Pulpit camera",
+                  "texts": {
+                    "sermonTitle": "God so loved the world"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "call": "demo.runSheet",
+          "args": [
+            "$servatore.id",
+            "$deck.id"
+          ]
+        },
+        {
+          "live": [
+            {
+              "click": ".live-run-name",
+              "nth": 1
+            }
+          ]
+        },
+        {
+          "passage": {
+            "book": 43,
+            "chapter": 3,
+            "verse": 16
+          }
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "BSB"
+              }
+            },
+            {
+              "kind": "onair",
+              "width": 380
+            }
+          ]
+        },
+        {
+          "wait": ".onair-monitor.is-program .onair-monitor-label"
+        },
+        {
+          "scroll": "[data-verse=\"10\"]"
+        },
+        {
+          "capture": "on-air-panel-light.png"
+        },
+        {
+          "call": "demo.closeLive"
+        }
+      ]
+    },
+    {
+      "name": "split-view-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "passage": {
+            "book": 43,
+            "chapter": 1,
+            "verse": 1
+          }
+        },
+        {
+          "store": "rail",
+          "fn": "setOpen",
+          "args": [
+            false
+          ]
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "BSB",
+                "split": {
+                  "tree": {
+                    "kind": "split",
+                    "dir": "row",
+                    "children": [
+                      {
+                        "kind": "pane",
+                        "id": "main"
+                      },
+                      {
+                        "kind": "pane",
+                        "id": "p2"
+                      },
+                      {
+                        "kind": "pane",
+                        "id": "p3"
+                      }
+                    ],
+                    "sizes": [
+                      0.3333333333333333,
+                      0.3333333333333333,
+                      0.3333333333333333
+                    ]
+                  },
+                  "panes": {
+                    "p2": {
+                      "source": "KJV",
+                      "mode": "interlinear",
+                      "coupled": true
+                    },
+                    "p3": {
+                      "source": "NES1904",
+                      "mode": "read",
+                      "coupled": true
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "sleep": 1200
+        },
+        {
+          "scrollTop": ".rd-scrollwrap .rd-scroll:not(.sv-scroll)",
+          "to": 76
+        },
+        {
+          "sleep": 800
+        },
+        {
+          "capture": "split-view-light.png"
+        },
+        {
+          "store": "rail",
+          "fn": "setOpen",
+          "args": [
+            true
+          ]
+        }
+      ]
+    },
+    {
+      "name": "split-differences-dark.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "dark"
+        },
+        {
+          "passage": {
+            "book": 45,
+            "chapter": 8,
+            "verse": 1
+          }
+        },
+        {
+          "store": "rail",
+          "fn": "setOpen",
+          "args": [
+            false
+          ]
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "BSB",
+                "diffBase": "BSB",
+                "split": {
+                  "tree": {
+                    "kind": "split",
+                    "dir": "row",
+                    "children": [
+                      {
+                        "kind": "pane",
+                        "id": "main"
+                      },
+                      {
+                        "kind": "pane",
+                        "id": "p2"
+                      }
+                    ],
+                    "sizes": [
+                      0.5,
+                      0.5
+                    ]
+                  },
+                  "panes": {
+                    "p2": {
+                      "source": "KJV",
+                      "mode": "read",
+                      "coupled": true
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "sleep": 1200
+        },
+        {
+          "scrollTop": ".rd-scrollwrap .rd-scroll:not(.sv-scroll)",
+          "to": 76
+        },
+        {
+          "sleep": 800
+        },
+        {
+          "capture": "split-differences-dark.png"
+        },
+        {
+          "store": "rail",
+          "fn": "setOpen",
+          "args": [
+            true
+          ]
+        }
+      ]
+    },
+    {
+      "name": "audiobooks-shelf-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "call": "demo.audiobooks",
+          "args": [
+            "$audiobooks.folder",
+            "$audiobooks.listening"
+          ],
+          "pick": {
+            "title": "Racovian"
+          },
+          "as": "book"
+        },
+        {
+          "layout": [
+            {
+              "kind": "audiobooks"
+            }
+          ]
+        },
+        {
+          "wait": ".ab-continue"
+        },
+        {
+          "sleep": 800
+        },
+        {
+          "capture": "audiobooks-shelf-light.png"
+        }
+      ]
+    },
+    {
+      "name": "audiobook-page-dark.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "dark"
+        },
+        {
+          "call": "demo.audiobooks",
+          "args": [
+            "$audiobooks.folder",
+            "$audiobooks.listening"
+          ],
+          "pick": {
+            "title": "Racovian"
+          },
+          "as": "book"
+        },
+        {
+          "call": "audiobooksApi.addBookmark",
+          "args": [
+            "$book.id",
+            9240000,
+            "Christ a man by nature: compare 1 Tim 2:5"
+          ]
+        },
+        {
+          "call": "audiobooksApi.addBookmark",
+          "args": [
+            "$book.id",
+            12780000,
+            "John 1:1, for Sunday"
+          ]
+        },
+        {
+          "layout": [
+            {
+              "kind": "audiobooks",
+              "params": {
+                "bookId": "$book.id"
+              }
+            }
+          ]
+        },
+        {
+          "call": "audiobookPlayerApi.play",
+          "args": [
+            "$book.id",
+            11520000
+          ]
+        },
+        {
+          "wait": ".ab-hero"
+        },
+        {
+          "sleep": 2500
+        },
+        {
+          "scrollTop": ".ab-body",
+          "to": 0,
+          "settle": 500
+        },
+        {
+          "sleep": 600
+        },
+        {
+          "capture": "audiobook-page-dark.png"
+        },
+        {
+          "call": "audiobookPlayerApi.stop"
+        }
+      ]
+    },
+    {
+      "name": "audiobook-statistics-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "call": "demo.audiobooks",
+          "args": [
+            "$audiobooks.folder",
+            "$audiobooks.listening"
+          ],
+          "pick": {
+            "title": "Racovian"
+          },
+          "as": "book"
+        },
+        {
+          "layout": [
+            {
+              "kind": "audiobooks",
+              "params": {
+                "view": "stats"
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".ab-listen-periods"
+        },
+        {
+          "click": ".ab-listen-periods [role=tab]",
+          "nth": 1
+        },
+        {
+          "sleep": 1200
+        },
+        {
+          "capture": "audiobook-statistics-light.png"
+        }
+      ]
+    },
+    {
+      "name": "command-box-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "passage": {
+            "book": 43,
+            "chapter": 1,
+            "verse": 1
+          }
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "BSB"
+              }
+            }
+          ]
+        },
+        {
+          "wait": ".rd-rail"
+        },
+        {
+          "action": "palette"
+        },
+        {
+          "input": "input[role=combobox]",
+          "value": "ecclesia"
+        },
+        {
+          "sleep": 900
+        },
+        {
+          "capture": "command-box-light.png"
+        },
+        {
+          "action": "palette"
+        }
+      ]
+    },
+    {
+      "name": "workspace-templates-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "passage": {
+            "book": 43,
+            "chapter": 1,
+            "verse": 1
+          }
+        },
+        {
+          "layout": [
+            {
+              "kind": "reader",
+              "params": {
+                "version": "BSB"
+              }
+            },
+            {
+              "kind": "lexicon",
+              "width": 420
+            }
+          ]
+        },
+        {
+          "wait": ".rd-rail"
+        },
+        {
+          "action": "workspace-templates"
+        },
+        {
+          "wait": ".tpl-dialog"
+        },
+        {
+          "click": ".tpl-card",
+          "text": "Exegesis"
+        },
+        {
+          "scrollTop": ".tpl-list",
+          "to": 34
+        },
+        {
+          "capture": "workspace-templates-light.png"
+        },
+        {
+          "click": ".tpl-close"
+        }
+      ]
+    },
+    {
+      "name": "wordstudy-report-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "passage": {
+            "book": 46,
+            "chapter": 13,
+            "verse": 1
+          }
+        },
+        {
+          "store": "rail",
+          "fn": "setOpen",
+          "args": [
+            false
+          ]
+        },
+        {
+          "layout": [
+            {
+              "kind": "wordstudy",
+              "params": {
+                "group": null,
+                "testament": "NT",
+                "strong": "26"
+              }
+            },
+            {
+              "kind": "reader",
+              "width": 460,
+              "params": {
+                "version": "BSB"
+              }
+            }
+          ]
+        },
+        {
+          "wait": "button",
+          "text": "Report"
+        },
+        {
+          "click": "button",
+          "text": "Report"
+        },
+        {
+          "wait": ".wsr"
+        },
+        {
+          "sleep": 1500
+        },
+        {
+          "capture": "wordstudy-report-light.png"
+        },
+        {
+          "store": "rail",
+          "fn": "setOpen",
+          "args": [
+            true
+          ]
+        }
+      ]
+    },
+    {
+      "name": "dossier-read-aloud-light.png",
+      "steps": [
+        {
+          "lang": "en"
+        },
+        {
+          "theme": "light"
+        },
+        {
+          "layout": [
+            {
+              "kind": "dossier"
+            }
+          ]
+        },
+        {
+          "wait": ".ds-list button"
+        },
+        {
+          "input": ".ds-filter",
+          "value": "John 1:1"
+        },
+        {
+          "click": ".ds-list button",
+          "text": "John 1:1"
+        },
+        {
+          "wait": ".ds-link"
+        },
+        {
+          "click": "button",
+          "text": "Read Aloud",
+          "settle": 500
+        },
+        {
+          "wait": ".ds-sp-bar"
+        },
+        {
+          "click": ".ds-sp-bar button[aria-label=\"Next section\"]",
+          "settle": 300
+        },
+        {
+          "click": ".ds-sp-bar button[aria-label=\"Next section\"]",
+          "settle": 300
+        },
+        {
+          "click": ".ds-sp-bar button[aria-label=\"Next section\"]",
+          "settle": 300
+        },
+        {
+          "click": ".ds-sp-bar button[aria-label=\"Next section\"]",
+          "settle": 300
+        },
+        {
+          "scrollTop": ".ds-scroll",
+          "to": 628,
+          "settle": 300
+        },
+        {
+          "sleep": 700
+        },
+        {
+          "capture": "dossier-read-aloud-light.png",
+          "settle": 300
+        },
+        {
+          "click": ".ds-sp-bar button[aria-label=\"Stop\"]"
         }
       ]
     }

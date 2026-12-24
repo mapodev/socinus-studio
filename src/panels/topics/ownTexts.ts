@@ -4,8 +4,8 @@ import { addTexts } from '../../app/i18n';
 addTexts({
   de: {
     'topics.own.heading': 'Meine Themenpfade',
-    'topics.own.empty': 'Noch keine eigenen Pfade. Lege einen neuen an, dupliziere einen kuratierten Pfad oder füge Stationen über „Zum Themenpfad hinzufügen…“ im Kontextmenü hinzu.',
-    'topics.own.local': 'Eigene Pfade bleiben auf diesem Computer (sie werden nicht synchronisiert). Sie sind in Sicherungen enthalten und lassen sich als Datei (.szpath) teilen – nur mit Stellenangaben und deinem eigenen Text.',
+    'topics.own.empty': 'Noch keine eigenen Pfade. Legen Sie einen neuen an, duplizieren Sie einen kuratierten Pfad oder fügen Sie Stationen über „Zum Themenpfad hinzufügen…“ im Kontextmenü hinzu.',
+    'topics.own.local': 'Eigene Pfade bleiben auf diesem Computer (sie werden nicht synchronisiert). Sie sind in Sicherungen enthalten und lassen sich als Datei (.szpath) teilen – nur mit Stellenangaben und Ihrem eigenen Text.',
     'topics.own.new': 'Neuer Themenpfad',
     'topics.own.newPrompt': 'Titel des neuen Themenpfads',
     'topics.own.import': 'Importieren…',
@@ -43,9 +43,9 @@ addTexts({
     'topics.own.entity.author': 'Autor',
     'topics.own.entity.book': 'Biblisches Buch',
     'topics.own.badEntity': 'Bitte eine Strong-Nummer wie G3056 oder H430 angeben.',
-    'topics.own.workHint': 'Werkstellen fügst du im Werk hinzu: Rechtsklick auf einen Absatz › „Zum Themenpfad hinzufügen…“.',
+    'topics.own.workHint': 'Werkstellen fügen Sie im Werk hinzu: Rechtsklick auf einen Absatz › „Zum Themenpfad hinzufügen…“.',
     'topics.own.stationTitle': 'Überschrift (optional)',
-    'topics.own.comment': 'Dein Kommentar',
+    'topics.own.comment': 'Ihr Kommentar',
     'topics.own.question': 'Frage zum Nachdenken',
     'topics.own.up': 'Nach oben',
     'topics.own.down': 'Nach unten',

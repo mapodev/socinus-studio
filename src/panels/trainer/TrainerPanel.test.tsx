@@ -3,7 +3,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { translate, type UiLang } from '../../app/i18n';
-import { useSettings } from '../../app/store';
+import { useLinks, useSettings } from '../../app/store';
+import { setDockApi } from '../../app/workspaceApi';
 import type { DeckWords, ParseSet, TrainerState, VocabCard } from '../../ipc/api';
 import type { PanelProps } from '../registry';
 import './texts';
@@ -27,7 +28,7 @@ vi.mock('../../ipc/api', async (orig) => {
 });
 
 const { TrainerPanel } = await import('./TrainerPanel');
-const props = () => ({ params: {}, api: { id: 'tr', updateParameters: vi.fn() } }) as unknown as PanelProps;
+const props = (params: PanelProps['params'] = {}) => ({ params, api: { id: 'tr', updateParameters: vi.fn() } }) as unknown as PanelProps;
 const deck = { id: 1, name: 'NT ≥ 50×', spec: { kind: 'frequency', testament: 'NT', minTotal: 50 }, position: 0, createdAt: 1, updatedAt: 1 } as const;
 const empty: TrainerState = { decks: [], cards: [], days: [], parse: [], goal: 20, lookups: 3 };
 const words: DeckWords = {
@@ -157,5 +158,24 @@ describe.each(['de', 'en', 'pl'] as UiLang[])('TrainerPanel (%s)', (lang) => {
     fireEvent.click(await screen.findByRole('tab', { name: T('trainer.tab.progress') }));
     expect(screen.getByText(T('trainer.local'))).toBeTruthy();
     expect(screen.getByText(T('trainer.stats.parseRow', { right: 3, n: 4, p: 75 }))).toBeTruthy();
+  });
+});
+
+describe('the word study of a vocabulary card', () => {
+  it.each([
+    ['C', 'C'],
+    [null, 'A'],
+  ] as const)('opens from a trainer in group %s in group %s', async (own, shown) => {
+    useSettings.setState({ uiLang: 'en' });
+    h.state.mockResolvedValue({ ...empty, decks: [deck] });
+    const panel = { params: { group: 'B' } as Record<string, unknown>, api: { component: 'wordstudy', updateParameters: (p: Record<string, unknown>) => void (panel.params = p), setActive: () => {} } };
+    setDockApi({ panels: [panel] } as never);
+    render(<TrainerPanel {...props({ group: own })} />);
+    fireEvent.click(await screen.findByRole('button', { name: translate('en', 'trainer.start') }));
+    fireEvent.click(await screen.findByRole('button', { name: translate('en', 'trainer.show') }));
+    fireEvent.click(screen.getByRole('button', { name: translate('en', 'trainer.wordStudy') }));
+    setDockApi(null);
+    expect(useLinks.getState().word[shown]).toEqual({ testament: 'NT', strong: 3056 });
+    expect(panel.params.group).toBe(shown);
   });
 });

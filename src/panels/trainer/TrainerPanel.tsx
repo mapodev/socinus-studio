@@ -12,7 +12,7 @@ import { inTauri, trainerApi, type DeckWords, type TrainerState, type VocabCard 
 import { useT } from '../../app/i18n';
 import { useSettings } from '../../app/store';
 import { errorText, useUserDataChanged } from '../../app/userData';
-import { PanelHeader } from '../PanelHeader';
+import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import type { PanelProps } from '../registry';
 import { dayNumber } from '../plans/plans';
 import { cardKey, reviewsOn } from './scheduler';
@@ -28,6 +28,7 @@ const EMPTY: TrainerState = { decks: [], cards: [], days: [], parse: [], goal: 2
 export function TrainerPanel(props: PanelProps) {
   const t = useT();
   const lang = useSettings((s) => s.uiLang);
+  const [group] = usePanelGroup(props);
   const initial = TABS.includes(props.params.tab as Tab) ? (props.params.tab as Tab) : 'vocab';
   const [tab, setTab] = useState<Tab>(initial);
   const [state, setState] = useState<TrainerState | null>(inTauri() ? null : EMPTY);
@@ -110,7 +111,7 @@ export function TrainerPanel(props: PanelProps) {
             </p>
           )}
           {!state && <p className="muted">{t('trainer.loading')}</p>}
-          {state && tab === 'vocab' && <VocabTab state={state} cards={cards} onSaved={onSaved} reload={load} />}
+          {state && tab === 'vocab' && <VocabTab state={state} cards={cards} group={group} onSaved={onSaved} reload={load} />}
           {state && tab === 'parse' && <ParseTab state={state} deckWords={deckWords} reload={load} />}
           {state && tab === 'progress' && <ProgressTab state={state} cards={cards} reload={load} />}
         </div>

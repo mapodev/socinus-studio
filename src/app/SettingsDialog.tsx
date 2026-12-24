@@ -11,7 +11,7 @@ import licensingEn from '../../LICENSING.md?raw';
 import licensingDe from '../../LICENSING.de.md?raw';
 import changelog from '../../CHANGELOG.md?raw';
 import { ShortcutList } from '../panels/shortcuts/ShortcutsPanel';
-import { api, inTauri, type ContentStatus, type VersionInfo } from '../ipc/api';
+import { PRIVACY_POLICY_URL, api, inTauri, openPrivacyPolicy, type ContentStatus, type VersionInfo } from '../ipc/api';
 import { groupByLanguage } from '../core/editions';
 import { VersionOptions } from './VersionOptions';
 import { McpSettings } from './McpSettings';
@@ -35,6 +35,7 @@ import { useUi, type SettingsTab } from './ui';
 import './settings.css';
 import { ModuleLicenses } from '../panels/modules/ModulesPanel';
 import { OpenDataLicenses } from './OpenDataLicenses';
+import { DataVersions } from './DataVersions';
 import { useDialogFocus } from './focusTrap';
 import '../panels/textcrit/texts';
 import { STEPBIBLE_ATTRIBUTION } from '../panels/textcrit/model';
@@ -242,7 +243,38 @@ export function News() {
   );
 }
 
-function About({ versions }: { versions: VersionInfo[] }) {
+/** THIRD-PARTY-NOTICES.md (scripts/licenses/notices.mjs): large, so its chunk loads only when opened. */
+function ThirdPartyNotices() {
+  const t = useT();
+  const [text, setText] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const toggle = () => {
+    setOpen(!open);
+    if (text === null) void import('../../THIRD-PARTY-NOTICES.md?raw').then((m) => setText(m.default));
+  };
+  return (
+    <>
+      <div className="set-group-title">{t('settings.about.notices')}</div>
+      <div className="set-row">
+        <div className="set-row-text">
+          <div className="set-hint">{t('settings.about.noticesHint')}</div>
+        </div>
+        <div className="set-control set-actions">
+          <button type="button" className="set-button" data-testid="about-notices" aria-expanded={open} onClick={toggle}>
+            {t(open ? 'settings.about.noticesHide' : 'settings.about.noticesShow')}
+          </button>
+        </div>
+      </div>
+      {open && text !== null && (
+        <pre className="set-notices" lang="en" data-testid="about-notices-text">
+          {text}
+        </pre>
+      )}
+    </>
+  );
+}
+
+export function About({ versions }: { versions: VersionInfo[] }) {
   const t = useT();
   const uiLang = useSettings((s) => s.uiLang);
   const [status, setStatus] = useState<ContentStatus | null>(null);
@@ -277,6 +309,23 @@ function About({ versions }: { versions: VersionInfo[] }) {
             {FORUM_HOST}
           </a>
           <div className="set-hint">{t('forum.about.hint')}</div>
+        </dd>
+        <dt>{t('settings.about.privacy')}</dt>
+        <dd>
+          <a
+            href={PRIVACY_POLICY_URL}
+            className="set-about-link"
+            title={t('settings.about.privacyHint')}
+            data-testid="about-privacy"
+            onClick={(e) => {
+              e.preventDefault();
+              // As the forum link: a failure to open the browser is logged by the IPC layer (`ipc/invoke.ts`).
+              if (inTauri()) void openPrivacyPolicy();
+            }}
+          >
+            {PRIVACY_POLICY_URL.replace(/^https:\/\//, '').replace(/\/$/, '')}
+          </a>
+          <div className="set-hint">{t('settings.about.privacyHint')}</div>
         </dd>
       </dl>
       {status?.openData === 'pending' && <p className="set-hint">{t('content.openPending')}</p>}
@@ -331,8 +380,10 @@ function About({ versions }: { versions: VersionInfo[] }) {
       <div className="set-group-title">{t('tc.attribution')}: STEPBible</div>
       <p className="set-hint">{STEPBIBLE_ATTRIBUTION[uiLang]}</p>
       <OpenDataLicenses />
+      <DataVersions />
       <div className="set-group-title">{t('settings.about.licensing')}</div>
       <Markdown source={uiLang === 'de' ? licensingDe : licensingEn} />
+      <ThirdPartyNotices />
     </div>
   );
 }

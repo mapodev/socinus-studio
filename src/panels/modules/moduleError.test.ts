@@ -17,6 +17,12 @@ describe('useModuleError', () => {
     expect(explain(new Error('[module:too-large] 5 GiB'))).toBe('The file is too large.');
   });
 
+  it('a file that cannot be read is not called copy-protected only: it may just be damaged', () => {
+    // a cut or broken database and an encrypted one look the same to SQLite (`[module:encrypted]`)
+    expect(explain('[module:encrypted] the database cannot be read (encrypted or damaged)')).toMatch(/damaged/);
+    expect(explain('[module:encrypted] the database cannot be read (encrypted or damaged)', 'de')).toMatch(/beschädigt/);
+  });
+
   it('never shows raw backend text: unknown codes and uncoded errors get the generic sentence', () => {
     for (const e of ['[module:no-such-code] boom', 'database is locked', new Error('os error 13'), '']) {
       const text = explain(e);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SLIDE_FORMATS, SLIDE_STYLES, type Slide } from './deck';
 import { FORMAT_SIZE, layoutKindOf, layoutSlide, type DrawOp } from './layout';
-import { COLOR_ROLES, contrast, FONT_WEIGHTS, LAYOUT_KINDS, slideTheme, THEME_IDS, isThemeId } from './themes';
+import { COLOR_ROLES, contrast, FONT_WEIGHTS, LAYOUT_FORMATS, LAYOUT_KINDS, slideTheme, THEME_IDS, isThemeId } from './themes';
 import { fontFile, ttfMeasure } from './testing/ttfMeasure';
 import { LABELS, sampleSlides } from './testing/samples';
 
@@ -29,7 +29,7 @@ describe('theme tokens', () => {
         expect(['left', 'center']).toContain(t.align);
         expect(COLOR_ROLES).toContain(t.color);
       }
-      for (const f of SLIDE_FORMATS) {
+      for (const f of LAYOUT_FORMATS) {
         const p = theme.pad[f];
         expect(p.left + p.right).toBeLessThan(FORMAT_SIZE[f].width / 2);
         expect(p.top + p.bottom).toBeLessThan(FORMAT_SIZE[f].height / 2);

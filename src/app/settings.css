@@ -81,8 +81,8 @@
 .set-facts dt { color: var(--c-text-secondary); font-family: var(--font-small); font-size: 12.5px; }
 .set-facts dd { margin: 0; }
 .set-facts code, .set-md code { font-size: 12px; font-family: var(--font-mono); color: var(--c-text-secondary); }
-.set-about-forum { color: var(--c-accent); text-decoration: none; }
-.set-about-forum:hover { text-decoration: underline; }
+.set-about-forum, .set-about-link { color: var(--c-accent); text-decoration: none; }
+.set-about-forum:hover, .set-about-link:hover { text-decoration: underline; }
 .set-editions { width: 100%; border-collapse: collapse; font-size: 13px; }
 .set-editions th, .set-editions td { text-align: left; vertical-align: top; padding: 8px 0; border-bottom: 1px solid var(--c-separator); }
 .set-editions th { font-weight: 500; width: 40%; padding-right: 16px; }
@@ -107,3 +107,6 @@
   margin-top: 4px;
   word-break: break-word;
 }
+
+/* Third-party notices (Settings > About): plain text, wrapped, scrolls inside the dialog. */
+.set-notices { margin: 8px 0 0; padding: 10px 12px; max-height: 420px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 11px; line-height: 1.45; background: var(--c-surface); color: var(--c-text); border-radius: 8px; user-select: text; }

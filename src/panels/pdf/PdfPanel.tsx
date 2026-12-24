@@ -111,6 +111,10 @@ export function PdfPanel(props: PanelProps) {
   // Live preview, debounced; only the newest answer is shown.
   useEffect(() => {
     if (problem || !inTauri()) {
+      // A preview still being typeset for the form before is not wanted any more: "Rendering…"
+      // must not stay on (its answer would be dropped as overtaken).
+      request.current++;
+      setRendering(false);
       setPreview(null);
       return;
     }

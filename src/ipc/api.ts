@@ -16,6 +16,7 @@ export * from './user';
 export * from './study';
 export * from './mcp';
 export * from './sync';
+export * from './sandbox';
 export { readerApi } from './reader';
 export { contextApi } from './context';
 export { timelineApi } from './timeline';
@@ -50,13 +51,21 @@ export { windowsApi, sessionsApi, listenHere, listenAll, emitAll, emitToWindow, 
 export type { PanelTransfer, WindowInfo, WindowStart, DropTarget, SessionStart, SessionSeed, SessionPatch, SessionSummary } from './windows';
 export { quickApi, QUICK_OPEN, QUICK_SETTINGS, QUICK_SHOWN } from './quick';
 export type { QuickTarget, LookupRequest, QuickPreview, QuickStatus, QuickSettings, TrayModel, TrayEntry } from './quick';
-export { liveApi, LIVE_CUE, LIVE_KEYFRAME, LIVE_CLOSE_REQUESTED, LIVE_RUN_CUE, LIVE_QUIZ } from './live';
+export { liveApi, liveMediaUrl, LIVE_CUE, LIVE_KEYFRAME, LIVE_CLOSE_REQUESTED, LIVE_QUIT_REQUESTED, LIVE_RUN_CUE, LIVE_QUIZ } from './live';
+export { LIVE_SESSION_ENDED, onLiveSessionEnded, takeLiveSessionEnded, type LiveEndReason, type LiveSessionEnded } from './live';
 export type {
   LiveConfig,
   LiveCue,
   LiveDestination,
   LiveDestState,
   LiveDestStatus,
+  LiveDossier,
+  LiveMediaDelete,
+  LiveMediaFailure,
+  LiveMediaImport,
+  LiveMediaItem,
+  LiveMediaKind,
+  LiveMediaLibrary,
   LiveOutputFormat,
   LiveOutputRequest,
   LivePlatform,
@@ -64,7 +73,10 @@ export type {
   LiveQuote,
   LiveRunCue,
   LiveSessionStatus,
+  LiveOutputRate,
   LiveSettings,
+  LiveShowLoaded,
+  LiveShowMeta,
   LiveStartRequest,
   LiveVideoPreset,
 } from './live';
@@ -84,3 +96,48 @@ export type {
   RntVerseNumbers,
 } from './rntedition';
 export type { CiteWorkQuote, ErrataContext, CiteAnchor } from './cite';
+export * from './liveBridge';
+export * from './liveRecord';
+export * from './liveHotkeys';
+export * from './liveStats';
+// 1.0.0 features
+export { audiobooksApi, audiobookErrorKey, catalogCoverUrl, AUDIOBOOK_PROGRESS, AUDIOBOOK_NOTE_MAX, AUDIOBOOK_REJECTS } from './audiobooks';
+export type {
+  AudiobookBookmark,
+  AudiobookCatalogItem,
+  AudiobookChapter,
+  AudiobookChoice,
+  AudiobookCodec,
+  AudiobookCommit,
+  AudiobookContainer,
+  AudiobookDetail,
+  AudiobookItem,
+  AudiobookPart,
+  AudiobookProgress,
+  AudiobookReject,
+  AudiobookOffer,
+  AudiobookStage,
+  ListeningBookTotal,
+  ListeningStats,
+  ListeningSummary,
+  ListeningView,
+  StagedBook as AudiobookStagedBook,
+  StagedDelivery as AudiobookStagedDelivery,
+  StagedPlan as AudiobookStagedPlan,
+  StagedProblem as AudiobookStagedProblem,
+} from './audiobooks';
+export {
+  audiobookPlayerApi,
+  listenAudiobookState,
+  listenAudiobookPosition,
+  listenAudioOwner,
+  AUDIOBOOK_STATE,
+  AUDIOBOOK_POSITION,
+  AUDIO_OWNER,
+  AUDIOBOOK_RATE,
+  AUDIOBOOK_SKIP_MS,
+  AUDIOBOOK_SLEEP_MINUTES,
+} from './audiobooks';
+export type { AudiobookPlayerError, AudiobookPlayerState, AudiobookPlayerStatus, AudiobookPosition, AudiobookSleep } from './audiobooks';
+export { listenAudiobookProgress } from './audiobooks';
+export { audiobookShopApi, AUDIOBOOK_FOUND, type AudiobookShopMode, type AudiobookWatchState, type AudiobookFound } from './audiobooks';

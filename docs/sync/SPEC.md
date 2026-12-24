@@ -1,6 +1,6 @@
 # sscloud format 1 — sync through one file
 
-- Status: normative, format 1.2 (1.0 of 2026-12-09, revised after three reviews the same day; minor 1 of 2026-12-11: `lastRead`, two pref keys, §7.6; minor 2 of 2026-12-17: own cross references and chains both ways, §7.7; reading progress both ways with per-device readings, §7.8; pref key `app.quickCopy`)
+- Status: normative, format 1.3 (1.0 of 2026-12-09, revised after three reviews the same day; minor 1 of 2026-12-11: `lastRead`, two pref keys, §7.6; minor 2 of 2026-12-17: own cross references and chains both ways, §7.7; reading progress both ways with per-device readings, §7.8; pref key `app.quickCopy`; amendment of 2026-12-20: reading plans both ways, §7.10; minor 3 of 2026-12-21: the audiobook entities both ways with the timeline rule, §7.11, and the reading plans of §7.10)
 - Applies to: Socinus Studio 0.4.0 and later, Socinus Bible 1.1.0 and later
 - Decision record: [ADR 0005](../adr/0005-sscloud-sync.md)
 - Machine-readable parts: [`catalogue.json`](catalogue.json) (entities, fields, merge kinds, types, prefs)
@@ -576,7 +576,7 @@ Link: a completed plan day (tombstone = unticked). Sync: **B**. Id: `planDay:<pl
 
 #### `customPlan`
 
-User and imported reading plans. Sync: **B**. Id: `customPlan:<planId>`.
+User and imported reading plans. Sync: **B**. Id: `customPlan:<planId>`. Entry shape of `readings` and rules in §7.10.
 
 | Field | Kind | Type | Key | Default |
 |---|---|---|---|---|
@@ -831,7 +831,7 @@ One passage of a chain (§7.7). Sync: **B**. Id: `uid`. Since minor 2.
 
 #### `audiobookState`
 
-Audiobook progress. Sync: **A**. Id: `audiobookState:<hash>`. `ratePct` keeps the whole range 25 … 400; a player with a narrower range (the Socinus Bible app plays 75 … 200) plays the nearest rate it has and keeps the value (§7.2 rule 5).
+Audiobook progress. Sync: **B** (since minor 3; **A** before). Id: `audiobookState:<hash>`. `positionMs` is on the timeline of the delivery the `bookKey` names (§7.11). `ratePct` keeps the whole range 25 … 400; a player with a narrower range (the Socinus Bible app plays 75 … 200, Studio 50 … 300) plays the nearest rate it has and keeps the value (§7.2 rule 5).
 
 | Field | Kind | Type | Key | Default |
 |---|---|---|---|---|
@@ -849,7 +849,7 @@ Audiobook progress. Sync: **A**. Id: `audiobookState:<hash>`. `ratePct` keeps th
 
 #### `audiobookBookmark`
 
-Audiobook bookmarks. Sync: **A**. Id: `uid`.
+Audiobook bookmarks. Sync: **B** (since minor 3; **A** before). Id: `uid`. `positionMs` is on the timeline of the delivery the `bookKey` names (§7.11).
 
 | Field | Kind | Type | Key | Default |
 |---|---|---|---|---|
@@ -860,7 +860,7 @@ Audiobook bookmarks. Sync: **A**. Id: `uid`.
 
 #### `listeningDay`
 
-Listening statistics per day, book and chapter. Sync: **A**. Id: `listeningDay:<hash>`.
+Listening statistics per day, book and chapter. Sync: **B** (since minor 3; **A** before). Id: `listeningDay:<hash>`. `day` is the local calendar day of the listening device; `chapter` counts on the catalogue cut when the device knows it (§7.11).
 
 | Field | Kind | Type | Key | Default |
 |---|---|---|---|---|
@@ -872,7 +872,7 @@ Listening statistics per day, book and chapter. Sync: **A**. Id: `listeningDay:<
 
 #### `listeningBook`
 
-Finished audiobooks. Sync: **A**. Id: `listeningBook:<hash>`.
+Finished audiobooks. Sync: **B** (since minor 3; **A** before). Id: `listeningBook:<hash>`.
 
 | Field | Kind | Type | Key | Default |
 |---|---|---|---|---|
@@ -995,10 +995,43 @@ Known limits: a delete concurrent with a reading on another device is resolved f
 
 Records of these entities are kept, merged and written back by Studio unchanged (§7.2), so nothing is lost; they are not projected there yet. Each needs a decision before either app changes:
 
-- **`customPlan`**: Studio stores the plan's spec (`studioSpec`) and computes its days; the format requires `readings` (type `readings`, one entry per day). The entry format of `readings` is not yet written down in this spec. Needed from the app team: the exact entry shape the app writes (proposal: an array of `canonRange` passages per day), so Studio can write `readings` for its plans and project plans the app created without `studioSpec`.
 - **`history`**: one record per target (§8.3 derived id from `anchorKey(target)`), Studio stores one row per visit. Studio can project it as the newest visit per target; not done yet because navigation history is ephemeral (§5.9) and of low value across devices.
 - **`slideDeck`** (class S): Studio's decks are files in its data folder, outside the change capture of `user.db`; projecting them needs the decks moved into `user.db` first. The app is not affected.
 - **Clean up deleted entries** (§5.7 "Too large"): a writer may drop tombstones older than 30 days, but a follower adopts a drop only for tombstones older than the hard-cap age (365 days, §5.7 "Following a drop") and would write the younger ones back. Before Studio offers the clean-up, the follower rule needs the drop's age limit (proposal: a header field `dropAgeMs`, readers of older minors keep using 365 days, which only delays the clean-up). Needs agreement and the app's follower change.
+
+### 7.10 Reading plans of both apps (`customPlan`)
+
+Amendment of 2026-12-20, part of format 1.3 together with §7.11 (the one minor of Socinus Studio 1.0.0; the catalogue of `customPlan` is unchanged, so a device of minor 2 that knows this section reads and writes the same records). Each app syncs its own reading plans as `customPlan` records; their progress travels as `planState` and `planDay` records under the same `planId`, as for the bundled plans.
+
+**`readings`.** One entry per plan day, in order: entry *n* is day *n*. An entry is an object `{"morning": [range, …], "evening": [range, …]}`, a `range` an object `{"canonFrom": c, "canonTo": c}` of KJV canon ids `BBCCCVVV` (books 1 … 66, `canonFrom` ≤ `canonTo`); verse `000` stands for the start of a chapter and `999` for its end, so a whole chapter runs from `BBCCC000` to `BBCCC999`. `evening` MAY be absent or `null` (no evening reading); a writer SHOULD write `[]`. Members of an entry or a range a device does not know are ignored. A writer SHOULD keep each range within one book and at most 20 ranges in each half (the app's limit for its own plans); a reader accepts more within the size of the type `readings` (§7.1). An entry without ranges is a day without readings: it keeps its number, so the progress of every later day stays on its day. Example of a two-day plan: `[{"morning": [{"canonFrom": 19001000, "canonTo": 19002999}], "evening": [{"canonFrom": 20001000, "canonTo": 20001999}]}, {"morning": [{"canonFrom": 19003000, "canonTo": 19003999}], "evening": []}]`.
+
+**Origins.**
+- `custom` and `import` (written by the app; `planId` `custom:<16 hex>` or `import:<16 hex>`, the prefix naming the origin): `readings` is the plan, `studioSpec` is `null`. Studio projects these plans read-only: it shows them with their progress (morning and evening as one list, a range across books split at the book's end) and does not change them; it writes their records only when it writes back the state of the whole set (restoring an older version, keeping held deletes). Studio keeps them only while it is linked: unlinking removes them from Studio (their progress stays), a new link brings them back.
+- `studio` (written by Studio; `planId` `u-<16 hex>`): `studioSpec` is Studio's plan spec (generator version `v`, scope, pace, reading days `weekdays` as a bit mask from Monday, `startDay`; Studio `src-tauri/src/user/custom_plans.rs`) and `readings` are the days it generates, every range in `morning` (a day of a plan over many passages can have more than 20) and `evening` `[]`. Studio writes both whenever the plan changes and reads only `studioSpec`; a device without Studio's generator shows `readings`. Studio's builder refuses a plan whose readings would not fit the type `readings`; the plans it makes have about one reading a day for at most 3,650 days and fit.
+
+**Days and dates.** Day *n* of a plan is its *n*-th reading day from `planState.startDay`. A Studio plan whose `studioSpec.weekdays` leaves out weekdays has reading days only on the others; a device that ignores `studioSpec` counts every calendar day. The day numbers, and with them the progress, are the same on both; only the date shown for a day can differ.
+
+**Not projected.** A device that cannot hold a plan as it is keeps the record in its mirror without projecting it. Studio: `readings` the app would refuse, a `studioSpec` of a generator version it does not know, a `studio` plan whose `planId` does not start with `u-`, a `custom`/`import` plan whose `planId` does not start with `custom:`/`import:`, a `planId` with `.` (Studio's reading log cannot reference it), an `origin` it does not know, more than 50 own or 100 app plans, and, as shown in Studio (ranges split at book ends), a day with more than 200 readings or more than 200 chapters (the most a day can be marked read with) or a plan with more than 20,000 readings. Deleting a plan deletes its progress: the deleter writes tombstones for the plan's `planState` and `planDay` records too.
+
+**Older devices.** A Studio before this amendment keeps `customPlan` records unprojected; its first cycle after the update takes the entity up once (§12.2 "Newly projected entities"): its own plans are sent, the app's appear. An app that projects only `custom` and `import` keeps Studio's plans in its mirror and writes them back unchanged (§7.2).
+
+### 7.11 Audiobooks of both apps (`audiobookState`, `audiobookBookmark`, `listeningDay`, `listeningBook`)
+
+Since minor 3 both apps project the four audiobook entities (class **B**; **A** before). No field, type or kind changes: this section states the rules the app already follows and how a device with another cut of a book takes part.
+
+**Book keys and cuts.** A `bookKey` names one cut of a book (a delivery with its total length and chapter list): `catalog:<edition>` the cut of the bundled catalogue (the complete M4B, whose total is the catalogue's duration within ± 2 s plus the rounding of that duration), `catalog:<edition>@<s>` another cut of the same edition with a total of *s* seconds (the parts of a book without announcement and credits, an MP3 set with encoder padding), `sha256:<hex>` a book outside the catalogue (`<edition>` is `<work id>:<language>`). **`positionMs` is on the timeline of the delivery the `bookKey` names**, in `audiobookState` and in `audiobookBookmark` alike.
+
+**Converting between cuts.** A device that holds another cut of the same edition MAY follow and write a record of a cut whose chapter table it knows; it converts a position as (chapter, offset in the chapter): the chapters of both cuts are aligned by their durations in order (two chapters are the same when their durations differ by at most max(3 s, 1 %); a longest common subsequence, exact matches within 250 ms counting double), the offset is kept up to the end of the partner chapter, a position in a chapter without partner moves to the start of the next aligned chapter (else to the end of the last one). Equal tables convert as they are (clamped to the end). Without any aligned chapter, or without the chapter table of either cut, a device MUST NOT convert: it neither follows nor writes that record. A device knows the table of a cut it holds or held, of the catalogue cut when the catalogue lists its chapters (`chapterMs`), and of `catalog:<edition>@<s>` when exactly one cut of the catalogue cut without at most two chapters at either end has *s* seconds within 2.5 s. Vectors: kind `timeline` (§14).
+
+**Writing.** A device writes the record of the cut it holds. A device that keeps one book per edition whatever it holds (Studio) writes the record `catalog:<edition>` (its record of reference) when it knows the catalogue cut, else the record of the cut it holds, and also every other record of the edition it can convert to; each only when its own place is newer than the record's `updatedAt`. Every write of a position sets `updatedAt` to the time of the place (not the time of the write), so converting and writing again never makes an older place newer. A device that receives a record for a book it does not hold keeps it (the app shows the book as missing; Studio keeps the record until the book is imported).
+
+**Resuming.** A device resumes a book from the newest `updatedAt` among its own place and the records it can convert; another device's newer place MAY be offered (for example "continue at chapter 12, 3:10 (from iPhone)"). The speed of the record that wins is played as the nearest speed the device has, and kept in the record unless the user changes the speed (§7.2 rule 5). A received `updatedAt` more than one minute past the device's wall clock counts locally as the wall clock at receipt plus one minute (a device whose clock runs ahead never holds a later place of another device back); the record keeps its value in the sync file and is never written back changed. A place restored from a backup is a local change and is capped the same way before it is written (as initial stamps, §8.2).
+
+**Bookmarks.** A device places an `audiobookBookmark` on the cut it holds by the same conversion and keeps the record pending (§7.2) while it holds no cut of the book or cannot convert. Removing a book from one device's library is no deletion of its bookmarks: that device writes no tombstones for them (Studio puts them back when the book is imported again). Deleting a bookmark writes its tombstone as usual.
+
+**Statistics.** `listeningDay` and `listeningBook` are what both apps count: listened time = min(wall clock, content time / speed), split at local midnight and at chapter starts; a listening day has at least one second listened; the statistics of `catalog:<edition>` and `catalog:<edition>@<s>` belong to one edition. The merge keeps the larger value per day, book and chapter (`max`) and the first end of a book (`min`), so two devices listening to the same chapter on the same day count the larger of their times, not the sum. Totals count a row with at most 25 h listened and four times that of content time and never overflow; the stored values stay as received.
+
+**Older devices.** A device of minor 2 or older keeps these records in its mirror and writes them back (§12.2). A Studio's first cycle after the update takes the entities up once (§12.2 "Newly projected entities"); its own places are seeded with their own time and never beat a newer record of another device.
 
 ## 8. Ids
 
@@ -1336,6 +1369,7 @@ Each device writes only its own `device:<deviceId>` record (fields in §7.3): na
 | `kdf` | passphrase, salt, iter → K, encKey, macKey, keyCheck |
 | `ids` | seed, derived and conflict ids; id syntax |
 | `scenario` | devices, provider actions and sync steps → converged state hash, rows per device, header fields |
+| `timeline` | chapter durations of two cuts + position → position on the other cut or `null`; catalogue chapters + seconds → the trimmed cut or `null` (§7.11) |
 
 Implementations (Studio S1, app A1) MUST pass every vector in their normal test command. The checker also proves the vectors themselves: `node scripts/sync-vectors/check.mjs` (Node built-ins only).
 
@@ -1402,6 +1436,8 @@ Open points (outside this spec's authority):
 
 ## 16. Changelog
 
+- **1.3** (2026-12-21, minor 3; the one minor of Socinus Studio 1.0.0): the audiobook entities `audiobookState`, `audiobookBookmark`, `listeningDay` and `listeningBook` become class **B** (Studio projects them); no field, type or kind changes. §7.11 states that `positionMs` is on the timeline of the delivery the `bookKey` names, how a device with another cut converts through (chapter, offset), which records it writes and that it resumes from the newest `updatedAt`. The reading plans of the amendment of 2026-12-20 (§7.10) belong to this minor. Vectors `timeline-conversions` (new kind `timeline`: complete M4B ↔ parts ↔ MP3 set, `catalog:<id>` ↔ `catalog:<id>@<s>`) and `scenario-clamp-no-echo-studio` (Studio at 2.5×, a phone that plays at most 2×). Writers that implement them write `formatVersion.minor = 3`. Readers of minor 2 and older keep the records in their mirror and write them back (§12.2); nothing changes on the wire, so devices of all minors sync with each other.
+- **1.2** (2026-12-20, amendment): §7.10 writes down the entry shape of `readings` (an object per day with `morning` and `evening` ranges `{canonFrom, canonTo}`, as the app writes it) and the rules for reading plans of both apps: Studio projects `customPlan` (it kept the records unprojected before, §7.9), shows the app's plans read-only and writes `readings` beside `studioSpec` for its own plans. The catalogue, the file format and `formatVersion.minor` are unchanged; devices of every minor keep syncing with each other.
 - **1.2** (2026-12-17, minor 2): own cross references both ways: `userXref` becomes class **B** (Studio projects it) and gains `kind` and `label`; new entities `xrefChain` and `xrefChainItem` (chains of cross references); rules in §7.7, dedupe key in §8.2, the one-time step for newly projected entities in §12.2. Reading progress both ways: `readChapter` and `readSection` become class **B**, gain `lastReadAt` (`max`) and per-device readings `d<deviceId>` (type `readTimes`, catalogue key `deviceFields`, projection rule 4 of §7.2, rules in §7.8). Pref key `app.quickCopy` (§7.4, the app's copy settings for a text selection). New cases in `schema-projection` and `prefs`. Writers that implement them write `formatVersion.minor = 2`. Readers of minor 0 and 1 keep the new fields, entities and pref key in their mirror and write them back (§12.2), so devices of all three minors sync with each other: an app of minor 1 shows the links without type and label and keeps both.
 
 - **1.1** (2026-12-11, amendment): §4.3 a change that cannot be stamped because its record carries the last valid stamp is not written, and the cycle goes on (also for the own `device` record); the earlier claim that no valid record can carry such a stamp was wrong (deviation 34). Scenario `scenario-hlc-overflow`; the reference simulator follows. Implementations and scenario runners must follow; the file format is unchanged.

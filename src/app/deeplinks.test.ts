@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { offerLink, openLinkText, opensWithoutConfirm, passageOf } from './deeplinks';
+import { audiobookPaths, offerLink, openLinkText, opensWithoutConfirm, passageOf } from './deeplinks';
 import { useLinks, useSettings } from './store';
 import { useUi } from './ui';
+import { setDockApi } from './workspaceApi';
 
 describe('passageOf', () => {
   it('maps canon ranges to reader passages', () => {
@@ -31,6 +32,15 @@ describe('openLinkText', () => {
   it('sets the group-A word for word links', async () => {
     await openLinkText('socinusstudio://word/H430');
     expect(useLinks.getState().word.A).toEqual({ testament: 'OT', strong: 430 });
+  });
+
+  it('shows the word of a link also when the open lexicon follows another link group', async () => {
+    const panel = { params: { group: 'B' } as Record<string, unknown>, api: { component: 'lexicon', updateParameters: (p: Record<string, unknown>) => void (panel.params = p), setActive: () => {} } };
+    setDockApi({ panels: [panel] } as never);
+    await openLinkText('socinusstudio://word/G26');
+    setDockApi(null);
+    expect(useLinks.getState().word.A).toEqual({ testament: 'NT', strong: 26 });
+    expect(panel.params.group).toBe('A');
   });
 
   it('says so when a link is not understood', async () => {
@@ -76,5 +86,20 @@ describe('links from the OS (inbox)', () => {
     await offerLink('socinusstudio://nonsense');
     expect(useUi.getState().notice).toMatchObject({ error: true });
     expect(useUi.getState().notice?.action).toBeUndefined();
+  });
+});
+
+describe('audiobooks opened with the app (AB5)', () => {
+  it('imports every audiobook of a batch at once, each file once', () => {
+    expect(
+      audiobookPaths([
+        { kind: 'link', url: 'socinusstudio://ref/John.3.16' },
+        { kind: 'audiobook', path: '/a/teil-1.m4b' },
+        { kind: 'pack', path: '/a/Kurs.sstudy' },
+        { kind: 'audiobook', path: '/a/teil-2.m4b' },
+        { kind: 'audiobook', path: '/a/teil-1.m4b' },
+      ]),
+    ).toEqual(['/a/teil-1.m4b', '/a/teil-2.m4b']);
+    expect(audiobookPaths([{ kind: 'pack', path: '/a/Kurs.sstudy' }])).toEqual([]);
   });
 });

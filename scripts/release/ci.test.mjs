@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkContentIndex, fileContains, materialFileHashes, materialSecrets, planRelease, stampVersion } from './ci.mjs';
+import { checkChangelogDate, checkContentIndex, fileContains, materialFileHashes, materialSecrets, planRelease, stampVersion } from './ci.mjs';
 import { MIN_SAMPLES, materialBuildId, openNeedles, parseKeyProbe, sampleNeedles, sealNeedles } from './ci-needles.mjs';
 
 // A synthetic key material in the layout studio-pack writes (random values, never a real one).
@@ -43,6 +43,44 @@ describe('planRelease', () => {
     expect(() => planRelease({ ...base, event: 'pull_request' })).toThrow(/does not start/);
     expect(() => planRelease({ ...base, event: 'pull_request_target' })).toThrow(/does not start/);
     expect(() => planRelease({ ...base, event: 'workflow_dispatch', inputLto: 'off' })).toThrow(/lto/);
+  });
+});
+
+describe('tauri.linux.conf.json', () => {
+  it('the .deb takes the ALSA library under both package names', () => {
+    // Debian 13 and Ubuntu 24.04 renamed libasound2; the bundler writes the entry into `Depends:` as it is.
+    const conf = JSON.parse(readFileSync(new URL('../../src-tauri/tauri.linux.conf.json', import.meta.url), 'utf8'));
+    expect(conf.bundle.linux.deb.depends).toContain('libasound2t64 | libasound2');
+  });
+});
+
+describe('src-tauri/src/bin', () => {
+  it('holds one file per program and no folder', () => {
+    // The Tauri bundler takes every entry for a program of its own and wants to pack it: a folder
+    // with a module of studio-pack stopped every installer (rehearsal of 1.0.0). Modules go to src/pack/.
+    const entries = readdirSync(new URL('../../src-tauri/src/bin/', import.meta.url), { withFileTypes: true });
+    expect(entries.filter((e) => !(e.isFile() && e.name.endsWith('.rs'))).map((e) => e.name)).toEqual([]);
+    // Each is a tool of the maintainer, built only with the feature `tools`, so none is packed.
+    const cargo = readFileSync(new URL('../../src-tauri/Cargo.toml', import.meta.url), 'utf8');
+    for (const e of entries) {
+      const bin = cargo.split('[[bin]]').slice(1).find((b) => b.includes(`name = "${e.name.slice(0, -3)}"`)) ?? '';
+      expect(bin.split(/\n\[/)[0], e.name).toContain('required-features = ["tools"]');
+    }
+  });
+});
+
+describe('checkChangelogDate', () => {
+  const log = (heading) => ['# Changelog', '', '## [Unreleased]', '', heading, '', '- x', '', '## [0.5.0] – 2026-12-17', '- old', ''].join('\n');
+  it('takes a real date only', () => {
+    expect(() => checkChangelogDate(log('## [1.0.0] – 2026-12-24'), '1.0.0')).not.toThrow();
+    expect(() => checkChangelogDate(log('## [1.0.0] – 2026-12-24').replaceAll('\n', '\r\n'), '1.0.0')).not.toThrow();
+    for (const heading of ['## [1.0.0] – 2026-12-XX', '## [1.0.0]', '## [1.0.0] – ', '## [1.0.0] – 2026-02-30', '## [1.0.0] – 2026-13-01', '## [1.0.0] – 24.12.2026', '## [1.0.0] – 2026-12-24 (planned)'])
+      expect(() => checkChangelogDate(log(heading), '1.0.0'), heading).toThrow(/no release date/);
+  });
+  it('needs a section for a regular version, not for a test version', () => {
+    expect(() => checkChangelogDate(log('## [1.0.0] – 2026-12-XX'), '1.0.1')).toThrow(/no section for 1\.0\.1/);
+    expect(() => checkChangelogDate(log('## [1.0.0] – 2026-12-XX'), '1.0.0-rc.1')).not.toThrow();
+    expect(() => checkChangelogDate(log('## [1.0.0] – 2026-12-XX'), '0.5.0')).not.toThrow();
   });
 });
 

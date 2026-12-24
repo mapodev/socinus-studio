@@ -41,9 +41,30 @@ export function registerAutoFind(panelId: string, open: () => boolean): () => vo
   };
 }
 
+/**
+ * Panes of a split reader (ADR 0012, plan 1.0.0 PC3): a panel with several panes registers which pane
+ * ⌘F searches. Its opener opens the bar of the active companion pane and returns true, or returns
+ * false for the primary pane, whose text is the panel's own find root (the panel's opener runs then).
+ */
+const paneOpeners = new Map<string, () => boolean>();
+
+export function registerPaneFind(panelId: string, open: () => boolean): () => void {
+  paneOpeners.set(panelId, open);
+  return () => {
+    if (paneOpeners.get(panelId) === open) paneOpeners.delete(panelId);
+  };
+}
+
+/**
+ * Dispatched on a find root just before the bar scrolls it to a match: a split reader makes that pane
+ * the leader of its scroll coupling (a find match counts as a touch of the pane, ADR 0012 point 5).
+ */
+export const FIND_REVEAL_EVENT = 'sozzini:find-reveal';
+
 /** Opens the find bar of the active panel; false if that panel has none. */
 export function openFindInActivePanel(activeId: string | null | undefined = getDockApi()?.activePanel?.id): boolean {
   if (!activeId) return false;
+  if (paneOpeners.get(activeId)?.()) return true;
   const open = openers.get(activeId);
   if (open) {
     open();

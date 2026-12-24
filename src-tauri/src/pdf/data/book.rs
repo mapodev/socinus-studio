@@ -181,7 +181,7 @@ const PREVIEW_QUOTES: usize = 4;
 
 /// Title and language of an edition, read once per book (`None`: not installed).
 fn meta_of(cx: &Ctx, cache: &mut HashMap<String, Option<(String, String)>>, code: &str) -> Option<(String, String)> {
-    cache.entry(code.to_string()).or_insert_with(|| version_meta(cx.store, code).ok().map(|m| (m.title, m.lang))).clone()
+    cache.entry(code.to_string()).or_insert_with(|| version_meta(cx.store, code, cx.lang).ok().map(|m| (m.title, m.lang))).clone()
 }
 
 /// The body of a book (template `book`). In the preview only what the first pages need is fetched

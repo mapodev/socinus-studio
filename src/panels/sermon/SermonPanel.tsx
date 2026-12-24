@@ -12,7 +12,7 @@
  * Run sheet (FEATURES A5): a pane builds the service's run sheet from the outline, edits it, makes
  * its slides and opens the teleprompter.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -38,9 +38,10 @@ import { useLinks, useSettings, type LinkGroup } from '../../app/store';
 import { useT } from '../../app/i18n';
 import { FLOAT_TIP, Floating } from '../../app/floating';
 import { LIST_DELAY_MS, errorText, useUserData } from '../../app/userData';
-import { autoTitle, rangeLabel, refLangOf, type CanonRange } from '../../app/docTitle';
+import { autoTitle, rangeLabel, refLangOf, TITLE_MAX, type CanonRange } from '../../app/docTitle';
 import { useTypedDocument } from '../../app/useDocument';
 import { openPanel } from '../../app/workspaceApi';
+import { afterDiscard, unsavedWork } from '../../app/unsaved';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
 import { usePanelVisible } from '../usePanelVisible';
 import type { PanelProps } from '../registry';
@@ -103,9 +104,15 @@ export function SermonPanel(props: PanelProps) {
   const visible = usePanelVisible(props.api);
   const sermons = useUserData(() => userApi.listDocuments({ kind: 'sermon' }), ['documents'], [], { delayMs: LIST_DELAY_MS, visible });
 
-  useEffect(() => {
-    setSelected(paramDoc);
-  }, [paramDoc, nav]);
+  // Another document (or "new"): an editor holding unsaved changes asks first (`unsaved.ts`). A
+  // document opened from outside that the user turns down leaves the panel parameters as they were.
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+  const choose = (next: number | null, keep?: () => void) => {
+    if (next !== selectedRef.current) afterDiscard(unsavedWork(props.api.id), 'leave', () => setSelected(next), keep);
+  };
+  const followParams = useEffectEvent(() => choose(paramDoc, () => props.api.updateParameters({ ...props.params, documentId: selectedRef.current })));
+  useEffect(() => followParams(), [paramDoc, nav]);
 
   useEffect(() => {
     if ((props.params.documentId ?? null) !== selected) props.api.updateParameters({ ...props.params, documentId: selected });
@@ -128,11 +135,11 @@ export function SermonPanel(props: PanelProps) {
       </PanelHeader>
       <div className="study-layout">
         <aside className="study-side">
-          <button type="button" className={`study-new-btn${selected == null ? ' active' : ''}`} onClick={() => setSelected(null)}>
+          <button type="button" className={`study-new-btn${selected == null ? ' active' : ''}`} onClick={() => choose(null)}>
             <Plus size={15} /> {t('sermon.new')}
           </button>
           <h3 className="study-side-h">{t('sermon.list')}</h3>
-          <DocumentList docs={sermons.data ?? []} selected={selected} onSelect={setSelected} />
+          <DocumentList docs={sermons.data ?? []} selected={selected} onSelect={(id) => choose(id)} />
           {sermons.data && sermons.data.length === 0 && <p className="muted small">{t('sermon.none')}</p>}
           {selected != null && <Backlinks documentId={selected} className="study-backlinks" visible={visible} />}
         </aside>
@@ -268,7 +275,7 @@ function SermonEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numb
   const uiLang = useSettings((s) => s.uiLang);
   const versions = useVersions();
   // `setDoc` for typing, `step` for tool actions: each is one undo entry of its own (useDocument.ts).
-  const { docId, title, doc, folderId, status, error, setTitle, setDoc, step, flush, onBlur } = useTypedDocument(id, parseSermon, onRedirect);
+  const { docId, title, doc, folderId, status, error, setTitle, setDoc, step, flush, cancel, onBlur } = useTypedDocument(id, parseSermon, onRedirect, panelApi.id);
   /** The document shown (the conflict copy after one): every action acts on it. */
   const shown = docId ?? id;
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
@@ -363,6 +370,8 @@ function SermonEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numb
   };
 
   const remove = async () => {
+    // a pending (or failed) save would write the deleted document again
+    cancel();
     try {
       await userApi.deleteDocument(shown);
       onDeleted();
@@ -376,7 +385,7 @@ function SermonEditor({ id, group, onDeleted, onRedirect, panelApi }: { id: numb
   return (
     <div className="study-editor" onBlur={onBlur}>
       <div className="study-meta">
-        <input className="study-title" value={title} aria-label={t('sermon.title')} placeholder={t('sermon.title')} onChange={(e) => setTitle(e.target.value)} />
+        <input className="study-title" value={title} maxLength={TITLE_MAX} aria-label={t('sermon.title')} placeholder={t('sermon.title')} onChange={(e) => setTitle(e.target.value)} />
         <div className="study-toolbar" role="toolbar">
           <button type="button" className="sermon-action" disabled={busy} onClick={() => void toSlides()}>
             <Presentation size={15} /> {t('sermon.toSlides')}

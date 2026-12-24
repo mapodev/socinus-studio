@@ -13,8 +13,9 @@ export const TRACK_VIDEO_PORTRAIT = 2;
 export const FLAG_KEY = 1;
 export const FLAG_CONFIG = 2;
 export const ENTRY_HEADER = 14;
-/** Rust refuses batches above this size; the builder flushes well before. */
+/** Rust refuses batches above this size or with more entries (`session.rs` `parse_batch`); batches are split before. */
 export const MAX_BATCH_BYTES = 16 * 1024 * 1024;
+export const MAX_BATCH_ENTRIES = 2048;
 
 export interface BatchEntry {
   track: number;
@@ -63,6 +64,28 @@ export function decodeBatch(bytes: Uint8Array): BatchEntry[] {
   return out;
 }
 
+/**
+ * `entries` in order, cut into runs Rust takes (at most `maxEntries` entries and `maxBytes` bytes
+ * each; an entry larger than that alone goes in a run of its own). One run when they fit.
+ */
+export function splitEntries(entries: readonly BatchEntry[], maxEntries = MAX_BATCH_ENTRIES, maxBytes = MAX_BATCH_BYTES): BatchEntry[][] {
+  const runs: BatchEntry[][] = [];
+  let run: BatchEntry[] = [];
+  let bytes = 0;
+  for (const e of entries) {
+    const size = ENTRY_HEADER + e.data.byteLength;
+    if (run.length > 0 && (run.length >= maxEntries || bytes + size > maxBytes)) {
+      runs.push(run);
+      run = [];
+      bytes = 0;
+    }
+    run.push(e);
+    bytes += size;
+  }
+  if (run.length > 0) runs.push(run);
+  return runs;
+}
+
 /** Collects the entries of one frame tick; `take` hands out the encoded batch. */
 export class BatchBuilder {
   private entries: BatchEntry[] = [];
@@ -75,6 +98,18 @@ export class BatchBuilder {
 
   get size(): number {
     return this.bytes;
+  }
+
+  /**
+   * The batches so far, split at the limits Rust takes (QA1 #11: a tick after a long stall, or the
+   * flush at the end, can hold more than one batch's worth); empty when there is nothing.
+   */
+  takeParts(): Uint8Array[] {
+    if (this.entries.length === 0) return [];
+    const parts = splitEntries(this.entries).map(encodeBatch);
+    this.entries = [];
+    this.bytes = 0;
+    return parts;
   }
 
   /** The batch so far (or `null` when empty), and a fresh start. */

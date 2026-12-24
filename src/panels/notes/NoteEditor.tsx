@@ -13,7 +13,7 @@ import { useLinks, useSettings, type LinkGroup } from '../../app/store';
 import { translate, useT } from '../../app/i18n';
 import { anchorLabel, anchorPassage, changeDeletes, changeTouches, errorText, isBusyError, passageAnchor, useUserDataChanged } from '../../app/userData';
 import { registerLocalUndo, sealUndo } from '../../app/undo';
-import { isUntitled } from '../../app/docTitle';
+import { isUntitled, TITLE_MAX } from '../../app/docTitle';
 import { DossierEmbed, PassageAutolink, PassageLink, VerseEmbed } from './extensions';
 import { versionOption } from '../../ipc/modules';
 import { noteAutoTitle } from './noteExport';
@@ -21,6 +21,7 @@ import { ExportButtons, FolderSelect } from './DocTools';
 import { CopyDocLinkButton } from '../../app/CopyLinkButton';
 import type { DockviewPanelApi } from 'dockview-react';
 import { createAutosave, createOwnEcho, flushOnHide } from '../../app/autosave';
+import { registerUnsaved } from '../../app/unsaved';
 import { Floating } from '../../app/floating';
 import { WikiLink, WikiSuggest, type WikiQueryState } from './wikiLink';
 import { openWikiLink, wikiAttrsOf } from './wikiOpen';
@@ -167,6 +168,7 @@ export function NoteEditor({
           redirect.current = { from: id, to: copy.id };
           baseRef.current = { id: copy.id, at: copy.updatedAt };
           knownDoc.current = JSON.stringify(copy.doc);
+          saveFailed.current = false;
           setStatus('saved');
           setError(t(saved.restored ? 'notes.savedAsNew' : 'notes.savedAsCopy'));
           setShown(copy.id);
@@ -176,6 +178,7 @@ export function NoteEditor({
         }
         baseRef.current = { id: target, at: saved.updatedAt };
         knownDoc.current = JSON.stringify(saved.doc);
+        saveFailed.current = false;
         setStatus('saved');
         setError(null);
       } catch (e) {
@@ -185,6 +188,8 @@ export function NoteEditor({
           autosave.touch();
           return;
         }
+        saveFailed.current = true;
+        autosave.failed();
         setStatus('error');
         setError(errorText(e, t));
       }
@@ -198,6 +203,15 @@ export function NoteEditor({
   const editorRef = useRef<Editor | null>(null);
   editorRef.current = editor;
   const editorReady = useRef(false);
+  // A save that failed (full disk, a title or tag over the limit) leaves the edit unsaved: closing
+  // the panel or quitting asks first instead of dropping it (`unsaved.ts`). It stays so while the
+  // next edits or retries are on their way, until a save succeeds.
+  const saveFailed = useRef(false);
+  const panelId = panelApi?.id;
+  useEffect(
+    () => registerUnsaved(() => (saveFailed.current ? { title: titleRef.current.trim() || t('notes.untitled'), panelId } : null)),
+    [panelId, t],
+  );
   /** The version the editor shows (`updatedAt`): saves are written on top of it. */
   const baseRef = useRef<{ id: number; at: number | null }>({ id, at: null });
   /** After a conflict copy, the editor of `from` edits the copy `to`. */
@@ -327,6 +341,7 @@ export function NoteEditor({
 
   const remove = async () => {
     autosave.cancel();
+    saveFailed.current = false;
     try {
       await userApi.deleteDocument(shown);
       onDeleted();
@@ -347,6 +362,7 @@ export function NoteEditor({
         <input
           className="note-title"
           value={title}
+          maxLength={TITLE_MAX}
           placeholder={t('notes.title')}
           aria-label={t('notes.title')}
           onChange={(e) => {

@@ -27,7 +27,7 @@ expected_files() {
   case "$1" in
     build-macOS-aarch64) echo "Socinus-Studio-$VERSION-macOS-aarch64.dmg Socinus-Studio-$VERSION-macOS-aarch64.app.tar.gz" ;;
     build-macOS-x86_64) echo "Socinus-Studio-$VERSION-macOS-x86_64.dmg Socinus-Studio-$VERSION-macOS-x86_64.app.tar.gz" ;;
-    build-Windows-x64) echo "Socinus-Studio-$VERSION-Windows-x64-setup.exe" ;;
+    build-Windows-x64) echo "Socinus-Studio-$VERSION-Windows-x64-setup.exe Socinus-Studio-$VERSION-Windows-x64.msix" ;;
     build-Linux-amd64) echo "Socinus-Studio-$VERSION-Linux-amd64.deb Socinus-Studio-$VERSION-Linux-x86_64.AppImage" ;;
     build-Linux-arm64) echo "Socinus-Studio-$VERSION-Linux-arm64.deb Socinus-Studio-$VERSION-Linux-aarch64.AppImage" ;;
     *) return 1 ;;

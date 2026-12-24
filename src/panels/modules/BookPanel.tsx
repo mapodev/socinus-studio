@@ -5,7 +5,7 @@
  */
 import './modules.css';
 import './texts';
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { ChevronLeft, ChevronRight, Info } from 'lucide-react';
 import { useT } from '../../app/i18n';
 import { useSettings } from '../../app/store';
@@ -20,6 +20,9 @@ import { opensWithTitle } from './rich';
 import { useModuleImport } from './importStore';
 import { useModuleError } from './moduleError';
 import { FIND_ROOT } from '../../app/find/registry';
+import { popupMenu } from '../../app/contextmenu/open';
+import { inTauri } from '../../ipc/api';
+import '../../live/content/sendTexts';
 
 export function BookPanel(props: PanelProps) {
   const t = useT();
@@ -46,18 +49,22 @@ export function BookPanel(props: PanelProps) {
 
   const book = books.find((b) => b.id === moduleId) ?? null;
 
+  /** The newest section request: an older answer that arrives later (quick clicks, another book) is dropped. */
+  const sectionRequest = useRef(0);
   const show = (sectionId: number | null, anchor: string | null) => {
     if (moduleId == null) return;
+    const request = ++sectionRequest.current;
     modulesApi
       .bookSection(moduleId, sectionId, sectionId == null ? anchor : null)
       .then((s) => {
+        if (request !== sectionRequest.current) return;
         setSection(s);
         // TOC anchors are element ids; link anchors are `doc#id`.
         setPendingAnchor(anchor == null ? null : anchor.includes('#') ? anchor.split('#').pop()! : sectionId != null ? anchor : null);
         setError(null);
         if (!anchor) main.current?.scrollTo({ top: 0 });
       })
-      .catch((e) => setError(explain(e)));
+      .catch((e) => request === sectionRequest.current && setError(explain(e)));
   };
 
   // Non-reactive parts of the effects below: the section to open is read when the book or the
@@ -70,14 +77,19 @@ export function BookPanel(props: PanelProps) {
     setSection(null);
     setHits(null);
     setQuery('');
+    let live = true;
     modulesApi
       .bookToc(moduleId)
       .then((toc) => {
+        if (!live) return;
         setToc(toc);
         setError(null);
       })
-      .catch((e) => setError(explainNow(e)));
+      .catch((e) => live && setError(explainNow(e)));
     showInitial();
+    return () => {
+      live = false;
+    };
   }, [moduleId, props.params.nav]);
 
   // Scroll to an anchor (TOC entry or internal link) once the section is rendered.
@@ -122,6 +134,32 @@ export function BookPanel(props: PanelProps) {
   };
 
   const lang = book?.lang || uiLang;
+
+  /**
+   * The selection's menu (owner decision O10, livestream package S4): copy, and a passage of the
+   * book on air or into the Live Studio's run sheet as a text card with title and author.
+   */
+  const onContextMenu = (e: MouseEvent) => {
+    // Only a selection wholly inside this book's text (not one dragged on into another panel).
+    const sel = window.getSelection();
+    const range = sel && sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
+    if (!book || !range || !main.current?.contains(range.commonAncestorContainer)) return;
+    const text = range.toString().trim();
+    if (!text) return;
+    e.preventDefault();
+    const passage = { title: book.title || book.sourceName, author: book.author || null, text };
+    const send = (verb: 'show' | 'queue') => () => import('../../live/content/sendDocs').then((m) => m.passageToLive(passage, verb)).catch((err: unknown) => setError(explain(err)));
+    void popupMenu(
+      [
+        { type: 'item', id: 'copy', label: t('live.send.copy'), enabled: true, run: () => navigator.clipboard.writeText(text).catch(() => undefined) },
+        { type: 'separator' },
+        { type: 'item', id: 'live.show', label: t('live.send.showPassage'), enabled: inTauri(), run: send('show') },
+        { type: 'item', id: 'live.queue', label: t('live.send.queuePassage'), enabled: inTauri(), run: send('queue') },
+      ],
+      (n) => void n.run?.(),
+      { x: e.clientX, y: e.clientY },
+    );
+  };
   // A section that opens with its heading shows that heading (with its links) as the title.
   const blocks = useMemo(() => (section ? parseRich(section.body) : []), [section]);
   const head = section && opensWithTitle(blocks, section.title) ? blocks.slice(0, 1) : null;
@@ -157,7 +195,7 @@ export function BookPanel(props: PanelProps) {
         <p className="mb-empty">{t('book.pick')}</p>
       ) : (
         <div className="mb-wrap">
-          <nav className="mb-side" aria-label={t('book.toc')}>
+          <nav className="mb-side" aria-label={t('modules.book.toc')}>
             <input type="search" value={query} placeholder={t('book.search')} spellCheck={false} onChange={(e) => setQuery(e.target.value)} aria-label={t('book.search')} />
             {hits ? (
               hits.length === 0 ? (
@@ -193,7 +231,7 @@ export function BookPanel(props: PanelProps) {
               />
             )}
           </nav>
-          <div className="mb-main" ref={main} {...FIND_ROOT}>
+          <div className="mb-main" ref={main} {...FIND_ROOT} onContextMenu={onContextMenu}>
             {error && <p className="mm-error">{error}</p>}
             {section && (
               <>

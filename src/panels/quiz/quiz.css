@@ -1,15 +1,18 @@
 /* Bible quiz panel: builder, generator, presenter (N25/A9). Colors via --c-* only. */
 .quiz-panel { display: flex; flex-direction: column; height: 100%; }
+/* Rules for `button` leave out the A/B/C chips of the panel header. */
 .quiz-body { flex: 1; overflow: auto; padding: 10px 14px 18px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
 .quiz-muted { margin: 0; font-size: 12px; color: var(--c-text-secondary); }
 .quiz-status { margin: 0; font-size: 12.5px; color: var(--c-success); }
 .quiz-error { margin: 0; color: var(--c-danger); }
+.quiz-editor { display: flex; flex-direction: column; gap: 12px; }
 .quiz-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
 .quiz-spacer { flex: 1; }
 .quiz-grow { flex: 1 1 200px; min-width: 0; }
 .quiz-narrow { flex: 0 0 170px; }
 .quiz-field { display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
 .quiz-field input, .quiz-field textarea, .quiz-field select { min-width: 0; }
+.quiz-field input, .quiz-field select { height: 28px; }
 .quiz-inline { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
 .quiz-panel textarea, .quiz-panel input:not([type='checkbox']):not([type='radio']), .quiz-panel select {
   box-sizing: border-box; border: 1px solid var(--c-separator); border-radius: 6px; padding: 4px 7px;
@@ -17,10 +20,10 @@
 }
 .quiz-panel textarea { resize: vertical; width: 100%; }
 .quiz-points, .quiz-gen-count { width: 4.5em; }
-.quiz-panel button {
-  border: 1px solid var(--c-separator); border-radius: 6px; padding: 4px 11px; background: var(--c-background); color: var(--c-text); cursor: pointer;
+.quiz-panel button:where(:not(.link-chip)) {
+  border: 1px solid var(--c-separator); border-radius: 6px; padding: 4px 11px; background: var(--c-background); color: var(--c-text); font-size: 13px; cursor: pointer;
 }
-.quiz-panel button:disabled { opacity: 0.5; cursor: default; }
+.quiz-panel button:where(:not(.link-chip)):disabled { opacity: 0.5; cursor: default; }
 .quiz-panel .quiz-primary { background: var(--c-accent); border-color: var(--c-accent); color: var(--c-on-accent); }
 .quiz-panel .quiz-danger { border-color: var(--c-danger); color: var(--c-danger); }
 .quiz-panel .quiz-link { border: none; background: none; padding: 0; color: var(--c-accent); text-align: left; }

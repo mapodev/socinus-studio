@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { PLANS, dateOfDay, dayLabel, dayNumber, planById, planStatus, readingPassage, todayReadings } from './plans';
+import { PLANS, appReadingPlan, dateOfDay, dayLabel, dayNumber, isOwnPlanId, planById, planStatus, readingPassage, todayReadings } from './plans';
+import type { AppPlan } from '../../ipc/plans';
 import type { PlanProgress } from '../../ipc/api';
 
 const progress = (planId: string, startDay: number, days: number[], active = true): PlanProgress => ({
@@ -81,5 +82,37 @@ describe('schedule', () => {
     expect(readingPassage([40_005_000, 40_006_999])).toEqual({ book: 40, chapter: 5 });
     expect(readingPassage([19_119_001, 19_119_088])).toEqual({ book: 19, chapter: 119, verse: 1, verseTo: 88 });
     expect(readingPassage([19_119_089, 19_119_999])).toEqual({ book: 19, chapter: 119, verse: 89 });
+  });
+});
+
+describe('plans of Socinus Bible (sync)', () => {
+  const app: AppPlan = {
+    id: 'custom:0123456789abcdef',
+    name: 'Psalmen',
+    abbreviation: 'Ps',
+    origin: 'custom',
+    sourceLabel: null,
+    createdAt: 1,
+    days: [
+      { day: 1, readings: [[19001000, 19002999], [20001000, 20001999]], verses: 51 },
+      { day: 2, readings: [[19003000, 19003999]], verses: 8 },
+    ],
+  };
+
+  it('reads as a read-only plan of every day, with its progress like any plan', () => {
+    const plan = appReadingPlan(app, 'Aus Socinus Bible · eigener Plan');
+    expect(plan).toMatchObject({ id: app.id, title: { de: 'Psalmen', en: 'Psalmen', pl: 'Psalmen' }, app });
+    expect(plan.custom).toBeUndefined();
+    expect(plan.weekdays).toBeUndefined();
+    const plans = [plan, ...PLANS];
+    expect(planById(app.id, plans)).toBe(plan);
+    const today = todayReadings([progress(app.id, 20_000, [1])], 20_001, plans);
+    expect(today.map((r) => [r.plan.id, r.day.day, r.done])).toEqual([[app.id, 2, false]]);
+    expect(dayLabel(plan.days[0]!, 'en')).toBe('Ps 1-2; Prov 1');
+  });
+
+  it('tells own plan ids from bundled ones', () => {
+    expect(['u-0011', 'custom:0123456789abcdef', 'import:0123456789abcdef'].every(isOwnPlanId)).toBe(true);
+    expect(['nt-90', 'bible-year', 'customs'].some(isOwnPlanId)).toBe(false);
   });
 });

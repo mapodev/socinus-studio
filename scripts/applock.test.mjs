@@ -35,4 +35,16 @@ describe('acquireLock', () => {
     expect(existsSync(dir)).toBe(true);
     held();
   });
+  it('leaves the signals to the caller with signals: false', async () => {
+    const dir = join(base, 'l');
+    const before = process.listenerCount('SIGTERM');
+    const release = await acquireLock(dir, { signals: false });
+    expect(process.listenerCount('SIGTERM')).toBe(before);
+    release();
+    expect(existsSync(dir)).toBe(false);
+    const handled = await acquireLock(dir);
+    expect(process.listenerCount('SIGTERM')).toBe(before + 1);
+    handled();
+    expect(process.listenerCount('SIGTERM')).toBe(before);
+  });
 });

@@ -198,10 +198,15 @@ pub fn file_name(now: i64, id: &str) -> String {
     format!("{PREFIX}{id}-{y:04}-{m:02}-{d:02}-{h:02}{mi:02}{s:02}Z.{}", super::backup::EXTENSION)
 }
 
+/// The day of a time as in file names (`2026-12-09`, UTC).
+pub fn day(ms: i64) -> String {
+    let (y, m, d, ..) = civil(ms);
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
 /// File name of a manual full backup (`Socinus-Studio-Full-2026-12-09.szbackup`).
 pub fn manual_name(now: i64) -> String {
-    let (y, m, d, ..) = civil(now);
-    format!("Socinus-Studio-Full-{y:04}-{m:02}-{d:02}.{}", super::backup::EXTENSION)
+    format!("Socinus-Studio-Full-{}.{}", day(now), super::backup::EXTENSION)
 }
 
 /// Removes the oldest automatic backups of installation `id` beyond `keep` and its leftovers of

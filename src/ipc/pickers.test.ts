@@ -12,6 +12,7 @@ const { booksApi } = await import('./books');
 const { modulesApi } = await import('./modules');
 const { api } = await import('./api');
 const { bookApi } = await import('./bookbuilder');
+const { audiobooksApi } = await import('./audiobooks');
 
 describe('file pickers for imports are shown by Rust', () => {
   it('books and modules ask Rust, which approves the chosen paths', async () => {
@@ -19,6 +20,18 @@ describe('file pickers for imports are shown by Rust', () => {
     await modulesApi.pickFiles();
     await modulesApi.pickFolder();
     expect(invoke.mock.calls.map(([cmd]) => cmd)).toEqual(['books_pick', 'modules_pick_files', 'modules_pick_folder']);
+  });
+
+  it('audiobooks ask Rust too, and stage only what came back from it', async () => {
+    invoke.mockClear();
+    await audiobooksApi.pickFiles();
+    await audiobooksApi.pickFolder();
+    await audiobooksApi.stage(['/approved/by/rust.m4b']);
+    expect(invoke.mock.calls).toEqual([
+      ['audiobooks_pick_files', { hint: null }],
+      ['audiobooks_pick_folder'],
+      ['audiobooks_stage', { paths: ['/approved/by/rust.m4b'] }],
+    ]);
   });
 });
 

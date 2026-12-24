@@ -239,7 +239,9 @@ pub struct VerseRow {
 }
 
 #[tauri::command]
-pub async fn get_chapter(state: State<'_, AppState>, version: String, book: i64, chapter: i64) -> Result<Vec<VerseRow>> {
+pub async fn get_chapter(state: State<'_, AppState>, webview: tauri::Webview, version: String, book: i64, chapter: i64) -> Result<Vec<VerseRow>> {
+    // The Live Studio puts what it reads on air: only free editions there (QA1 I6).
+    crate::live::bridge::check_chapter_read(webview.label(), &version)?;
     let store = state.store()?;
     blocking(move || {
         store.with(locate_version(&version), |c| {

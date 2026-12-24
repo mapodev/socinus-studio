@@ -10,9 +10,10 @@ import { useT, type UiLang } from '../../app/i18n';
 import { useLinks, useSettings } from '../../app/store';
 import { openPanel, openWork } from '../../app/workspaceApi';
 import { errorText, useUserData } from '../../app/userData';
+import { useUi } from '../../app/ui';
 import { PanelHeader } from '../PanelHeader';
 import type { PanelProps } from '../registry';
-import { dateOfDay, dayLabel, dueDay, dayNumber, notStarted, planById, planDayDate, planStatus, planToday, readingLabel, readingPassage, type PlanDay, type ReadingPlan } from './plans';
+import { dateOfDay, dayLabel, dueDay, dayNumber, isOwnPlanId, notStarted, planById, planDayDate, planStatus, planToday, readingLabel, readingPassage, startDayFor, type PlanDay, type ReadingPlan } from './plans';
 import { plansApi } from '../../ipc/plans';
 import { PlanBuilder } from './builder/PlanBuilder';
 import { useReadingPlans } from './builder/useCustomPlans';
@@ -22,18 +23,17 @@ import './plans.css';
 import { MeasuredList } from '../../app/virtual/MeasuredList';
 import { openReading } from './openReading';
 import { FIND_ROOT } from '../../app/find/registry';
+import { PlansOnAir } from './live';
 
 /** Language of the works paired with a day (the works exist in DE and EN). */
 const worksLang = (lang: UiLang) => (lang === 'de' ? 'de' : 'en');
 
-/** Start day of a plan: today, or the later start chosen for a custom plan. */
-const startDayFor = (plan: ReadingPlan, today: number) => Math.max(today, plan.custom?.spec.startDay ?? today);
 
 function Readings({ day, lang }: { day: PlanDay; lang: UiLang }) {
   return (
     <span className="plan-readings">
-      {day.readings.map((r) => (
-        <button key={`${r[0]}-${r[1]}`} type="button" className="plan-ref" onClick={() => openReading(r)}>
+      {day.readings.map((r, i) => (
+        <button key={`${i}-${r[0]}-${r[1]}`} type="button" className="plan-ref" onClick={() => openReading(r)}>
           {readingLabel(r, lang)}
         </button>
       ))}
@@ -177,6 +177,7 @@ function PlanDetail({ plan, progress, today, onBack, onEdit }: { plan: ReadingPl
       </button>
       <h2 className="plan-title">{plan.title[lang]}</h2>
       <p className="plan-desc">{plan.description[lang]}</p>
+      {plan.app && <p className="muted small plan-readonly">{t('plans.app.readOnly')}</p>}
       <div className="plan-actions">
         {!progress && (
           <button type="button" className="plan-btn primary" title={t('plans.startTitle')} onClick={() => void userApi.planStart(plan.id, startDayFor(plan, today))}>
@@ -304,13 +305,14 @@ export function PlansPanel(props: PanelProps) {
   const builder = typeof props.params.builder === 'string' ? props.params.builder : null;
   const setPlan = (id: string | null) => props.api.updateParameters({ ...props.params, planId: id, builder: null });
   const setBuilder = (b: string | null) => props.api.updateParameters({ ...props.params, builder: b });
-  const { plans, loaded } = useReadingPlans();
-  const { data: progress, error } = useUserData(() => (inTauri() ? userApi.plans() : Promise.resolve([])), ['plans'], []);
+  const { plans, loaded, error: plansError } = useReadingPlans();
+  const { data: progress, error: progressError } = useUserData(() => (inTauri() ? userApi.plans() : Promise.resolve([])), ['plans'], []);
+  const error = progressError || plansError;
   const today = dayNumber(new Date());
   const running = (progress ?? []).filter((p) => planById(p.planId, plans));
-  // Progress without a plan: a bundled plan this version lacks, or a custom plan that is gone
-  // (shown once the custom plans are loaded, and removable).
-  const unknown = (progress ?? []).filter((p) => !planById(p.planId, plans) && (loaded || !p.planId.startsWith('u-')));
+  // Progress without a plan: a bundled plan this version lacks, or an own plan that is gone
+  // (shown once the own plans are loaded; Studio's are removable here).
+  const unknown = (progress ?? []).filter((p) => !planById(p.planId, plans) && (loaded || !isOwnPlanId(p.planId)));
   const others = plans.filter((p) => !running.some((r) => r.planId === p.id));
   const detail = planId ? planById(planId, plans) : undefined;
   const editing = builder && builder !== 'new' ? planById(builder, plans) : undefined;
@@ -320,6 +322,7 @@ export function PlansPanel(props: PanelProps) {
       <PanelHeader props={props}>
         <BookOpen size={15} aria-hidden />
         <span className="panel-title">{t('panel.plans')}</span>
+        <PlansOnAir progress={progress ?? []} plans={plans} planId={detail?.id ?? null} />
       </PanelHeader>
       <div className="plans-scroll" {...FIND_ROOT}>
         <div className="plans-page">
@@ -354,14 +357,19 @@ export function PlansPanel(props: PanelProps) {
                 </section>
               )}
               {unknown.map((p) =>
-                p.planId.startsWith('u-') ? (
+                isOwnPlanId(p.planId) ? (
                   <p key={p.planId} className="muted small plan-orphan">
-                    {t('plans.orphan', { id: p.planId })}{' '}
+                    {t(p.planId.startsWith('u-') ? 'plans.orphan' : 'plans.app.orphan', { id: p.planId })}{' '}
                     <button
                       type="button"
                       className="plan-link"
-                      // A row this version cannot read is deleted with its progress; otherwise only the progress is left.
-                      onClick={() => void plansApi.customDelete(p.planId).catch(() => userApi.planRemove(p.planId))}
+                      // Studio's plan: a row this version cannot read is deleted with its progress, otherwise only the
+                      // progress is left. A plan of Socinus Bible (gone, or sync unlinked): only its progress is here.
+                      onClick={() =>
+                        void (p.planId.startsWith('u-') ? plansApi.customDelete(p.planId).catch(() => userApi.planRemove(p.planId)) : userApi.planRemove(p.planId)).catch(
+                          (e: unknown) => useUi.getState().showNotice({ text: errorText(e, t) || t('plans.unavailable'), error: true }),
+                        )
+                      }
                     >
                       {t('plans.remove')}
                     </button>

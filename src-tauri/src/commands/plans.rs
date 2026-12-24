@@ -4,7 +4,7 @@
 use tauri::{AppHandle, State};
 
 use crate::commands::undo::undoable;
-use crate::user::custom_plans::{self, CustomPlan, PlanSpec};
+use crate::user::custom_plans::{self, app::AppPlan, CustomPlan, PlanSpec};
 use crate::user::undo::Act;
 use crate::user::{Result, UserStore};
 
@@ -39,4 +39,10 @@ pub fn custom_plans_update(
 pub fn custom_plans_delete(app: AppHandle, store: State<'_, UserStore>, id: String) -> Result<()> {
     let name = store.with(|c| custom_plans::name(c, &id))?;
     undoable(&app, &store, "plans", Act::new("undo.plans.delete").arg("name", name), |tx| custom_plans::delete(tx, &id))
+}
+
+/// Plans of Socinus Bible that came through sync (format §7.10), with their days; read-only here.
+#[tauri::command]
+pub fn custom_plans_app_list(store: State<'_, UserStore>) -> Result<Vec<AppPlan>> {
+    store.with(|c| custom_plans::app::list(c))
 }

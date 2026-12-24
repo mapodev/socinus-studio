@@ -61,6 +61,10 @@ left untouched.
 }
 ```
 
+The Mac App Store edition has no **Add to Claude Desktop** button: the App Sandbox does not let it
+write another app's configuration. Paste the entry above in Claude Desktop (Settings › Developer ›
+Edit Config) instead. The server then runs in the same sandbox as the app ([`STORES.md`](STORES.md)).
+
 The file is at `~/Library/Application Support/Claude/` on macOS, `%APPDATA%\Claude\` on Windows and
 `~/.config/Claude/` on Linux.
 

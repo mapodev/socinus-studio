@@ -5,6 +5,7 @@ import type { UiLang } from '../i18n';
 import { dynamicItems, staticItems } from './builtins';
 import { rankItems } from './rank';
 import { loadRecent, pushRecent, sources, type PaletteItem } from './sources';
+import './featureSources';
 
 /** Shown in the empty box after the recent items. */
 const SUGGESTED = [
@@ -12,10 +13,9 @@ const SUGGESTED = [
   'action-settings', 'action-shortcuts',
 ];
 
-/** Items for `query`: recent first when empty; source hits after the built-ins. */
-export function paletteItemsSync(query: string, lang: UiLang, extra: readonly PaletteItem[] = []): PaletteItem[] {
+/** Items for `query`: recent first when empty; source hits (`extra`) after the built-ins (`statics`). */
+function paletteItemsSync(query: string, lang: UiLang, statics: readonly PaletteItem[], extra: readonly PaletteItem[]): PaletteItem[] {
   const recent = loadRecent();
-  const statics = staticItems(lang);
   if (!query.trim()) {
     // Recent items with arguments ("Joh 3,16") are rebuilt from their query.
     const fromRecent: PaletteItem[] = [];
@@ -36,11 +36,14 @@ export function paletteItemsSync(query: string, lang: UiLang, extra: readonly Pa
   return rankItems([...dynamicItems(query, lang), ...statics, ...extra], query, recent.map((r) => r.id), 30);
 }
 
+/** Ids of `staticItems` (shown again in the empty box by id alone, without their query). */
+const STATIC_IDS = ['open-', 'action-', 'menu-', 'settings-', 'layout-saved-'];
+
 /** Runs an item and remembers it for "recent first". */
 export function runPaletteItem(item: PaletteItem, query: string): void {
   const at = item.id.indexOf('@');
-  if (at > 0) pushRecent({ id: item.id.slice(0, at), query: item.id.slice(at + 1) });
-  else pushRecent({ id: item.id, query: item.id.startsWith('open-') || item.id.startsWith('action-') ? '' : query.trim() });
+  if (at > 0 && item.recent) pushRecent({ id: item.id.slice(0, at), query: item.id.slice(at + 1) });
+  else pushRecent({ id: item.id, query: STATIC_IDS.some((p) => item.id.startsWith(p)) ? '' : query.trim() });
   item.run();
 }
 
@@ -54,19 +57,30 @@ export function usePaletteItems(query: string, active = true): PaletteItem[] {
     let alive = true;
     const ended = new AbortController();
     setExtra([]);
-    Promise.all(sources.map((s) => Promise.resolve(s(query, ended.signal)).catch(() => [] as PaletteItem[])))
-      // Source hits rank like a good substring match, in their source order.
-      .then((lists) => alive && setExtra(lists.flat().map((i, n) => ({ ...i, fixedScore: i.fixedScore ?? 640 - Math.min(n, 40), section: i.section ?? 'search' }))))
-      .catch(() => undefined);
+    // Each source shows its hits as soon as they arrive: a slow one (the sections after "work:",
+    // the full-text search) does not hold back the others. Hits without their own score rank like a
+    // good substring match, in source order; a late source does not move the hits already shown.
+    const lists: PaletteItem[][] = sources.map(() => []);
+    const publish = () =>
+      alive && setExtra(lists.flatMap((items, k) => items.map((i, n) => ({ ...i, fixedScore: i.fixedScore ?? 640 - Math.min(10 * k + n, 60), section: i.section ?? 'search' }))));
+    sources.forEach((s, k) => {
+      Promise.resolve(s(query, ended.signal)).then(
+        (items) => {
+          if (items.length === 0) return;
+          lists[k] = items;
+          publish();
+        },
+        () => undefined,
+      );
+    });
     return () => {
       alive = false;
       ended.abort();
     };
   }, [query, active]);
 
-  return useMemo(() => {
-    if (!active) return [];
-    return paletteItemsSync(query, lang, query.trim() ? extra : []);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the items read the scheme from the store (checked entries)
-  }, [query, extra, lang, scheme, active]);
+  // Built once per query, not again for every source that answers.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the items read the app's state (scheme, menus) from the stores
+  const statics = useMemo(() => (active ? staticItems(lang) : []), [query, lang, scheme, active]);
+  return useMemo(() => (active ? paletteItemsSync(query, lang, statics, query.trim() ? extra : []) : []), [query, extra, lang, statics, active]);
 }

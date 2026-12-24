@@ -425,6 +425,25 @@ fn check_kdf(k: &mut Checker, v: &Value, w: &str) {
     }
 }
 
+/// §7.11: positions between cuts of an audiobook, and the trimmed catalogue cut of a `@<s>` key.
+fn check_timeline(k: &mut Checker, v: &Value, w: &str) {
+    use crate::audiobooks::canon::spans_from_durations;
+    use crate::audiobooks::sync::{convert, trimmed};
+    let ms = |x: &Value| -> Vec<u64> { x.as_array().map(|a| a.iter().filter_map(Value::as_u64).collect()).unwrap_or_default() };
+    for (i, c) in v["cases"].as_array().unwrap().iter().enumerate() {
+        let at = format!("{w}#{i} {}", c["name"].as_str().unwrap_or(""));
+        let got = match c["op"].as_str() {
+            Some("convert") => convert(c["positionMs"].as_u64().unwrap(), &spans_from_durations(&ms(&c["from"])), &spans_from_durations(&ms(&c["to"]))).map_or(Value::Null, Value::from),
+            Some("trim") => trimmed(&ms(&c["catalogue"]), c["seconds"].as_u64().unwrap()).map_or(Value::Null, Value::from),
+            other => {
+                k.ok(false, &at, || format!("unknown op {other:?}"));
+                continue;
+            }
+        };
+        k.ok(got == c["expect"], &at, || format!("expected {}, got {got}", c["expect"]));
+    }
+}
+
 fn check_ids(k: &mut Checker, v: &Value, w: &str) {
     for (i, case) in v["cases"].as_array().unwrap().iter().enumerate() {
         let op = case["op"].as_str().unwrap();
@@ -743,6 +762,7 @@ fn every_vector_passes() {
             "offer" => check_offer(&mut k, &v, &w, cat),
             "kdf" => check_kdf(&mut k, &v, &w),
             "ids" => check_ids(&mut k, &v, &w),
+            "timeline" => check_timeline(&mut k, &v, &w),
             "scenario" => check_scenario(&mut k, &v, &text, &w, cat),
             other => {
                 k.ok(false, &w, || format!("unknown kind {other}"));
@@ -753,6 +773,6 @@ fn every_vector_passes() {
         count += 1;
     }
     eprintln!("sync vectors: {count} vectors, {} checks, {} failures\n{timings}", k.checks, k.failures.len());
-    assert_eq!(count, 117, "every vector file is checked");
+    assert_eq!(count, 119, "every vector file is checked");
     assert!(k.failures.is_empty(), "{} of {} checks failed:\n  {}", k.failures.len(), k.checks, k.failures.join("\n  "));
 }

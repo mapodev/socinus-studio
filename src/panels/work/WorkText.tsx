@@ -42,6 +42,8 @@ const activate = (fn: (el: HTMLElement) => void) => ({
   tabIndex: 0,
 });
 
+const COVER_REST = 'image\n';
+
 export function InlineText({ text, marks, refs, firstFootnote = 1, notes, glossary, handlers }: InlineProps) {
   const runs = buildRuns(text, marks, refs, firstFootnote);
   return (
@@ -64,6 +66,9 @@ export function InlineText({ text, marks, refs, firstFootnote = 1, notes, glossa
         ]
           .filter(Boolean)
           .join(' ');
+        // What the book sources leave of a cover picture (the lists of other volumes): hidden, but
+        // kept in the DOM, so that text positions stay right.
+        if (run.start === 0 && run.text === COVER_REST) return <span key={i} hidden>{run.text}</span>;
         let node: ReactNode = cls ? <span className={cls}>{run.text}</span> : <Fragment>{run.text}</Fragment>;
         const entry = run.glossaryKey ? glossary?.get(run.glossaryKey) : undefined;
         if (entry) {

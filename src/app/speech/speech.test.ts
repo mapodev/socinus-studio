@@ -28,7 +28,7 @@ describe('text extraction', () => {
       tokenStrongs: [{ canonId: 43001001, tokenIndex: 0, testament: 'NT', strong: 3056 }],
     });
     const items = chapterItems(data, { headings: true });
-    expect(items).toEqual([
+    expect(items.map(({ verse, parts }) => ({ verse, parts }))).toEqual([
       { verse: 1, parts: ['In the beginning was the Word,'] },
       { verse: 2, parts: ['The same was in the beginning with God.'] },
     ]);
@@ -56,7 +56,7 @@ describe('text extraction', () => {
 
   it('drops apparatus signs and collapses whitespace', () => {
     expect(speakable('¶ And  [the] ⸂Word⸃\nwas')).toBe('And the Word was');
-    expect(chapterItems(chapter({ verses: [verse(1, ' ¶ ')] }), { headings: false })).toEqual([{ verse: 1, parts: [] }]);
+    expect(chapterItems(chapter({ verses: [verse(1, ' ¶ ')] }), { headings: false })).toEqual([{ verse: 1, parts: [], offsets: [] }]);
   });
 
   it('starts at the first selected verse, else the first visible one, else the beginning', () => {

@@ -10,6 +10,9 @@ export interface CanonRange {
   canonTo: number;
 }
 
+/** Longest document title Rust stores (`user::model` MAX_NAME); a longer one fails every save. */
+export const TITLE_MAX = 200;
+
 const LOCALE: Record<UiLang, string> = { de: 'de-DE', en: 'en-GB', pl: 'pl-PL' };
 
 /** Reference language of the reference formatter: Polish has its own short forms ("J 3,16"). */

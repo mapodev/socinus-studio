@@ -30,6 +30,8 @@ preflight() {
   key_id=$(sed -n 's/.*BUILD_ID: &str = "\(.*\)";/\1/p' src-tauri/src/keys/material.generated.rs)
   pack_id=$(node -p "require('./content/manifest.json').buildId")
   [ "$key_id" = "$pack_id" ] || die "key material ($key_id) does not belong to content/ ($pack_id)"
+  [ "$(node -p "!!require('./content/manifest.json').idsFrom")" = "true" ] \
+    || die "content/ was packed without --previous: notes and highlights of the users would move (docs/adr/0014)"
   if [ "$(node -p "require('./content/manifest.json').materialReused")" = "true" ]; then
     echo "note: content/ was packed with reused key material (fine for previews, not for releases)"
   fi

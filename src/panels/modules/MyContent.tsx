@@ -72,7 +72,7 @@ export function MyBooks({ query }: { query: string }) {
         {!q && (
           <button type="button" className="lib-card my-book-add" onClick={() => requestShelf({ kind: 'pick' })}>
             <span className="lib-title">
-              <Plus size={14} aria-hidden /> {t('book.add')}
+              <Plus size={14} aria-hidden /> {t('modules.book.add')}
             </span>
             <span className="lib-meta">{BOOK_FORMATS_LABEL}</span>
           </button>

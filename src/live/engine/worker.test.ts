@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { videoSettings } from '../encode';
+import { MAX_RECOVERIES } from './outputs';
 import type { FromWorker, ToWorker } from './protocol';
 
 /** WebCodecs stand-ins: record instances, configure at once, fail on demand. */
@@ -76,7 +77,7 @@ describe('compositor worker encoders', () => {
   it('answers a start with the encoders configured', async () => {
     start();
     await settle();
-    expect(ofType('started')).toEqual([{ type: 'started', ok: true, error: null }]);
+    expect(ofType('started')).toEqual([{ type: 'started', ok: true, error: null, originMs: expect.any(Number) }]);
     expect(videoEncoders[0]?.state).toBe('configured');
     expect(audioEncoders[0]?.state).toBe('configured');
   });
@@ -91,7 +92,7 @@ describe('compositor worker encoders', () => {
     expect(videoEncoders).toHaveLength(0);
   });
 
-  it('rebuilds a failed encoder once, then gives up and reports the failure', async () => {
+  it('rebuilds each encoder on its own budget (MAX_RECOVERIES), then gives up and reports the failure (QA1 #4)', async () => {
     start();
     await settle();
     videoEncoders[0]!.crash('GPU process lost');
@@ -101,15 +102,30 @@ describe('compositor worker encoders', () => {
     // A late error of the replaced encoder changes nothing.
     videoEncoders[0]!.init.error(new Error('stale'));
     expect(ofType('failed')).toHaveLength(0);
+    // The audio encoder has its own budget: a video rebuild does not use it up.
     audioEncoders[0]!.crash('audio gone');
-    expect(ofType('failed')).toEqual([{ type: 'failed', message: '[live] audio encoder: audio gone' }]);
-    expect(videoEncoders[1]!.state).toBe('closed');
-    expect(audioEncoders[0]!.state).toBe('closed');
+    expect(ofType('failed')).toHaveLength(0);
+    expect(audioEncoders).toHaveLength(2);
+    expect(audioEncoders[1]!.state).toBe('configured');
+    // The video encoder fails again until its budget is spent.
+    for (let i = 1; i < MAX_RECOVERIES; i++) videoEncoders.at(-1)!.crash('again');
+    expect(ofType('recovered')).toHaveLength(MAX_RECOVERIES + 1);
+    expect(ofType('failed')).toHaveLength(0);
+    videoEncoders.at(-1)!.crash('for good');
+    expect(ofType('failed')).toEqual([{ type: 'failed', message: '[live] video encoder: for good' }]);
+    expect(audioEncoders[1]!.state).toBe('closed');
     // Encoding is over: a new start works again.
     posted.length = 0;
     start();
     await settle();
     expect(ofType('started')[0]?.ok).toBe(true);
+  });
+
+  it('continues the clock of a session when started with its origin (QA1 #3)', async () => {
+    const originMs = performance.timeOrigin + performance.now() - 60_000;
+    send({ type: 'start', video: videoSettings('720p30'), sampleRate: 48_000, originMs });
+    await settle();
+    expect(ofType('started')).toEqual([{ type: 'started', ok: true, error: null, originMs }]);
   });
 
   it('a stop while the configuration is checked cancels the start', async () => {

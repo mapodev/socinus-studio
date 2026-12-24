@@ -48,12 +48,15 @@ export default {
               const hits = await invoke('atlas_places_at', { canonFrom: 40002001, canonTo: 40002001 });
               const card = await waitFor(() => [...(el('atlas')?.querySelectorAll('.ov-side .ov-card') ?? [])].find((c) => /^Places in /.test(c.querySelector('.ov-card-title')?.textContent ?? '')), 20000, 'places card');
               await waitFor(() => card.querySelectorAll('.ov-list .ov-row').length === hits.length, 10000, 'place rows').catch(() => null);
+              // The map data loads on its own, after the list on a busy machine.
+              const placed = hits.filter((h) => h.lon != null && h.lat != null).length;
+              await waitFor(() => el('atlas').querySelectorAll('circle.atlas-place.hit').length === placed, 15000, 'places on the map').catch(() => null);
               return {
                 hits: hits.length, names: hits.map((h) => h.name),
                 rows: [...card.querySelectorAll('.ov-list .ov-row .ov-row-main')].map((x) => x.textContent.trim()),
                 title: card.querySelector('.ov-card-title').textContent.trim(),
                 marked: el('atlas').querySelectorAll('circle.atlas-place.hit').length,
-                withCoords: hits.filter((h) => h.lon != null && h.lat != null).length,
+                withCoords: placed,
               };
             `);
             ctx.check('Matthew 2:1 has places', r.hits > 0, r);

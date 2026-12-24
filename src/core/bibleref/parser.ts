@@ -1494,7 +1494,7 @@ export function parseQuery(input: string, queryLang: DisplayLang, options: Query
     const hits = parseReferenceHits(input, 'pl');
     if (hits.length === 1) return hits[0]!.ref;
   }
-  const lang: Lang = queryLang === 'en' ? 'en' : 'de';
+  const lang: Lang = queryLang === 'en' ? 'en' : 'de'; // parsed back: the alias tables are German and English only
   const primary = parseQueryInLang(input, lang, options);
   if (primary !== null) {
     return primary;

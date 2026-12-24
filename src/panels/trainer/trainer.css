@@ -19,6 +19,7 @@
   padding: 5px 8px; border-radius: 7px; border: 1px solid var(--c-separator); background: var(--c-surface); color: var(--c-text);
   font: inherit; font-size: 13px; font-weight: 400;
 }
+.tr-row input, .tr-row select { box-sizing: border-box; height: 30px; }
 .tr-row input[type='number'] { width: 6em; }
 .tr-row input[aria-invalid='true'] { border-color: var(--c-danger); }
 .tr-grow { flex: 1; min-width: 180px; }

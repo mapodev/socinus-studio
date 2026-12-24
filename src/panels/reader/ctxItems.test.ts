@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { resolveMenu } from '../../app/contextmenu/registry';
 import type { MenuNode, ReaderHost, VerseTarget, WordTarget } from '../../app/contextmenu/types';
 import { wordHeader } from './ctxItems';
@@ -100,5 +100,25 @@ describe('reader context menu items', () => {
   it('remove highlight appears when the verse has one', async () => {
     const marked: VerseTarget = { ...verse(), host: { ...host, highlights: [{ id: 1, anchor: { type: 'bible', version: null, canonFrom: 43003016, canonTo: 43003016 }, color: 'blue', style: 'fill', createdAt: 0 } as never] } };
     expect(ids(await resolveMenu(marked, 'en'))).toContain('verse.unmark');
+  });
+
+  it('in a split-view pane: the pane entries, no parallel mode; the pane runs them', async () => {
+    const pane = { n: 2, coupled: true, maximised: false, inMain: true, toggleCoupled: vi.fn(), syncThis: vi.fn(), toggleMaximise: vi.fn(), close: vi.fn() };
+    const inPane: VerseTarget = { ...verse(), host: { ...host, pane } };
+    const nodes = await resolveMenu(inPane, 'en');
+    const list = ids(nodes);
+    expect(list).toEqual(expect.arrayContaining(['pane.coupled', 'pane.sync', 'pane.maximise', 'pane.close']));
+    expect(list).not.toContain('verse.parallel');
+    expect(find(nodes, 'pane.coupled')?.checked).toBe(true);
+    expect(find(nodes, 'pane.maximise')?.label).toBe('Maximise pane');
+    expect(ids(await resolveMenu(verse(), 'en'))).not.toContain('pane.close');
+  });
+
+  it('a pane’s verse the main pane does not show: no list entries of the main pane’s selection', async () => {
+    const pane = { n: 3, coupled: false, maximised: true, inMain: false, toggleCoupled: vi.fn(), syncThis: vi.fn(), toggleMaximise: vi.fn(), close: vi.fn() };
+    const nodes = await resolveMenu({ ...verse(), host: { ...host, pane } }, 'en');
+    expect(find(nodes, 'pane.coupled')?.checked).toBe(false);
+    expect(find(nodes, 'pane.maximise')?.label).toBe('Show all panes');
+    expect(ids(nodes)).toContain('verse.note');
   });
 });

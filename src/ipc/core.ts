@@ -172,7 +172,19 @@ export const api = {
   pickSaveTarget: (kind: 'pdf' | 'md' | 'png' | 'csv' | 'json' | 'epub', defaultName: string) => invoke<SaveTarget | null>('save_target', { kind, name: defaultName }),
   /** Writes a text export to the file of a save ticket of the same kind; resolves to the path. */
   saveTextFile: (ticket: string, kind: 'md' | 'csv' | 'json', content: string) => invoke<string>('save_text_file', { ticket, kind, content }),
+  /**
+   * The open dialog for a workspace template file (`.json`), shown by Rust; opened at `hint` (the
+   * file last exported or imported) when given. The file's text (at most 64 KiB, UTF-8) and its
+   * path, or null when cancelled. The frontend checks the text (`src/app/templates/file.ts`).
+   */
+  pickTemplateFile: (hint?: string | null) => invoke<PickedTemplate | null>('template_pick', { hint: hint ?? null }),
 };
+
+/** A template file chosen in the open dialog: its path and text. */
+export interface PickedTemplate {
+  path: string;
+  text: string;
+}
 
 export interface TodayVerse {
   canonId: number;
@@ -222,6 +234,14 @@ export function menuUpdate(state: import('../app/menu/state').NativeMenuState): 
 
 /** The app's fixed links; Rust resolves each name to its URL (`menu::link_url`), the frontend never passes a URL. */
 export type AppLink = 'website-de' | 'website-en' | 'website-pl' | 'report' | 'forum-de' | 'forum-en' | 'forum-pl';
+
+/** The privacy policy (shown in Settings › About; Rust opens the same fixed address). */
+export const PRIVACY_POLICY_URL = 'https://studio.socinianism.com/privacy/';
+
+/** Opens the privacy policy in the system browser. */
+export function openPrivacyPolicy(): Promise<void> {
+  return invoke<void>('about_open_privacy');
+}
 
 /** Opens one of the app's fixed links (website, problem report, forum) in the system browser. */
 export function openAppLink(link: AppLink): Promise<void> {

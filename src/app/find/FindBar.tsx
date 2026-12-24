@@ -9,7 +9,7 @@ import { ChevronDown, ChevronUp, Highlighter, X } from 'lucide-react';
 import { useT } from '../i18n';
 import { collectText, DEFAULT_SKIP, fieldOf, markField, matchRanges, paint, revealField, revealRange, revealSlot, slotOf, unpaint, type Collected } from './domFind';
 import { findMatches, stepIndex, type FindMatch, type FindOptions } from './findModel';
-import { registerFind } from './registry';
+import { FIND_REVEAL_EVENT, registerFind } from './registry';
 import './texts';
 import './find.css';
 
@@ -96,6 +96,7 @@ export function FindBar({ owner, root, skip = DEFAULT_SKIP, focusTick, onClose }
     const field = current >= 0 && matches[current] ? fieldOf(collected.current, matches[current]) : null;
     markField(root.current, field?.field ?? null);
     if (reveal.current && current >= 0 && matches[current]) {
+      root.current?.dispatchEvent(new Event(FIND_REVEAL_EVENT));
       if (cur) revealRange(cur, root.current);
       else if (field) revealField(field);
       else {

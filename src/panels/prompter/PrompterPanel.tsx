@@ -198,6 +198,7 @@ function SermonPrompter({ id, visible }: { id: number; visible: boolean }) {
             playing={run.playing}
             settings={run.settings}
             clock={run.clock}
+            live={run.live}
             t={t}
             onCue={run.screen ? undefined : (i) => run.goToCue(i, 'scroll')}
             onEnd={() => run.setPlaying(false)}

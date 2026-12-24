@@ -126,6 +126,8 @@
 .tc-kp-label { font-weight: 600; color: var(--c-text-secondary); }
 .tc-kp-witnesses { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
 .tc-kp-siglum { font-weight: 600; }
+/* Raised letters of the sigla keep the line height. */
+.tc-kp-siglum sup, .tc-kp-more sup, .tc-kp-wnote sup, .tc-kp-uncertain sup { font-size: 0.75em; line-height: 0; }
 .tc-kp-century { font-variant-numeric: tabular-nums; color: var(--c-text-secondary); }
 .tc-kp-wnote { color: var(--c-text-secondary); font-family: var(--font-small); font-size: 12px; line-height: 1.5; }
 .tc-kp-refs { margin-left: 3px; font-family: var(--font-small); font-size: 10px; font-style: normal; color: var(--c-reference); }

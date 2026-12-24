@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { McpAccess, McpStatus } from '../ipc/api';
 
 const state = vi.hoisted(() => ({
-  status: { enabled: true, userData: false, binary: '/Applications/Socinus Studio.app/Contents/MacOS/sozzini-studio', serverName: 'socinus-studio', claudeDesktopConfig: null, claudeDesktopInstalled: false } as McpStatus,
+  status: { enabled: true, userData: false, binary: '/Applications/Socinus Studio.app/Contents/MacOS/sozzini-studio', serverName: 'socinus-studio', claudeDesktopConfig: null, claudeDesktopInstalled: false, sandboxed: false } as McpStatus,
   access: { allowWrite: false, allowControl: false } as McpAccess,
   calls: [] as string[],
 }));
@@ -74,5 +74,22 @@ describe('McpSettings acting switches', () => {
     await flush();
     expect(state.calls).toEqual(['set false false', 'access false false']);
     expect((screen.getByRole('switch', { name: 'Allow changes to my data' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe('McpSettings in the App Sandbox (Mac App Store edition)', () => {
+  it('offers no "Add to Claude Desktop" and explains the manual entry', async () => {
+    state.status = { ...state.status, sandboxed: true, claudeDesktopConfig: null };
+    render(<McpSettings />);
+    await flush();
+    expect(screen.queryByRole('button', { name: 'Add to Claude Desktop' })).toBeNull();
+    expect(screen.getByText(/may not change other apps’ settings/)).toBeTruthy();
+    state.status = { ...state.status, sandboxed: false };
+  });
+
+  it('keeps the button outside the sandbox', async () => {
+    render(<McpSettings />);
+    await flush();
+    expect(screen.getByRole('button', { name: 'Add to Claude Desktop' })).toBeTruthy();
   });
 });

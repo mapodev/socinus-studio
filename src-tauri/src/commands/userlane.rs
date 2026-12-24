@@ -39,7 +39,7 @@ pub const COMMANDS: &[&str] = &[
     // pack.rs
     "pack_catalog", "user_document_uid", "user_document_by_uid",
     // plans.rs
-    "custom_plans_list", "custom_plans_create", "custom_plans_update", "custom_plans_delete",
+    "custom_plans_list", "custom_plans_create", "custom_plans_update", "custom_plans_delete", "custom_plans_app_list",
     // prayer.rs
     "prayer_lists", "prayer_list_create", "prayer_list_rename", "prayer_list_delete", "prayer_lists_reorder",
     "prayer_items", "prayer_item_create", "prayer_item_update", "prayer_item_status", "prayer_item_delete",

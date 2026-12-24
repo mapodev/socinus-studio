@@ -23,7 +23,7 @@ What happens (`scripts/shots.mjs`):
 
 The screenshot mode exists only in debug builds; in release builds `SOZZINI_SHOTS` is ignored.
 
-To change a shot, edit its steps in `shots.json` (step types: `src/app/shots/script.ts`). Window size is 1440 × 900 points, captured at 2×.
+To change a shot, edit its steps in `shots.json` (step types: `src/app/shots/script.ts`). Window size is 1440 × 864 points (`window` in `shots.json`), captured at 2×.
 
 ## List
 
@@ -88,7 +88,27 @@ Interface language **English** unless the name ends in `-de`; theme as given by 
 | 55 | `modules-import-light.png` | Modules › Installed: drop zone with the import formats and an imported Markdown book (0.4.0) | websites |
 | 56 | `search-bible-light.png` | Bible search with hit distribution next to the reader | websites |
 | 57 | `settings-sync-light.png` | Settings › Sync: linked sync file with three devices (demo data, 0.4.0) | docs, websites |
+| 58 | `live-studio-dark.png` | Live Studio: scenes, layers, the picture with John 3:16 (BSB) as a lower third, audio mixer, controls, Bible dock (1.0.0) | websites |
+| 59 | `live-canvas-portrait-light.png` | Live Studio: the same scene in 9:16 with the area TikTok's controls cover, verse layer selected (1.0.0) | websites |
+| 60 | `live-destinations-light.png` | Live Studio: Destinations with YouTube, TikTok and an own server, and Output formats (1.0.0) | websites |
+| 61 | `live-mixer-filters-dark.png` | Live Studio: audio mixer and the filter chain of one channel (1.0.0) | websites |
+| 62 | `live-templates-light.png` | Live Studio: gallery of scene templates (1.0.0) | websites |
+| 63 | `live-word-card-dark.png` | Live Studio: word card of ἀγάπη on air, run sheet with five entries (1.0.0) | websites |
+| 64 | `on-air-panel-light.png` | On air panel next to the reader at John 3 (1.0.0) | websites |
+| 65 | `split-view-light.png` | One reader in three panes at John 1: BSB, KJV interlinear, Nestle 1904 (1.0.0) | websites |
+| 66 | `split-differences-dark.png` | Two panes at Romans 8 with the differences of the KJV from the BSB marked (1.0.0) | websites |
+| 67 | `audiobooks-shelf-light.png` | Audiobook shelf with five books (1.0.0) | websites |
+| 68 | `audiobook-page-dark.png` | Page of an audiobook with chapters, playing; the player in the top bar (1.0.0) | websites |
+| 69 | `audiobook-statistics-light.png` | Listening time of the last 30 days (1.0.0) | websites |
+| 70 | `command-box-light.png` | Command box with the query "ecclesia" (1.0.0) | websites |
+| 71 | `workspace-templates-light.png` | Gallery of workspace templates, Exegesis selected (1.0.0) | websites |
+| 72 | `wordstudy-report-light.png` | Word-study report for G26 (ἀγάπη) next to the reader at 1 Corinthians 13 (1.0.0) | websites |
+| 73 | `dossier-read-aloud-light.png` | Dispute dossier on John 1:1 read aloud, spoken word marked (1.0.0) | websites |
 
 `"demoSync": true` in `shots.json` makes `scripts/shots.mjs` put a demo sync file with two other devices into `~/Dropbox` of the throw-away home (shot 57).
+
+`"demoAudiobooks": true` puts silent audio files with the tags of published audiobooks, and a sync file with made-up listening time, into the throw-away home (shots 67–69, `scripts/shots-audiobooks.mjs`, needs ffmpeg). Playback runs without the sound card, and read aloud speaks at volume 0. A page that reads aloud never comes to rest, so its steps limit the waiting with `settle` (shot 73).
+
+Shots 58–64 open the Live Studio window (`demo.openLive`, `src/app/shots/demo.ts`). A `live` step runs its steps inside that window (`src/app/shots/live.ts`, loaded through the QA hook of debug builds). Never use a real camera, microphone, stream key or account there: the picture is drawn (`src/app/shots/still.svg`), the mixer channels are test tones, and the destinations exist only in the window.
 
 Shots 26 and 27 are composed from window captures (`compose` in `shots.json`); the real desktop is never captured.

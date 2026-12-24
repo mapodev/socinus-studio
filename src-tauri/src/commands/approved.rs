@@ -344,9 +344,13 @@ pub async fn save_target(app: tauri::AppHandle, kind: String, name: String) -> R
     use tauri_plugin_dialog::DialogExt;
     let (kind, ext, label) = SAVE_KINDS.into_iter().find(|(k, _, _)| *k == kind).ok_or_else(|| format!("unknown file kind {kind}"))?;
     let file = crate::commands::cite::safe_file_name(&name, ext);
-    let picked = tauri::async_runtime::spawn_blocking(move || app.dialog().file().add_filter(label, &[ext]).set_file_name(file).blocking_save_file())
-        .await
-        .map_err(|e| e.to_string())?;
+    let dialog = app.dialog().file().add_filter(label, &[ext]).set_file_name(file);
+    #[cfg(debug_assertions)]
+    let dialog = match std::env::var_os("SOZZINI_QA_DIR").and_then(|dir| qa_save_folder(Path::new(&dir))) {
+        Some(folder) => dialog.set_directory(folder),
+        None => dialog,
+    };
+    let picked = tauri::async_runtime::spawn_blocking(move || dialog.blocking_save_file()).await.map_err(|e| e.to_string())?;
     let Some(picked) = picked else {
         return Ok(None);
     };
@@ -356,6 +360,17 @@ pub async fn save_target(app: tauri::AppHandle, kind: String, name: String) -> R
     }
     let shown = path.to_string_lossy().into_owned();
     Ok(Some(SaveTarget { ticket: SAVE_TICKETS.issue(kind, path), path: shown }))
+}
+
+/// Debug builds with the QA hook (`qahook.rs`): `save-folder.txt` in its folder names the folder the
+/// next save dialog opens in, so a test run writes neither to the user's folders nor to a place
+/// the app may not write to. Read once, then removed.
+#[cfg(debug_assertions)]
+fn qa_save_folder(qa: &Path) -> Option<PathBuf> {
+    let file = qa.join("save-folder.txt");
+    let folder = std::fs::read_to_string(&file).ok()?;
+    let _ = std::fs::remove_file(&file);
+    Some(PathBuf::from(folder.trim())).filter(|p| p.is_absolute() && p.is_dir())
 }
 
 /// The path a text export of `kind` is written to: the file of a valid ticket for that kind, with
@@ -460,6 +475,22 @@ mod tests {
         let rest: Vec<String> = (1..=MAX_TICKETS).map(|i| tickets.issue_at("png", dir.join(format!("{i}.png")), t0)).collect();
         assert!(tickets.redeem_at(&first, "png", t0).is_none());
         assert!(rest.iter().all(|t| tickets.redeem_at(t, "png", t0).is_some()));
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn a_test_run_names_the_folder_of_the_next_save_dialog_once() {
+        let qa = std::env::temp_dir().join(format!("ss-qa-save-{}", rand::random::<u32>()));
+        std::fs::create_dir_all(&qa).unwrap();
+        assert_eq!(qa_save_folder(&qa), None, "no request");
+        std::fs::write(qa.join("save-folder.txt"), format!("{}\n", qa.display())).unwrap();
+        assert_eq!(qa_save_folder(&qa), Some(qa.clone()));
+        assert_eq!(qa_save_folder(&qa), None, "read once");
+        for bad in ["relative", "/no/such/folder"] {
+            std::fs::write(qa.join("save-folder.txt"), bad).unwrap();
+            assert_eq!(qa_save_folder(&qa), None, "{bad}");
+        }
+        std::fs::remove_dir_all(&qa).unwrap();
     }
 
     #[test]

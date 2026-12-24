@@ -22,7 +22,13 @@ body {
   -webkit-font-smoothing: antialiased;
   user-select: none;
 }
-button, select, input { font: inherit; color: inherit; }
+/* A button no component styles looks like a quiet button of the app, never like the web view's own
+   grey one. `:where` keeps the specificity at zero: every rule of a component wins. */
+:where(button, select, input) { font: inherit; color: inherit; }
+:where(button) { border: 1px solid var(--c-separator); background: var(--c-background); }
+:where(button:not([class]), button.primary) { padding: 5px 12px; border-radius: 6px; }
+:where(button.primary) { border-color: var(--c-accent); background: var(--c-accent); color: var(--c-on-accent); font-weight: 600; }
+:where(button.primary:disabled) { opacity: 0.5; }
 select, input {
   background: var(--c-surface);
   border: 1px solid transparent;
@@ -116,11 +122,16 @@ html.theme-fade, html.theme-fade *, html.theme-fade *::before, html.theme-fade *
 .window-btn-close:active { background: color-mix(in srgb, var(--c-danger) 82%, var(--c-text)); color: var(--c-on-accent); }
 
 .workspace { flex: 1; min-height: 0; }
-/* dockview puts its theme class (`DOCK_THEME`, dockview-theme-light) on an element inside the
-   dock that redefines every --dv-* colour in light grey; set them there too, or tab strips stay
-   light grey in the cream and dark schemes. */
-.sozzini-dock,
-.sozzini-dock .dockview-theme-light {
+/* The dock runs on dockview's light theme with the palette laid over it. The theme class
+   (dockview-theme-light) sits on dockview's shell, the parent of the dock that also holds floating
+   groups, drop overlays and popups (`DOCK_THEME`), and on the dock itself (App.tsx); there it sets
+   every --dv-* colour to white, #f3f3f3 or dodgerblue and `color-scheme: light`. `:root` ranks this
+   rule above `.dockview-theme-light` whatever the stylesheet order: the release bundle loads this
+   file (a chunk shared with the other windows) before the dockview stylesheet, and on equal rank
+   the light theme won — a white tab strip, light scrollbars and light form controls in the dark
+   schemes (src/app/dockTheme.test.ts). */
+:root .dockview-theme-light {
+  /* Native scrollbars and form controls of every panel follow the palette (`applyTheme`). */
   color-scheme: inherit;
   --dv-group-view-background-color: var(--c-background);
   /* Tab strips continue the top bar: same surface, hairline below, active tab by color and underline. */
@@ -151,27 +162,33 @@ html.theme-fade, html.theme-fade *, html.theme-fade *::before, html.theme-fade *
   --dv-edge-dock-indicator-color: var(--c-accent);
   --dv-floating-border: 1px solid var(--c-separator);
   --dv-paneview-active-outline-color: var(--c-accent);
+  /* Colours dockview leaves to a fallback: a blue drop compass and smart guides (moving a floating
+     group), its tab menu (the app shows its own, `windows/tabMenu.ts`; this one matches it). */
+  --dv-dnd-compass-color: var(--c-accent);
+  --dv-dnd-compass-cell-color: color-mix(in srgb, var(--c-accent) 25%, transparent);
+  --dv-dnd-compass-edge-cell-color: color-mix(in srgb, var(--c-accent) 12%, transparent);
+  --dv-dnd-compass-active-cell-color: color-mix(in srgb, var(--c-accent) 50%, transparent);
+  --dv-smart-guides-color: var(--c-accent);
+  --dv-smart-guides-preview-color: color-mix(in srgb, var(--c-accent) 18%, transparent);
+  --dv-context-menu-background-color: var(--c-sheet);
+  --dv-context-menu-color: var(--c-text);
 }
+/* dockview's own shadows are fixed black. */
+:root .dockview-theme-light .dv-keyboard-docking-hint { box-shadow: 0 2px 8px color-mix(in srgb, var(--c-shadow) 35%, transparent); }
+:root .dockview-theme-light .dv-edge-peek { box-shadow: 0 6px 16px color-mix(in srgb, var(--c-shadow) 40%, transparent); }
 .sozzini-dock {
   height: 100%;
   font-family: var(--font-small);
 }
 .sozzini-dock .dv-tab { transition: background-color 120ms ease-out, color 120ms ease-out; }
+/* Hover through the tab's own variables: dockview's tab rules outrank any plain selector here. */
 .sozzini-dock .dv-tab:not(.dv-active-tab):hover {
-  background-color: var(--c-surface);
-  color: var(--c-text);
+  --dv-activegroup-hiddenpanel-tab-background-color: var(--c-surface);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: var(--c-surface);
+  --dv-activegroup-hiddenpanel-tab-color: var(--c-text);
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--c-text);
 }
 .sozzini-dock .dv-tab.dv-active-tab { box-shadow: inset 0 -2px 0 var(--c-accent); }
-/* Tab context menu (move to another window, close): a calm popover in the palette. */
-/* dockview mounts the popover outside the dock element, so no `.sozzini-dock` prefix here. */
-.dv-context-menu {
-  background: var(--c-background); color: var(--c-text);
-  border: 1px solid var(--c-separator); border-radius: 8px; padding: 5px; min-width: 220px; font-family: var(--font-small);
-  box-shadow: 0 10px 30px color-mix(in srgb, var(--c-shadow) 22%, transparent);
-}
-.dv-context-menu .dv-context-menu-item { height: 28px; padding: 0 10px; border-radius: 5px; font-size: 13px; }
-.dv-context-menu .dv-context-menu-item:hover { background: var(--c-surface); }
-.dv-context-menu .dv-context-menu-separator { background: var(--c-separator); margin: 4px 2px; }
 .sozzini-dock .dv-tabs-and-actions-container { box-shadow: inset 0 -1px 0 var(--c-separator); }
 /* A view box holds exactly one group or split view and never scrolls. Absolutely positioned boxes
    of a panel without a positioned ancestor (`.sr-only` captions) belong to it and could make it

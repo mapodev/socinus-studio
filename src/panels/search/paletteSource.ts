@@ -2,8 +2,9 @@
 import { registerPaletteSource, type PaletteItem } from '../../app/CommandPalette';
 import { api, inTauri } from '../../ipc/api';
 import { useLinks, useSettings } from '../../app/store';
+import { chapterVerse } from '../../core/bibleref';
 import { translate } from '../../app/i18n';
-import { openPanel, openWork } from '../../app/workspaceApi';
+import { openPanel, openWord, openWork } from '../../app/workspaceApi';
 import { parseQuery } from './query';
 import { lexiconSuggestions } from './paletteLexicon';
 import './texts';
@@ -43,7 +44,7 @@ registerPaletteSource(async (raw, signal) => {
   for (const h of res.bible.hits) {
     items.push({
       id: `sb-${h.canonId}`,
-      label: `${bn.get(h.book) ?? h.book} ${h.chapter},${h.verse} – ${plain(h.segs).slice(0, 80)}`,
+      label: `${bn.get(h.book) ?? h.book} ${chapterVerse(h.chapter, h.verse, uiLang)} – ${plain(h.segs).slice(0, 80)}`,
       hint: `${tr('palette.search.bible')} ${defaultVersion}`,
       run: () => {
         useLinks.getState().setPassage('A', { book: h.book, chapter: h.chapter, verse: h.verse });
@@ -66,10 +67,7 @@ registerPaletteSource(async (raw, signal) => {
       id: `sl-${sid}`,
       label: `${sid} ${e.lemma ?? ''} ${e.gloss?.text ?? ''}`.trim(),
       hint: tr('palette.search.lexicon'),
-      run: () => {
-        useLinks.getState().setWord('A', { testament: e.testament, strong: e.number });
-        openPanel('lexicon', {}, { reuse: true });
-      },
+      run: () => openWord('lexicon', { testament: e.testament, strong: e.number }),
     });
   }
   items.push({

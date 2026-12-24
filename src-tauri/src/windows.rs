@@ -572,6 +572,13 @@ pub fn open<R: Runtime>(app: &AppHandle<R>, label: Option<String>, bounds: Optio
         rec.bounds = fitted;
         rec.session = Some(id);
     }
+    // QA builds (debug, `SOZZINI_QA_DIR`, `qahook.rs`): the release-test flows drive the window while
+    // the screen may be locked; WebKit would throttle the hidden page's timers more and more (macOS 14+)
+    // until a flow's waits time out. Release builds keep the default policy.
+    #[cfg(debug_assertions)]
+    if std::env::var_os("SOZZINI_QA_DIR").is_some_and(|v| !v.is_empty()) {
+        config.background_throttling = Some(tauri::utils::config::BackgroundThrottlingPolicy::Disabled);
+    }
     let window = WebviewWindowBuilder::from_config(app, &config)?.on_new_window(crate::navlock::deny_new_window).build()?;
     // In-app drags (tabs, list rows) reach the page; files keep the Tauri drop path (ADR 0009).
     crate::dragroute::install(&window);

@@ -21,6 +21,7 @@ pub mod modules;
 pub mod user;
 pub mod pdf;
 pub mod rntedition;
+pub mod sandbox;
 pub mod sessions;
 pub mod shots;
 #[cfg(debug_assertions)]
@@ -28,6 +29,8 @@ pub mod qahook;
 pub mod sync;
 pub mod quick;
 pub mod windows;
+// 1.0.0 features
+pub mod audiobooks;
 
 use std::sync::Arc;
 
@@ -89,10 +92,20 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(navlock::plugin())
         .plugin(tauri_plugin_opener::init())
-        // Updates from the GitHub releases, driven only by `commands::updates` (no web view access).
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        // Quick lookup hotkey (FEATURES N44); shortcuts are registered from `quick::init`.
-        .plugin(tauri_plugin_global_shortcut::Builder::new().with_handler(|app, shortcut, event| quick::on_shortcut(app, shortcut, event.state)).build());
+        // Quick lookup hotkey (FEATURES N44); shortcuts are registered from `quick::init`. The
+        // Live Studio's global hotkeys (package L) are registered from its window (`live::hotkeys`).
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, shortcut, event| {
+                    quick::on_shortcut(app, shortcut, event.state);
+                    live::hotkeys::on_shortcut(app, shortcut, event.state);
+                })
+                .build(),
+        );
+    // Updates from the GitHub releases, driven only by `commands::updates` (no web view access).
+    // The Microsoft Store edition has no updater: the Store installs new versions.
+    #[cfg(not(feature = "store"))]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     // Native menu bar on macOS only (the frontend sends language and state at start); Windows and
     // Linux show the in-app menu bar of the same model in their undecorated windows.
     #[cfg(target_os = "macos")]
@@ -113,9 +126,12 @@ pub fn run() {
         .manage(commands::modules::ModulesState::default())
         .manage(commands::updates::UpdateState::default())
         .manage(live::LiveState::default())
+        .manage(audiobooks::player::Player::default())
         // Camera and microphone only for the Live Studio window; every other window is refused
         // (without a handler wry grants them to any page, livestream PLAN §5/§6.3).
         .on_permission_request(|webview, kind| live::permission(webview.label(), kind))
+        // Media of the Live Studio's library, by id, for that window only (`live::media`).
+        .register_asynchronous_uri_scheme_protocol(live::media::SCHEME, live::media::protocol)
         .setup(|app| {
             commands::perf::mark("setup-start");
             if let Ok(dir) = app.path().app_log_dir() {
@@ -126,13 +142,24 @@ pub fn run() {
             applog::on_error(move || {
                 let _ = handle.emit("app-log-error", ());
             });
-            log::info!("Socinus Studio {} started ({} {})", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
+            let edition = match (commands::updates::STORE_EDITION, cfg!(target_os = "macos")) {
+                (false, _) => "",
+                (true, true) => ", Mac App Store edition",
+                (true, false) => ", Microsoft Store edition",
+            };
+            let sandboxed = if sandbox::active() { ", App Sandbox" } else { "" };
+            log::info!("Socinus Studio {} started ({} {}{edition}{sandboxed})", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
             app.manage(windows::Windows::new(app.path().app_data_dir().ok().as_deref()));
             app.manage(quick::Quick::new(app.path().app_data_dir().ok().as_deref()));
             app.manage(sync::runtime::SyncState::new(app.path().app_data_dir().ok()));
             deeplink::install(app);
+            // 1.0.0 features: the audiobooks' Downloads watch, started only when turned on (AB5).
+            audiobooks::watch::install(app.handle());
             match app.path().app_data_dir() {
                 Ok(dir) => {
+                    // App Sandbox (Mac App Store edition): the folders the user picked in earlier
+                    // runs, before sync, mirror and backups touch them (`sandbox`).
+                    sandbox::restore(&dir);
                     guard::init(&dir);
                     match modules::ModuleStore::open(&dir.join("modules")) {
                         Ok(store) => modules::install(Arc::new(store)),
@@ -221,6 +248,7 @@ pub fn run() {
             if payload.event() == tauri::webview::PageLoadEvent::Finished && windows::is_workspace_label(webview.label()) {
                 windows::show(webview.app_handle(), webview.label());
             }
+            live::watchdog::on_page_load(webview, payload.event());
         })
         .on_window_event(windows::on_window_event)
         .invoke_handler(commands::handler())
@@ -236,7 +264,9 @@ pub fn run() {
             // after that round, so it holds the last edits too. A restart cannot be held (Tauri
             // ignores `prevent_exit` then; `update_restart` runs the round first).
             let restart = code == Some(tauri::RESTART_EXIT_CODE);
-            if !windows::on_exit_requested(app, code) || (!restart && (commands::quitsave::hold_exit(app, code) || commands::fullbackup::on_quit_requested(app))) {
+            // Last, once quitting is decided: a Live Studio session hands over its last encoded
+            // seconds (`live::exit`).
+            if !windows::on_exit_requested(app, code) || (!restart && (commands::quitsave::hold_exit(app, code) || commands::fullbackup::on_quit_requested(app) || live::exit::hold_exit(app, code))) {
                 api.prevent_exit();
             }
         }
@@ -252,10 +282,13 @@ pub fn run() {
 /// Runs on `RunEvent::Exit` and, on Windows, right before the updater's installer ends the process
 /// without one (`updates::update_check` hooks it in).
 pub(crate) fn finish_session(app: &tauri::AppHandle) {
-    // A broadcast still on air unpublishes cleanly before the process ends (bounded).
+    // A broadcast still on air unpublishes cleanly before the process ends (bounded). A stop
+    // already under way (its own thread) may still be closing recordings: those get their
+    // `CLOSE_WAIT` too, or the files would end without their index (QA 2026-12-19).
     if let Some(live) = app.try_state::<live::LiveState>() {
-        live.shutdown(live::session::STOP_WAIT + std::time::Duration::from_millis(500));
+        live.shutdown(live::session::STOP_WAIT + live::record::CLOSE_WAIT + std::time::Duration::from_millis(500));
     }
+    audiobooks::player::shutdown(app);
     // saves queued on the user-db lane are written before the process ends (bounded)
     if !commands::userlane::drain(commands::quitsave::LANE_WAIT) {
         log::warn!("exit: the user-db lane did not finish in time");

@@ -1,0 +1,15 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "build": {
+    "features": ["store"]
+  },
+  "bundle": {
+    "targets": ["app"],
+    "macOS": {
+      "entitlements": "Entitlements.appstore.plist"
+    }
+  },
+  "plugins": {
+    "updater": null
+  }
+}

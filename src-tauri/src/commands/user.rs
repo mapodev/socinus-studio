@@ -760,6 +760,13 @@ pub(crate) fn restore_journaled(app: &AppHandle, store: &UserStore, data: &backu
     if !matches!(mode, ImportMode::Replace) {
         return undoable_mut(app, store, "all", act, |c| backup::restore(c, data, mode));
     }
+    // The player lets go of its book first: a later save of it would write its place, newer than
+    // the backup's, over the restored one.
+    if data.audiobooks.is_some() {
+        if let Err(e) = app.state::<crate::audiobooks::player::Player>().release() {
+            log::warn!("replacing restore: the audiobook player did not let go of its book: {e}");
+        }
+    }
     let counts = store.with(|c| {
         let counts = backup::restore(c, data, mode)?;
         if let Err(e) = restart_timeline(c, act) {

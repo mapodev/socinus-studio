@@ -65,8 +65,22 @@ function Skeleton() {
   );
 }
 
+/** Name of a language in the UI language ("en" in a Polish UI → "angielski"); the code if unknown. */
+function displayLanguage(lang: string, uiLang: string): string {
+  try {
+    return new Intl.DisplayNames([uiLang], { type: 'language' }).of(lang) ?? lang;
+  } catch {
+    return lang;
+  }
+}
+
 export function Hit({ hit }: { hit: ContextHit }) {
   const t = useT();
+  // A passage from an edition in another language (the UI language has no indexed editions yet):
+  // its language is named on the card, in the UI language, not only in the note above the list.
+  const uiLang = useSettings((s) => s.uiLang);
+  const otherLang = uiLang !== hit.workLang;
+  const langName = otherLang ? displayLanguage(hit.workLang, uiLang) : '';
   return (
     <button type="button" className="cx-hit" onClick={() => openWork(hit.workId, hit.blockId)} title={hitMeta(hit)}>
       <span className="cx-hit-meta">
@@ -84,8 +98,11 @@ export function Hit({ hit }: { hit: ContextHit }) {
       <span className="cx-excerpt" lang={hit.workLang}>
         {excerptSegments(hit.excerpt).map((s, i) => (s.highlighted ? <mark key={i}>{s.text}</mark> : <span key={i}>{s.text}</span>))}
       </span>
-      {(!hit.exact || hit.inFootnote || hit.editorial) && (
+      {(otherLang || !hit.exact || hit.inFootnote || hit.editorial) && (
         <span className="cx-tags">
+          {otherLang && (
+            <span title={t('context.workLang', { lang: langName })}>{langName}</span>
+          )}
           {!hit.exact && <span>{t('context.range')}</span>}
           {hit.inFootnote && <span>{t('context.footnote')}</span>}
           {hit.editorial && <span>{t('context.editorial')}</span>}

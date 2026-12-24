@@ -200,6 +200,35 @@ describe('ReaderPanel', () => {
     }
   });
 
+  it('mounts the split view only for two or more panes, and saves its changes into the panel parameter', async () => {
+    listBooks.mockResolvedValue([book('John')]);
+    api.updateParameters.mockClear();
+    const { rerender } = render(<ReaderPanel {...props('KJV')} />);
+    await flush();
+    expect(document.querySelector('.sv-root')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Split view' })).toBeTruthy();
+    const body = document.querySelector('.rd-scrollwrap');
+    const split = { tree: { kind: 'split', dir: 'row', children: [{ kind: 'pane', id: 'main' }, { kind: 'pane', id: 'p2' }], sizes: [0.5, 0.5] }, panes: { p2: { source: 'LUT1912', mode: 'read', coupled: true } } };
+    rerender(<ReaderPanel {...props('KJV', { split })} />);
+    await flush();
+    await flush();
+    // The reader's own body stays mounted (no remount when the split view opens).
+    expect(document.querySelector('.rd-scrollwrap')).toBe(body);
+    const pane = screen.getByRole('region', { name: 'Pane 2 of 2, LUT1912, coupled' });
+    // The stub parallel read has no verses of the edition: the pane says so.
+    expect(within(pane).getByRole('status').textContent).toBe('Not in this edition');
+    act(() => within(pane).getByRole('button', { name: 'Decouple: read on its own' }).click());
+    const saved = api.updateParameters.mock.calls.at(-1)![0] as { split: { panes: { p2: { coupled: boolean } } } };
+    expect(saved.split.panes.p2.coupled).toBe(false);
+    act(() => within(pane).getByRole('button', { name: 'Close pane' }).click());
+    expect(api.updateParameters.mock.calls.at(-1)![0]).toMatchObject({ split: undefined });
+    // A broken or single-pane parameter shows the plain reader.
+    rerender(<ReaderPanel {...props('KJV', { split: { tree: { kind: 'pane', id: 'main' }, panes: {} } })} />);
+    await flush();
+    expect(document.querySelector('.sv-root')).toBeNull();
+    expect(document.querySelector('.rd-scrollwrap')!.getAttribute('style') ?? '').toBe('');
+  });
+
   it('mounts the grammar filters: header button, legend from the panel parameter, saved back into it', async () => {
     listBooks.mockResolvedValue([book('John')]);
     api.updateParameters.mockClear();

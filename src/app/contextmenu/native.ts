@@ -38,21 +38,42 @@ type NativeItem = MenuItem | CheckMenuItem | Submenu | PredefinedMenuItem;
  */
 let previous: { menu: Menu; items: NativeItem[] } | null = null;
 
+/** One entry of a popup as it was handed to Tauri: its text, state and the action its click runs. */
+export type NativeEntry = 'separator' | { text: string; enabled: boolean; checked?: boolean; action?: () => void; items?: NativeEntry[] };
+
+/**
+ * Release tests (QA builds, `src/app/qa/bridge.ts`): with `capture` set, a popup is built with all its
+ * Tauri resources as usual but not shown (a native menu would block the window); `capture` gets the
+ * entries with the very actions handed to Tauri, so a flow can click them.
+ */
+export const nativeMenuQa: { capture: ((entries: NativeEntry[]) => void) | null } = { capture: null };
+
 /** Builds the native items of `nodes`; every item made, nested ones too, is pushed to `made`. */
-async function build(nodes: readonly MenuNode[], onRun: (node: Extract<MenuNode, { type: 'item' }>) => void, made: NativeItem[]): Promise<NativeItem[]> {
-  const one = async (n: MenuNode): Promise<NativeItem> => {
-    if (n.type === 'separator') return PredefinedMenuItem.new({ item: 'Separator' });
+async function build(nodes: readonly MenuNode[], onRun: (node: Extract<MenuNode, { type: 'item' }>) => void, made: NativeItem[], entries: NativeEntry[]): Promise<NativeItem[]> {
+  const one = async (n: MenuNode, i: number): Promise<NativeItem> => {
+    if (n.type === 'separator') {
+      entries[i] = 'separator';
+      return PredefinedMenuItem.new({ item: 'Separator' });
+    }
     seq += 1;
     const id = `${NATIVE_ID_PREFIX}${seq}`;
-    if (n.children) return Submenu.new({ id, text: nativeText(n.label), enabled: n.enabled, items: await build(n.children, onRun, made) });
-    const action = n.run ? () => onRun(n) : undefined;
+    const text = nativeText(n.label);
+    if (n.children) {
+      const items: NativeEntry[] = [];
+      entries[i] = { text, enabled: n.enabled, items };
+      return Submenu.new({ id, text, enabled: n.enabled, items: await build(n.children, onRun, made, items) });
+    }
+    // Every entry reports its click, as the HTML menu does: menus built from ready-made nodes (split
+    // view, differences) handle their entries in `onRun` and give them no `run` of their own.
+    const action = () => onRun(n);
     const accelerator = nativeAccelerator(n.accel);
-    if (n.checked != null) return CheckMenuItem.new({ id, text: nativeText(n.label), enabled: n.enabled, checked: n.checked, accelerator, action });
-    return MenuItem.new({ id, text: nativeText(n.label), enabled: n.enabled, accelerator, action });
+    entries[i] = { text, enabled: n.enabled, ...(n.checked != null ? { checked: n.checked } : {}), action };
+    if (n.checked != null) return CheckMenuItem.new({ id, text, enabled: n.enabled, checked: n.checked, accelerator, action });
+    return MenuItem.new({ id, text, enabled: n.enabled, accelerator, action });
   };
   return Promise.all(
-    nodes.map(async (n) => {
-      const item = await one(n);
+    nodes.map(async (n, i) => {
+      const item = await one(n, i);
       made.push(item);
       return item;
     }),
@@ -83,9 +104,10 @@ async function syncWindowTheme(): Promise<void> {
 export async function popupNative(nodes: readonly MenuNode[], onRun: (node: Extract<MenuNode, { type: 'item' }>) => void, at?: { x: number; y: number }): Promise<void> {
   await syncWindowTheme();
   const items: NativeItem[] = [];
+  const entries: NativeEntry[] = [];
   let menu: Menu;
   try {
-    menu = await Menu.new({ items: await build(nodes, onRun, items) });
+    menu = await Menu.new({ items: await build(nodes, onRun, items, entries) });
   } catch (e) {
     for (const it of items) void it.close().catch(() => undefined);
     throw e;
@@ -95,6 +117,10 @@ export async function popupNative(nodes: readonly MenuNode[], onRun: (node: Extr
   const old = previous;
   previous = { menu, items };
   if (old) release(old);
+  if (nativeMenuQa.capture) {
+    nativeMenuQa.capture(entries);
+    return;
+  }
   const zoom = useSettings.getState().zoom || 1;
   await menu.popup(at ? new LogicalPosition(at.x * zoom, at.y * zoom) : undefined);
 }

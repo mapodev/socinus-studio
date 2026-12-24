@@ -10,7 +10,7 @@
 import data from './plans.json';
 import { formatReference } from '../../core/bibleref';
 import type { PlanProgress } from '../../ipc/api';
-import type { CustomPlan } from '../../ipc/plans';
+import type { AppPlan, CustomPlan } from '../../ipc/plans';
 import type { UiLang } from '../../app/i18n';
 import { nthReadingDay, readingDaysBetween } from './builder/generate';
 
@@ -38,6 +38,8 @@ export interface ReadingPlan {
   weekdays?: number;
   /** The stored plan, for custom plans (`u-…`). */
   custom?: CustomPlan;
+  /** A plan of Socinus Bible from sync (`custom:…`, `import:…`): read-only here. */
+  app?: AppPlan;
 }
 
 interface RawPlan {
@@ -60,6 +62,18 @@ export const PLANS: readonly ReadingPlan[] = (data as { plans: RawPlan[] }).plan
   })),
 }));
 
+/** A plan of Socinus Bible as a reading plan (every day a reading day, as in the app). */
+export function appReadingPlan(plan: AppPlan, description: string): ReadingPlan {
+  const name = { de: plan.name, en: plan.name, pl: plan.name };
+  const text = { de: description, en: description, pl: description };
+  return { id: plan.id, title: name, description: text, days: plan.days, app: plan };
+}
+
+/** Plan ids of the user's own plans (Studio `u-…`, Socinus Bible `custom:…` / `import:…`), loaded at run time. */
+export function isOwnPlanId(id: string): boolean {
+  return id.startsWith('u-') || id.startsWith('custom:') || id.startsWith('import:');
+}
+
 /** A plan by id among `plans` (the bundled plans, or those plus the custom plans). */
 export function planById(id: string, plans: readonly ReadingPlan[] = PLANS): ReadingPlan | undefined {
   return plans.find((p) => p.id === id);
@@ -70,6 +84,11 @@ const DAY_MS = 86_400_000;
 /** Calendar day of a local date as days since 1970-01-01 (the same day in every time zone). */
 export function dayNumber(date: Date): number {
   return Math.round(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / DAY_MS);
+}
+
+/** Start day of a plan: today, or the later start chosen for a custom plan. */
+export function startDayFor(plan: Pick<ReadingPlan, 'custom'>, today: number): number {
+  return Math.max(today, plan.custom?.spec.startDay ?? today);
 }
 
 /** Local date of a calendar day number (noon, so DST shifts never change the date). */

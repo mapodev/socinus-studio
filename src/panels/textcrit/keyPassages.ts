@@ -88,6 +88,17 @@ const EDITIONS: Record<string, string> = {
   THGNT: 'Tyndale House GNT',
 };
 
+/**
+ * A witness line in parts: the sources write what stands raised after a caret ("D^p", "it^a,ff2c",
+ * "cop^sa,bo"), a list of raised letters runs without spaces.
+ */
+export function raisedParts(text: string): { text: string; raised: boolean }[] {
+  return text
+    .split(/(\^[\p{L}\d*]+(?:,[\p{L}\d*]+)*)/u)
+    .filter(Boolean)
+    .map((s) => (s.startsWith('^') && s.length > 1 ? { text: s.slice(1), raised: true } : { text: s, raised: false }));
+}
+
 /** Display name of an edition code of the data. */
 export function editionLabel(code: string): string {
   return EDITIONS[code] ?? code;

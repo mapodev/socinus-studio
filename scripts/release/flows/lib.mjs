@@ -7,14 +7,23 @@
  * their answers. Flow steps receive a `ctx` (see `Ctx`) with these helpers; inside page scripts
  * (`ctx.page(body)`) the helpers of `PAGE_HELPERS` are in scope.
  */
-import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { tolerantScale } from '../perf.mjs';
 
 /** Identifier of debug builds (`run_identifier` in src-tauri/src/lib.rs): its own data folders. */
-export const DEBUG_IDENTIFIER = 'de.mapodev.socinusstudio.dev';
+export const DEBUG_IDENTIFIER = process.env.SOZZINI_QA_IDENTIFIER ?? 'de.mapodev.socinusstudio.dev';
+if (DEBUG_IDENTIFIER === 'de.mapodev.socinusstudio') throw new Error('SOZZINI_QA_IDENTIFIER names the installed app: the flows would run on real user data');
 /** Public CI logs (GitHub Actions) get check names only: a detail may quote a protected work. */
 export const QUIET = process.env.GITHUB_ACTIONS === 'true';
+
+/**
+ * Factor of every wait limit in the window (`waitFor`, and `evaluate` around it): the load-tolerant
+ * one of the normal test runs, so a slow runner has the time to answer.
+ */
+export const WAIT_SCALE = Number(tolerantScale());
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -31,7 +40,7 @@ export const PAGE_HELPERS = `
       if (!window.__sozziniQa) throw new Error('the test bridge did not load (src/app/qa/bridge.ts: only in debug builds made with SOZZINI_QA_BUILD=1)');
       return window.__sozziniQa;
     };
-    /** Polls fn (or a selector) until it returns something truthy. */
+    /** Polls fn (or a selector) until it returns something truthy, at most timeout × WAIT_SCALE. */
     const waitFor = async (what, timeout = 10000, label) => {
       const fn = typeof what === 'string' ? () => document.querySelector(what) : what;
       const t0 = performance.now();
@@ -39,7 +48,7 @@ export const PAGE_HELPERS = `
         let v;
         try { v = await fn(); } catch { v = null; }
         if (v) return v;
-        if (performance.now() - t0 > timeout) throw new Error('timed out waiting for ' + (label || (typeof what === 'string' ? what : 'a condition')));
+        if (performance.now() - t0 > timeout * ${WAIT_SCALE}) throw new Error('timed out waiting for ' + (label || (typeof what === 'string' ? what : 'a condition')));
         await sleep(100);
       }
     };
@@ -149,12 +158,103 @@ export const PAGE_HELPERS = `
     const verseText = (el) => { const c = el.cloneNode(true); c.querySelectorAll('.rd-vnum, sup, .rd-note, button').forEach((n) => n.remove()); return (c.textContent || '').replace(/\\s+/g, ' ').trim(); };
     const byText = (selector, text, root = document) => [...root.querySelectorAll(selector)].find((e) => (e.textContent || '').trim().includes(text)) || null;
     const visible = (el) => !!el && el.getClientRects().length > 0;
-    /** Highest sequence number of the app log so far. */
-    const logSeq = async () => { const p = await invoke('log_entries', { after: 0, limit: 5000 }); return p.entries.reduce((m, e) => Math.max(m, e.seq), 0); };
-    /** Errors of the app log after seq: window errors (ui:*), failed IPC calls, panics. */
+    /**
+     * Visible buttons, fields and lists without a style of the app: they still have the web view's
+     * own border (outset, inset) or its button colour. Tag, class and the class of the parent only.
+     */
+    const unstyledControls = () => {
+      const probe = document.body.appendChild(document.createElement('button'));
+      // The web view's own style, not the base style the app gives every button.
+      probe.style.cssText = 'all: revert';
+      const system = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      const name = (e) => e.tagName.toLowerCase() + (typeof e.className === 'string' && e.className ? '.' + e.className.trim().split(/\\s+/).join('.') : '');
+      const out = new Set();
+      for (const e of document.querySelectorAll('button, select, textarea, input:not([type]), input[type="text"], input[type="search"], input[type="number"], input[type="password"], input[type="submit"]')) {
+        if (!visible(e)) continue;
+        const c = getComputedStyle(e);
+        const border = ['outset', 'inset'].includes(c.borderTopStyle) && parseFloat(c.borderTopWidth) > 0;
+        if (border || (e.tagName === 'BUTTON' && c.backgroundColor === system)) out.add(name(e.parentElement) + ' > ' + name(e));
+      }
+      return [...out];
+    };
+    /** A/B/C chips of panel headers whose letter is not in the middle: a panel's button style reached them. */
+    const crookedChips = () => {
+      const out = [];
+      for (const e of [...document.querySelectorAll('.link-chip')].filter(visible)) {
+        const c = document.createRange();
+        c.selectNodeContents(e);
+        const r = e.getBoundingClientRect();
+        const k = c.getBoundingClientRect();
+        const off = [(k.left + k.right - r.left - r.right) / 2, (k.top + k.bottom - r.top - r.bottom) / 2];
+        if (off.some((d) => Math.abs(d) > 1.5)) out.push(e.textContent.trim() + ' ' + off.map((d) => d.toFixed(1)).join('/'));
+      }
+      return out;
+    };
+    /**
+     * Faults of a toolbar's layout in German, Polish and English, with the box at its own width and
+     * narrowed: controls lying over each other, out of the bar, or with content larger than
+     * themselves. Controls are named by tag and class only. Ends in English at the own width.
+     */
+    const toolbarFaults = async (bar, box, widths = [900, 700, 540, 420]) => {
+      const q = await qa();
+      const faults = [];
+      const own = box.style.cssText;
+      const id = (e) => e.tagName.toLowerCase() + '.' + String(e.className).split(' ').join('.');
+      try {
+        for (const lang of ['de', 'pl', 'en']) {
+          q.run('lang-' + lang);
+          await waitFor(() => document.documentElement.lang === lang, 5000, lang + ' UI');
+          for (const w of [0, ...widths]) {
+            box.style.cssText = w ? own + ';flex:none;width:' + w + 'px' : own;
+            await sleep(120);
+            const at = lang + (w ? ' ' + w : ' own') + ': ';
+            const outer = bar.getBoundingClientRect();
+            const all = [...bar.querySelectorAll('button, select, [class$="-label"]')].filter(visible).filter((e) => !e.parentElement.closest('button'));
+            const rects = all.map((e) => e.getBoundingClientRect());
+            all.forEach((e, i) => {
+              const r = rects[i];
+              if (r.left < outer.left - 1 || r.right > outer.right + 1 || r.top < outer.top - 1 || r.bottom > outer.bottom + 1) faults.push(at + id(e) + ' leaves the bar');
+              if (e.tagName === 'BUTTON') {
+                const c = document.createRange();
+                c.selectNodeContents(e);
+                const k = c.getBoundingClientRect();
+                if (k.left < r.left - 1 || k.right > r.right + 1 || k.top < r.top - 1 || k.bottom > r.bottom + 1) faults.push(at + id(e) + ' is smaller than its content');
+              }
+              for (let j = i + 1; j < all.length; j++) {
+                const o = rects[j];
+                if (Math.min(r.right, o.right) - Math.max(r.left, o.left) > 1 && Math.min(r.bottom, o.bottom) - Math.max(r.top, o.top) > 1) faults.push(at + id(e) + ' over ' + id(all[j]));
+              }
+            });
+          }
+        }
+      } finally {
+        box.style.cssText = own;
+        q.run('lang-en');
+        await waitFor(() => document.documentElement.lang === 'en', 5000, 'English UI');
+      }
+      return faults;
+    };
+    /** Deletes an audiobook over IPC (the app asks with a native dialog the hook cannot answer) and lets the panel follow. */
+    const deleteBook = async (id) => { await invoke('audiobook_delete', { id }); await sleep(700); };
+    /** Every entry of the app log after a revision, page by page (the app gives at most 500 at once), and the revision reached. */
+    const logPages = async (after) => {
+      const entries = [];
+      for (;;) {
+        const p = await invoke('log_entries', { after, limit: 500 });
+        entries.push(...p.entries);
+        after = p.rev;
+        if (!p.more) return { entries, rev: after };
+      }
+    };
+    /** Where the app log stands now, for logErrors. */
+    const logSeq = async () => (await logPages(0)).rev;
+    /** Errors of the app log since logSeq: window errors (ui:*), failed IPC calls, panics. */
     const logErrors = async (after) => {
-      const p = await invoke('log_entries', { after, limit: 5000 });
-      return p.entries.filter((e) => e.target === 'panic' || (e.target.startsWith('ui') && (e.level === 'error' || e.target === 'ui:ipc'))).map((e) => e.level + ' ' + e.target + ': ' + String(e.message).split('\\n')[0].slice(0, 160));
+      const p = await logPages(after);
+      // The page of a book deleted by deleteBook asks for it once more and goes back to the shelf.
+      const gone = (e) => e.target === 'ui:ipc' && /^audiobook_get\\b.*not.?found/i.test(String(e.message));
+      return p.entries.filter((e) => !gone(e)).filter((e) => e.target === 'panic' || (e.target.startsWith('ui') && (e.level === 'error' || e.target === 'ui:ipc'))).map((e) => e.level + ' ' + e.target + ': ' + String(e.message).split('\\n')[0].slice(0, 160));
     };
 `;
 
@@ -232,9 +332,57 @@ export function appDirs(home) {
   return { data: join(home, '.local', 'share', DEBUG_IDENTIFIER), logs: join(home, '.local', 'share', DEBUG_IDENTIFIER, 'logs'), extra: [] };
 }
 
+/** The physical path of `p` (macOS: /var → /private/var) where it exists. */
+function physical(p) {
+  try {
+    return realpathSync(p);
+  } catch {
+    return resolve(p);
+  }
+}
+
+/** Whether `p` is `dir` or inside it. */
+function within(p, dir) {
+  const r = relative(dir, p);
+  return r === '' || (!r.startsWith('..') && !isAbsolute(r));
+}
+
+/**
+ * Whether `home` may serve as the app's throw-away home: neither the user's home (nor a folder
+ * above it) nor anything inside the user's Library, where WebKit storage, keychains and
+ * preferences of the user live.
+ */
+export function throwawayHome(home, userHome = homedir()) {
+  const h = physical(home);
+  const u = physical(userHome);
+  return !within(u, h) && !within(h, join(u, 'Library'));
+}
+
+/** The throw-away keychain of a home folder (macOS), its default keychain during a run. */
+export function keychainPath(home) {
+  return join(home, 'Library', 'Keychains', 'ui-flows.keychain-db');
+}
+
+/** `security` (macOS) with the given environment. */
+function security(args, env) {
+  const r = spawnSync('/usr/bin/security', args, { env, encoding: 'utf8', timeout: 30_000 });
+  return { ok: r.status === 0, out: `${r.stdout ?? ''}`.trim(), err: `${r.stderr ?? ''}${r.error ? r.error.message : ''}`.trim() };
+}
+
+/** The default keychain and search list of the user (macOS), as the user's own processes see them. */
+function userKeychains() {
+  const env = { ...process.env, HOME: homedir() };
+  delete env.CFFIXED_USER_HOME;
+  return `${security(['default-keychain', '-d', 'user'], env).out}|${security(['list-keychains', '-d', 'user'], env).out}`;
+}
+
 export class App {
   constructor({ bin, content, home, qa }) {
+    // Never the user's home or Library: the app writes WebKit storage, keychain items and preferences there.
+    if (!throwawayHome(home)) throw new Error(`ui-flows: ${home} is not a throw-away folder (the user's home or Library)`);
     Object.assign(this, { bin, content, home, qa });
+    /** The run's own keychain (macOS, `isolate`). */
+    this.keychain = null;
     this.proc = null;
     this.out = '';
     /** Output of every start (stdout/stderr: Rust panics print `panicked` there). */
@@ -245,10 +393,19 @@ export class App {
   }
 
   /**
-   * Windows has no throw-away home for the app: folders of an earlier debug run are moved aside
-   * for this run and put back by `restore()` (on CI runners there are none).
+   * Makes this run's home the app's only one. macOS and Linux: the throw-away `home` (HOME, see
+   * `env`). On macOS HOME alone is not enough: Foundation resolves the folders of WebKit storage
+   * (~/Library/WebKit/<binary>: local storage, IndexedDB), caches and preferences through
+   * NSHomeDirectory(), which ignores HOME and follows CFFIXED_USER_HOME; without it every debug run
+   * shared the user's WebKit storage, and a run that ended without a reader open made every later
+   * run fail its first start. The keychain follows HOME: a fresh home has none, so the run gets an
+   * empty keychain of its own as the default (no password, never locks, so nothing asks), deleted
+   * by `restore()`; the user's keychain list is checked to stay as it was. Windows has no
+   * throw-away home for the app: folders of an earlier debug run are moved aside for this run and
+   * put back by `restore()` (on CI runners there are none).
    */
   isolate() {
+    if (process.platform === 'darwin') return this.isolateMac();
     if (process.platform !== 'win32') return;
     const stamp = Date.now();
     for (const d of [this.dirs.data, ...this.dirs.extra]) {
@@ -260,8 +417,36 @@ export class App {
     }
   }
 
-  /** Puts the folders of the earlier run back (WebView2 may hold files for a few seconds). */
+  isolateMac() {
+    const env = this.env();
+    const before = userKeychains();
+    const kc = keychainPath(this.home);
+    ensureDir(dirname(kc));
+    ensureDir(join(this.home, 'Library', 'Preferences'));
+    // create-keychain also puts it on the (throw-away) search list; no settings = no timeout, no lock on sleep.
+    for (const args of [['create-keychain', '-p', '', kc], ['set-keychain-settings', kc], ['default-keychain', '-d', 'user', '-s', kc]]) {
+      const r = security(args, env);
+      if (!r.ok) {
+        console.log(`ui-flows: no keychain of its own (security ${args[0]}: ${r.err}); the app finds none in this run`);
+        break;
+      }
+      if (args[0] === 'create-keychain') this.keychain = kc;
+    }
+    if (userKeychains() !== before) throw new Error("ui-flows: the user's keychain list changed while the run's keychain was made");
+    const own = security(['default-keychain', '-d', 'user'], env).out.includes(kc);
+    console.log(`ui-flows: throw-away home ${this.home} (WebKit storage, preferences${own ? ', keychain' : ''})`);
+  }
+
+  /**
+   * Cleans up after `isolate`: macOS deletes the run's keychain; Windows puts the folders of the
+   * earlier run back (WebView2 may hold files for a few seconds).
+   */
   async restore() {
+    if (process.platform === 'darwin' && this.keychain) {
+      const r = security(['delete-keychain', this.keychain], this.env());
+      if (!r.ok) console.log(`ui-flows: could not delete the run's keychain ${this.keychain}: ${r.err}`);
+      this.keychain = null;
+    }
     if (process.platform !== 'win32') return;
     for (const d of [this.dirs.data, ...this.dirs.extra]) {
       for (let i = 0; existsSync(d) && i < 20; i++) {
@@ -286,6 +471,13 @@ export class App {
 
   env() {
     const env = { ...process.env, HOME: this.home, SOZZINI_QA_DIR: this.qa, SOZZINI_BUDGET: '1', SOZZINI_CONTENT_DIR: this.content };
+    // macOS: WebKit storage, caches and preferences follow NSHomeDirectory(), not HOME (`isolate`).
+    if (process.platform === 'darwin') env.CFFIXED_USER_HOME = this.home;
+    else delete env.CFFIXED_USER_HOME;
+    // Never the user's browser or Downloads folder: shop links are only logged, the audiobook
+    // watch watches the throw-away home's Downloads (plan 1.0.0 AB5, flows/audiobookshop.mjs).
+    env.SOZZINI_NO_BROWSER = '1';
+    env.SOZZINI_WATCH_DIR = join(this.home, 'Downloads');
     // Linux resolves the data folders through XDG_* first (GitHub's runners set some of them).
     for (const k of ['XDG_DATA_HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME', 'SOZZINI_DATA_DIR', 'SOZZINI_SHOTS']) delete env[k];
     if (process.platform === 'linux') env.WEBKIT_DISABLE_COMPOSITING_MODE = '1';
@@ -335,7 +527,7 @@ export class App {
     if (this.running()) this.proc.kill('SIGKILL');
   }
 
-  /** Evaluates an async function body in the window `main` and returns its JSON result. */
+  /** Evaluates an async function body in the window `main` and returns its JSON result (within `timeoutMs` × `WAIT_SCALE`). */
   async evaluate(body, timeoutMs = 30000) {
     const id = ++this.seq;
     const js = `(async () => {
@@ -346,7 +538,7 @@ export class App {
   })();`;
     writeFileSync(join(this.qa, 'eval.js'), js);
     const results = join(this.qa, 'result.txt');
-    for (let t = 0; t < timeoutMs / 250; t++) {
+    for (let t = 0; t < (timeoutMs * WAIT_SCALE) / 250; t++) {
       await sleep(250);
       if (!existsSync(results)) continue;
       for (const line of readFileSync(results, 'utf8').split('\n')) {
@@ -366,7 +558,7 @@ export class App {
       }
       if (!this.running()) throw new Error('the app is not running');
     }
-    throw new Error(`no answer from the window within ${timeoutMs} ms (is this a debug build with the QA hook?)`);
+    throw new Error(`no answer from the window within ${timeoutMs * WAIT_SCALE} ms (is this a debug build with the QA hook?)`);
   }
 
   /** Folders that may hold the app's data: under the throw-away home every app folder (as 0.4.0). */

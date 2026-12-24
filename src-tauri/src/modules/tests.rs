@@ -1094,3 +1094,12 @@ fn entry_search_reads_only_a_window_around_the_word() {
     assert_eq!(dict.len(), 1);
     assert!(dict[0].snippet.contains("Ägypten"), "{}", dict[0].snippet);
 }
+
+/// The module index is written with `synchronous = FULL`: `cleanup` deletes every module file it
+/// does not list, so a registration rolled back by a power loss would cost the module itself.
+#[test]
+fn module_index_commits_survive_a_power_loss() {
+    let env = env("index-sync");
+    let level: i64 = env.store.index.lock().query_row("PRAGMA synchronous", [], |r| r.get(0)).unwrap();
+    assert_eq!(level, 2, "synchronous = FULL");
+}

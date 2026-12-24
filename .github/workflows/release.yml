@@ -5,6 +5,12 @@
 # stages source and ui (job tests) on every OS, audits the dependencies (job audit), signs the
 # updater packages and leaves everything as a DRAFT release with latest.json and SHA256SUMS. It
 # never publishes: a person reviews and publishes the draft.
+# The Windows job also builds the Microsoft Store package of the Store edition (unsigned .msix,
+# scripts/release/build-msix.sh); it rides on the draft for the Partner Center upload, because the
+# job cleanup deletes every build artifact of a complete run (docs/RELEASING.md §8). After a failed
+# or cancelled job they stay for one day, so that a re-run of the failed jobs reuses them (§4).
+# The Mac App Store edition (jobs appstore-*, docs/STORES.md) is built only when its signing
+# secrets exist; it goes to App Store Connect, never onto the draft.
 #
 # Starts only by hand (scripts/release/ci-prepare.mjs) or by a pushed tag v*; never on pull
 # requests, whose code must not reach the release secrets. The secrets live in the environment
@@ -240,6 +246,7 @@ jobs:
       - name: Build, check and test (Windows, native)
         id: build_windows
         if: matrix.os == 'windows'
+        # NSIS setup, then the Microsoft Store package (.msix) of the same version.
         run: |
           # The vendored OpenSSL of SQLCipher needs a Windows Perl (Strawberry), not the one of Git Bash.
           perl=C:/Strawberry/perl/bin/perl.exe
@@ -416,6 +423,7 @@ jobs:
       - name: Build, check and test (Windows, native)
         id: build_windows
         if: matrix.os == 'windows'
+        # NSIS setup, then the Microsoft Store package (.msix) of the same version.
         run: |
           # The vendored OpenSSL of SQLCipher needs a Windows Perl (Strawberry), not the one of Git Bash.
           perl=C:/Strawberry/perl/bin/perl.exe
@@ -693,6 +701,331 @@ jobs:
           retention-days: 1
           compression-level: 0
 
+  appstore-plan:
+    # Mac App Store edition (docs/STORES.md): built only when its signing secrets are in the
+    # environment `release`; without them the jobs appstore-compile and appstore-sign are skipped
+    # and the release goes on as before. Outputs yes/no only, never a secret. The draft release does
+    # not wait for the Store build, and the Store package never goes onto the draft: it goes to App
+    # Store Connect, and only from a release run (a version without a pre-release suffix).
+    name: Mac App Store (signing secrets present?)
+    needs: plan
+    runs-on: ubuntu-24.04
+    environment: release
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+      upload: ${{ steps.check.outputs.upload }}
+    steps:
+      - name: Signing secrets
+        id: check
+        env:
+          HAS_P12: ${{ secrets.APPLE_APPSTORE_P12_BASE64 != '' }}
+          HAS_P12_PASSWORD: ${{ secrets.APPLE_APPSTORE_P12_PASSWORD != '' }}
+          HAS_PROFILE: ${{ secrets.APPLE_APPSTORE_PROFILE_BASE64 != '' }}
+          HAS_API_KEY: ${{ secrets.APPLE_API_KEY_ID != '' && secrets.APPLE_API_ISSUER != '' && secrets.APPLE_API_KEY_P8_BASE64 != '' }}
+          PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+        run: |
+          set -eu
+          missing=""
+          [ "$HAS_P12" = true ] || missing="$missing APPLE_APPSTORE_P12_BASE64"
+          [ "$HAS_P12_PASSWORD" = true ] || missing="$missing APPLE_APPSTORE_P12_PASSWORD"
+          [ "$HAS_PROFILE" = true ] || missing="$missing APPLE_APPSTORE_PROFILE_BASE64"
+          [ "$HAS_API_KEY" = true ] || missing="$missing APPLE_API_KEY_ID/APPLE_API_ISSUER/APPLE_API_KEY_P8_BASE64"
+          if [ "$HAS_P12" != true ] && [ "$HAS_PROFILE" != true ]; then
+            echo "::notice::Mac App Store edition skipped: no App Store signing secrets in the environment release (docs/STORES.md)"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "upload=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Some but not all: a half-finished setup is an error, not a silent skip.
+          [ -z "$missing" ] || { echo "::error::Mac App Store secrets incomplete, missing:$missing"; exit 1; }
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+          if [ "$PRERELEASE" = true ]; then echo "upload=false" >> "$GITHUB_OUTPUT"; else echo "upload=true" >> "$GITHUB_OUTPUT"; fi
+
+  appstore-compile:
+    # Compile only, no Apple secret: every build script, proc macro and the frontend build run here.
+    # One universal binary (Apple silicon + Intel, x86_64 cross-compiled) with the Cargo feature
+    # `store`; then an ad-hoc signed .app with the sandbox entitlements, the package check and a
+    # start in the App Sandbox up to the first readable chapter (scripts/release/build-appstore.sh).
+    name: Compile Mac App Store
+    needs: [plan, appstore-plan]
+    if: needs.appstore-plan.outputs.enabled == 'true'
+    runs-on: macos-15
+    environment: release
+    timeout-minutes: 300
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      BUILD_ID: ${{ needs.plan.outputs.build_id }}
+      CARGO_PROFILE_RELEASE_LTO: ${{ needs.plan.outputs.lto }}
+    steps:
+      - name: Paths
+        run: |
+          {
+            echo "SOZZINI_RELEASE_DIR=$RUNNER_TEMP/release"
+            echo "SOZZINI_CHECK_NEEDLES=$RUNNER_TEMP/check-needles.bin"
+            echo "CARGO_TARGET_DIR=$RUNNER_TEMP/cargo-target"
+            printf 'CACHE_PATHS<<EOF\n%s\n%s\n%s\n%s\nEOF\n' "$RUNNER_TEMP/cargo-target" '~/.cargo/registry/index' '~/.cargo/registry/cache' '~/.cargo/git/db'
+          } >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Restore Rust cache
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CACHE_PATHS }}
+          key: cargo-appstore-${{ env.RUST_TOOLCHAIN }}-${{ needs.plan.outputs.lto }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: cargo-appstore-${{ env.RUST_TOOLCHAIN }}-${{ needs.plan.outputs.lto }}-
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Newest Xcode (App Store Connect requires a recent SDK)
+        run: |
+          # No beta or release candidate: App Store Connect refuses builds made with a pre-release SDK.
+          xcode=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -v -i -e beta -e _rc | sort -V | tail -1)
+          [ -n "$xcode" ] && sudo xcode-select -s "$xcode"
+          xcodebuild -version
+          echo "macOS SDK $(xcrun --sdk macosx --show-sdk-version)"
+
+      - name: Rust toolchain (both Mac targets)
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update --target aarch64-apple-darwin,x86_64-apple-darwin
+          rustup default "$RUST_TOOLCHAIN"
+          rustc --version
+
+      - name: Stamp test version
+        if: needs.plan.outputs.stamp == 'true'
+        run: node scripts/release/ci.mjs version "$VERSION"
+
+      - name: npm ci
+        run: npm ci
+
+      - name: Key material
+        env:
+          SOZZINI_KEY_MATERIAL: ${{ secrets.SOZZINI_KEY_MATERIAL }}
+          EXPECTED_BUILD_ID: ${{ needs.plan.outputs.build_id }}
+        run: node scripts/release/ci.mjs material
+
+      - name: Content package
+        env:
+          GH_TOKEN: ${{ secrets.SOZZINI_CONTENT_TOKEN }}
+        run: node scripts/release/ci.mjs fetch-content --build-id "$BUILD_ID" --needles "$SOZZINI_CHECK_NEEDLES"
+
+      - name: Compile, ad-hoc bundle, start in the App Sandbox
+        env:
+          SOZZINI_APPSTORE_PHASE: compile
+        run: sh scripts/release/build-appstore.sh
+
+      - name: Upload the compiled binary
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compiled-appstore
+          path: ${{ env.CARGO_TARGET_DIR }}/universal-apple-darwin/release/sozzini-studio
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Prune Rust cache
+        id: prune
+        if: always() && steps.cache.outputs.cache-hit != 'true'
+        # Runs while the key material still exists: it scans the cache for its bytes. The universal
+        # binary and its bundles (no Cargo profile dir) go first.
+        continue-on-error: true
+        run: |
+          rm -rf "$CARGO_TARGET_DIR/universal-apple-darwin"
+          node scripts/release/ci.mjs prune-cache --build-id "$BUILD_ID" --material src-tauri/src/keys/material.generated.rs "$CARGO_TARGET_DIR"
+
+      - name: Remove secrets and content
+        if: always()
+        run: |
+          rm -f src-tauri/src/keys/material.generated.rs "$SOZZINI_CHECK_NEEDLES"
+          rm -rf content
+
+      - name: Save Rust cache
+        if: always() && steps.prune.outcome == 'success'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CACHE_PATHS }}
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  appstore-sign:
+    # Runs no build code: `npm ci --ignore-scripts`, the compiled binary of appstore-compile,
+    # `tauri bundle`, codesign, productbuild, altool. Never starts the app (an App Store signature
+    # does not run outside the Store). Signs with the Apple Distribution identity and the Mac App
+    # Store provisioning profile, builds the .pkg signed with the Mac Installer Distribution identity,
+    # validates it with App Store Connect and, in a release run, uploads it there (it then waits in
+    # App Store Connect until the owner submits it for review; nothing is published from here).
+    name: Sign and upload Mac App Store
+    needs: [plan, appstore-plan, appstore-compile]
+    if: ${{ !cancelled() && needs.appstore-compile.result == 'success' }}
+    runs-on: macos-15
+    environment: release
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      BUILD_ID: ${{ needs.plan.outputs.build_id }}
+      # CFBundleVersion: grows with every run of this workflow.
+      APPSTORE_BUILD_NUMBER: ${{ github.run_number }}
+      # Apple's Worldwide Developer Relations G3 intermediate (issuer of the distribution
+      # certificates, https://www.apple.com/certificateauthority/), pinned.
+      APPLE_WWDR_G3_SHA256: dcf21878c77f4198e4b4614f03d696d89c66c66008d4244e1b99161aac91601f
+    steps:
+      - name: Paths
+        run: |
+          {
+            echo "SOZZINI_RELEASE_DIR=$RUNNER_TEMP/release"
+            echo "SOZZINI_CHECK_NEEDLES=$RUNNER_TEMP/check-needles.bin"
+            echo "SOZZINI_APPSTORE_DIR=$RUNNER_TEMP/appstore"
+            echo "CARGO_TARGET_DIR=$RUNNER_TEMP/cargo-target"
+          } >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Stamp test version
+        if: needs.plan.outputs.stamp == 'true'
+        run: node scripts/release/ci.mjs version "$VERSION"
+
+      - name: npm ci (no install scripts)
+        run: npm ci --ignore-scripts
+
+      - name: Key material
+        env:
+          SOZZINI_KEY_MATERIAL: ${{ secrets.SOZZINI_KEY_MATERIAL }}
+          EXPECTED_BUILD_ID: ${{ needs.plan.outputs.build_id }}
+        run: node scripts/release/ci.mjs material
+
+      - name: Content package
+        env:
+          GH_TOKEN: ${{ secrets.SOZZINI_CONTENT_TOKEN }}
+        run: node scripts/release/ci.mjs fetch-content --build-id "$BUILD_ID" --needles "$SOZZINI_CHECK_NEEDLES"
+
+      - name: Newest Xcode (App Store Connect requires a recent SDK)
+        run: |
+          # No beta or release candidate: App Store Connect refuses builds made with a pre-release SDK.
+          xcode=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -v -i -e beta -e _rc | sort -V | tail -1)
+          [ -n "$xcode" ] && sudo xcode-select -s "$xcode"
+          xcodebuild -version
+          echo "macOS SDK $(xcrun --sdk macosx --show-sdk-version)"
+
+      - name: Rust toolchain (cargo metadata for tauri bundle)
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
+          rustup default "$RUST_TOOLCHAIN"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: compiled-appstore
+          path: ${{ runner.temp }}/cargo-target/universal-apple-darwin/release
+
+      - name: Compiled binary
+        run: |
+          bin="$CARGO_TARGET_DIR/universal-apple-darwin/release/sozzini-studio"
+          chmod 755 "$bin"
+          lipo -archs "$bin"
+          LC_ALL=C grep -a -c "$BUILD_ID" "$bin" >/dev/null || { echo "::error::the binary was not built with content build $BUILD_ID"; exit 1; }
+
+      - name: Signing identities and profile (temporary keychain)
+        env:
+          APPLE_APPSTORE_P12_BASE64: ${{ secrets.APPLE_APPSTORE_P12_BASE64 }}
+          APPLE_APPSTORE_P12_PASSWORD: ${{ secrets.APPLE_APPSTORE_P12_PASSWORD }}
+          APPLE_APPSTORE_PROFILE_BASE64: ${{ secrets.APPLE_APPSTORE_PROFILE_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          kc="$RUNNER_TEMP/appstore-signing.keychain-db"
+          pw=$(openssl rand -hex 24)
+          echo "::add-mask::$pw"
+          p12="$RUNNER_TEMP/appstore.p12"
+          printf '%s' "$APPLE_APPSTORE_P12_BASE64" | base64 --decode > "$p12"
+          curl -fsSL -o "$RUNNER_TEMP/AppleWWDRCAG3.cer" https://www.apple.com/certificateauthority/AppleWWDRCAG3.cer
+          echo "$APPLE_WWDR_G3_SHA256  $RUNNER_TEMP/AppleWWDRCAG3.cer" | shasum -a 256 -c -
+          security create-keychain -p "$pw" "$kc"
+          security set-keychain-settings -lut 7200 "$kc"
+          security unlock-keychain -p "$pw" "$kc"
+          # One .p12 with both identities (Apple Distribution, Mac Installer Distribution); -x: the
+          # private keys cannot be exported from this keychain.
+          security import "$p12" -k "$kc" -f pkcs12 -P "$APPLE_APPSTORE_P12_PASSWORD" -x -T /usr/bin/codesign -T /usr/bin/productbuild
+          rm -f "$p12"
+          security find-certificate -c "Apple Worldwide Developer Relations Certification Authority" "$kc" >/dev/null 2>&1 \
+            || security import "$RUNNER_TEMP/AppleWWDRCAG3.cer" -k "$kc"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pw" "$kc" >/dev/null
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          app_identity=$(security find-identity -v -p codesigning "$kc" | sed -n 's/.*"\(Apple Distribution: [^"]*\)".*/\1/p' | head -1)
+          [ -n "$app_identity" ] || app_identity=$(security find-identity -v -p codesigning "$kc" | sed -n 's/.*"\(3rd Party Mac Developer Application: [^"]*\)".*/\1/p' | head -1)
+          installer_identity=$(security find-identity -v -p basic "$kc" | sed -n 's/.*"\(3rd Party Mac Developer Installer: [^"]*\)".*/\1/p; s/.*"\(Mac Installer Distribution: [^"]*\)".*/\1/p' | head -1)
+          [ -n "$app_identity" ] || { echo "::error::no Apple Distribution identity in APPLE_APPSTORE_P12_BASE64"; exit 1; }
+          [ -n "$installer_identity" ] || { echo "::error::no Mac Installer Distribution identity in APPLE_APPSTORE_P12_BASE64"; exit 1; }
+          profile="$RUNNER_TEMP/appstore.provisionprofile"
+          printf '%s' "$APPLE_APPSTORE_PROFILE_BASE64" | base64 --decode > "$profile"
+          {
+            echo "APPSTORE_APP_IDENTITY=$app_identity"
+            echo "APPSTORE_INSTALLER_IDENTITY=$installer_identity"
+            echo "APPSTORE_PROFILE=$profile"
+            echo "SIGNING_KEYCHAIN=$kc"
+          } >> "$GITHUB_ENV"
+          echo "signing as: $app_identity / $installer_identity"
+
+      - name: Bundle, sign and package
+        env:
+          SOZZINI_APPSTORE_PHASE: sign
+        run: sh scripts/release/build-appstore.sh
+
+      - name: Validate with App Store Connect, upload (release runs)
+        env:
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+          UPLOAD: ${{ needs.appstore-plan.outputs.upload }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export API_PRIVATE_KEYS_DIR="$RUNNER_TEMP/private_keys"
+          mkdir -p "$API_PRIVATE_KEYS_DIR"
+          trap 'rm -rf "$API_PRIVATE_KEYS_DIR"' EXIT
+          printf '%s' "$APPLE_API_KEY_P8_BASE64" | base64 --decode > "$API_PRIVATE_KEYS_DIR/AuthKey_$APPLE_API_KEY_ID.p8"
+          unset APPLE_API_KEY_P8_BASE64
+          pkg=$(ls "$SOZZINI_APPSTORE_DIR"/*.pkg)
+          xcrun altool --validate-app -f "$pkg" -t macos --apiKey "$APPLE_API_KEY_ID" --apiIssuer "$APPLE_API_ISSUER"
+          if [ "$UPLOAD" = true ]; then
+            xcrun altool --upload-app -f "$pkg" -t macos --apiKey "$APPLE_API_KEY_ID" --apiIssuer "$APPLE_API_ISSUER"
+            result="uploaded to App Store Connect (submit it for review there)"
+          else
+            result="validated only (test version, not uploaded)"
+          fi
+          {
+            echo "### Mac App Store $(basename "$pkg")"
+            echo
+            echo "$result"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove secrets and content
+        if: always()
+        run: |
+          rm -rf src-tauri/src/keys/material.generated.rs "$SOZZINI_CHECK_NEEDLES" "$RUNNER_TEMP/appstore.p12" "$RUNNER_TEMP/appstore.provisionprofile" "$RUNNER_TEMP/private_keys" "$SOZZINI_APPSTORE_DIR"
+          rm -rf content
+          if [ -n "${SIGNING_KEYCHAIN:-}" ]; then security delete-keychain "$SIGNING_KEYCHAIN" || true; fi
+
   tests:
     # Release tests, stages source and ui (docs/RELEASE.md "Release tests"), on every OS the
     # installers are built for: repository checks, TypeScript, vitest (with the coverage gate of the
@@ -784,7 +1117,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends libwebkit2gtk-4.1-dev libxdo-dev libssl-dev \
-            libayatana-appindicator3-dev librsvg2-dev xvfb xauth >/dev/null
+            libayatana-appindicator3-dev librsvg2-dev libasound2-dev xvfb xauth >/dev/null
 
       - name: Perl for the vendored OpenSSL (Windows)
         if: matrix.os == 'windows'
@@ -974,12 +1307,14 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   cleanup:
-    # Also after a failed build or release job: the installers of this run must not stay
-    # downloadable from the public run page. The performance reports (perf-*: case names and
-    # timings only) stay for comparing runs.
+    # The installers of a run must not stay downloadable from the public run page: once the draft
+    # exists and no job is left to repeat, they go. After a failed or cancelled job (a red test, no
+    # free Apple silicon runner) they stay, so that "Re-run failed jobs" builds only what is missing;
+    # retention-days: 1 of every upload removes them after one day at the latest. The performance
+    # reports (perf-*: case names and timings only) stay for comparing runs.
     name: Delete build artifacts
-    needs: [build, build-macos, sign-macos, verify-macos, tests, release]
-    if: always()
+    needs: [build, build-macos, sign-macos, verify-macos, appstore-compile, appstore-sign, tests, release]
+    if: ${{ always() && needs.release.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

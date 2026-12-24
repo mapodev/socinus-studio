@@ -54,6 +54,7 @@
   font-family: var(--font-small); font-size: 13px; font-weight: 600; color: var(--c-reference);
 }
 .ds-ref:hover { text-decoration: underline; text-underline-offset: 3px; }
+.ds-head { display: flex; flex-direction: column; }
 .ds-question { margin: 10px 0 12px; font-family: var(--font-display); font-size: 17px; line-height: 1.45; color: var(--c-accent); }
 .ds-verse {
   margin: 0 0 14px; padding: 4px 0 4px 16px; border-left: 2px solid var(--c-reference); line-height: 1.65; font-size: 15px;
@@ -108,3 +109,23 @@
 .ds-related button:hover { background: var(--c-surface); color: var(--c-accent); }
 .ds-works { display: flex; flex-direction: column; gap: 6px; }
 .ds-works > .ds-link { align-self: flex-start; margin-top: 4px; }
+
+/* Read aloud (PH3): the section being read and the player bar, kept at the bottom of the page. */
+.ds-page [data-speak-section] { scroll-margin-top: 24px; }
+.ds-page [data-speak-section].is-speaking {
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--c-accent) 9%, transparent);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--c-accent) 9%, transparent);
+}
+.ds-page .ds-reading.is-speaking { border-radius: 12px; box-shadow: 0 0 0 2px color-mix(in srgb, var(--c-accent) 45%, transparent); }
+.ds-page .ds-reading.socinian.is-speaking {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--c-accent) 45%, transparent), inset 3px 0 0 var(--c-reference);
+}
+/* While the spoken word is marked (AB8), the section's wash steps back. */
+.ds-page [data-speak-section].is-speaking.sp-word { background: color-mix(in srgb, var(--c-accent) 5%, transparent); }
+.ds-page .ds-head.is-speaking.sp-word, .ds-page .ds-verse.is-speaking.sp-word, .ds-page .ds-sec.is-speaking.sp-word {
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--c-accent) 5%, transparent);
+}
+.ds-btn.active { border-color: var(--c-accent); color: var(--c-accent); }
+.ds-btn[aria-disabled='true'] { opacity: 0.5; cursor: default; }
+.ds-bar-slot { flex-shrink: 0; }

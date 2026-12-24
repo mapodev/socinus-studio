@@ -7,7 +7,7 @@
  */
 import { useEffect, useId, useMemo, useRef, useState, type ComponentType } from 'react';
 import {
-  ArrowRight, BookCopy, BookOpen, BookPlus, BookText, ChartColumn, Columns2, Compass, Languages, Library, LibraryBig, Link2, ListOrdered, NotebookPen,
+  ArrowRight, BookCopy, BookOpen, BookPlus, BookText, ChartColumn, Columns2, Compass, Languages, LayoutTemplate, Library, LibraryBig, Link2, ListOrdered, NotebookPen,
   Presentation, Search, Share2, type LucideProps,
 } from 'lucide-react';
 import { api, inTauri, todayApi, userApi, type ContentStatus, type Today, type WorkInfo } from '../../ipc/api';
@@ -17,7 +17,7 @@ import { Floating } from '../../app/floating';
 import { useLinks, useSettings } from '../../app/store';
 import { openDocument, openPanel, openWork } from '../../app/workspaceApi';
 import { formatKeys, runAction, sharePassage } from '../../app/actions';
-import { PaletteResults, comboboxProps, paletteKeys } from '../../app/CommandPalette';
+import { PaletteResults, comboboxProps, paletteKeys, usePaletteIndex } from '../../app/CommandPalette';
 import { runPaletteItem, usePaletteItems } from '../../app/palette/usePaletteItems';
 import { loadRecentWorks } from '../../app/recent';
 import { PlaceOfferRow } from './PlaceOffer';
@@ -29,6 +29,7 @@ import { usePanelVisible } from '../usePanelVisible';
 import { continueItems, continueKindKey, greetingKey, localDate, relativeTime, type ContinueItem } from './home';
 import { TodayReading } from '../plans/TodayReading';
 import './texts';
+import '../../app/templates/texts';
 import './home.css';
 import { TodayDevotions } from '../modules/MyContent';
 import { RecentSessions } from '../../app/sessions/RecentSessions';
@@ -62,12 +63,11 @@ function useContinue(lang: UiLang, visible: boolean): ContinueItem[] | null {
 function OneBox() {
   const t = useT();
   const [query, setQuery] = useState('');
-  const [index, setIndex] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const items = usePaletteItems(query, query.trim().length > 0);
   const listId = useId();
-  useEffect(() => setIndex(0), [query, items.length]);
+  const { index, setIndex } = usePaletteIndex(items, query);
   useEffect(() => {
     const id = window.setTimeout(() => input.current?.focus({ preventScroll: true }), 50);
     return () => window.clearTimeout(id);
@@ -288,6 +288,7 @@ function Tiles() {
         },
       },
       { id: 'parallel', labelKey: 'home.tile.parallel', icon: BookCopy, run: () => runAction('layout-parallel') },
+      { id: 'templates', labelKey: 'home.tile.templates', icon: LayoutTemplate, run: () => runAction('workspace-templates') },
       { id: 'guide', labelKey: 'panel.guide', icon: Compass, run: () => openPanel('guide', {}, { reuse: true }) },
       { id: 'wordstudy', labelKey: 'panel.wordstudy', icon: ChartColumn, run: () => openPanel('wordstudy', {}, { reuse: true }) },
       { id: 'lexicon', labelKey: 'panel.lexicon', icon: Languages, run: () => openPanel('lexicon', {}, { reuse: true }) },

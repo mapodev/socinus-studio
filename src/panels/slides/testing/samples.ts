@@ -93,3 +93,75 @@ export function sampleSlides(): Slide[] {
     { id: id(), kind: 'blank', notes: '' },
   ];
 }
+
+/** `text` cut at the last word boundary within `max` characters. */
+function upTo(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max);
+  return cut.slice(0, cut.lastIndexOf(' ')).replace(/[,;:]$/, '');
+}
+
+/**
+ * Slides at the limits that generators and the editor produce, for the narrow portrait column:
+ * the longest part of a split verse with a long margin label, a quote of `MAX_SLIDE_CHARS`, seven
+ * long outline items, three long editions compared, a word with a long transliteration and the
+ * longest meaning, long titles, a long footer reference and a deep link as QR code.
+ */
+export function limitSlides(): Slide[] {
+  let n = 0;
+  const id = () => `l${++n}`;
+  const lut = passages.LUT1912.john3;
+  const kjv = passages.KJV.john3;
+  const esther = verseSlides(ESTHER8_9, id);
+  const longest = esther.reduce((a, b) => (b.text.length > a.text.length ? b : a));
+  const quiet = verseSlides({ ...JOHN3_KJV, quiet: true }, id)[0]!;
+  return [
+    { ...longest, part: null, verseLabel: '119,176' },
+    { ...quiet, reference: 'John 3:16', part: { index: 2, count: 3 }, edition: 'King James Version (1769), Cambridge Paragraph Bible' },
+    { id: id(), kind: 'quote', notes: '', text: upTo(lut.slice(1, 5).map((r) => r.text).join(' '), 280), author: 'Fausto Sozzini', work: 'De Jesu Christo Servatore, pars III, caput 6, mit einer Vorrede', quote: { workId: 1, blockId: 3, start: 0, end: 280 } },
+    { id: id(), kind: 'title', notes: '', title: 'Was die Sozinianer über die Versöhnung lehrten und warum ihre Gegner widersprachen', subtitle: 'Vortrag im Gemeindehaus · zweiter Abend der Reihe über die Rakauer Lehre · mit Aussprache' },
+    {
+      id: id(),
+      kind: 'outline',
+      notes: '',
+      title: 'Was die Sozinianer über die Versöhnung sagen',
+      items: [
+        'Die Liebe Gottes geht der Versöhnung voraus',
+        'Die Sendung des Sohnes als Zeichen dieser Liebe',
+        'Glaube und Gericht in Johannes drei',
+        'Licht und Finsternis als Bild der Entscheidung',
+        'Die Wahrheit tun und zum Licht kommen',
+        'Einwände der Gegner und ihre Beantwortung',
+        'Was daraus für unser Leben folgt',
+      ],
+      active: 6,
+      numbered: true,
+    },
+    {
+      id: id(),
+      kind: 'compare',
+      notes: '',
+      reference: 'Johannes 3,18–19 in drei Ausgaben',
+      columns: [
+        { version: 'LUT1912', edition: 'Lutherbibel 1912', text: lut[2]!.text, protected: false, source: { version: 'LUT1912', canonIds: [43003018], book: 43, chapter: 3, verse: 18 } },
+        { version: 'KJV', edition: 'King James Version (1769)', text: kjv[2]!.text, protected: false, source: { version: 'KJV', canonIds: [43003018], book: 43, chapter: 3, verse: 18 } },
+        { version: 'KJV', edition: 'King James Version (1769)', text: kjv[3]!.text, protected: false, source: { version: 'KJV', canonIds: [43003019], book: 43, chapter: 3, verse: 19 } },
+      ],
+    },
+    wordSlide(
+      {
+        testament: 'NT',
+        number: 3439,
+        lemma: 'μονογενής',
+        translit: 'monogenḗs (one and only, unique of its kind)',
+        gloss: 'only begotten, one and only, unique',
+        definition:
+          'only, single, unique: of an only child, an only son or daughter. Of Christ as the one and only Son of God, John 1:14; 1:18; 3:16; 3:18; 1 John 4:9. Of Isaac as the unique son of the promise, Hebrews 11:17. Of what is the only one of its kind.',
+        reference: 'Johannes 3,16',
+      },
+      id,
+    ),
+    { id: id(), kind: 'section', notes: '', number: '12', title: 'Die Wahrheit tun und zum Licht kommen', subtitle: 'Wer aber die Wahrheit tut, der kommt an das Licht, daß seine Werke offenbar werden; denn sie sind in Gott getan.' },
+    { id: id(), kind: 'closing', notes: '', title: 'Zum Nachlesen und Weiterdenken', subtitle: 'Joh 3,16–21\nRöm 5,8\n1 Joh 4,9–10\nRakauer Katechismus, Frage 202\nSozzini, De Jesu Christo Servatore III,6', url: 'https://socinianism.com/de/werke/sozzini/de-jesu-christo-servatore/' },
+  ];
+}

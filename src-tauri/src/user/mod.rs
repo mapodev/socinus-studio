@@ -6,6 +6,7 @@
 //! stored as plain text, only as an [`Anchor`]; they are displayed through
 //! `commands::user::user_resolve_quotes`, which uses the read throttle.
 
+pub mod audiobooks;
 pub mod autobackup;
 pub mod backup;
 pub mod bookmarks;
@@ -233,11 +234,18 @@ pub fn open_db(path: &Path) -> Result<Connection> {
 
 /// A read-write connection of a second process (the MCP server) while the app may run: migrates
 /// only when the schema is behind (otherwise no write), attaches the undo journal and the sync
-/// capture (TEMP only) and leaves the crash cleanup and pruning to the app, so a call holds the
+/// capture (TEMP only) and leaves the crash cleanup and the routine snapshots to the app (only a
+/// migration takes its restore point here, which prunes as every snapshot does), so a call holds the
 /// write lock just for its own change.
 pub fn open_db_shared(path: &Path) -> Result<Connection> {
     let mut conn = Connection::open(path)?;
     safety::configure(&mut conn)?;
+    // An AI client may start the updated binary (`--mcp`) before the app ever ran: the restore
+    // point before a migration is taken here as the app takes it (`safety::open_and_prepare`).
+    let current = schema_version(&conn)?;
+    if current > 0 && current < schema::current_version() {
+        safety::snapshot(&conn, path, &format!("schema{current}"))?;
+    }
     migrate(&mut conn)?;
     undo::attach(&conn)?;
     crate::sync::db::install(&conn)?;
@@ -265,25 +273,38 @@ pub fn schema_version(conn: &Connection) -> Result<i64> {
     Ok(conn.query_row("SELECT coalesce(max(version), 0) FROM schema_version", [], |r| r.get(0))?)
 }
 
-/// Runs all missing steps, each in its own transaction.
-pub fn migrate(conn: &mut Connection) -> Result<()> {
-    let current = schema_version(conn)?;
+/// Refuses a `user.db` whose schema a newer program version wrote (or none did).
+fn known_schema(version: i64) -> Result<()> {
     let target = schema::current_version();
-    if current > target {
+    if !(0..=target).contains(&version) {
         return Err(UserError::Invalid(format!(
-            "user.db has schema {current}, this program only knows up to {target} (a newer version of Socinus Studio is needed)"
+            "user.db has schema {version}, this program only knows up to {target} (a newer version of Socinus Studio is needed)"
         )));
     }
-    for step in current..target {
-        let tx = conn.transaction()?;
-        for ddl in schema::MIGRATIONS[step as usize] {
-            tx.execute_batch(ddl)?;
+    Ok(())
+}
+
+/// Runs all missing steps, each in its own transaction. The version is read again under the write
+/// lock of each step: the app and the MCP server may both start on the old file after an update,
+/// and the one that waited goes on from what the other left.
+pub fn migrate(conn: &mut Connection) -> Result<()> {
+    loop {
+        let version = schema_version(conn)?;
+        known_schema(version)?;
+        if version == schema::current_version() {
+            return Ok(());
         }
-        tx.execute("DELETE FROM schema_version", [])?;
-        tx.execute("INSERT INTO schema_version (version) VALUES (?1)", [step + 1])?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let step = schema_version(&tx)?;
+        if let Some(ddls) = schema::MIGRATIONS.get(step as usize) {
+            for ddl in *ddls {
+                tx.execute_batch(ddl)?;
+            }
+            tx.execute("DELETE FROM schema_version", [])?;
+            tx.execute("INSERT INTO schema_version (version) VALUES (?1)", [step + 1])?;
+        }
         tx.commit()?;
     }
-    Ok(())
 }
 
 /// Managed state: the connection (or the reason it is missing) and the backup last chosen in the
@@ -311,6 +332,14 @@ impl UserStore {
                     Ok(0) => {}
                     Ok(n) => log::info!("user data: {n} kept backup entries adopted after the update"),
                     Err(e) => log::warn!("user data: kept backup entries not adopted: {e}"),
+                }
+                // Audiobook places of this device that its synced records lack (the first start
+                // with sync format 1.3, an interrupted save): written without a capture, so they
+                // keep the time of the place (AB4, `audiobooks::sync::publish_missing`).
+                match crate::audiobooks::sync::publish_missing(&c) {
+                    Ok(0) => {}
+                    Ok(n) => log::info!("user data: {n} audiobook places written for sync"),
+                    Err(e) => log::warn!("user data: audiobook places not written for sync: {e}"),
                 }
                 if check == safety::Check::Deferred {
                     safety::check_in_background(path);
@@ -365,6 +394,15 @@ impl UserStore {
         let conn = guard.as_mut().ok_or_else(|| UserError::Unavailable(self.error.clone().unwrap_or_default()))?;
         f(conn)
     }
+
+    /// [`with`](Self::with), unless the store stays held longer than `wait`: then `None`.
+    pub fn try_with<T>(&self, wait: std::time::Duration, f: impl FnOnce(&mut Connection) -> Result<T>) -> Option<Result<T>> {
+        let mut guard = self.conn.try_lock_for(wait)?;
+        Some(match guard.as_mut() {
+            Some(conn) => f(conn),
+            None => Err(UserError::Unavailable(self.error.clone().unwrap_or_default())),
+        })
+    }
 }
 
 #[cfg(test)]
@@ -373,6 +411,48 @@ mod tests_release_upgrade;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Audit C9: after an update the app and the MCP server start on the old file at once. The one
+    /// that waited for the other's step does not run it a second time.
+    #[test]
+    fn a_step_another_process_ran_meanwhile_is_not_run_twice() {
+        let dir = std::env::temp_dir().join(format!("sozzini-user-race-{}-{}", std::process::id(), now_ms()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("user.db");
+        let open = || {
+            let mut c = Connection::open(&path).unwrap();
+            safety::configure(&mut c).unwrap();
+            c.busy_timeout(crate::budget::scaled(std::time::Duration::from_secs(20))).unwrap();
+            c
+        };
+        let step = |c: &Connection, n: usize| {
+            for ddl in schema::MIGRATIONS[n - 1] {
+                c.execute_batch(ddl).unwrap();
+            }
+            c.execute_batch(&format!("DELETE FROM schema_version; INSERT INTO schema_version (version) VALUES ({n});")).unwrap();
+        };
+        let (mut app, mut mcp) = (open(), open());
+        step(&app, 1);
+        let tx = app.transaction().unwrap();
+        step(&tx, 2);
+        std::thread::scope(|s| {
+            let waiting = s.spawn(|| migrate(&mut mcp).map_err(|e| e.to_string()));
+            // Time to read version 1 and to queue for the write lock behind this transaction.
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            tx.commit().unwrap();
+            assert_eq!(waiting.join().unwrap(), Ok(()));
+        });
+        assert_eq!(schema_version(&mcp).unwrap(), schema::current_version());
+        migrate(&mut app).unwrap();
+        // Versions no program wrote are refused, not looped over.
+        for bad in [-1, schema::current_version() + 1] {
+            app.execute("UPDATE schema_version SET version = ?1", [bad]).unwrap();
+            assert!(migrate(&mut app).is_err(), "schema {bad}");
+        }
+        drop((app, mcp));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// A snapshot (before an import, a large sync merge or a restore) is written while background
     /// work holds the store: it has its own connection and never waits for the mutex.

@@ -19,7 +19,7 @@ addTexts({
     'meaning.like.back': 'Zurück zur Bedeutungssuche',
     'meaning.like.explain': 'Nächste Verse nach Bedeutung, gemeinsame seltene Grundtextwörter rücken nach vorn.',
     'meaning.empty': 'Nichts gefunden.',
-    'meaning.didYouMean': 'Meintest du',
+    'meaning.didYouMean': 'Meinten Sie',
     'reader.versesLike': 'Verse wie dieser',
   },
   en: {

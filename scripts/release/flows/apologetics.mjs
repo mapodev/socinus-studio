@@ -86,7 +86,7 @@ export default {
               return { progress, titled, ask, grades, done, stored: stored ? { grade: stored.lastGrade, due: stored.dueDay > stored.lastDay } : null, learned, back, both };
             `, 60000);
             ctx.check('a round shows the card with its prompt', r.progress === 'Card 1 of 1' && r.titled && /What is the Socinian answer\?$/.test(r.ask ?? ''), r);
-            ctx.check('the answer is revealed with four grades; "Good" ends the round', r.grades === 4 && r.done === 'Round finished: 1 cards reviewed.', r);
+            ctx.check('the answer is revealed with four grades; "Good" ends the round', r.grades === 4 && r.done === 'Round finished: 1 card reviewed.', r);
             ctx.check('the graded card is stored and counted as learned', r.stored?.grade === 2 && r.stored.due && r.learned, r);
             ctx.check('Edit › Undo takes the grade back', r.back, r);
             ctx.check('"Both" directions offer two new cards', r.both, r);

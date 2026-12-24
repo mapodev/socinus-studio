@@ -25,6 +25,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{now_ms, Result, UserError};
 
+pub mod app;
 mod generate;
 pub use generate::{generate_days, PlanDay};
 use crate::modules::books::KJV_VERSE_COUNTS;
@@ -235,6 +236,13 @@ impl PlanSpec {
     }
 }
 
+/// A plan must fit the sync format as `readings` (§7.10): otherwise it could not travel and a
+/// later change of it would be lost to the other devices. Studio's builder stays far below the limit
+/// except for the longest plans over many separate passages.
+fn check_syncable(spec: &PlanSpec) -> Result<()> {
+    app::readings_of(spec).map(|_| ()).ok_or_else(|| invalid("plan too large: fewer days or fewer passages, please"))
+}
+
 fn check_name(name: &str) -> Result<String> {
     let name = name.trim();
     let n = name.chars().count();
@@ -288,6 +296,7 @@ pub fn create(c: &Connection, name: &str, spec: &PlanSpec, start: bool) -> Resul
         return Err(invalid("a new plan keeps no days"));
     }
     let json = spec.to_json()?;
+    check_syncable(spec)?;
     if c.query_row("SELECT count(*) FROM custom_plan", [], |r| r.get::<_, i64>(0))? as usize >= MAX_CUSTOM_PLANS {
         return Err(invalid("too many custom plans"));
     }
@@ -312,6 +321,7 @@ pub fn update(c: &Connection, id: &str, name: &str, spec: &PlanSpec, start_day: 
     let name = check_name(name)?;
     spec.validate()?;
     let json = spec.to_json()?;
+    check_syncable(spec)?;
     let n = c.execute(
         "UPDATE custom_plan SET name = ?2, spec_json = ?3, updated_at = ?4 WHERE id = ?1",
         params![id, name, json, now_ms()],
@@ -338,6 +348,27 @@ pub fn delete(c: &Connection, id: &str) -> Result<()> {
     if c.execute("DELETE FROM custom_plan WHERE id = ?1", [id])? == 0 {
         return Err(UserError::NotFound);
     }
+    Ok(())
+}
+
+/// Sync projection of a Studio plan (format §7.10, `customPlan` with `origin` `studio`): stores the
+/// plan as its record carries it (name, spec, creation time), checked as a local edit is. A new plan
+/// beyond [`MAX_CUSTOM_PLANS`] is refused (it stays in the sync mirror).
+pub fn put_synced(c: &Connection, id: &str, name: &str, spec: &PlanSpec, created_at: i64, now: i64) -> Result<()> {
+    check_id(id)?;
+    let name = check_name(name)?;
+    spec.validate()?;
+    let json = spec.to_json()?;
+    check_syncable(spec)?;
+    let exists = c.query_row("SELECT 1 FROM custom_plan WHERE id = ?1", [id], |_| Ok(())).optional()?.is_some();
+    if !exists && c.query_row("SELECT count(*) FROM custom_plan", [], |r| r.get::<_, i64>(0))? as usize >= MAX_CUSTOM_PLANS {
+        return Err(invalid("too many custom plans"));
+    }
+    c.execute(
+        "INSERT INTO custom_plan (id, name, spec_json, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT (id) DO UPDATE SET name = excluded.name, spec_json = excluded.spec_json, created_at = excluded.created_at, updated_at = excluded.updated_at",
+        params![id, name, json, created_at, now],
+    )?;
     Ok(())
 }
 

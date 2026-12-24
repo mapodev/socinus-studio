@@ -15,6 +15,7 @@ import { applyZoom } from './app/zoom';
 import { setEditionOrder } from './ipc/api';
 import { markStartup } from './ipc/perf';
 import { installLogForwarding, logUiError } from './app/log/forward';
+import { installSelectionGuard } from './app/selectionGuard';
 
 markStartup('page-start', false, performance.timeOrigin);
 markStartup('js-start');
@@ -27,6 +28,8 @@ applyTheme(effectiveScheme(saved, window.matchMedia('(prefers-color-scheme: dark
 if (saved.zoom !== 1) applyZoom(saved.zoom);
 setEditionOrder(saved.editionOrder);
 window.addEventListener('storage', (e) => handleSettingsStorage(e.key));
+// A copy, cut or drag of a selection that touches protected text carries nothing (QA2 #1).
+installSelectionGuard(document);
 // Screenshot mode (`npm run shots`): only when Rust hands over a script, development builds only.
 if (import.meta.env.DEV) void import('./app/shots/runner').then((m) => m.startShots());
 // Release tests, stage `ui` (scripts/release/ui-flows.mjs): the flows load their test bridge on

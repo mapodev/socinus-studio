@@ -1,8 +1,12 @@
 /* "Check against dossiers" and the dossier badges of passage chips. Colors via --c-* only. */
 .dc-anchor { display: inline-flex; position: relative; }
-.dc-button { display: inline-flex; align-items: center; gap: 4px; }
+.dc-button svg { flex: none; }
+/* .note-tool is a 28 px icon square: with its label the button takes the width it needs, on one line. */
+.note-tool.dc-button { width: auto; min-width: 28px; gap: 4px; padding: 0 6px; white-space: nowrap; }
 .dc-button-label { font-family: var(--font-small); font-size: 12px; }
 @container (max-width: 520px) { .dc-button-label { display: none; } }
+/* The notes bar holds the format buttons too: the icon alone keeps it on one line. */
+@container (max-width: 880px) { .note-toolbar .dc-button-label { display: none; } }
 
 .dc-popover {
   width: 420px; max-height: 70vh; overflow: auto; padding: 10px 12px; background: var(--c-sheet);

@@ -11,7 +11,7 @@
  * - a work quote: stored only as a reference (work, block, char range); its text is fetched by
  *   Rust through the export guard (`slides_quotes`) and never saved.
  */
-import { canonId, formatReference, fromCanonId, parsePolishReferences, parseQuery, parseReferences, type Lang, type Ref } from '../../core/bibleref';
+import { canonId, chapterVerse, formatReference, fromCanonId, parsePolishReferences, parseQuery, parseReferences, type DisplayLang, type Lang, type Ref } from '../../core/bibleref';
 import type { ExportSource, SlidesGrant } from '../../ipc/api';
 import { isThemeId, type ThemeId } from './themes';
 
@@ -295,30 +295,36 @@ export function rangeFromCanon(from: number, to: number): PassageRange {
  * Parses „Röm 8,28–39“, „Joh 3“, „Röm 8,28–9,5“ or several passages separated by „;“. Tolerant
  * input („joh 3 16“, English names) falls back to the query parser.
  */
-export function parsePassages(input: string, lang: Lang, uiLang: string): PassageRange[] {
+export function parsePassages(input: string, lang: DisplayLang, uiLang: string): PassageRange[] {
   return typedRefs(input, lang, uiLang).map((r) => rangeFromCanon(r.canonFrom, r.canonTo));
 }
 
 /** Like `parsePassages`, as canon ID ranges (whole chapters end in verse 999). */
-export function parseCanonRanges(input: string, lang: Lang, uiLang: string): { from: number; to: number }[] {
+export function parseCanonRanges(input: string, lang: DisplayLang, uiLang: string): { from: number; to: number }[] {
   return typedRefs(input, lang, uiLang).map((r) => ({ from: r.canonFrom, to: r.canonTo % 1000 === 0 ? r.canonTo + CHAPTER_END : r.canonTo }));
 }
 
+/** The German/English alias table the parsers read a reference language with (Polish forms: `parsePolishReferences`). */
+function parserLang(lang: DisplayLang): Lang {
+  return lang === 'en' ? 'en' : 'de'; // parsed back: the alias tables are German and English only
+}
+
 /**
- * The passages of a typed input, read in the edition's table `lang`. Polish short forms („J 3,16“,
- * „Rz 8“, „So 2“ = Zephaniah) are not in the German/English tables:
+ * The passages of a typed input, read in the table of the edition's reference language `lang`.
+ * Polish short forms („J 3,16“, „Rz 8“, „So 2“ = Zephaniah) are not in the German/English tables:
  * - Polish UI: the Polish reading first (all parts or nothing, no ambiguous part), then the tables.
  * - German/English UI: the tables decide. The Polish reading is only a last resort when they find
  *   nothing at all, so it never replaces or extends a German/English result („Joh 3,16; So 2“ is
  *   John 3:16 only — „So“ is no German or English book).
  */
-function typedRefs(input: string, lang: Lang, uiLang: string): Ref[] {
+function typedRefs(input: string, refLang: DisplayLang, uiLang: string): Ref[] {
   const text = input.trim();
   if (!text) return [];
   if (uiLang === 'pl') {
     const pl = parsePolishReferences(text);
     if (pl.length > 0) return pl;
   }
+  const lang = parserLang(refLang);
   const refs = parseReferences(text, { lang }).filter((r) => r.confidence >= 0.5);
   if (refs.length > 0) return refs;
   const single = parseQuery(text, lang, { checkChapterCount: false });
@@ -351,7 +357,7 @@ export function versesInRange<V extends PassageVerse>(verses: readonly V[], rang
 }
 
 /** Formats a local range as reference („Römer 8,28-39“ long, „Rö 8,28“ short). */
-export function formatRange(range: PassageRange, lang: Lang, style: 'short' | 'long'): string {
+export function formatRange(range: PassageRange, lang: DisplayLang, style: 'short' | 'long'): string {
   const from = canonId({ book: range.book, chapter: range.chapterFrom, verse: range.verseFrom === 1 && range.verseTo === CHAPTER_END ? 0 : range.verseFrom });
   const to = canonId({ book: range.book, chapter: range.chapterTo, verse: range.verseTo });
   return formatReference(from, to, lang, style).replace(/(\d)-(\d)/g, '$1–$2');
@@ -366,7 +372,8 @@ export interface PassageHeading {
 
 export interface PassageInput {
   range: PassageRange;
-  lang: Lang;
+  /** Reference language of the edition (`refLang`). */
+  lang: DisplayLang;
   version: string;
   /** Display name of the edition („Lutherbibel 1912“). */
   edition: string;
@@ -398,7 +405,7 @@ function slidesOfVerse(p: PassageInput, v: PassageVerse, newId: NewId): VerseSli
     text,
     reference,
     edition: p.edition,
-    verseLabel: multiChapter ? `${v.chapter},${v.verse}` : String(v.verse),
+    verseLabel: multiChapter ? chapterVerse(v.chapter, v.verse, p.lang) : String(v.verse),
     source: { version: p.version, canonIds: [v.canonId], book: p.range.book, chapter: v.chapter, verse: v.verse },
     part: parts.length > 1 ? { index: i + 1, count: parts.length } : null,
     protected: p.protected,
@@ -490,7 +497,7 @@ const BULLET = /^[-*•]\s+(.+)$/;
  * that are a Bible reference as a whole („Röm 8,28–39“). Entries before the first heading form a
  * section without heading.
  */
-export function parseOutline(text: string, lang: Lang): OutlineDoc {
+export function parseOutline(text: string, lang: DisplayLang): OutlineDoc {
   const doc: OutlineDoc = { title: '', sections: [] };
   let current: OutlineSection | null = null;
   const section = (heading: string): OutlineSection => {
@@ -520,9 +527,11 @@ export function parseOutline(text: string, lang: Lang): OutlineDoc {
 }
 
 /** Is the whole line one or more Bible references („Röm 8,28–39“, „Joh 3,16; Röm 5,8“)? */
-export function isReferenceLine(line: string, lang: Lang): boolean {
-  if (parseQuery(line, lang, { checkChapterCount: false }) !== null) return true;
-  const refs = parseReferences(line, { lang }).filter((r) => r.confidence >= 0.5);
+export function isReferenceLine(line: string, refLang: DisplayLang): boolean {
+  if (parseQuery(line, refLang, { checkChapterCount: false }) !== null) return true;
+  // Polish forms („J 3,16; Rz 8“): every part a reference, or none.
+  if (refLang === 'pl' && parsePolishReferences(line).length > 0) return true;
+  const refs = parseReferences(line, { lang: parserLang(refLang) }).filter((r) => r.confidence >= 0.5);
   if (refs.length === 0) return false;
   let rest = line;
   for (const r of [...refs].sort((a, b) => b.start - a.start)) rest = rest.slice(0, r.start) + rest.slice(r.end);

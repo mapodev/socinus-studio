@@ -5,6 +5,7 @@
  * Restoring reads all of them and backups of the Socinus Bible app (`.json`), with a preview.
  */
 import { useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { userApi, type MobileImportReport } from '../../ipc/api';
 import { useT } from '../../app/i18n';
 import { errorText } from '../../app/userData';
@@ -39,7 +40,8 @@ export function BackupDialog({ mode, onClose }: { mode: 'export' | 'import'; onC
   useDialogFocus(dialog, true, { onClose, modal: true });
   const title = t(mode === 'export' ? 'fullBackup.title' : 'fullBackup.restoreTitle');
 
-  return (
+  // In `document.body`: a dock panel is the containing block of fixed elements and cuts them.
+  return createPortal(
     <div className="backup-backdrop" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div ref={dialog} className="backup-dialog fb-dialog" role="dialog" aria-modal="true" aria-label={title}>
         <h2>{title}</h2>
@@ -63,7 +65,8 @@ export function BackupDialog({ mode, onClose }: { mode: 'export' | 'import'; onC
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

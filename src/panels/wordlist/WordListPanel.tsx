@@ -17,7 +17,7 @@ import { useLinks, useSettings } from '../../app/store';
 import { useT } from '../../app/i18n';
 import { errorText } from '../../app/userData';
 import { confirmStep } from '../../app/confirm';
-import { openPanel } from '../../app/workspaceApi';
+import { openWord } from '../../app/workspaceApi';
 import { parseReferenceHits } from '../../core/bibleref/query';
 import { bookName } from '../../core/bibleref';
 import { refLabel } from '../crossrefs/CrossrefsPanel';
@@ -36,7 +36,6 @@ export function WordListPanel(props: PanelProps) {
   const defaultVersion = useSettings((s) => s.defaultVersion);
   const [group] = usePanelGroup(props);
   const linked = useLinks((s) => (group ? s.passage[group] : (s.passage.A ?? null)));
-  const setWord = useLinks((s) => s.setWord);
   const passage = linked ?? { book: 43, chapter: 1, verse: 1 };
 
   const [scope, setScope] = useState<Scope>('chapter');
@@ -146,10 +145,7 @@ export function WordListPanel(props: PanelProps) {
     }
   };
 
-  const openWord = (e: (typeof sorted)[number]) => {
-    setWord(group ?? 'A', { testament: e.testament, strong: e.strong, canonId: e.first });
-    openPanel('wordstudy', {}, { reuse: true });
-  };
+  const openStudy = (e: (typeof sorted)[number]) => openWord('wordstudy', { testament: e.testament, strong: e.strong, canonId: e.first }, group ?? 'A');
 
   return (
     <div className="panel wl-panel">
@@ -243,7 +239,7 @@ export function WordListPanel(props: PanelProps) {
               {sorted.slice(0, SHOWN).map((e) => (
                 <tr key={`${e.testament}${e.strong}`}>
                   <td>
-                    <button type="button" className="wl-lemma" lang={e.testament === 'NT' ? 'grc' : 'hbo'} onClick={() => openWord(e)} title={t('wordlist.open')}>
+                    <button type="button" className="wl-lemma" lang={e.testament === 'NT' ? 'grc' : 'hbo'} onClick={() => openStudy(e)} title={t('wordlist.open')}>
                       {e.lemma ?? strongLabel(e)}
                     </button>
                     {e.translit && <span className="wl-translit">{e.translit}</span>}

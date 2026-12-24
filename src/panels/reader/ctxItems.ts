@@ -1,12 +1,14 @@
 /**
  * Context-menu contributions of the Bible reader: word, verse(s), chapter and book. Every export
  * of verse text goes through `copySelectedVerses`; a single word
- * of a protected edition is never copied.
+ * of a protected edition is never copied. In a companion pane of the split view (`host.pane`, ADR
+ * 0012) the menu is about the pane's own edition and chapter and adds the pane's entries (coupling,
+ * synchronise, maximise, close); the parallel mode belongs to the main pane only.
  */
 import { MARK_COLORS, userApi, type Anchor, type MarkColor, type MarkStyle } from '../../ipc/api';
 import { rememberMarkColor } from '../../app/sync/markColor';
 import { newNote } from '../../app/actions';
-import { contribute, provide, resolveMenu } from '../../app/contextmenu/registry';
+import { contribute, defineGroup, provide, resolveMenu } from '../../app/contextmenu/registry';
 import { SLOT } from '../../app/contextmenu/hooks';
 import {
   asChildren,
@@ -19,7 +21,7 @@ import {
   strongLabel,
   useLemmaHighlight,
 } from '../../app/contextmenu/common';
-import type { BookTarget, ChapterTarget, CtxItem, VerseTarget, WordInfo, WordTarget } from '../../app/contextmenu/types';
+import type { BookTarget, ChapterTarget, CtxItem, TargetMap, VerseTarget, WordInfo, WordTarget } from '../../app/contextmenu/types';
 import '../../app/contextmenu/hooks';
 import { useLinks, useSettings, type LinkGroup } from '../../app/store';
 import { getDockApi, openEntity, openPanel } from '../../app/workspaceApi';
@@ -43,6 +45,7 @@ import './markTexts';
 import { grammarFromWord } from '../search/grammar/fromWord';
 import '../search/grammar/texts';
 import '../wordstudy/paradigmTexts';
+import './split/texts';
 
 const tr = (key: string, vars?: Record<string, string | number>) => translate(useSettings.getState().uiLang, key, vars);
 const groupOf = (t: { host?: { group: LinkGroup | null } }): LinkGroup => t.host?.group ?? 'A';
@@ -302,6 +305,14 @@ const last = (t: VerseTarget) => t.canonIds.at(-1)!;
 const verseRef = (t: VerseTarget) => refText(first(t), last(t));
 const versePassage = (t: VerseTarget) => passageOf(first(t), last(t));
 const anchorOf = (t: VerseTarget): Anchor => ({ type: 'bible', version: null, canonFrom: first(t), canonTo: last(t) });
+/** The selection tools (note editor, new list) of the reader apply: a reader, not a pane whose verse the main pane lacks. */
+const withTools = (t: VerseTarget): boolean => t.host != null && (!t.host.pane || t.host.pane.inMain);
+/** Reference of the verse(s) for a new note (canon ids in KJV numbering). */
+function noteRef(t: VerseTarget): Parameters<typeof newNote>[0] {
+  const p = versePassage(t);
+  const kind = p.verse == null ? 'chapter' : p.verseTo != null && p.verseTo !== p.verse ? 'range' : 'verse';
+  return { raw: '', start: 0, end: 0, book: p.book, chapter: p.chapter, verseFrom: p.verse, verseTo: p.verseTo, canonFrom: first(t), canonTo: last(t), kind, confidence: 1 };
+}
 
 const selectionOf = (t: VerseTarget): VerseSelection => ({ verses: t.verses, book: t.book, chapter: t.chapter, version: t.version });
 
@@ -405,6 +416,8 @@ const verseItems: CtxItem<'verse' | 'verses'>[] = [
     label: 'ctx.verse.note',
     run: (t) => {
       if (!t.host) return newNote(null);
+      // A pane's verse the main pane does not show: a note titled after it (the main pane's note tool works on its own verses).
+      if (t.host.pane && !t.host.pane.inMain) return newNote(noteRef(t));
       t.host.select(t.canonIds);
       t.host.openTool('note');
     },
@@ -426,8 +439,8 @@ const verseItems: CtxItem<'verse' | 'verses'>[] = [
             t.host?.message(trl('mark.listAdded', { name: c.name }));
           },
         })),
-        ...(lists.length > 0 && t.host ? ['separator' as const] : []),
-        ...(t.host
+        ...(lists.length > 0 && withTools(t) ? ['separator' as const] : []),
+        ...(withTools(t)
           ? [
               {
                 label: trl('ctx.verse.newList'),
@@ -465,7 +478,7 @@ const verseItems: CtxItem<'verse' | 'verses'>[] = [
     kinds: VERSE,
     group: 'view',
     order: 20,
-    visible: (t) => t.host != null,
+    visible: (t) => t.host != null && !t.host.pane,
     label: 'ctx.verse.parallel',
     checked: (t) => t.host!.mode === 'parallel',
     run: (t) => t.host!.setMode(t.host!.mode === 'parallel' ? 'read' : 'parallel'),
@@ -578,7 +591,7 @@ const chapterItems: CtxItem<'chapter'>[] = [
     kinds: ['chapter'],
     group: 'view',
     order: 10,
-    visible: (t) => t.host != null,
+    visible: (t) => t.host != null && !t.host.pane,
     label: 'ctx.verse.parallel',
     checked: (t) => t.host!.mode === 'parallel',
     run: (t) => t.host!.setMode(t.host!.mode === 'parallel' ? 'read' : 'parallel'),
@@ -657,6 +670,30 @@ contribute<'word' | 'verse' | 'verses' | 'chapter'>({
   accel: 'mod+c',
   run: (t) => copyPlain(t.textSelection!, t.host),
 });
+// -------------------------------------------------------------------------------------------------
+// Split view pane (plan 1.0.0 PC3)
+// -------------------------------------------------------------------------------------------------
+
+defineGroup('pane', 650);
+const PANE = ['word', 'verse', 'verses', 'chapter'] as const;
+type PaneKind = (typeof PANE)[number];
+const inPane = (t: TargetMap[PaneKind]) => t.host?.pane != null;
+const paneItems: CtxItem<PaneKind>[] = [
+  { id: 'pane.coupled', kinds: PANE, group: 'pane', order: 10, visible: inPane, label: 'ctx.pane.coupled', checked: (t) => t.host!.pane!.coupled, run: (t) => t.host!.pane!.toggleCoupled() },
+  { id: 'pane.sync', kinds: PANE, group: 'pane', order: 20, visible: inPane, label: 'ctx.pane.sync', run: (t) => t.host!.pane!.syncThis() },
+  {
+    id: 'pane.maximise',
+    kinds: PANE,
+    group: 'pane',
+    order: 30,
+    visible: inPane,
+    label: (t, trl) => trl(t.host!.pane!.maximised ? 'ctx.pane.restore' : 'ctx.pane.maximise'),
+    run: (t) => t.host!.pane!.toggleMaximise(),
+  },
+  { id: 'pane.close', kinds: PANE, group: 'pane', order: 40, visible: inPane, label: 'ctx.pane.close', run: (t) => t.host!.pane!.close() },
+];
+
+contribute(paneItems);
 contribute(wordItems);
 contribute(verseItems);
 contribute(chapterItems);

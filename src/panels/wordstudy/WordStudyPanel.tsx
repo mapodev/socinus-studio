@@ -4,7 +4,7 @@
  * the work passages "among the Socinians". Follows the word of its link group; every section folds.
  */
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { ChevronDown, ChevronRight, FileText } from 'lucide-react';
 import {
   api,
   type AlignKind,
@@ -20,6 +20,7 @@ import { plural, useT, type UiLang } from '../../app/i18n';
 import { openPanel, openWork } from '../../app/workspaceApi';
 import { bookAbbr, formatReference, fromCanonId } from '../../core/bibleref';
 import { PanelHeader, usePanelGroup } from '../PanelHeader';
+import { WordStudyOnAir } from './live';
 import type { PanelProps } from '../registry';
 import { entryText } from '../lexicon/entryText';
 import { LangBadge } from '../lexicon/LangBadge';
@@ -30,8 +31,10 @@ import { Concordance } from './Concordance';
 import { WordCharts, type ChartFilter } from './WordCharts';
 import { RelatedWords, SeptuagintSection } from './RelatedWords';
 import { toggleIncluded } from './variantModel';
+import { DEFAULT_KWIC, KWIC_EDITIONS } from './reportModel';
 import './texts';
 import './paradigmTexts';
+import './reportTexts';
 import './wordstudy.css';
 import { ModuleStrongEntries } from '../modules/DictEntries';
 import { PresentButton } from '../slides/PresentMenu';
@@ -42,10 +45,9 @@ import { useFollowWhileVisible } from '../useFollowWhileVisible';
 /** Full open lexica (Abbott-Smith, LSJ, BDB): own chunk, loaded when the (closed) section is opened. */
 const FullLexica = lazy(() => import('./FullLexica'));
 const Paradigm = lazy(() => import('./Paradigm'));
+/** One-click report (CW2): own chunk, loaded when it is opened. */
+const Report = lazy(() => import('./Report'));
 
-/** Free versions offered in the concordance. */
-const KWIC_VERSIONS = ['LUT1912', 'ELB1905', 'KJV', 'BSB', 'PLBG'] as const;
-const DEFAULT_KWIC: Readonly<Record<UiLang, string>> = { de: 'LUT1912', en: 'KJV', pl: 'PLBG' };
 const VISIBLE_RENDERINGS = 8;
 
 /** References in the interface language (Polish has its own book forms). */
@@ -90,6 +92,17 @@ export function WordStudyPanel(props: PanelProps) {
   const [book, setBook] = useState<number | null>(null);
   const [chartFilter, setChartFilter] = useState<ChartFilter | null>(null);
   const [withWords, setWithWords] = useState<number[]>([]);
+  // The report view (button in the header, or the palette's "report G26": a time stamp in `report`,
+  // a one-time request cleared once handled; an old stamp in a restored layout does not reopen it).
+  const reportAt = props.params.report;
+  const freshReport = typeof reportAt === 'number' && Date.now() - reportAt < 60_000;
+  const [showReport, setShowReport] = useState(freshReport);
+  const { api: dockApi, params } = props;
+  useEffect(() => {
+    if (typeof reportAt !== 'number') return;
+    if (freshReport) setShowReport(true);
+    dockApi.updateParameters({ ...params, report: null });
+  }, [reportAt, freshReport, dockApi, params]);
 
   useEffect(() => {
     api.listVersions().then(setVersions).catch(() => setVersions([]));
@@ -171,13 +184,38 @@ export function WordStudyPanel(props: PanelProps) {
       <PanelHeader props={props}>
         <span className="panel-title">{t('panel.wordstudy')}</span>
         {headLabel && <span className="ws-head-strong">{headLabel}</span>}
+        <button
+          type="button"
+          className={`ws-report-btn${showReport ? ' active' : ''}`}
+          aria-pressed={showReport}
+          title={t('wsReport.openTitle')}
+          disabled={!study}
+          onClick={() => setShowReport(!showReport)}
+        >
+          <FileText size={14} aria-hidden /> {t('wsReport.open')}
+        </button>
         <PresentButton context={wantTestament && wantStrong ? { kind: 'word', testament: wantTestament, number: wantStrong, canonId: word?.canonId ?? null } : null} />
+        <WordStudyOnAir testament={wantTestament} strong={wantStrong} />
       </PanelHeader>
       <div className={`ws-body${stale ? ' ws-stale' : ''}`} aria-busy={stale || undefined}>
         {!word && <p className="muted">{t('wordstudy.empty')}</p>}
         {error && <p className="error">{t('wordstudy.error', { error })}</p>}
         {word && !study && !error && <p className="muted">{t('wordstudy.loading')}</p>}
-        {study && testament && strong && (
+        {showReport && study && testament && strong && (
+          <Suspense fallback={<p className="muted">{t('wordstudy.loading')}</p>}>
+            <Report
+              key={`${testament}${strong}`}
+              testament={testament}
+              strong={strong}
+              study={study}
+              entry={entry}
+              versions={versions}
+              onBack={() => setShowReport(false)}
+              onPassage={goPassage}
+            />
+          </Suspense>
+        )}
+        {!showReport && study && testament && strong && (
           <>
             <header className="ws-title">
               <h2 className={`ws-lemma ${hebrew ? 'hebrew' : 'greek'}`} lang={hebrew ? 'he' : 'grc'}>
@@ -508,7 +546,7 @@ function KwicSection(props: {
           {t('wordstudy.kwic.version')}{' '}
           <select value={version} onChange={(e) => setVersion(e.target.value)}>
             <option value="SRC">{t('wordstudy.kwic.source')}</option>
-            {KWIC_VERSIONS.map((v) => (
+            {KWIC_EDITIONS.map((v) => (
               <option key={v} value={v}>
                 {props.versionTitle(v)}
               </option>

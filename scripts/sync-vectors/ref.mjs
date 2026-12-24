@@ -1010,3 +1010,77 @@ export function stateToJson(s) {
 export function loadCatalogue(path) {
   return JSON.parse(readFileSync(path, 'utf8'));
 }
+
+// ---- §7.11 audiobook timelines -------------------------------------------------------------------
+
+/** Two chapter durations are the same chapter within max(3 s, 1 %). */
+export function sameChapter(a, b) {
+  return Math.abs(a - b) <= Math.max(3000, Math.floor(Math.max(a, b) / 100));
+}
+
+const chapterScore = (a, b) => (!sameChapter(a, b) ? 0 : Math.abs(a - b) <= 250 ? 2 : 1);
+
+/** Aligned chapter pairs [i in a, j in b] (longest common subsequence by score). */
+export function alignChapters(a, b) {
+  const n = a.length;
+  const m = b.length;
+  if (n === 0 || m === 0) return [];
+  const t = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+  for (let i = 1; i <= n; i++) {
+    for (let j = 1; j <= m; j++) {
+      const s = chapterScore(a[i - 1], b[j - 1]);
+      const diagonal = s > 0 ? t[i - 1][j - 1] + s : 0;
+      t[i][j] = Math.max(diagonal, t[i - 1][j], t[i][j - 1]);
+    }
+  }
+  const pairs = [];
+  let i = n;
+  let j = m;
+  while (i > 0 && j > 0) {
+    const s = chapterScore(a[i - 1], b[j - 1]);
+    if (s > 0 && t[i][j] === t[i - 1][j - 1] + s) {
+      pairs.push([i - 1, j - 1]);
+      i -= 1;
+      j -= 1;
+    } else if (t[i - 1][j] >= t[i][j - 1]) i -= 1;
+    else j -= 1;
+  }
+  return pairs.reverse();
+}
+
+const startsOf = (d) => d.reduce((acc, x, k) => (acc.push(k === 0 ? 0 : acc[k - 1] + d[k - 1]), acc), []);
+
+/** A position on the cut `from` on the cut `to` (chapter durations), or null without alignment. */
+export function convertPosition(positionMs, from, to) {
+  const end = to.reduce((s, x) => s + x, 0);
+  if (from.length === to.length && from.every((x, k) => x === to[k])) return Math.min(positionMs, end);
+  const pairs = alignChapters(from, to);
+  if (pairs.length === 0) return null;
+  const fs = startsOf(from);
+  const ts = startsOf(to);
+  let i = 0;
+  for (let k = 0; k < fs.length; k++) if (fs[k] <= positionMs) i = k;
+  const same = pairs.find(([a]) => a === i);
+  if (same) return Math.min(ts[same[1]] + Math.min(positionMs - fs[i], to[same[1]]), end);
+  const next = pairs.find(([a]) => a > i);
+  if (next) return ts[next[1]];
+  const last = pairs[pairs.length - 1][1];
+  return ts[last] + to[last];
+}
+
+/** The one trim of at most two chapters per end of `catalogue` with `seconds` (± 2.5 s), or null. */
+export function trimCut(catalogue, seconds) {
+  const n = catalogue.length;
+  let found = null;
+  for (let head = 0; head <= Math.min(2, n); head++) {
+    for (let tail = 0; tail <= Math.min(2, n - head); tail++) {
+      if (head + tail === 0 || head + tail >= n) continue;
+      const part = catalogue.slice(head, n - tail);
+      if (Math.abs(part.reduce((s, x) => s + x, 0) - seconds * 1000) <= 2500) {
+        if (found) return null;
+        found = part;
+      }
+    }
+  }
+  return found;
+}

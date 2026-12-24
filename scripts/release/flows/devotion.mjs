@@ -136,7 +136,8 @@ export default {
                 id: await fails('user_plan_start', { planId: "nt-90'; DROP TABLE plan_state; --", startDay: 20000 }),
                 empty: await fails('user_plan_start', { planId: '', startDay: 20000 }),
                 day0: await fails('user_plan_mark', { planId: 'nt-90', day: 0, done: true, chapters: null }),
-                dayMax: await fails('user_plan_mark', { planId: 'nt-90', day: 3651, done: true, chapters: null }),
+                // One past the longest plan day (src-tauri/src/user/plans.rs MAX_DAY = 3660, the sync format's limit).
+                dayMax: await fails('user_plan_mark', { planId: 'nt-90', day: 3661, done: true, chapters: null }),
                 unknown: await fails('user_plan_mark', { planId: 'no-such-plan', day: 1, done: true, chapters: null }),
               };
               res.none = !(await invoke('user_plans')).some((p) => p.planId !== 'nt-90' && /DROP|^$|no-such/.test(p.planId));

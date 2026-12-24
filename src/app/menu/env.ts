@@ -24,6 +24,7 @@ export function checkedKeys(): Set<string> {
   const on = new Set<string>([`theme:${s.themeMode}`, `lang:${s.uiLang}`]);
   for (const k of ['versePerLine', 'paragraphs', 'verseNumbers', 'headings', 'notes', 'redLetters', 'showHighlights', 'hebrewAccents', 'hebrewVowels', 'sympathetic'] as const) if (s[k]) on.add(`set:${k}`);
   if (c.activeKind === 'reader' && c.readerMode) on.add(`mode:${c.readerMode}`);
+  if (c.activeKind === 'reader' && c.readerDiff) on.add('reader:diff');
   if (useRail.getState().open) on.add('rail');
   if (!s.hintsDismissed) on.add('hints');
   return on;

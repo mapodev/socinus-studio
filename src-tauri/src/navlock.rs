@@ -48,16 +48,18 @@ mod tests {
 
     /// Security audit 2026-12: the release CSP also closes what `default-src` does not cover
     /// (`<base>`, form targets, being framed) and names no scheme the app does not serve.
+    /// Scripts: only the app's own; `'wasm-unsafe-eval'` lets them compile WebAssembly (the Live
+    /// Studio's noise suppression, RNNoise, package H) but never evaluates JavaScript text.
     #[test]
     fn the_release_csp_closes_base_forms_and_plugins() {
         let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         let csp = conf["app"]["security"]["csp"].as_str().unwrap();
         let directives: Vec<&str> = csp.split(';').map(str::trim).collect();
-        for d in ["object-src 'none'", "base-uri 'self'", "form-action 'none'", "frame-ancestors 'none'", "script-src 'self'"] {
+        for d in ["object-src 'none'", "base-uri 'self'", "form-action 'none'", "frame-ancestors 'none'", "script-src 'self' 'wasm-unsafe-eval'"] {
             assert!(directives.contains(&d), "{d} missing in {csp}");
         }
         assert!(!csp.contains("asset:"), "the asset protocol is not enabled; it must not be allowed either");
-        assert!(!csp.contains("unsafe-eval"), "{csp}");
+        assert!(!csp.contains("'unsafe-eval'"), "{csp}");
     }
 
     #[test]

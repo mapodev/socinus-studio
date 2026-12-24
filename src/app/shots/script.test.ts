@@ -8,6 +8,9 @@ describe('screenshot script', () => {
     expect(() => parseScript({})).toThrow();
     expect(() => parseScript({ shots: [{ name: 'a' }] })).toThrow();
     expect(parseScript({ shots: [{ name: 'a', steps: [] }] })).toEqual({ setup: [], shots: [{ name: 'a', steps: [] }] });
+    expect(parseScript({ vars: { audiobooks: { folder: '/tmp/a' } }, shots: [] }).vars).toEqual({ audiobooks: { folder: '/tmp/a' } });
+    expect(parseScript({ platform: 'windows', shots: [] }).platform).toBe('windows');
+    expect(parseScript({ platform: 'amiga', shots: [] }).platform).toBeUndefined();
   });
 
   it('selects shots by name, with or without .png', () => {
@@ -29,8 +32,8 @@ describe('screenshot script', () => {
     expect(stepKind({ capture: 'a.png', window: 'main' })).toBe('capture');
   });
 
-  it('the committed shot list parses and names unique PNG files', () => {
-    const raw: unknown = JSON.parse(readFileSync(new URL('../../../docs/screenshots/shots.json', import.meta.url), 'utf8'));
+  it.each(['docs/screenshots/shots.json', 'docs/store/microsoft/shots.json'])('the committed shot list %s parses and names unique PNG files', (file) => {
+    const raw: unknown = JSON.parse(readFileSync(new URL(`../../../${file}`, import.meta.url), 'utf8'));
     const script = parseScript(raw);
     const names = script.shots.map((s) => s.name);
     expect(new Set(names).size).toBe(names.length);

@@ -1,0 +1,6 @@
+/* Cameras (DevicesPanel.tsx): one block per camera source. */
+.live-camera + .live-camera {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--c-separator);
+}

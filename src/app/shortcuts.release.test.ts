@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { actionDef, formatKeys, listActions, matchesKeys } from './actions';
+import { actionDef, formatKeys, GLOBAL_IN_INPUTS, listActions, matchesKeys } from './actions';
 import { installMenuActions, syncModelKeys } from './menu/menuActions';
 import { actionOf, allEntries, keysFor, type Plat } from './menu/model';
 // Modules that register actions on their own (App imports them before the menus).
@@ -104,6 +104,13 @@ describe('registered shortcuts', () => {
   it('writes ctrl only as a real modifier on macOS: no non-mac accelerator uses the ctrl modifier, which matchesKeys ignores there', () => {
     const bad = keysOfActions('other').filter(([, k]) => k.split('+').slice(0, -1).includes('ctrl'));
     expect(bad).toEqual([]);
+  });
+
+  it('lets function keys act while a field or a picker has the focus: they type nothing', () => {
+    // F6 / Shift+F6 cycle the panes of the split view, also right after an edition was picked (Windows, Linux).
+    const silent = PLATS.flatMap((plat) => keysOfActions(plat).filter(([id, k]) => /^(shift\+)?f\d+$/.test(k) && !GLOBAL_IN_INPUTS.has(id)).map(([id, k]) => `${plat}: ${id} (${k})`));
+    expect(silent).toEqual([]);
+    expect(GLOBAL_IN_INPUTS.has('split-next-pane') && GLOBAL_IN_INPUTS.has('split-prev-pane')).toBe(true);
   });
 
   it('keeps the panel-local paste shortcut of My Books clear of every global action', () => {

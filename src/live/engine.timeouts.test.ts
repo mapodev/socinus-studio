@@ -95,26 +95,17 @@ describe('live engine timeouts', () => {
   it('dispose settles a pending camera track hand-over', async () => {
     const { e } = engine();
     const track = { clone: () => ({ stop: () => undefined }), stop: () => undefined };
-    Object.defineProperty(globalThis.navigator, 'mediaDevices', {
-      configurable: true,
-      value: { getUserMedia: async () => ({ getVideoTracks: () => [track], getTracks: () => [track] }) },
-    });
-    const camera = e.setCamera('');
+    const handed = e.sourceTrack('camera-1', track as unknown as MediaStreamTrack);
     await vi.advanceTimersByTimeAsync(0);
     e.dispose();
-    await expect(camera).resolves.toBeUndefined();
+    await expect(handed).resolves.toBe(false);
   });
 
   it('frames sent to a dead worker are closed', async () => {
     const { e, worker } = engine();
     worker.onerror!({ message: 'gone', preventDefault: () => undefined } as unknown as ErrorEvent);
     const bitmap = { close: vi.fn() };
-    const canvas = { getContext: () => ({}), transferToImageBitmap: () => bitmap };
-    vi.stubGlobal('OffscreenCanvas', function () {
-      return canvas;
-    });
-    await e.setLowerThird({ reference: 'Joh 1,1', text: 'x', edition: 'LUT' } as never);
-    vi.unstubAllGlobals();
+    e.sourceBitmap('verse-1', bitmap as unknown as ImageBitmap, 0);
     expect(bitmap.close).toHaveBeenCalled();
   });
 
@@ -131,6 +122,6 @@ describe('live engine timeouts', () => {
     reply({ type: 'batch', bytes: keyBatch() });
     await vi.advanceTimersByTimeAsync(0);
     expect(events.failed).toHaveBeenCalledTimes(1);
-    expect(events.failed).toHaveBeenCalledWith('[live] push: not live');
+    expect(events.failed).toHaveBeenCalledWith('[live] push: not live', 'push');
   });
 });

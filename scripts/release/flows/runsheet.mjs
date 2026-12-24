@@ -211,9 +211,10 @@ export default {
               const deck = (await invoke('slides_list')).find((d) => d.title === ${JSON.stringify(TITLE)});
               if (deck) await invoke('slides_delete', { id: deck.id }).catch(() => null);
               if (R.entry) await invoke('preaching_delete', { id: R.entry }).catch(() => null);
+              // The panels go first: the teleprompter would ask for the deleted sermon once more.
+              await resetLayout();
               if (R.doc != null) await invoke('user_delete_document', { id: R.doc }).catch(() => null);
               delete window.__qaRun;
-              await resetLayout();
               return { ok: true };
             `, 30000);
             ctx.check('the sermon, its deck and its log entry are removed', r.ok === true, r);

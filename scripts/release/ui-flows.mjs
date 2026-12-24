@@ -7,14 +7,20 @@
  *
  *   node scripts/release/ui-flows.mjs <debug binary of sozzini-studio> [--only <area>[,<area>…]]
  *
+ * SOZZINI_UI_FLOW=<text> runs only the flows whose name contains it (one flow of a long area).
+ *
  * Build the binary with `npx tauri build --debug --no-bundle` (the frontend is embedded; release
- * builds have no QA hook). The app runs with a throw-away HOME (macOS, Linux) or with the debug
- * build's own folders moved aside (Windows), so it never sees the user's data; SOZZINI_CONTENT_DIR
- * names the content package. One app instance at a time (the caller holds the app lock,
- * scripts/release-tests.mjs ui).
+ * builds have no QA hook). The app runs with a throw-away home of its own (macOS, Linux; on macOS
+ * also for WebKit storage, the keychain and preferences, flows/lib.mjs `App.isolate`) or with the
+ * debug build's own folders moved aside (Windows), so it never sees the user's data nor that of an
+ * earlier run; SOZZINI_CONTENT_DIR names the content package. One app instance on the machine: the
+ * run holds the app lock (scripts/applock.mjs; SOZZINI_APP_LOCK, default
+ * ~/Projekte/sozzini-studio-targets/app.lock where that folder exists) and waits while another
+ * instance has it (SOZZINI_APP_LOCK_WAIT_MIN, default 360); under scripts/release-tests.mjs, which
+ * holds it for both runs (SOZZINI_APP_LOCK_HELD), it takes none.
  *
  * The flows live in scripts/release/flows/<area>.mjs (order: flows/index.mjs). Each file exports
- * { area, covers: { panels, mcp }, shallow, flows: [{ name, platforms?, steps: [{ name, run }] }] }.
+ * { area, covers: { panels, mcp }, shallow, flows: [{ name, platforms?, needs?, steps: [{ name, run }] }] }.
  * A step calls `ctx.check(name, ok, detail, why)`: `why` (optional) holds facts without app text
  * (lib.mjs publicFacts) that the public CI log prints under a failed check. A step that throws
  * fails its flow and skips the rest of that flow; the public log names how it threw (lib.mjs
@@ -23,15 +29,18 @@
  * that every panel and MCP tool is covered by a flow.
  */
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { acquireLock } from '../applock.mjs';
 import { App, QUIET, errorSignature, publicFacts, thrownFacts } from './flows/lib.mjs';
 import { FLOW_FILES } from './flows/index.mjs';
+import { liveGate, liveVerdict } from './flows/live-support.mjs';
 
 const argv = process.argv.slice(2);
 const onlyAt = argv.indexOf('--only');
 const only = onlyAt >= 0 ? (argv[onlyAt + 1] ?? '').split(',') : null;
 const bin = argv.find((a, i) => !a.startsWith('--') && (onlyAt < 0 || i !== onlyAt + 1));
+const flowFilter = process.env.SOZZINI_UI_FLOW?.toLowerCase() || null;
 if (!bin || !existsSync(bin)) {
   console.error('ui-flows: node scripts/release/ui-flows.mjs <debug binary> [--only <area>,…]');
   process.exit(2);
@@ -40,6 +49,29 @@ const content = process.env.SOZZINI_CONTENT_DIR;
 if (!content || !existsSync(join(content, 'bible.szdb'))) {
   console.error('ui-flows: SOZZINI_CONTENT_DIR must name the content package');
   process.exit(2);
+}
+
+// At most one app instance on this machine (parallel runs collided): wait for the app lock.
+const lockDir = process.env.SOZZINI_APP_LOCK ?? join(homedir(), 'Projekte', 'sozzini-studio-targets', 'app.lock');
+if (process.env.SOZZINI_APP_LOCK_HELD === lockDir) {
+  console.log(`ui-flows: the app lock ${lockDir} is held by the caller`);
+} else if (existsSync(dirname(lockDir))) {
+  const waitMin = Number(process.env.SOZZINI_APP_LOCK_WAIT_MIN) || 360;
+  const t0 = Date.now();
+  let still = null;
+  // Released by process.exit (finish); the signals end in finish too, so the app is gone first.
+  await acquireLock(lockDir, {
+    timeoutMs: waitMin * 60_000,
+    pollMs: 15_000,
+    signals: false,
+    onWait: (d) => {
+      console.log(`ui-flows: waiting for the app lock ${d} (another app instance runs) …`);
+      still = setInterval(() => console.log(`ui-flows: still waiting for the app lock (${Math.round((Date.now() - t0) / 60_000)} min)`), 300_000);
+    },
+  }).finally(() => clearInterval(still));
+  if (Date.now() - t0 > 1000) console.log(`ui-flows: got the app lock after ${Math.round((Date.now() - t0) / 1000)} s`);
+} else {
+  console.log(`ui-flows: no app lock (${dirname(lockDir)} does not exist)`);
 }
 
 // Physical path (macOS: /var → /private/var) so the dropped path is the one the app sees.
@@ -101,10 +133,13 @@ const ctx = {
 };
 
 let finished = false;
+let startedOnce = false;
 async function finish() {
   if (finished) return;
   finished = true;
   await app.quit();
+  // macOS: the app kept its WebKit storage in this run's home (CFFIXED_USER_HOME, flows/lib.mjs isolate).
+  if (process.platform === 'darwin' && startedOnce) check("isolation: the web view's storage stayed in the run's home", existsSync(join(home, 'Library', 'WebKit')));
   await app.restore();
   try {
     rmSync(work, { recursive: true, force: true });
@@ -142,21 +177,41 @@ async function finish() {
   console.log(`ui-flows: ${failures.length ? `FAILED: ${failures.join(', ')}` : 'PASSED'}`);
   process.exit(failures.length ? 1 : 0);
 }
-process.on('SIGINT', () => void finish());
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => void finish());
 
 // ---------------------------------------------------------------------------------------------
 
 const files = [];
 for (const f of FLOW_FILES) files.push((await import(`./flows/${f}`)).default);
+// A misspelt area or flow name would run nothing and still end with PASSED.
+const unknown = (only ?? []).filter((area) => !files.some((f) => f.area === area));
+const chosen = files.filter((f) => !only || only.includes(f.area)).flatMap((f) => f.flows);
+if (unknown.length || (flowFilter && !chosen.some((flow) => flow.name.toLowerCase().includes(flowFilter)))) {
+  console.error(unknown.length ? `ui-flows: no area ${unknown.join(', ')}; there are ${files.map((f) => f.area).join(', ')}` : `ui-flows: no flow with "${flowFilter}" in its name`);
+  process.exit(2);
+}
 
-app.isolate();
+try {
+  app.isolate();
+} catch (e) {
+  check('isolation: the run has a home of its own', false, e.message);
+  await finish();
+}
 const started = await app.start();
 check('first start: the reader shows a chapter', started, app.out.split('\n').slice(-15).join('\n'));
+startedOnce = started;
 if (!started) await finish();
+
+/** Controls without a style of the app, seen in the main window after any step: control → first place. */
+const unstyled = new Map();
+
+/** What to do with flows that need the Live Studio (flows/live-support.mjs); asked before the first. */
+let live = null;
 
 for (const file of files) {
   if (only && !only.includes(file.area)) continue;
   for (const flow of file.flows) {
+    if (flowFilter && !flow.name.toLowerCase().includes(flowFilter)) continue;
     const r = { area: file.area, flow: flow.name, status: 'pass', checks: 0, failed: [], facts: new Map(), why: '' };
     results.push(r);
     if (flow.platforms && !flow.platforms.includes(process.platform)) {
@@ -165,8 +220,22 @@ for (const file of files) {
       console.log(`ui-flows: ${file.area} › ${flow.name}: skipped (${r.why})`);
       continue;
     }
+    if (flow.needs === 'live') {
+      live ??= liveGate(await liveVerdict(ctx).catch(() => ({ state: 'none', missing: [] })), process.env.GITHUB_ACTIONS === 'true');
+      if (live.skip) {
+        r.status = 'skip';
+        r.why = live.why;
+        console.log(`ui-flows: ${file.area} › ${flow.name}: skipped (${r.why})`);
+        continue;
+      }
+    }
     console.log(`ui-flows: ${file.area} › ${flow.name}`);
     current = r;
+    if (flow.needs === 'live' && !check('this machine runs the Live Studio', live.run, live.why)) {
+      r.status = 'fail';
+      current = null;
+      continue;
+    }
     for (const step of flow.steps) {
       if (!app.running()) {
         check(step.name, false, 'the app is not running');
@@ -174,6 +243,7 @@ for (const file of files) {
       }
       try {
         await step.run(ctx);
+        for (const c of await ctx.page('return unstyledControls();').catch(() => [])) if (!unstyled.has(c)) unstyled.set(c, `${file.area} › ${flow.name} › ${step.name}`);
       } catch (e) {
         // The public log learns how it threw (a wait that timed out names its label), not the message.
         check(step.name, false, e.message, thrownFacts(e));
@@ -183,6 +253,18 @@ for (const file of files) {
     if (r.failed.length) r.status = 'fail';
     current = null;
   }
+}
+
+if (results.some((r) => r.status !== 'skip')) {
+  const r = { area: 'look', flow: 'every control has a style of the app', status: 'pass', checks: 0, failed: [], facts: new Map(), why: '' };
+  results.push(r);
+  console.log(`ui-flows: ${r.area} › ${r.flow}`);
+  current = r;
+  const list = [...unstyled].map(([control, place]) => `${control} (${place})`);
+  check('no button, field or list seen in the flows keeps the web view’s default look', list.length === 0, list, { controls: list.length });
+  for (const line of list) console.log(`ui-flows:     unstyled: ${line}`);
+  if (r.failed.length) r.status = 'fail';
+  current = null;
 }
 
 await finish();

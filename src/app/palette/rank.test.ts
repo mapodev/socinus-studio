@@ -87,6 +87,10 @@ describe('parseIntent', () => {
     expect(parseIntent('Stellenführer Joh 3')).toEqual({ kind: 'guide', rest: 'Joh 3' });
     expect(parseIntent('notiz zu Röm 8,28')).toEqual({ kind: 'note', rest: 'Röm 8,28' });
     expect(parseIntent('study G26')).toEqual({ kind: 'study', rest: 'G26' });
+    expect(parseIntent('report G26')).toEqual({ kind: 'report', rest: 'G26' });
+    expect(parseIntent('word study report: H430')).toEqual({ kind: 'report', rest: 'H430' });
+    expect(parseIntent('Wortstudienbericht G26')).toEqual({ kind: 'report', rest: 'G26' });
+    expect(parseIntent('raport ze studium słowa G26')).toEqual({ kind: 'report', rest: 'G26' });
     expect(parseIntent('share')).toEqual({ kind: 'share', rest: '' });
   });
 
@@ -95,6 +99,7 @@ describe('parseIntent', () => {
     expect(parseIntent('Sir 1')).toBeNull();
     expect(parseIntent('sharing')).toBeNull();
     expect(parseIntent('Notizen')).toBeNull();
+    expect(parseIntent('Berichte')).toBeNull();
     expect(parseIntent('s: grace')).toEqual({ kind: 'search', rest: 'grace' });
   });
 });

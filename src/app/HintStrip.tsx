@@ -1,9 +1,11 @@
-/** First-steps strip under the top bar: three hints instead of a tutorial; dismissed for good. */
-import { X } from 'lucide-react';
+/** First-steps strip under the top bar: a few hints instead of a tutorial; dismissed for good. */
+import { LayoutTemplate, X } from 'lucide-react';
 import { formatKeys, runAction } from './actions';
 import { useT } from './i18n';
 import { useSettings } from './store';
 import { useUi } from './ui';
+import { openTemplateGallery } from './templates/store';
+import './templates/texts';
 
 export function HintStrip() {
   const t = useT();
@@ -30,6 +32,11 @@ export function HintStrip() {
       <button type="button" className="hint-step" onClick={() => runAction('shortcuts')}>
         <span className="hint-num">3</span>
         <span>{t('hints.click')}</span>
+      </button>
+      {/* Workspace templates (PT2): the window arranged for a task, on the first start too. */}
+      <button type="button" className="hint-step hint-templates" onClick={() => openTemplateGallery()}>
+        <LayoutTemplate size={13} aria-hidden />
+        <span>{t('hints.templates')}</span>
       </button>
       {/* Moving from another computer (F19): restore a full backup. */}
       <button type="button" className="hint-step" onClick={() => useUi.getState().openBackup('import')}>

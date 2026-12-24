@@ -32,6 +32,11 @@ vi.mock('../ipc/api', async (original) => ({
     settings: async () => settings(),
     takeCue: async () => null,
     status: async () => null,
+    // Scene collection and media library (LibraryPanel): nothing saved yet.
+    showLoad: async () => null,
+    showSave: async (id: string) => ({ id, name: '', updatedAt: 0, scenes: 1, readOnly: false }),
+    showList: async () => [],
+    mediaList: async () => ({ items: [], totalBytes: 0, maxBytes: 0, maxItems: 0 }),
     keyDelete: async (id: string) => {
       state.deleted.push(id);
       state.keys = state.keys.filter((k) => k !== id);
@@ -47,10 +52,8 @@ vi.mock('./support', () => ({
 vi.mock('./engine', () => ({
   PUSH_BACKLOG_WARN: 100,
   LiveEngine: class {
-    setCamera = async () => undefined;
     setMicrophone = async () => undefined;
     setLowerThird = async () => undefined;
-    setMirror = () => undefined;
     requestKeyFrame = () => undefined;
     dispose = () => undefined;
   },
@@ -76,11 +79,17 @@ async function settle() {
   for (let i = 0; i < 20; i++) await act(async () => undefined);
 }
 
+/** The key fields are in the destination's editor (collapsed once a key is stored). */
+async function openEditor() {
+  await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Edit' })));
+}
+
 describe('Live Studio stream key', () => {
   it('keeps the key when the confirmation is cancelled', async () => {
     state.answer = false;
     render(<LiveStudio />);
     await settle();
+    await openEditor();
     await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Remove key' })));
     await settle();
     expect(state.asked).toEqual(['Remove the stream key for “YouTube” from the keychain? Without it you cannot go live.']);
@@ -92,6 +101,7 @@ describe('Live Studio stream key', () => {
     state.answer = true;
     render(<LiveStudio />);
     await settle();
+    await openEditor();
     await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Remove key' })));
     await settle();
     expect(state.deleted).toEqual(['d1']);

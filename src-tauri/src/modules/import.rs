@@ -126,14 +126,19 @@ pub fn unpack(zip_path: &Path, dest: &Path) -> Result<Vec<PathBuf>> {
 }
 
 /// [`unpack`] with a lower total for the unpacked contents (catalogue downloads).
-fn unpack_limited(zip_path: &Path, dest: &Path, max_unpacked: u64) -> Result<Vec<PathBuf>> {
+pub(crate) fn unpack_limited(zip_path: &Path, dest: &Path, max_unpacked: u64) -> Result<Vec<PathBuf>> {
     let max_unpacked = max_unpacked.min(MAX_UNPACKED);
-    let mut a = zip::ZipArchive::new(File::open(zip_path)?).map_err(|_| ModuleError::new("corrupt", "the archive cannot be read"))?;
+    let file = File::open(zip_path)?;
+    let archive_len = file.metadata()?.len();
+    let mut a = zip::ZipArchive::new(file).map_err(|_| ModuleError::new("corrupt", "the archive cannot be read"))?;
     if a.len() > MAX_ARCHIVE_MEMBERS {
         return Err(ModuleError::new("unsafe-archive", "archive with too many files"));
     }
     std::fs::create_dir_all(dest)?;
+    // Declared sizes are foreign values (a ZIP64 field holds any u64): the sum is checked, never
+    // wrapped, and the bytes actually written are counted against the same limit.
     let mut total = 0u64;
+    let mut written = 0u64;
     let mut out = Vec::new();
     for i in 0..a.len() {
         if member_encrypted(&mut a, i) {
@@ -157,22 +162,27 @@ fn unpack_limited(zip_path: &Path, dest: &Path, max_unpacked: u64) -> Result<Vec
             continue;
         }
         let declared = f.size();
+        // A member cannot hold more compressed bytes than the archive has; a larger value would
+        // also make the ratio check below pass for any declared size.
+        if f.compressed_size() > archive_len {
+            return Err(ModuleError::new("unsafe-archive", "archive member larger than the archive"));
+        }
+        total = total.checked_add(declared).filter(|t| *t <= max_unpacked).ok_or_else(|| ModuleError::new("too-large", "archive contents too large"))?;
         let compressed = f.compressed_size().max(1);
         if declared / compressed > MAX_RATIO && declared > 1024 * 1024 {
             return Err(ModuleError::new("unsafe-archive", "archive member expands implausibly (zip bomb?)"));
-        }
-        total += declared;
-        if total > max_unpacked {
-            return Err(ModuleError::new("too-large", "archive contents too large"));
         }
         let target = dest.join(&rel);
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent)?;
         }
         let mut w = File::create(&target)?;
-        // Never trust the declared size: copy at most declared + 1 bytes.
-        let copied = std::io::copy(&mut f.by_ref().take(declared + 1), &mut w)?;
-        if copied > declared {
+        // Never trust the declared size: copy at most declared + 1 bytes (declared ≤ the limit
+        // here), and never more than the limit leaves in all.
+        let room = max_unpacked - written;
+        let copied = std::io::copy(&mut f.by_ref().take(declared.min(room) + 1), &mut w)?;
+        written += copied;
+        if copied > declared || written > max_unpacked {
             return Err(ModuleError::new("unsafe-archive", "archive member larger than declared"));
         }
         w.flush()?;

@@ -20,6 +20,8 @@ import { api, inTauri, openAppLink, userApi, windowsApi } from '../../ipc/api';
 import { PANELS } from '../../panels/registry';
 import { editBookmark, installBookmarkActions } from '../../panels/bookmarks/ctxItems';
 import { installTopicPathActions } from '../../panels/topics/ctxItems';
+import { installAudiobookActions } from '../../panels/audiobooks/actions';
+import { SPLIT_ACTION_IDS } from '../../panels/reader/split/actions';
 import { loadSlidesStore, presentFrom } from '../../panels/slides/lazy';
 import { runReadAloud } from '../../panels/reader/ReadAloud';
 import { usePack } from '../studypack/store';
@@ -237,8 +239,12 @@ export function installMenuActions(): void {
   for (const m of ['read', 'parallel', 'interlinear'] as const) menuAction(`reader-mode-${m}`, () => undefined, { hidden: true });
   menuAction('reader-mode-interlinear-toggle', () => undefined, { item: 'view-interlinear', hidden: true });
   menuAction('reader-witness-toggle', () => undefined, { item: 'view-witnesses', hidden: true });
+  // 1.0.0 features: differences in the reader (CW1b); the active reader toggles them (`panels/reader/diffMarks.ts`).
+  menuAction('reader-diff-toggle', () => undefined, { item: 'view-differences', keywords: 'differences compare diff unterschiede vergleich abweichungen różnice porównanie parallel split' });
   // Read aloud (V030 F3): runs in the active reader (`panels/reader/ReadAloud.tsx`).
   menuAction('read-aloud', runReadAloud, { item: 'view-read-aloud', keywords: 'read aloud tts speech vorlesen sprechen czytaj na głos mowa' });
+  // 1.0.0 features: split view (PC3); the active reader runs them on its active pane (`panels/reader/split/useSplitHost.tsx`).
+  for (const id of SPLIT_ACTION_IDS) menuAction(id, () => undefined, { keywords: 'split view pane panes geteilte ansicht fenster widok dzielony okno okna parallel' });
 
   // Go
   menuAction('goto-passage', () => {
@@ -250,6 +256,7 @@ export function installMenuActions(): void {
   menuAction('add-bookmark', addBookmark, { keywords: 'bookmark lesezeichen zakładka favourite' });
   installBookmarkActions(); // all-bookmarks, all-visited
   installTopicPathActions(); // topicpath-add-here (palette)
+  installAudiobookActions(); // Playback menu, F7–F9, Library › Import Audiobooks (AB3)
 
   // Bible
   menuAction('open-reader', () => openPanel('reader', {}), { keywords: 'new bible panel bibel neues fenster' });

@@ -8,6 +8,7 @@
 
 use std::io::{self, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -399,13 +400,46 @@ impl Target {
     }
 }
 
-/// Replaces every occurrence of the stream key in a message (server texts may echo it).
+/// Replaces every occurrence of the stream key in a message (server texts may echo it). Red5 and
+/// Ant Media echo the stream name alone: the key without its query string and without an
+/// `mp4:`/`f4v:` prefix (`StreamService.publish`), which is hidden as well.
 pub fn redact(text: &str, key: &str) -> String {
     let key = key.trim();
-    if key.len() < 4 {
-        return text.to_string();
+    let name = key.split('?').next().unwrap_or(key);
+    let bare = name.strip_prefix("mp4:").or_else(|| name.strip_prefix("f4v:")).unwrap_or(name);
+    let mut out = text.to_string();
+    for part in [key, name, bare] {
+        if part.len() >= 4 {
+            out = out.replace(part, REDACTED);
+        }
     }
-    text.replace(key, "•••")
+    out
+}
+
+/// What [`redact`] puts in place of the key.
+const REDACTED: &str = "•••";
+
+/// Whether a refusal (the text of [`LiveError::Rejected`], `code: description`) says that the
+/// stream key is in use rather than wrong: `NetStream.Publish.BadName` means "already being
+/// published" (Adobe's definition; nginx-rtmp "Already publishing", Wowza and Red5 "already in
+/// use"), and some servers say so under another code. It happens after a restart while the ingest
+/// still holds the earlier connection's stream, which it frees within seconds or minutes, so the
+/// session retries it like a lost connection instead of giving up (QA1 #10).
+///
+/// Red5 and Ant Media answer a wrong key with BadName too ("You are not allowed to publish the
+/// stream."), so a description that refuses wins, and a bare BadName counts only without a
+/// description; otherwise a wrong key was retried for ten minutes. Their "in use" is BadName with
+/// the stream name as the description, which [`redact`] hid: a description that is only the
+/// redacted key counts as none (QA2 #2). Only the description is looked at for refusals: codes like
+/// `NetStream.Publish.Denied` also carry "stream name already in use".
+pub fn in_use(refusal: &str) -> bool {
+    let text = refusal.to_ascii_lowercase();
+    let (code, description) = text.split_once(": ").unwrap_or((&text, ""));
+    if ["not allowed", "auth", "denied", "unauthori", "invalid", "expired", "forbidden"].iter().any(|m| description.contains(m)) {
+        return false;
+    }
+    let only_the_key = description.replace(REDACTED, "").trim_matches(|c: char| c.is_whitespace() || c.is_ascii_punctuation()).is_empty();
+    (code == "netstream.publish.badname" && only_the_key) || ["already publish", "in use", "busy"].iter().any(|m| text.contains(m))
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -536,11 +570,12 @@ pub fn open(target: &Target, deadline: Instant) -> Result<Box<dyn Transport>, Li
 }
 
 /// Connects and publishes within `total` (name resolution, every address, TLS, handshake and
-/// the RTMP commands together).
-pub fn connect(target: &Target, total: Duration) -> Result<Publisher, LiveError> {
+/// the RTMP commands together). Once `stop` is set the stream is not published
+/// ([`Publisher::publish`]).
+pub fn connect(target: &Target, total: Duration, stop: &AtomicBool) -> Result<Publisher, LiveError> {
     let deadline = Instant::now() + total;
     let io = open(target, deadline)?;
-    Publisher::publish(io, target, deadline)
+    Publisher::publish(io, target, deadline, stop)
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -591,8 +626,9 @@ pub struct Publisher {
 
 impl Publisher {
     /// Handshake, `connect`, `createStream` and `publish` by `deadline`; fails with the server's
-    /// reason.
-    pub fn publish(io: Box<dyn Transport>, target: &Target, deadline: Instant) -> Result<Publisher, LiveError> {
+    /// reason. A destination turned off while it connects (`stop` set) never publishes: the
+    /// connection closes before `publish` with [`LiveError::Closed`] (QA1 #18).
+    pub fn publish(io: Box<dyn Transport>, target: &Target, deadline: Instant, stop: &AtomicBool) -> Result<Publisher, LiveError> {
         let mut p = Publisher {
             io,
             writer: ChunkWriter::default(),
@@ -641,6 +677,9 @@ impl Publisher {
                         return Err(protocol("invalid stream id"));
                     }
                     p.stream_id = id as u32;
+                    if stop.load(Ordering::SeqCst) {
+                        return Err(LiveError::Closed);
+                    }
                     let key = p.key.clone();
                     p.command(p.stream_id, "publish", Amf0::Null, &[Amf0::String(key), Amf0::str("live")])?;
                     publish_sent = true;
@@ -994,6 +1033,19 @@ pub(crate) mod tests {
     pub(crate) enum Mode {
         Accept,
         RejectPublish,
+        /// Takes the stream, then closes the connection at once.
+        AcceptThenDrop,
+        /// Refuses the publish as nginx-rtmp does while the key's earlier stream is still held.
+        InUse,
+        /// Refuses the publish for a wrong key.
+        Unauthorized,
+        /// Refuses the publish as Red5 and Ant Media do while the name is still published
+        /// (`StreamService.publish`: `sendNSFailed(conn, NS_PUBLISH_BADNAME, name, name, …)`): the
+        /// description is the stream name, which Red5 takes without the query string and without
+        /// an `mp4:`/`f4v:` prefix.
+        Red5InUse,
+        /// Answers `createStream` only after this long, then takes the stream.
+        SlowCreateStream(Duration),
     }
 
     fn send(out: &mut TcpStream, w: &ChunkWriter, csid: u32, type_id: u8, stream_id: u32, body: &[u8]) {
@@ -1057,15 +1109,24 @@ pub(crate) mod tests {
                                 send(&mut s, &w, 3, MSG_COMMAND_AMF0, 0, &body);
                             }
                             "createStream" => {
+                                if let Mode::SlowCreateStream(wait) = mode {
+                                    thread::sleep(wait);
+                                }
                                 let body = amf0::encode_all(&[Amf0::str("_result"), txn, Amf0::Null, Amf0::Number(1.0)]);
                                 send(&mut s, &w, 3, MSG_COMMAND_AMF0, 0, &body);
                             }
                             "publish" => {
-                                let (level, code) = match mode {
-                                    Mode::Accept => ("status", "NetStream.Publish.Start"),
-                                    Mode::RejectPublish => ("error", "NetStream.Publish.BadName"),
-                                };
                                 let key = v[3].as_str().unwrap_or_default().to_string();
+                                let (level, code, description) = match mode {
+                                    Mode::Accept | Mode::AcceptThenDrop | Mode::SlowCreateStream(_) => ("status", "NetStream.Publish.Start", format!("Publishing {key}.")),
+                                    Mode::RejectPublish => ("error", "NetStream.Publish.BadName", format!("Publishing {key}.")),
+                                    Mode::InUse => ("error", "NetStream.Publish.BadName", "Already publishing".to_string()),
+                                    Mode::Unauthorized => ("error", "NetStream.Publish.Rejected", format!("Authentication failed for {key}")),
+                                    Mode::Red5InUse => {
+                                        let name = key.split('?').next().unwrap_or_default();
+                                        ("error", "NetStream.Publish.BadName", name.replace("mp4:", "").replace("f4v:", ""))
+                                    }
+                                };
                                 let body = amf0::encode_all(&[
                                     Amf0::str("onStatus"),
                                     Amf0::Number(0.0),
@@ -1073,12 +1134,15 @@ pub(crate) mod tests {
                                     Amf0::Object(vec![
                                         ("level".into(), Amf0::str(level)),
                                         ("code".into(), Amf0::str(code)),
-                                        ("description".into(), Amf0::String(format!("Publishing {key}."))),
+                                        ("description".into(), Amf0::String(description)),
                                     ]),
                                 ]);
                                 send(&mut s, &w, 5, MSG_COMMAND_AMF0, 1, &body);
                                 // Ping request with timestamp 4242.
                                 send(&mut s, &w, 2, MSG_USER_CONTROL, 0, &[0, 6, 0, 0, 0x10, 0x92]);
+                                if matches!(mode, Mode::AcceptThenDrop) {
+                                    return seen;
+                                }
                             }
                             "deleteStream" => return seen,
                             _ => {}
@@ -1105,7 +1169,7 @@ pub(crate) mod tests {
     fn publishes_against_the_mock_server() {
         let (port, server) = mock_server(Mode::Accept);
         let target = Target::new(&format!("rtmp://127.0.0.1:{port}/live"), "test-key").unwrap();
-        let mut p = connect(&target, crate::budget::scaled(Duration::from_secs(5))).unwrap();
+        let mut p = connect(&target, crate::budget::scaled(Duration::from_secs(5)), &AtomicBool::new(false)).unwrap();
         p.send(MSG_DATA_AMF0, 0, &[1, 2, 3]).unwrap();
         let big = vec![0x42u8; 10_000];
         p.send(MSG_VIDEO, 0, &big).unwrap();
@@ -1138,10 +1202,69 @@ pub(crate) mod tests {
     fn rejected_publish_reports_the_reason_without_the_key() {
         let (port, server) = mock_server(Mode::RejectPublish);
         let target = Target::new(&format!("rtmp://127.0.0.1:{port}/live"), "secret-key-123").unwrap();
-        let err = connect(&target, crate::budget::scaled(Duration::from_secs(5))).err().expect("publish must fail").to_string();
+        let err = connect(&target, crate::budget::scaled(Duration::from_secs(5)), &AtomicBool::new(false)).err().expect("publish must fail").to_string();
         assert!(err.contains("NetStream.Publish.BadName"), "{err}");
         assert!(!err.contains("secret-key-123"), "{err}");
         drop(server);
+    }
+
+    /// QA1 #18: a destination turned off while it connects does not publish, not even briefly.
+    #[test]
+    fn a_stop_during_connect_never_sends_publish() {
+        let (port, server) = mock_server(Mode::SlowCreateStream(Duration::from_millis(300)));
+        let target = Target::new(&format!("rtmp://127.0.0.1:{port}/live"), "stop-key").unwrap();
+        let stop = AtomicBool::new(false);
+        let err = thread::scope(|scope| {
+            scope.spawn(|| {
+                thread::sleep(Duration::from_millis(100));
+                stop.store(true, Ordering::SeqCst);
+            });
+            connect(&target, crate::budget::scaled(Duration::from_secs(5)), &stop).err().expect("no publisher after a stop")
+        });
+        assert!(matches!(err, LiveError::Closed), "{err}");
+        let names: Vec<String> = server.join().unwrap().commands.iter().map(|c| c[0].as_str().unwrap().to_string()).collect();
+        assert_eq!(names, ["connect", "releaseStream", "FCPublish", "createStream"], "no publish");
+    }
+
+    /// QA1 #10: "stream key in use" is told apart from a refused key.
+    #[test]
+    fn refusals_that_mean_the_key_is_in_use() {
+        for text in ["NetStream.Publish.BadName", "NetStream.Publish.BadName: Already publishing", "NetStream.Publish.Denied: Stream name is already in use", "NetStream.Publish.Failed: stream busy"] {
+            assert!(in_use(text), "{text}");
+        }
+        // A wrong key under BadName (Red5, Ant Media) is a refusal; so is BadName with any other text.
+        for text in [
+            "NetStream.Publish.Rejected: Authentication failed for •••",
+            "NetConnection.Connect.Rejected: [ AccessManager.Reject ]",
+            "NetStream.Publish.Failed",
+            "error",
+            "NetStream.Publish.BadName: You are not allowed to publish the stream.",
+            "NetStream.Publish.BadName: Stream key is invalid or expired",
+            "NetStream.Publish.BadName: Unauthorized, the stream is already in use",
+            "NetStream.Publish.BadName: Publishing •••.",
+        ] {
+            assert!(!in_use(text), "{text}");
+        }
+    }
+
+    /// QA2 #2: Red5 and Ant Media say "in use" as BadName with the stream name as the description.
+    /// The name is redacted (also the part before a query string, which Red5 echoes alone) and
+    /// the answer counts as "in use", not as a refusal of the key.
+    #[test]
+    fn a_red5_in_use_answer_is_in_use_and_hides_the_name() {
+        for key in ["red5-name-4711", "fb-name-4711?s_bl=1&a=token-0815", "mp4:vod-name-4711"] {
+            let (port, server) = mock_server(Mode::Red5InUse);
+            let target = Target::new(&format!("rtmp://127.0.0.1:{port}/live"), key).unwrap();
+            let Err(LiveError::Rejected(text)) = connect(&target, crate::budget::scaled(Duration::from_secs(5)), &AtomicBool::new(false)) else {
+                panic!("the publish must be refused")
+            };
+            assert!(text.starts_with("NetStream.Publish.BadName"), "{text}");
+            assert!(!text.contains("name-4711"), "the stream name stays hidden: {text}");
+            assert!(in_use(&text), "{key}: {text}");
+            drop(server);
+        }
+        // A refusal that names the key stays a refusal.
+        assert!(!in_use(&redact("NetStream.Publish.BadName: You are not allowed to publish red5-name-4711.", "red5-name-4711")));
     }
 
     #[test]
@@ -1160,7 +1283,7 @@ pub(crate) mod tests {
         let port = listener.local_addr().unwrap().port();
         let target = Target::new(&format!("rtmp://127.0.0.1:{port}/live"), "k").unwrap();
         let t = Instant::now();
-        let err = connect(&target, Duration::from_millis(400)).err().expect("no answer, no publisher");
+        let err = connect(&target, Duration::from_millis(400), &AtomicBool::new(false)).err().expect("no answer, no publisher");
         assert!(t.elapsed().as_secs_f64() < 1.5 * crate::budget::timing_scale(), "took {:?}", t.elapsed());
         assert!(matches!(err, LiveError::Timeout(_)), "{err}");
         drop(listener);

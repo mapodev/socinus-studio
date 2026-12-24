@@ -36,6 +36,12 @@
 .prompter-hud-time { padding: 1px 10px; border-radius: 999px; color: var(--c-text); background: var(--c-surface); transition: background-color 0.6s, color 0.6s; }
 .prompter-hud-time.status-near { background: color-mix(in srgb, var(--c-mark-yellow) 45%, var(--c-surface)); }
 .prompter-hud-time.status-over { background: color-mix(in srgb, var(--c-danger) 30%, var(--c-surface)); }
+/* The Live Studio's line (S8): on air, next, a red dot while live. */
+.prompter-live { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; padding: 6px 16px; font-family: var(--font-small); font-size: 15px; border-bottom: 1px solid var(--c-separator); color: var(--c-text); }
+.prompter.mirrored .prompter-live { transform: scaleX(-1); }
+.prompter-live-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--c-danger); flex: none; }
+.prompter-live-item { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: plaintext; }
+.prompter-live-key { color: var(--c-text-secondary); }
 .prompter-stage { position: relative; flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; outline: none; }
 .prompter-line {
   position: sticky; height: 0; margin-bottom: 0; border-top: 2px solid color-mix(in srgb, var(--c-accent) 55%, transparent); z-index: 1; pointer-events: none;

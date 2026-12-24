@@ -34,7 +34,13 @@ const MAX_VERSE_ROWS: usize = 600;
 /// Verses on an interlinear sheet.
 const MAX_INTERLINEAR_VERSES: usize = 60;
 /// Verses in the concordance excerpt of a word study.
-const MAX_CONCORDANCE: usize = 60;
+const MAX_CONCORDANCE: usize = 50;
+/// Works and sections per work in the word study's work index (references only).
+const WORD_STUDY_WORKS: usize = 10;
+const WORD_STUDY_SECTIONS: usize = 3;
+/// D3: excerpts from the works per word study and characters per excerpt.
+const WORD_STUDY_EXCERPTS: usize = 3;
+const WORD_STUDY_EXCERPT_CHARS: u32 = 300;
 /// Automatic work quotes per passage.
 const QUOTES_PER_PASSAGE: usize = 3;
 /// Explicit work quotes per document.
@@ -286,14 +292,17 @@ struct VersionMeta {
     lang: String,
 }
 
-fn version_meta(store: &ContentStore, code: &str) -> Result<VersionMeta> {
-    store.with(locate_version(code), |c| {
+/// Code, title (in the document language `ui`, `content::titles`), licence and language of an edition.
+fn version_meta(store: &ContentStore, code: &str, ui: Lang) -> Result<VersionMeta> {
+    let mut meta = store.with(locate_version(code), |c| {
         Ok(c.query_row("SELECT code, title, license_text, attribution, lang FROM version WHERE code = ?1", [code], |r| {
             Ok(VersionMeta { code: r.get(0)?, title: r.get(1)?, license: r.get(2)?, attribution: r.get(3)?, lang: r.get(4)? })
         })
         .optional()?
         .ok_or_else(|| ContentError::Other(format!("Ausgabe {code} unbekannt")))?)
-    })
+    })?;
+    meta.title = crate::content::titles::edition_title(&meta.code, &meta.title, ui.code());
+    Ok(meta)
 }
 
 fn fetch_range(store: &ContentStore, code: &str, from: i64, to: i64, limit: usize) -> Result<Vec<Verse>> {
@@ -656,7 +665,7 @@ impl Ctx<'_> {
     fn sources(&self) -> Result<Value> {
         let mut out = Vec::new();
         for code in &self.versions_used {
-            let m = version_meta(self.store, code)?;
+            let m = version_meta(self.store, code, self.lang)?;
             out.push(json!({ "title": format!("{} ({})", m.title, m.code), "text": format!("{} {}", m.attribution, m.license) }));
         }
         Ok(json!({ "versions": out, "extra": self.extra_sources, "works": self.works_used }))
@@ -832,7 +841,7 @@ fn study_folder(cx: &mut Ctx, data: &PdfData, mode: Mode) -> Result<Value> {
         for code in &versions {
             let rows = fetched.next().unwrap_or_default();
             let rows = cx.gate.filter(code, rows);
-            let meta = version_meta(cx.store, code)?;
+            let meta = version_meta(cx.store, code, cx.lang)?;
             texts.push(json!({ "code": meta.code, "title": meta.title, "lang": meta.lang, "verses": verses_json(cx, &rows) }));
         }
         let notes: Vec<String> =
@@ -954,7 +963,7 @@ fn comparison(cx: &mut Ctx, data: &PdfData, mode: Mode) -> Result<Value> {
     }
     let mut cols = Vec::new();
     for code in &versions {
-        let m = version_meta(cx.store, code)?;
+        let m = version_meta(cx.store, code, cx.lang)?;
         cols.push(json!({ "code": m.code, "title": m.title, "lang": m.lang }));
     }
     Ok(json!({ "versions": cols, "groups": groups }))
@@ -1132,7 +1141,7 @@ fn interlinear(cx: &mut Ctx, data: &PdfData, mode: Mode) -> Result<Value> {
         groups.push(json!({ "heading": passage_heading(cx, p), "verses": out }));
     }
     let translation_lang = match &translation {
-        Some(code) => Some(version_meta(cx.store, code)?.lang),
+        Some(code) => Some(version_meta(cx.store, code, cx.lang)?.lang),
         None => None,
     };
     Ok(json!({ "groups": groups, "translation": translation, "translationLang": translation_lang }))
@@ -1273,7 +1282,32 @@ fn word_study(cx: &mut Ctx, data: &PdfData, mode: Mode) -> Result<Value> {
     if !conc_raw.is_empty() {
         cx.use_version(&code);
     }
-    cx.gate.decide(mode)?;
+    // "Among the Socinians": the work index of the verses with this word, references only; with
+    // `workQuotes` the first section of each of the first works adds one excerpt (D3: at most 3 of
+    // at most 300 characters), granted by the export guard like every work quote.
+    let works_lang = if lang == Lang::En { "en" } else { "de" };
+    let works = crate::commands::wordstudy::word_works_in(cx.store, &s.testament, s.number, works_lang)?;
+    let mut excerpts: Vec<Quote> = Vec::new();
+    if data.work_quotes {
+        for w in works.works.iter().take(WORD_STUDY_EXCERPTS) {
+            let Some(sec) = w.sections.first() else { continue };
+            if let Some(q) = cx.store.with(Db::Library, |c| load_quote(c, w.work_id, sec.block_id, Some((0, WORD_STUDY_EXCERPT_CHARS)), false))? {
+                cx.gate.work(q.work_id, q.block_id, q.range);
+                excerpts.push(q);
+            }
+        }
+    }
+    if let Err(e) = cx.gate.decide(mode) {
+        // The excerpts are optional: when the guard refuses them (an export pause, the reading
+        // brake), the work index prints with references only and the document says it was cut.
+        if excerpts.is_empty() {
+            return Err(e);
+        }
+        excerpts.clear();
+        cx.gate.works.clear();
+        cx.gate.truncated = true;
+        cx.gate.decide(mode)?;
+    }
     let mut concordance = Vec::new();
     for (id, rows, word_ids) in conc_raw {
         let rows = cx.gate.filter(&code, rows);
@@ -1333,6 +1367,35 @@ fn word_study(cx: &mut Ctx, data: &PdfData, mode: Mode) -> Result<Value> {
         Ok(())
     })?;
 
+    let mut works_json = Vec::new();
+    for w in works.works.iter().take(WORD_STUDY_WORKS) {
+        let excerpt = excerpts.iter().find(|q| q.work_id == w.work_id).and_then(|q| {
+            let granted = cx.gate.work_range(q.work_id, q.block_id, q.range)?;
+            Some(quote_json(q, granted))
+        });
+        cx.works_used |= excerpt.is_some();
+        let sections: Vec<Value> = w
+            .sections
+            .iter()
+            .take(WORD_STUDY_SECTIONS)
+            .map(|sec| {
+                let refs: Vec<String> = sec.canon_ids.iter().map(|id| cx.books.label(*id, *id, false)).collect();
+                json!({ "title": sec.title, "refs": refs.join("; "), "count": sec.refs })
+            })
+            .collect();
+        let hidden = w.sections.len().saturating_sub(WORD_STUDY_SECTIONS) as i64 + w.more_sections;
+        works_json.push(json!({
+            "title": w.title,
+            "author": w.author,
+            "year": w.year,
+            "refs": w.refs,
+            "sections": sections,
+            "moreSections": hidden,
+            "excerpt": excerpt,
+        }));
+    }
+    let more_works = works.more_works + works.works.len().saturating_sub(WORD_STUDY_WORKS) as i64;
+
     cx.extra_sources.push("lexiconSource");
     cx.extra_sources.push("step");
     let def = entry.def.as_deref().map(|d| clip(d, 8000)).unwrap_or_default();
@@ -1352,7 +1415,8 @@ fn word_study(cx: &mut Ctx, data: &PdfData, mode: Mode) -> Result<Value> {
         "distribution": distribution,
         "renderings": renderings,
         "forms": grammar_forms,
-        "concordance": { "code": code, "lang": version_meta(cx.store, &code)?.lang, "items": concordance, "total": counts.1 },
+        "concordance": { "code": code, "lang": version_meta(cx.store, &code, cx.lang)?.lang, "items": concordance, "total": counts.1 },
+        "works": { "totalRefs": works.total_refs, "items": works_json, "more": more_works },
     }))
 }
 
@@ -1433,7 +1497,7 @@ fn handout(cx: &mut Ctx, data: &PdfData, mode: Mode, sermon: bool) -> Result<Val
         Some(st) => Some(study_body(cx, st, study_quotes)),
         None => None,
     };
-    let meta = version_meta(cx.store, &code)?;
+    let meta = version_meta(cx.store, &code, cx.lang)?;
     let default_title = data.passages.first().map(|p| passage_heading(cx, *p));
     Ok(json!({
         "defaultTitle": default_title,

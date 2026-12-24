@@ -1,7 +1,8 @@
 /**
  * Building blocks of the dossier page, shared with the objection trainer and the rebuttal builder:
  * a reading with its typed arguments, the key-term list and the paged work passages (three per
- * request, FEATURES D3).
+ * request, FEATURES D3). The `data-speak-*` marks name the texts read aloud on the dossier page
+ * (`speech.ts`).
  */
 import './dossier.css';
 import './texts';
@@ -21,15 +22,23 @@ export function ReadingView({ reading, title, side, limit }: { reading: DossierR
   const t = useT();
   const args = limit != null ? reading.arguments.slice(0, limit) : reading.arguments;
   return (
-    <section className={`ds-reading ${side}`}>
-      {title && <h3 className="ds-reading-title">{title}</h3>}
-      <p className="ds-summary">{reading.summary}</p>
+    <section className={`ds-reading ${side}`} data-speak-section={side}>
+      {title && (
+        <h3 className="ds-reading-title" data-speak-part={`${side}.h`}>
+          {title}
+        </h3>
+      )}
+      <p className="ds-summary" data-speak-part={`${side}.summary`}>
+        {reading.summary}
+      </p>
       {args.length > 0 && (
         <ol className="ds-args">
           {args.map((a, i) => (
             <li key={i}>
-              <span className={`ds-kind k-${a.kind}`}>{t(`dossier.kind.${a.kind}`)}</span>
-              <span>{a.text}</span>
+              <span className={`ds-kind k-${a.kind}`} data-speak-part={`${side}.${i}.kind`}>
+                {t(`dossier.kind.${a.kind}`)}
+              </span>
+              <span data-speak-part={`${side}.${i}.text`}>{a.text}</span>
             </li>
           ))}
         </ol>
@@ -41,17 +50,27 @@ export function ReadingView({ reading, title, side, limit }: { reading: DossierR
 export function KeyTerms({ terms }: { terms: DossierKeyTerm[] }) {
   return (
     <ul className="ds-terms">
-      {terms.map((k) => (
+      {terms.map((k, i) => (
         <li key={`${k.testament}${k.strong}`} className="ds-term">
           <button type="button" className="ds-term-head" onClick={() => openEntity('word', strongId(k))} {...wordAttrs(k.testament, k.strong)}>
             <span className={`ds-lemma${k.testament === 'OT' ? ' hebrew' : ''}`} lang={k.testament === 'OT' ? 'he' : 'grc'}>
               {k.lemma ?? strongId(k)}
             </span>
-            {k.translit && <span className="ds-translit">{k.translit}</span>}
+            {k.translit && (
+              <span className="ds-translit" data-speak-part={`terms.${i}.translit`}>
+                {k.translit}
+              </span>
+            )}
             <span className="ds-strong">{strongId(k)}</span>
-            {k.gloss?.text && <span className="ds-gloss">{k.gloss.text}</span>}
+            {k.gloss?.text && (
+              <span className="ds-gloss" data-speak-part={k.gloss.fallback ? undefined : `terms.${i}.gloss`}>
+                {k.gloss.text}
+              </span>
+            )}
           </button>
-          <p className="ds-term-note">{k.note}</p>
+          <p className="ds-term-note" data-speak-part={`terms.${i}.note`}>
+            {k.note}
+          </p>
         </li>
       ))}
     </ul>

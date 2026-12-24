@@ -9,6 +9,7 @@ import { lookupApi } from '../../ipc/lookup';
 import type { MappedVerse } from '../../ipc/reader';
 import { useLinks, useSettings, type LinkGroup } from '../../app/store';
 import { useT } from '../../app/i18n';
+import { chapterVerse } from '../../core/bibleref';
 import { errorTextNow } from '../../app/userData';
 import { openPanel } from '../../app/workspaceApi';
 import { refAttrs } from '../../app/RefHoverCard';
@@ -124,6 +125,7 @@ export function ColumnVerses({
   emphasis?: readonly number[];
 }) {
   const t = useT();
+  const uiLang = useSettings((s) => s.uiLang);
   const accents = useSettings((s) => s.hebrewAccents);
   const vowels = useSettings((s) => s.hebrewVowels);
   const hebrew = lang === 'hbo' || lang === 'he';
@@ -136,7 +138,7 @@ export function ColumnVerses({
         const em = emphasis?.some((c) => v.canonIds.includes(c));
         return (
           <p key={`${v.book}.${v.chapter}.${v.verse}`} className={`ov-verse${em ? ' emphasis' : ''}`}>
-            <sup className="ov-vnum">{v.chapter}:{v.verse}</sup>{' '}
+            <sup className="ov-vnum">{chapterVerse(v.chapter, v.verse, uiLang)}</sup>{' '}
             {(tokens[i] ?? []).map((tok, j) => {
               const text = hebrew ? hebrewDisplay(tok.text, { accents, vowels }) : tok.text;
               return marked && tok.key && marked.has(stem(tok.key)) ? (

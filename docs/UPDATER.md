@@ -4,7 +4,10 @@ Since 0.3.0 Socinus Studio updates itself from the GitHub releases of `mapodev/s
 (V030-PLAN §14; owner decision of 2026-12-08: "automatic updating via GitHub shall and may happen").
 This was the app's first network exception; since 0.4.0 the module catalogue is the second
 (§6, ADR 0007). Everything else stays offline. Installations of 0.2.0
-and older have no updater: those users install 0.3.0 by hand once.
+and older have no updater: those users install 0.3.0 by hand once. The Microsoft Store edition
+(Cargo feature `store`, [`BUILD-INSTALLERS.md`](BUILD-INSTALLERS.md#microsoft-store-package-msix)) has
+no updater at all: it never asks GitHub, and its Check for Updates… and Settings › Updates say that the
+Microsoft Store updates it.
 
 ## 1. What the app does
 
@@ -21,7 +24,8 @@ and older have no updater: those users install 0.3.0 by hand once.
 - **Dialog:** new version, current version, release date, release notes (the CHANGELOG section),
   "Install and Restart" / "Later" / "Skip This Version". A skipped version is not offered again by
   the automatic check (a manual check still shows it); a newer version is. Nothing is downloaded or
-  installed before the user clicks "Install and Restart".
+  installed before the user clicks "Install and Restart". While the Live Studio streams or records,
+  the dialog asks first (`docs/livestream/RECORDING.md`, "Failures").
 - **Install:** Rust downloads the package (progress in the dialog; 30 s connect timeout and 60 s
   read timeout – no total limit, a package is ~1 GB), verifies its minisign signature against the
   public key compiled into the binary and that the signature names the announced version
@@ -39,8 +43,8 @@ and older have no updater: those users install 0.3.0 by hand once.
   (`https://github.com/mapodev/socinus-studio/releases/latest`). A release without a package for the
   platform (e.g. no x86_64 AppImage) also falls back to the notice.
 
-Code: `src-tauri/src/commands/updates.rs` (commands `update_check`, `update_install`,
-`update_flushed`, `update_restart`, `update_open_page`; mode rules, URL check, timeouts, flush wait
+Code: `src-tauri/src/commands/updates.rs` (commands `update_check`, `update_download`,
+`update_install`, `update_flushed`, `update_restart`, `update_open_page`; mode rules, URL check, timeouts, flush wait
 and install guard with tests), `src/ipc/updates.ts`, `src/app/updates/` (flow, dialog, settings
 section, version/skip rules with tests), `trackSave`/`settleSaves` in `src/app/autosave.ts`.
 
@@ -130,6 +134,10 @@ releases (`npm run pack -- --reuse`).
   (`user/safety.rs`): `user-<unix ms>-schema<old schema>.db` when the update migrates `user.db`
   (0.3.1 → 0.4.0: `…-schema13.db`), else `user-<unix ms>-before-<new version>.db`. The release tests
   check this naming on the data of every published version (`user/tests_release_upgrade.rs`).
+- Going back: an older version refuses a `user.db` with a newer schema. The way back is the newest
+  `…-schema<N>.db`, which 1.0.0 and later never clear away. Versions up to 0.5.0 do not know that
+  rule and take a snapshot at every failed start, so after about seven starts the one they could
+  read is gone: copy `user-backups/` to another place **before** installing an older version.
 - macOS: the replaced `.app` keeps working although it is only ad-hoc signed (the package is
   downloaded by the app, not by a browser, so it carries no quarantine flag) – confirm on a clean Mac.
 - Windows: the passive NSIS update keeps the user data (`%APPDATA%\de.mapodev.socinusstudio`).

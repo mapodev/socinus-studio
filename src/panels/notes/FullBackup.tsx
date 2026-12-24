@@ -166,6 +166,7 @@ export function FullExport() {
         <Check checked={inc.settings} onChange={set('settings')} label={t('fullBackup.part.settings')} />
         {plan.sessions > 0 && <Check checked={inc.sessions} onChange={set('sessions')} label={t('fullBackup.part.sessions', { n: plan.sessions })} />}
         {plan.slides > 0 && <Check checked={inc.slides} onChange={set('slides')} label={t('fullBackup.part.slides', { n: plan.slides })} detail={size(sizes.slides)} />}
+        {plan.shows > 0 && <Check checked={inc.shows} onChange={set('shows')} label={t('fullBackup.part.shows', { n: plan.shows })} detail={size(sizes.shows)} />}
         {plan.books.length > 0 && <Check checked={inc.books} onChange={set('books')} label={t('fullBackup.part.books', { n: plan.books.length })} detail={size(sizes.books)} />}
         {plan.modules.length > 0 && (
           <Check checked={inc.modules} onChange={set('modules')} label={t('fullBackup.part.modules', { n: plan.modules.length })} detail={`${size(sizes.modules)} · ${t('fullBackup.part.modulesHint')}`} />
@@ -301,7 +302,7 @@ function AutoBackup({ plan }: { plan: BackupPlan }) {
           <select value={v.everyDays} onChange={(e) => void save({ everyDays: Number(e.target.value) })}>
             {EVERY.map((n) => (
               <option key={n} value={n}>
-                {n === 0 ? t('fullBackup.auto.onlyQuit') : t('fullBackup.auto.every', { n })}
+                {n === 0 ? t('fullBackup.auto.onlyQuit') : n === 1 ? t('fullBackup.auto.daily') : t('fullBackup.auto.every', { n })}
               </option>
             ))}
           </select>
@@ -311,7 +312,7 @@ function AutoBackup({ plan }: { plan: BackupPlan }) {
           <select value={v.keep} onChange={(e) => void save({ keep: Number(e.target.value) })}>
             {KEEP.map((n) => (
               <option key={n} value={n}>
-                {t('fullBackup.auto.keep', { n })}
+                {n === 1 ? t('fullBackup.auto.keepOne') : t('fullBackup.auto.keep', { n })}
               </option>
             ))}
           </select>
@@ -367,6 +368,11 @@ function AutoBackup({ plan }: { plan: BackupPlan }) {
 
 // ---- restore -----------------------------------------------------------------------------------
 
+/** Audiobook places, bookmarks and listening time entries of a backup (AB4). */
+function audiobookCount(c: { audiobooks?: number; audiobookBookmarks?: number; listening?: number }): number {
+  return (c.audiobooks ?? 0) + (c.audiobookBookmarks ?? 0) + (c.listening ?? 0);
+}
+
 function PreviewList({ p }: { p: BackupPreview }) {
   const t = useT();
   const lang = useLang();
@@ -380,11 +386,13 @@ function PreviewList({ p }: { p: BackupPreview }) {
         {t(p.kind === 'socinusBible' ? 'backup.mobileContents' : 'backup.contents', { ...c })}
         {(c.memory ?? 0) > 0 && ` · ${t('memory.backupCount', { n: c.memory ?? 0 })}`}
       </p>
+      {audiobookCount(c) > 0 && <p className="small">{t('fullBackup.audiobooks', { audiobooks: c.audiobooks ?? 0, audiobookBookmarks: c.audiobookBookmarks ?? 0, listening: c.listening ?? 0 })}</p>}
       {p.kind === 'full' && (
         <ul className="small muted">
           {p.settings > 0 && <li>{t('fullBackup.settingsCount', { n: p.settings })}</li>}
           {p.sessions > 0 && <li>{t('fullBackup.part.sessions', { n: p.sessions })}</li>}
           {p.slides > 0 && <li>{t('fullBackup.part.slides', { n: p.slides })}</li>}
+          {p.shows > 0 && <li>{t('fullBackup.part.shows', { n: p.shows })}</li>}
           {p.books.length > 0 && <li>{t('fullBackup.part.books', { n: p.books.length })} · {size(p.books.reduce((a, b) => a + b.size, 0))}</li>}
           {p.modules.length > 0 && <li>{t('fullBackup.part.modules', { n: p.modules.length })} · {size(p.modules.reduce((a, b) => a + b.size, 0))}</li>}
         </ul>
@@ -449,7 +457,7 @@ export function Restore({ report }: { report?: (r: NonNullable<BackupPreview['re
     try {
       const r = await backupApi.restore(mode, inc, picked?.encrypted ? password : null, inc?.settings ? collectSettings(localStorage) : null);
       setDone(r);
-      recordInfo('undo.backup.restore', { n: countTotal(r.counts as unknown as Record<string, number>) + r.books + r.modules + r.slides + r.sessions });
+      recordInfo('undo.backup.restore', { n: countTotal(r.counts as unknown as Record<string, number>) + r.books + r.modules + r.slides + r.shows + r.sessions });
       if (r.settings) applySettings(localStorage, r.settings, mode);
       if (needsReload(preview, inc)) {
         setMessage(t('fullBackup.reloading'));
@@ -473,6 +481,8 @@ export function Restore({ report }: { report?: (r: NonNullable<BackupPreview['re
         return t('fullBackup.part.sessions', { n: preview.sessions });
       case 'slides':
         return t('fullBackup.part.slides', { n: preview.slides });
+      case 'shows':
+        return t('fullBackup.part.shows', { n: preview.shows });
       case 'books':
         return t('fullBackup.part.books', { n: preview.books.length });
       case 'modules':
@@ -551,6 +561,8 @@ export function Restore({ report }: { report?: (r: NonNullable<BackupPreview['re
           {done.books + done.modules + done.slides + done.sessions > 0 && (
             <p>{t('fullBackup.restoredMore', { books: done.books, modules: done.modules, slides: done.slides, sessions: done.sessions })}</p>
           )}
+          {done.shows > 0 && <p>{t('fullBackup.restoredShows', { n: done.shows })}</p>}
+          {done.showsBeside > 0 && <p>{t('fullBackup.showsBeside', { n: done.showsBeside })}</p>}
           {done.skippedModules > 0 && <p className="muted">{t('fullBackup.skipped', { n: done.skippedModules })}</p>}
           {(done.warnings?.length ?? 0) > 0 && <p className="error small">{t('fullBackup.restoreWarnings', { n: done.warnings.length })}</p>}
           {(done.counts.customPlansSkipped ?? 0) > 0 && <p className="muted">{t('backup.plansSkipped', { n: done.counts.customPlansSkipped ?? 0 })}</p>}
@@ -559,6 +571,9 @@ export function Restore({ report }: { report?: (r: NonNullable<BackupPreview['re
           {(done.counts.booksSkipped ?? 0) > 0 && <p className="muted">{t('book.backupSkipped', { n: done.counts.booksSkipped ?? 0 })}</p>}
           {(done.counts.kept ?? 0) > 0 && <p className="muted backup-kept">{t('backup.kept', { n: done.counts.kept ?? 0 })}</p>}
           {(done.counts.memory ?? 0) > 0 && <p className="muted">{t('memory.backupCount', { n: done.counts.memory ?? 0 })}</p>}
+          {audiobookCount(done.counts) > 0 && (
+            <p className="muted">{t('fullBackup.audiobooks', { audiobooks: done.counts.audiobooks ?? 0, audiobookBookmarks: done.counts.audiobookBookmarks ?? 0, listening: done.counts.listening ?? 0 })}</p>
+          )}
         </div>
       )}
       {message && <p className="small">{message}</p>}

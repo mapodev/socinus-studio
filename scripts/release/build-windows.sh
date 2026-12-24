@@ -7,7 +7,8 @@
 # gnu:    mingw-w64; fallback if a C dependency cannot be built for msvc outside Windows.
 # native: on Windows itself (Git Bash, Visual Studio Build Tools, Strawberry Perl for the vendored
 #         OpenSSL; the GitHub Actions runner): plain `tauri build`, then the release tests of the
-#         setup run natively (scripts/release/smoke-windows.sh) instead of under Wine.
+#         setup run natively (scripts/release/smoke-windows.sh) instead of under Wine; then the
+#         Microsoft Store package (scripts/release/build-msix.sh, Windows SDK).
 # The installer is unsigned (no Authenticode certificate): SmartScreen warns on first start.
 # Cargo target dir: WINDOWS_TARGET_DIR, default <CARGO_TARGET_DIR or src-tauri/target>/windows-<abi>.
 # Updater: with the updater key (common.sh `updater_signing`) the setup .exe is signed on the host
@@ -41,6 +42,8 @@ if [ "$abi" = native ]; then
   node "$ROOT/scripts/release-tests.mjs" bundle "$exe"
   sign_update "$exe" "Socinus-Studio-$VERSION-Windows-x64-setup.exe"
   publish "$exe" "Socinus-Studio-$VERSION-Windows-x64-setup.exe"
+  # The Microsoft Store package of the same version (Store edition without updater, unsigned).
+  sh "$ROOT/scripts/release/build-msix.sh"
   exit 0
 fi
 

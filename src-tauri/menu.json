@@ -1006,6 +1006,16 @@
     },
     {
      "kind": "item",
+     "id": "view-differences",
+     "label": [
+      "Unterschiede markieren",
+      "Mark Differences",
+      "Zaznacz różnice"
+     ],
+     "check": true
+    },
+    {
+     "kind": "item",
      "id": "view-read-aloud",
      "label": [
       "Vorlesen",
@@ -1013,6 +1023,166 @@
       "Czytaj na głos"
      ],
      "accel": "CmdOrCtrl+Alt+R"
+    },
+    {
+     "kind": "submenu",
+     "id": "split-view",
+     "label": [
+      "Geteilte Ansicht",
+      "Split View",
+      "Widok dzielony"
+     ],
+     "items": [
+      {
+       "kind": "item",
+       "id": "split-right",
+       "label": [
+        "Rechts teilen",
+        "Split Right",
+        "Podziel w prawo"
+       ],
+       "accel": "CmdOrCtrl+Alt+\\"
+      },
+      {
+       "kind": "item",
+       "id": "split-down",
+       "label": [
+        "Unten teilen",
+        "Split Down",
+        "Podziel w dół"
+       ],
+       "accel": "CmdOrCtrl+Alt+Shift+\\"
+      },
+      {
+       "kind": "sep"
+      },
+      {
+       "kind": "item",
+       "id": "split-preset-row2",
+       "label": [
+        "2 nebeneinander",
+        "2 Side by Side",
+        "2 obok siebie"
+       ]
+      },
+      {
+       "kind": "item",
+       "id": "split-preset-row3",
+       "label": [
+        "3 nebeneinander",
+        "3 Side by Side",
+        "3 obok siebie"
+       ]
+      },
+      {
+       "kind": "item",
+       "id": "split-preset-column2",
+       "label": [
+        "2 untereinander",
+        "2 Stacked",
+        "2 jeden pod drugim"
+       ]
+      },
+      {
+       "kind": "item",
+       "id": "split-preset-grid4",
+       "label": [
+        "2 × 2 Fenster",
+        "2 × 2 Panes",
+        "2 × 2 okna"
+       ]
+      },
+      {
+       "kind": "item",
+       "id": "split-preset-oneTwo",
+       "label": [
+        "1 + 2 untereinander",
+        "1 + 2 Stacked",
+        "1 + 2 jeden pod drugim"
+       ]
+      },
+      {
+       "kind": "sep"
+      },
+      {
+       "kind": "item",
+       "id": "split-next-pane",
+       "label": [
+        "Nächstes Fenster",
+        "Next Pane",
+        "Następne okno"
+       ],
+       "accel": "CmdOrCtrl+Alt+]"
+      },
+      {
+       "kind": "item",
+       "id": "split-prev-pane",
+       "label": [
+        "Vorheriges Fenster",
+        "Previous Pane",
+        "Poprzednie okno"
+       ],
+       "accel": "CmdOrCtrl+Alt+["
+      },
+      {
+       "kind": "item",
+       "id": "split-toggle-coupling",
+       "label": [
+        "Fenster koppeln oder entkoppeln",
+        "Couple or Decouple Pane",
+        "Sprzęgnij lub odłącz okno"
+       ],
+       "accel": "CmdOrCtrl+Alt+L"
+      },
+      {
+       "kind": "item",
+       "id": "split-sync-all",
+       "label": [
+        "Alle Fenster synchronisieren",
+        "Synchronise All Panes",
+        "Synchronizuj wszystkie okna"
+       ]
+      },
+      {
+       "kind": "item",
+       "id": "split-maximise",
+       "label": [
+        "Fenster maximieren oder wiederherstellen",
+        "Maximise or Restore Pane",
+        "Maksymalizuj lub przywróć okno"
+       ]
+      },
+      {
+       "kind": "item",
+       "id": "split-rotate",
+       "label": [
+        "Teilung drehen",
+        "Rotate Split",
+        "Obróć podział"
+       ]
+      },
+      {
+       "kind": "sep"
+      },
+      {
+       "kind": "item",
+       "id": "split-close-pane",
+       "label": [
+        "Fenster schließen",
+        "Close Pane",
+        "Zamknij okno"
+       ]
+      },
+      {
+       "kind": "item",
+       "id": "split-close-all",
+       "label": [
+        "Geteilte Ansicht schließen",
+        "Close Split View",
+        "Zamknij widok dzielony"
+       ]
+      }
+     ]
     },
     {
      "kind": "sep"
@@ -1090,6 +1260,56 @@
         "Równolegle"
        ],
        "accel": "CmdOrCtrl+2"
+      },
+      {
+       "kind": "item",
+       "id": "layout-exegesis",
+       "label": [
+        "Exegese",
+        "Exegesis",
+        "Egzegeza"
+       ],
+       "accel": "CmdOrCtrl+3"
+      },
+      {
+       "kind": "item",
+       "id": "layout-wordstudy",
+       "label": [
+        "Wortstudie",
+        "Word Study",
+        "Studium słowa"
+       ],
+       "accel": "CmdOrCtrl+4"
+      },
+      {
+       "kind": "item",
+       "id": "layout-works",
+       "label": [
+        "Werke lesen",
+        "Read Works",
+        "Czytanie dzieł"
+       ],
+       "accel": "CmdOrCtrl+5"
+      },
+      {
+       "kind": "item",
+       "id": "layout-sermon",
+       "label": [
+        "Predigtvorbereitung",
+        "Sermon Preparation",
+        "Przygotowanie kazania"
+       ],
+       "accel": "CmdOrCtrl+6"
+      },
+      {
+       "kind": "item",
+       "id": "layout-live",
+       "label": [
+        "Live",
+        "Live",
+        "Na żywo"
+       ],
+       "accel": "CmdOrCtrl+7"
       },
       {
        "kind": "sep"
@@ -2130,6 +2350,251 @@
       "Moje książki i moduły"
      ],
      "requires": true
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "item",
+     "id": "library-audiobooks",
+     "label": [
+      "Hörbücher",
+      "Audiobooks",
+      "Audiobooki"
+     ],
+     "requires": true
+    },
+    {
+     "kind": "item",
+     "id": "audiobooks-import",
+     "label": [
+      "Hörbücher importieren …",
+      "Import Audiobooks…",
+      "Importuj audiobooki…"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "playback",
+   "label": [
+    "Wi&edergabe",
+    "&Playback",
+    "O&dtwarzanie"
+   ],
+   "items": [
+    {
+     "kind": "item",
+     "id": "audiobook-play-pause",
+     "label": [
+      "Abspielen/Anhalten",
+      "Play/Pause",
+      "Odtwórz/wstrzymaj"
+     ],
+     "accel": "Ctrl+CmdOrCtrl+P"
+    },
+    {
+     "kind": "item",
+     "id": "audiobook-skip-back",
+     "label": [
+      "Zurückspulen",
+      "Skip Back",
+      "Przewiń do tyłu"
+     ],
+     "accel": "Ctrl+CmdOrCtrl+Left"
+    },
+    {
+     "kind": "item",
+     "id": "audiobook-skip-forward",
+     "label": [
+      "Vorspulen",
+      "Skip Forward",
+      "Przewiń do przodu"
+     ],
+     "accel": "Ctrl+CmdOrCtrl+Right"
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "item",
+     "id": "audiobook-prev-chapter",
+     "label": [
+      "Vorheriges Kapitel",
+      "Previous Chapter",
+      "Poprzedni rozdział"
+     ],
+     "accel": "Ctrl+CmdOrCtrl+Shift+Left"
+    },
+    {
+     "kind": "item",
+     "id": "audiobook-next-chapter",
+     "label": [
+      "Nächstes Kapitel",
+      "Next Chapter",
+      "Następny rozdział"
+     ],
+     "accel": "Ctrl+CmdOrCtrl+Shift+Right"
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "submenu",
+     "id": "audiobook-speed",
+     "label": [
+      "Geschwindigkeit",
+      "Speed",
+      "Prędkość"
+     ],
+     "items": [
+      {
+       "kind": "item",
+       "id": "audiobook-faster",
+       "label": [
+        "Schneller",
+        "Faster",
+        "Szybciej"
+       ]
+      },
+      {
+       "kind": "item",
+       "id": "audiobook-slower",
+       "label": [
+        "Langsamer",
+        "Slower",
+        "Wolniej"
+       ]
+      },
+      {
+       "kind": "item",
+       "id": "audiobook-normal-speed",
+       "label": [
+        "Normale Geschwindigkeit",
+        "Normal Speed",
+        "Normalna prędkość"
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "submenu",
+     "id": "audiobook-sleep",
+     "label": [
+      "Schlaftimer",
+      "Sleep Timer",
+      "Wyłącznik czasowy"
+     ],
+     "items": [
+      {
+       "kind": "item",
+       "id": "audiobook-sleep-off",
+       "label": [
+        "Aus",
+        "Off",
+        "Wyłączony"
+       ]
+      },
+      {
+       "kind": "sep"
+      },
+      {
+       "kind": "item",
+       "id": "audiobook-sleep-5",
+       "label": [
+        "5 Minuten",
+        "5 Minutes",
+        "5 minut"
+       ]
+      },
+      {
+       "kind": "item",
+       "id": "audiobook-sleep-10",
+       "label": [
+        "10 Minuten",
+        "10 Minutes",
+        "10 minut"
+       ]
+      },
+      {
+       "kind": "item",
+       "id": "audiobook-sleep-15",
+       "label": [
+        "15 Minuten",
+        "15 Minutes",
+        "15 minut"
+       ]
+      },
+      {
+       "kind": "item",
+       "id": "audiobook-sleep-30",
+       "label": [
+        "30 Minuten",
+        "30 Minutes",
+        "30 minut"
+       ]
+      },
+      {
+       "kind": "item",
+       "id": "audiobook-sleep-45",
+       "label": [
+        "45 Minuten",
+        "45 Minutes",
+        "45 minut"
+       ]
+      },
+      {
+       "kind": "item",
+       "id": "audiobook-sleep-60",
+       "label": [
+        "60 Minuten",
+        "60 Minutes",
+        "60 minut"
+       ]
+      },
+      {
+       "kind": "sep"
+      },
+      {
+       "kind": "item",
+       "id": "audiobook-sleep-chapter",
+       "label": [
+        "Am Kapitelende",
+        "End of Chapter",
+        "Na końcu rozdziału"
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "sep"
+    },
+    {
+     "kind": "item",
+     "id": "audiobook-bookmark",
+     "label": [
+      "Lesezeichen setzen",
+      "Add Bookmark",
+      "Dodaj zakładkę"
+     ]
+    },
+    {
+     "kind": "item",
+     "id": "audiobook-show",
+     "label": [
+      "Laufendes Hörbuch anzeigen",
+      "Show Playing Audiobook",
+      "Pokaż odtwarzany audiobook"
+     ]
+    },
+    {
+     "kind": "item",
+     "id": "audiobook-stop",
+     "label": [
+      "Wiedergabe beenden",
+      "Stop Playback",
+      "Zakończ odtwarzanie"
+     ]
     }
    ]
   },
@@ -2273,6 +2738,15 @@
         "(brak)"
        ]
       }
+     ]
+    },
+    {
+     "kind": "item",
+     "id": "workspace-templates",
+     "label": [
+      "Arbeitsbereich-Vorlagen …",
+      "Workspace Templates…",
+      "Szablony obszaru roboczego…"
      ]
     },
     {

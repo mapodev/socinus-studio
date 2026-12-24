@@ -4,17 +4,35 @@
 //! - [`amf0`], [`flv`], [`rtmp`]: protocol building blocks (unit-tested byte for byte).
 //! - [`session`]: batches from the window → FLV tags → one thread and queue per destination.
 //! - [`config`]: destinations in `live.json` (without keys); [`keys`]: stream keys in the keychain.
+//! - [`show`]: saved shows (scenes, sources, formats); [`media`]: the media library and its
+//!   `livemedia:` protocol (`docs/livestream/SHOWS.md`).
 //! - [`permission`]: only the Live Studio window may use camera and microphone (W0).
+//! - [`record`]: recording of the program to fragmented MP4 ([`fmp4`]), with or without a stream
+//!   (`docs/livestream/RECORDING.md`).
+//! - [`exit`]: closing the window and quitting the app while a session runs.
+//! - [`watchdog`]: the session ends when the window's page reloads or stops sending batches.
 
 pub mod amf0;
 pub mod config;
 pub mod flv;
 pub mod keys;
+pub mod media;
 pub mod rtmp;
 pub mod session;
+pub mod show;
+pub mod bridge;
+pub mod fmp4;
+pub mod record;
+pub mod exit;
+pub mod hotkeys;
+pub mod watchdog;
 
 #[cfg(test)]
 mod ffmpeg_tests;
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::OnceLock;
+use std::time::Instant;
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -35,7 +53,10 @@ pub enum LiveError {
     Connect(String),
     #[error("[live] TLS: {0}")]
     Tls(String),
-    #[error("[live] server refused: {0}")]
+    /// A refusal that says the key is still in use ([`rtmp::in_use`]) is retried, not given up:
+    /// it reads `[live] key in use: …` so the window does not tell the operator to check a correct
+    /// key (QA2 Live #3).
+    #[error("[live] {}", refusal_text(.0))]
     Rejected(String),
     #[error("[live] timeout waiting for {0}")]
     Timeout(String),
@@ -43,6 +64,18 @@ pub enum LiveError {
     Closed,
     #[error("[live] keychain: {0}")]
     Keychain(String),
+    #[error("[live] show: {0}")]
+    Show(String),
+    #[error("[live] media: {0}")]
+    Media(String),
+    #[error("[live] record: {0}")]
+    Record(String),
+}
+
+/// The text of [`LiveError::Rejected`] after `[live] `: `key in use: …` or `server refused: …`.
+fn refusal_text(refusal: &str) -> String {
+    let kind = if rtmp::in_use(refusal) { "key in use" } else { "server refused" };
+    format!("{kind}: {refusal}")
 }
 
 impl From<LiveError> for crate::content::ContentError {
@@ -143,15 +176,19 @@ impl LiveCue {
 }
 
 /// Where the session stands. `Starting` is set under the lock before `live_start` connects, so a
-/// second start is refused; `live_stop` or closing the window meanwhile marks it cancelled.
+/// second start is refused; `live_stop`, closing the window or a reload meanwhile marks it
+/// cancelled, and a new start may take a cancelled slot over (the old start can hang in a keychain
+/// dialog). `token` names the start that holds the slot ([`StartGuard`]). A running session
+/// carries its pushes for the [`watchdog`].
 #[derive(Default)]
 pub enum Slot {
     #[default]
     Idle,
     Starting {
         cancelled: bool,
+        token: u64,
     },
-    Live(session::Session),
+    Live(session::Session, watchdog::PushClock),
 }
 
 /// State of the live feature: the running session and a cue waiting for the window to start.
@@ -163,29 +200,66 @@ pub struct LiveState {
     stopping: Mutex<Vec<std::thread::JoinHandle<()>>>,
     /// The user confirmed closing the Live Studio while on air: the next close goes through.
     pub close_confirmed: std::sync::atomic::AtomicBool,
+    /// The page's answers to close requests while on air; a hung page is closed by Rust ([`exit`]).
+    pub close_watch: exit::CloseWatch,
+    /// The exit held while the window hands over its last encoded seconds ([`exit`]).
+    pub quit: exit::QuitHold,
+    /// Numbers the installed sessions ([`watchdog::PushClock::generation`]).
+    generations: AtomicU64,
+    /// Numbers the starts ([`Slot::Starting`]).
+    starts: AtomicU64,
+    /// Starts the watchdog of each installed session, with its generation (set when the Live
+    /// Studio's page first loads, [`watchdog::on_page_load`]; unset in unit tests).
+    watchdog: OnceLock<Box<dyn Fn(u64) + Send + Sync>>,
+    /// Why the last session ended without the window, until the Live Studio takes it (its page
+    /// missed the event while it loaded); a new session clears it. Locked after `session`.
+    ended: Mutex<Option<watchdog::EndReason>>,
 }
 
 /// A reserved start ([`LiveState::begin_start`]). Dropped without [`StartGuard::finish`] (an
-/// error before the session existed), it frees the slot again.
+/// error before the session existed), it frees the slot again, unless a newer start took it over.
 pub struct StartGuard<'a> {
     state: &'a LiveState,
+    token: u64,
     done: bool,
 }
 
 impl StartGuard<'_> {
+    /// The start was cancelled meanwhile (a stop, a reload) or taken over: it connects nothing.
+    pub fn cancelled(&self) -> bool {
+        self.cancelled_in(&self.state.session.lock())
+    }
+
     /// Installs the started session. If the start was cancelled meanwhile, the session is stopped
-    /// and the start fails.
+    /// and the start fails; a slot a newer start took over stays that start's.
     pub fn finish(mut self, session: session::Session) -> Result<(), LiveError> {
         self.done = true;
         let mut slot = self.state.session.lock();
-        if matches!(*slot, Slot::Starting { cancelled: false }) {
-            *slot = Slot::Live(session);
+        if !self.cancelled_in(&slot) {
+            let generation = self.state.generations.fetch_add(1, Ordering::SeqCst) + 1;
+            *slot = Slot::Live(session, watchdog::PushClock::new(generation, Instant::now()));
+            *self.state.ended.lock() = None;
+            drop(slot);
+            if let Some(arm) = self.state.watchdog.get() {
+                arm(generation);
+            }
             return Ok(());
         }
-        *slot = Slot::Idle;
+        if self.holds(&slot) {
+            *slot = Slot::Idle;
+        }
         drop(slot);
         session.stop();
         Err(LiveError::Config("start cancelled".into()))
+    }
+
+    fn cancelled_in(&self, slot: &Slot) -> bool {
+        !matches!(*slot, Slot::Starting { cancelled: false, token } if token == self.token)
+    }
+
+    /// The slot is still this start's (cancelled or not).
+    fn holds(&self, slot: &Slot) -> bool {
+        matches!(*slot, Slot::Starting { token, .. } if token == self.token)
     }
 }
 
@@ -193,7 +267,7 @@ impl Drop for StartGuard<'_> {
     fn drop(&mut self) {
         if !self.done {
             let mut slot = self.state.session.lock();
-            if matches!(*slot, Slot::Starting { .. }) {
+            if self.holds(&slot) {
                 *slot = Slot::Idle;
             }
         }
@@ -201,15 +275,18 @@ impl Drop for StartGuard<'_> {
 }
 
 impl LiveState {
-    /// Reserves the slot for a start; fails when a session runs or another start is under way.
+    /// Reserves the slot for a start; fails when a session runs or another start is under way. A
+    /// cancelled start's slot is taken over: that start may still hang (a keychain dialog), and
+    /// when it ends it stops its session and leaves this start's slot alone.
     pub fn begin_start(&self) -> Result<StartGuard<'_>, LiveError> {
         let mut slot = self.session.lock();
         match *slot {
-            Slot::Idle => {
-                *slot = Slot::Starting { cancelled: false };
-                Ok(StartGuard { state: self, done: false })
+            Slot::Idle | Slot::Starting { cancelled: true, .. } => {
+                let token = self.starts.fetch_add(1, Ordering::SeqCst) + 1;
+                *slot = Slot::Starting { cancelled: false, token };
+                Ok(StartGuard { state: self, token, done: false })
             }
-            Slot::Starting { .. } | Slot::Live(_) => Err(LiveError::Config("already live".into())),
+            Slot::Starting { cancelled: false, .. } | Slot::Live(..) => Err(LiveError::Config("already live".into())),
         }
     }
 
@@ -217,28 +294,101 @@ impl LiveState {
     pub fn take(&self) -> Option<session::Session> {
         let mut slot = self.session.lock();
         match std::mem::take(&mut *slot) {
-            Slot::Live(s) => Some(s),
-            Slot::Starting { .. } => {
-                *slot = Slot::Starting { cancelled: true };
+            Slot::Live(s, _) => Some(s),
+            Slot::Starting { token, .. } => {
+                *slot = Slot::Starting { cancelled: true, token };
                 None
             }
             Slot::Idle => None,
         }
     }
 
-    /// A session runs or a start is under way.
+    /// A session runs or a start is under way. A cancelled start (it may still hang in a keychain
+    /// dialog) counts as off, as the window shows it: closing and quitting do not ask or wait.
     pub fn is_active(&self) -> bool {
-        !matches!(*self.session.lock(), Slot::Idle)
+        !matches!(*self.session.lock(), Slot::Idle | Slot::Starting { cancelled: true, .. })
     }
 
     /// Stops the running session on a background thread (the window closed); a start under way
     /// is cancelled. [`LiveState::shutdown`] waits for such stops when the app exits.
     pub fn stop_in_background(&self) {
         if let Some(session) = self.take() {
-            match std::thread::Builder::new().name("live-stop".into()).spawn(move || session.stop()) {
-                Ok(handle) => self.stopping.lock().push(handle),
-                Err(e) => log::warn!("live: no thread to stop the session: {e}"),
+            self.stop_taken(session);
+        }
+    }
+
+    /// Stops a session taken from the slot on a background thread ([`LiveState::shutdown`] waits).
+    fn stop_taken(&self, session: session::Session) {
+        match std::thread::Builder::new().name("live-stop".into()).spawn(move || session.stop()) {
+            Ok(handle) => self.stopping.lock().push(handle),
+            Err(e) => log::warn!("live: no thread to stop the session: {e}"),
+        }
+    }
+
+    /// Ends a session just taken from the slot without the window: notes `reason` while the slot
+    /// is still locked (so a newer session's clearing comes after it), then stops it in the
+    /// background (stream and recording, as when the window closes).
+    fn end_taken(&self, slot: parking_lot::MutexGuard<'_, Slot>, session: session::Session, reason: watchdog::EndReason) {
+        *self.ended.lock() = Some(reason);
+        drop(slot);
+        self.stop_taken(session);
+    }
+
+    /// The Live Studio's page starts loading ([`watchdog`]): the old page will never stop its
+    /// session, so it ends now (in the background); a start under way is cancelled. True when a
+    /// session ended.
+    pub fn end_for_reload(&self) -> bool {
+        let mut slot = self.session.lock();
+        match std::mem::take(&mut *slot) {
+            Slot::Live(session, _) => {
+                self.end_taken(slot, session, watchdog::EndReason::Reload);
+                true
             }
+            Slot::Starting { token, .. } => {
+                *slot = Slot::Starting { cancelled: true, token };
+                false
+            }
+            Slot::Idle => false,
+        }
+    }
+
+    /// One look of the watchdog of session `generation` at `now`, under the session lock (a push
+    /// or a new start in between counts): another or no session is [`watchdog::Tick::Gone`]; a
+    /// silent one ends as with a reload, for [`watchdog::EndReason::NoFrames`].
+    pub fn watchdog_tick(&self, generation: u64, awake_since: Instant, now: Instant) -> watchdog::Tick {
+        let mut slot = self.session.lock();
+        let Slot::Live(_, clock) = &*slot else { return watchdog::Tick::Gone };
+        if clock.generation != generation {
+            return watchdog::Tick::Gone;
+        }
+        if !watchdog::silent(clock, awake_since, now) {
+            return watchdog::Tick::Keep;
+        }
+        if let Slot::Live(session, _) = std::mem::take(&mut *slot) {
+            self.end_taken(slot, session, watchdog::EndReason::NoFrames);
+        }
+        watchdog::Tick::Silent
+    }
+
+    /// Sets how the watchdog of each installed session starts (once; later calls change nothing).
+    pub fn connect_watchdog(&self, arm: Box<dyn Fn(u64) + Send + Sync>) {
+        let _ = self.watchdog.set(arm);
+    }
+
+    /// Why the last session ended without the window, once (`live_take_ended`).
+    pub fn take_ended(&self) -> Option<watchdog::EndReason> {
+        self.ended.lock().take()
+    }
+
+    /// Hands one batch from the window to the running session (`None` when not live) and notes the
+    /// push for the watchdog: a batch the session refuses still shows the page is alive.
+    pub fn push(&self, bytes: &[u8]) -> Option<Result<(), LiveError>> {
+        match &mut *self.session.lock() {
+            Slot::Live(session, clock) => {
+                clock.last_push = Some(Instant::now());
+                Some(session.push_batch(bytes))
+            }
+            _ => None,
         }
     }
 
@@ -263,8 +413,30 @@ impl LiveState {
     /// Runs `f` on the running session (`None` when not live).
     pub fn with_session<R>(&self, f: impl FnOnce(&mut session::Session) -> R) -> Option<R> {
         match &mut *self.session.lock() {
-            Slot::Live(s) => Some(f(s)),
+            Slot::Live(s, _) => Some(f(s)),
             _ => None,
+        }
+    }
+
+    /// Takes the running session to stop it when `f` says so, under one lock (package K: a stop
+    /// keeps a session that still records). A start under way is cancelled as by [`LiveState::take`].
+    pub fn take_if(&self, f: impl FnOnce(&mut session::Session) -> bool) -> Option<session::Session> {
+        let mut slot = self.session.lock();
+        match &mut *slot {
+            Slot::Live(s, _) => {
+                if !f(s) {
+                    return None;
+                }
+                match std::mem::take(&mut *slot) {
+                    Slot::Live(s, _) => Some(s),
+                    _ => None,
+                }
+            }
+            Slot::Starting { cancelled, .. } => {
+                *cancelled = true;
+                None
+            }
+            Slot::Idle => None,
         }
     }
 }
@@ -311,12 +483,12 @@ mod tests {
         let _ = p;
     }
 
-    fn idle_session() -> session::Session {
-        use session::{DestinationSpec, Hooks, OutputFormat};
+    pub(super) fn idle_session() -> session::Session {
+        use session::{DestinationSpec, Hooks, OutputFormat, OutputSpec, TRACK_VIDEO_LANDSCAPE};
         let meta = flv::StreamMeta { width: 1280, height: 720, fps: 30.0, video_kbps: 4500, audio_kbps: 160, sample_rate: 48_000, channels: 2 };
         let target = rtmp::Target::new("rtmp://127.0.0.1:1/live", "k").unwrap();
-        let hooks = Hooks { connect: Box::new(|_| Err(LiveError::Closed)), request_key: Box::new(|| {}) };
-        session::Session::start(&[(OutputFormat::Landscape, meta)], vec![DestinationSpec { id: "d".into(), output: OutputFormat::Landscape, target }], hooks).unwrap()
+        let hooks = Hooks { connect: Box::new(|_, _| Err(LiveError::Closed)), request_key: Box::new(|| {}) };
+        session::Session::start(&[OutputSpec { format: OutputFormat::Landscape, track: TRACK_VIDEO_LANDSCAPE, meta }], vec![DestinationSpec { id: "d".into(), output: OutputFormat::Landscape, target }], hooks).unwrap()
     }
 
     #[test]
@@ -343,6 +515,18 @@ mod tests {
         assert!(state.begin_start().is_ok());
     }
 
+    /// Audit B12: closing the window right after "Cancel" asked whether to end a broadcast.
+    #[test]
+    fn a_cancelled_start_is_not_active() {
+        let state = LiveState::default();
+        let guard = state.begin_start().unwrap();
+        assert!(state.is_active(), "a start under way");
+        assert!(state.take().is_none(), "stop cancels it");
+        assert!(!state.is_active());
+        assert!(guard.finish(idle_session()).is_err(), "it still installs nothing");
+        assert!(!state.is_active());
+    }
+
     #[test]
     fn shutdown_stops_the_session_and_waits_for_background_stops() {
         let state = LiveState::default();
@@ -360,6 +544,81 @@ mod tests {
         assert!(state.stopping.lock().is_empty());
     }
 
+    /// QA1 #1: the Live Studio's page reloads (or its web content restarts) while on air.
+    #[test]
+    fn a_page_load_ends_the_running_session_and_cancels_a_start() {
+        let state = LiveState::default();
+        assert!(!state.end_for_reload(), "nothing runs on a first load");
+        state.begin_start().unwrap().finish(idle_session()).unwrap();
+        assert!(state.end_for_reload());
+        assert!(!state.is_active(), "the slot is free for the reloaded page");
+        assert_eq!(state.take_ended(), Some(watchdog::EndReason::Reload));
+        assert_eq!(state.take_ended(), None, "taken once");
+        let guard = state.begin_start().unwrap();
+        assert!(!state.end_for_reload(), "a start under way is cancelled, not reported");
+        assert!(guard.finish(idle_session()).is_err());
+        assert!(!state.is_active());
+        state.shutdown(crate::budget::scaled(session::STOP_WAIT + std::time::Duration::from_millis(500)));
+        assert!(state.stopping.lock().is_empty(), "the stop ran in the background and was waited for");
+    }
+
+    /// QA2 #1: the old start may hang (a keychain dialog) after a reload cancelled it; the
+    /// reloaded page's start takes the slot over, and the old start, when it ends, neither
+    /// installs its session nor frees the new start's slot.
+    #[test]
+    fn a_start_after_a_cancelled_one_takes_the_slot_over() {
+        let state = LiveState::default();
+        let old = state.begin_start().unwrap();
+        assert!(!state.end_for_reload(), "the start under way is cancelled");
+        let new = state.begin_start().expect("a cancelled start does not lock the reloaded page out");
+        assert!(state.begin_start().is_err(), "a start that is not cancelled still holds the slot");
+        assert!(old.finish(idle_session()).is_err(), "the old start's session is stopped");
+        assert!(state.is_active(), "the new start keeps its slot");
+        assert!(state.begin_start().is_err());
+        new.finish(idle_session()).unwrap();
+        assert!(state.with_session(|_| ()).is_some(), "the new session is installed");
+        state.take().unwrap().stop();
+        // An old start that fails early (dropped) frees nothing of a newer start either.
+        let old = state.begin_start().unwrap();
+        assert!(state.take().is_none(), "a stop cancels the start under way");
+        let new = state.begin_start().unwrap();
+        drop(old);
+        assert!(state.is_active(), "the newer start still holds the slot");
+        drop(new);
+        assert!(!state.is_active());
+    }
+
+    #[test]
+    fn each_installed_session_arms_its_own_watchdog() {
+        let state = LiveState::default();
+        let armed = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let seen = armed.clone();
+        state.connect_watchdog(Box::new(move |g| seen.lock().push(g)));
+        state.connect_watchdog(Box::new(|_| panic!("connected once")));
+        state.begin_start().unwrap().finish(idle_session()).unwrap();
+        assert!(state.end_for_reload());
+        state.begin_start().unwrap().finish(idle_session()).unwrap();
+        assert_eq!(state.take_ended(), None, "a new session clears an earlier end");
+        assert_eq!(*armed.lock(), vec![1, 2]);
+        drop(state.begin_start());
+        assert_eq!(*armed.lock(), vec![1, 2], "a refused start arms nothing");
+        state.shutdown(crate::budget::scaled(session::STOP_WAIT + std::time::Duration::from_millis(500)));
+    }
+
+    #[test]
+    fn every_push_is_stamped_for_the_watchdog() {
+        let state = LiveState::default();
+        assert!(state.push(b"x").is_none(), "not live");
+        state.begin_start().unwrap().finish(idle_session()).unwrap();
+        let before = Instant::now();
+        assert!(state.push(b"not a batch").unwrap().is_err());
+        match &*state.session.lock() {
+            Slot::Live(_, clock) => assert!(clock.last_push.is_some_and(|t| t >= before), "a refused batch still shows the page is alive"),
+            _ => panic!("not live"),
+        }
+        state.take().unwrap().stop();
+    }
+
     #[test]
     fn cues_are_bounded() {
         let cue = LiveCue { version: "LUT1912".into(), canon_ids: vec![43_003_017, 43_003_016, 43_003_016, 5] }.sanitize().unwrap();
@@ -367,5 +626,16 @@ mod tests {
         assert!(LiveCue { version: "../x".into(), canon_ids: vec![43_003_016] }.sanitize().is_none());
         assert!(LiveCue { version: "KJV".into(), canon_ids: vec![] }.sanitize().is_none());
         assert!(LiveCue { version: "KJV".into(), canon_ids: (0..201).map(|i| 43_001_001 + i).collect() }.sanitize().is_none());
+    }
+
+    #[test]
+    fn a_key_still_in_use_is_not_reported_as_a_refusal() {
+        // QA2 Live #3: the session retries these; the window must not say "check the stream key".
+        for text in ["NetStream.Publish.BadName: Already publishing", "NetStream.Publish.Denied: Stream name is already in use", "NetStream.Publish.BadName"] {
+            assert_eq!(LiveError::Rejected(text.into()).to_string(), format!("[live] key in use: {text}"));
+        }
+        for text in ["NetStream.Publish.BadName: You are not allowed to publish the stream.", "NetStream.Publish.Rejected: Authentication failed for \u{2022}\u{2022}\u{2022}"] {
+            assert_eq!(LiveError::Rejected(text.into()).to_string(), format!("[live] server refused: {text}"));
+        }
     }
 }

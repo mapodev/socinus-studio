@@ -48,11 +48,11 @@ describe('first-run defaults', () => {
   });
 
   it('opens at John 1 with the study layout', async () => {
-    const { PRESETS } = await import('./layouts');
+    const { TEMPLATES } = await import('./templates/builtins');
     expect(FIRST_PASSAGE).toEqual({ book: 43, chapter: 1 });
     const { useLinks } = await import('./store');
     expect(useLinks.getState().passage.A).toEqual({ book: 43, chapter: 1 });
-    expect(PRESETS[0]!.id).toBe('study');
+    expect(TEMPLATES[0]!.id).toBe('study');
   });
 
   it('switches the default Bible with the UI language and remembers a choice per language', async () => {

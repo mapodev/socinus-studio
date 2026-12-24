@@ -21,6 +21,8 @@ import { grammarErrorKey } from '../ipc/grammar';
 import { liveErrorText } from '../live/errors';
 import { shelfErrorKey } from '../panels/mybooks/model';
 import { rntEditionErrorText } from './rntedition/errors';
+import { audiobookErrorKey } from '../ipc/audiobooks';
+import { templateErrorKey } from './templates/file';
 import type { AutoView } from '../ipc/backup';
 // Registers the texts of every explainer below (they import them as well; explicit on purpose).
 import '../panels/modules/texts';
@@ -32,6 +34,8 @@ import '../panels/refaudit/texts';
 import '../panels/search/grammar/texts';
 import '../panels/search/texts';
 import '../panels/mybooks/texts';
+import '../panels/audiobooks/texts';
+import './templates/texts';
 
 // happy-dom has no file: import.meta.url; vitest runs from the repository root.
 const SRC = join(process.cwd(), 'src');
@@ -186,6 +190,22 @@ const EXPLAINERS: { match: (code: string) => boolean; explain: Explain }[] = [
   { match: (c) => c.startsWith('rnt-edition-'), explain: (c, lang) => rntEditionErrorText(new Error(sample(c)), tr(lang)) },
   // BookBuilderPanel (inline): `[book-exists] <path>` → `book.exists`.
   { match: (c) => c === 'book-exists', explain: (_c, lang) => translate(lang, 'book.exists', { path: '/x/book.pdf' }) },
+  // Workspace template import (1.0.0 PT2): `templateErrorKey` → `templates.error.<code>`.
+  {
+    match: (c) => c.startsWith('template-'),
+    explain: (c, lang) => {
+      const key = templateErrorKey(new Error(sample(c)));
+      return key ? translate(lang, key) : undefined;
+    },
+  },
+  // Audiobook import and library (1.0.0 AB1): `audiobookErrorKey` → `audiobooks.err.<code>`.
+  {
+    match: (c) => c.startsWith('audiobook:'),
+    explain: (c, lang) => {
+      const key = audiobookErrorKey(sample(c));
+      return key ? translate(lang, key) : undefined;
+    },
+  },
 ];
 
 function explainFor(code: string, lang: UiLang): string | null | undefined {

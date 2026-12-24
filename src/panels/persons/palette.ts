@@ -1,13 +1,12 @@
 /**
- * One-box results (FEATURES L13): persons and places of persons & history, and topic paths. A
- * person opens its life picture, a place the map at that place, a path its stations.
- * Registered lazily: the palette module imports the panel registry, which imports this panel.
+ * One-box results (FEATURES L13): persons and places of persons & history. A person opens its
+ * life picture, a place the map at that place. Registered by `src/app/palette/featureSources.ts`,
+ * which loads this module on the first query (topic paths: `src/panels/topics/palette.ts`).
  */
 import { translate, type UiLang } from '../../app/i18n';
 import { useSettings } from '../../app/store';
 import { openPanel } from '../../app/workspaceApi';
-import { registerPaletteSource, type PaletteItem } from '../../app/palette/sources';
-import { matchPaths } from '../topics/topics';
+import type { PaletteItem } from '../../app/palette/sources';
 import { PERSONS, PLACES, lifeSpan, nameMatch, personNames, placeNames } from './history';
 
 export function historyItems(query: string, lang: UiLang): PaletteItem[] {
@@ -41,18 +40,7 @@ export function historyItems(query: string, lang: UiLang): PaletteItem[] {
       },
     });
   }
-  for (const path of matchPaths(query, lang)) {
-    scored.push({
-      score: 680,
-      item: {
-        id: `topic-${path.id}`,
-        label: path.title[lang],
-        hint: tr('palette.topic'),
-        run: () => openPanel('topics', { pathId: path.id }, { reuse: true }),
-      },
-    });
-  }
   return scored.sort((a, b) => b.score - a.score).map(({ item, score }) => ({ ...item, fixedScore: score }));
 }
 
-registerPaletteSource((q) => historyItems(q, useSettings.getState().uiLang));
+export default (q: string) => historyItems(q, useSettings.getState().uiLang);

@@ -37,7 +37,7 @@ use crate::AppState;
 /// Work languages in the order of `doc_langs` (index = language code of a paragraph).
 pub const LANGS: [&str; 7] = ["de", "en", "es", "fr", "it", "nl", "pl"];
 /// `doc_langs` value of a verse: this plus the index of its language in [`LANGS`].
-const VERSE_LANG: u8 = 128;
+pub const VERSE_LANG: u8 = 128;
 /// Format of `semantic.db` this code reads.
 const FORMAT_VERSION: &str = "1";
 /// First ranking stage: dot product over the leading principal components.
@@ -2118,5 +2118,83 @@ mod real {
         let w = spelling_in(&s, "Rechtfertigunk", &SpellTarget::Works { lang: "de".into() }).unwrap().expect("suggestion");
         assert_eq!(w.text, "Rechtfertigung");
     }
-}
 
+    /// PH3 parity: the acceptance set of the app's meaning search (copied from Socinus Bible,
+    /// `tests/fixtures/semantic/acceptance.json`) is measured the way the app measures it
+    /// (`pipeline/src/semantic/evaluate.ts` there): the first 10 documents of the query's language
+    /// (verses or work paragraphs) by the same two-stage ranking; a case counts when one of them is
+    /// relevant. The app measures 22 of 27 on the library of 1.1.0 and later (missed: V06, V08, V11,
+    /// W09, W11; its regression bar is 20), one fewer than before: in the larger library W11 has no
+    /// relevant section among its first 10. Studio has to reach the app's result
+    /// (`npm run semantic:evaluate` there), so a content build that loses a case fails here.
+    #[test]
+    fn acceptance_set_matches_the_app() {
+        let Some(s) = store() else { return };
+        let set: serde_json::Value = serde_json::from_str(include_str!("../../tests/fixtures/semantic/acceptance.json")).unwrap();
+        let cases = set["cases"].as_array().unwrap();
+        assert_eq!(cases.len(), 27);
+        let idx = index(&s).unwrap();
+        let mut hits = 0;
+        let mut missed = Vec::new();
+        for case in cases {
+            let (id, lang, kind, query) = (case["id"].as_str().unwrap(), case["lang"].as_str().unwrap(), case["kind"].as_str().unwrap(), case["query"].as_str().unwrap());
+            assert!(["de", "en", "pl"].contains(&lang), "{id}: language {lang}");
+            let (q, _) = idx.embed(query);
+            let range = if kind == "verse" { idx.verse_range(lang) } else { idx.work_range(lang) }.unwrap_or_else(|| panic!("{id}: no documents for {lang}"));
+            let top: Vec<i64> = idx.rank(&q, range, 10).into_iter().map(|(d, _)| idx.ref_of(d)).collect();
+            let rank = if kind == "verse" {
+                let want: Vec<i64> = case["expect"].as_array().unwrap().iter().map(|v| v.as_i64().unwrap()).collect();
+                top.iter().position(|r| want.contains(r))
+            } else {
+                let sections = relevant_sections(&s, lang, &case["expect"]);
+                assert!(!sections.is_empty(), "{id}: no relevant section in the library");
+                let of = |block: i64| s.with(Db::Library, |c| Ok(c.query_row("SELECT section_id FROM block WHERE id = ?1", [block], |r| r.get::<_, i64>(0))?)).unwrap();
+                top.iter().position(|b| sections.contains(&of(*b)))
+            };
+            eprintln!("{id} {lang} {kind:5} {query:?}: {}", rank.map_or("-".to_string(), |r| format!("rank {}", r + 1)));
+            match rank {
+                Some(_) => hits += 1,
+                None => missed.push(id),
+            }
+        }
+        eprintln!("hit@10: {hits}/27, missed {missed:?}");
+        assert!(hits >= 22, "hit@10 {hits}/27 (the app: 22), missed {missed:?}");
+    }
+
+    /// Sections of the works in `lang` relevant for a works case (as `relevantSections` of the app).
+    fn relevant_sections(s: &ContentStore, lang: &str, expect: &serde_json::Value) -> HashSet<i64> {
+        let ids = |c: &Connection| -> Result<HashSet<i64>> {
+            let mut stmt = c.prepare("SELECT id FROM work WHERE lang = ?1")?;
+            let rows = stmt.query_map([lang], |r| r.get::<_, i64>(0))?;
+            Ok(rows.collect::<rusqlite::Result<_>>()?)
+        };
+        let works = s.with(Db::Library, ids).unwrap();
+        let mut out = HashSet::new();
+        if let Some(fts) = expect["fts"].as_str() {
+            let min = expect["minHits"].as_u64().unwrap_or(1);
+            let mut hits: HashMap<i64, HashSet<i64>> = HashMap::new();
+            s.with(Db::Studio, |c| {
+                let mut stmt = c.prepare("SELECT work_id, section_id, block_id FROM work_fts WHERE work_fts MATCH ?1")?;
+                for row in stmt.query_map([fts], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))? {
+                    let (work, section, block) = row?;
+                    if works.contains(&work) {
+                        hits.entry(section).or_default().insert(block);
+                    }
+                }
+                Ok(())
+            })
+            .unwrap();
+            out.extend(hits.into_iter().filter(|(_, blocks)| blocks.len() as u64 >= min).map(|(section, _)| section));
+        }
+        s.with(Db::Library, |c| {
+            for slug in expect["works"].as_array().into_iter().flatten() {
+                let mut stmt = c.prepare("SELECT s.id FROM section s JOIN work w ON w.id = s.work_id WHERE w.slug = ?1 AND w.lang = ?2")?;
+                for id in stmt.query_map(rusqlite::params![slug.as_str().unwrap(), lang], |r| r.get::<_, i64>(0))? {
+                    out.insert(id?);
+                }
+            }
+            Ok(out)
+        })
+        .unwrap()
+    }
+}

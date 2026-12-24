@@ -3,14 +3,15 @@
 # its own: no key-material source file and no plaintext SQLite file next to the encrypted *.szdb
 # (except the open data package open.sqlite, ADR 0006, whose schema check-package.mjs checks).
 #
-#   sh scripts/release/check-bundle.sh <.app | .dmg | .deb | .AppImage | .exe | directory>
+#   sh scripts/release/check-bundle.sh <.app | .dmg | .deb | .AppImage | .exe | .msix | directory>
 #
-# .AppImage and .exe are unpacked in a throw-away Docker container (squashfs-tools, 7-Zip), so this
+# .AppImage, .exe and .msix (a zip) are unpacked in a throw-away Docker container (squashfs-tools, 7-Zip), so this
 # also works on macOS; without Docker (Windows runners) or with SOZZINI_EXTRACT=local the local
 # `7z` / `unsquashfs` + python3 do it. Text samples come from the plaintext library.db
 # (SOZZINI_LIBRARY_DB) or, on CI runners, from the encrypted needles file SOZZINI_CHECK_NEEDLES.
 # Exit code 1 on any finding.
 . "$(dirname "$0")/common.sh"
+. "$ROOT/scripts/release/unmount.sh"
 cd "$ROOT"
 if [ -n "$CHECK_NEEDLES" ]; then
   [ -f "$CHECK_NEEDLES" ] || die "needles file not found: $CHECK_NEEDLES"
@@ -29,8 +30,9 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/check-bundle.XXXXXX")
 if command -v cygpath >/dev/null 2>&1; then work=$(cygpath -m "$work"); fi
 mnt=""
 cleanup() {
-  [ -n "$mnt" ] && hdiutil detach -quiet "$mnt" 2>/dev/null || true
-  rm -rf "$work"
+  status=$?
+  remove_work "$work" "$mnt"
+  require_finished "$status"
 }
 trap cleanup EXIT INT TERM
 
@@ -79,7 +81,7 @@ print(shoff+shentsize*shnum)" "$f")
     fi
     dir="$work/root"
     ;;
-  *.exe)
+  *.exe | *.msix)
     if [ "$extract" = local ]; then
       7z x -y -bd "-o$work/root" "$target" >/dev/null
     else
@@ -110,3 +112,4 @@ else
   node scripts/check-package.mjs "$dir" --library "$LIBRARY_DB" --samples "${SOZZINI_CHECK_SAMPLES:-300}"
 fi
 echo "check-bundle: $target clean ($n_szdb encrypted content files)"
+finished=1

@@ -1,0 +1,133 @@
+/* Destinations of the Live Studio (DestinationPanel.tsx) and their health (StatusPanel.tsx). */
+
+.live-dest-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.live-dest {
+  border-radius: 6px;
+  background: var(--c-background);
+  border-left: 3px solid var(--c-separator);
+}
+
+.live-dest[data-state='live'] {
+  border-left-color: var(--c-success);
+}
+
+.live-dest[data-state='connecting'],
+.live-dest[data-state='reconnecting'] {
+  border-left-color: var(--c-reference);
+}
+
+.live-dest[data-state='stopped'] {
+  border-left-color: var(--c-danger);
+}
+
+.live-dest-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+  padding: 6px 8px;
+}
+
+.live-dest-row input[type='checkbox'] {
+  margin: 2px 0 0;
+}
+
+.live-dest-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.live-dest-name {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-dest-sub,
+.live-dest-state {
+  font-size: 11px;
+  color: var(--c-text-secondary);
+}
+
+.live-dest-state.live-state-stopped {
+  color: var(--c-danger);
+}
+
+.live-dest-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.live-dest-warn {
+  display: inline-flex;
+  color: var(--c-reference);
+}
+
+/* `.live-note` comes later in live.css and would win over `.live-warn`. */
+.live-note.live-warn {
+  color: var(--c-reference);
+}
+
+.live-side button.live-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+}
+
+.live-dest-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 8px 10px 29px;
+}
+
+.live-side button.live-dest-remove {
+  align-self: flex-start;
+  color: var(--c-danger);
+}
+
+/* Health line: one chip per destination and a traffic light for all. */
+.live-health-light {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 6px;
+  background: var(--c-separator);
+  vertical-align: baseline;
+}
+
+.live-health-light[data-level='ok'] {
+  background: var(--c-success);
+}
+
+.live-health-light[data-level='warn'] {
+  background: var(--c-reference);
+}
+
+.live-health-light[data-level='bad'] {
+  background: var(--c-danger);
+}
+
+.live-health-dests {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.live-health-dests .live-state-stopped {
+  color: var(--c-danger);
+}

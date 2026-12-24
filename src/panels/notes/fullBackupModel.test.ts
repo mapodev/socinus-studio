@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { AutoView, BackupPlan, BackupPreview } from '../../ipc/backup';
+import { HISTORY_KEY, loadRecent } from '../../live/verses';
 import {
   applySettings,
   autoStatusLine,
@@ -45,6 +46,8 @@ const plan = (over: Partial<BackupPlan> = {}): BackupPlan => ({
   sessions: 2,
   slides: 1,
   slidesBytes: 5_000,
+  shows: 2,
+  showsBytes: 7_000,
   books: [{ title: 'Meine Notizen', kind: 'book', size: 1_000_000 }],
   modules: [{ title: 'BW', kind: 'bible', size: 40_000_000 }],
   targets: [],
@@ -60,6 +63,7 @@ const preview = (over: Partial<BackupPreview> = {}): BackupPreview => ({
   settings: 4,
   sessions: 0,
   slides: 1,
+  shows: 0,
   books: [{ title: 'B', kind: 'book', size: 10 }],
   modules: [],
   totalBytes: 100,
@@ -100,6 +104,21 @@ describe('settings hand-over', () => {
     expect(s.dump()).toEqual({ 'sozzini.settings': 'new', 'sozzini.updates': 'mine', other: 'x' });
   });
 
+  it('the recent verses of the Live Studio travel, those saved under the key of earlier builds too', () => {
+    const recent = [{ ranges: [[43_003_016, 43_003_016]] as [number, number][], edition: 'KJV', label: 'John 3:16' }];
+    const s = memory({ 'socinus.live.recentVerses': JSON.stringify(recent) });
+    expect(loadRecent(s)).toEqual(recent);
+    expect(s.dump()).toEqual({ [HISTORY_KEY]: JSON.stringify(recent) });
+    expect(collectSettings(s)).toEqual({ [HISTORY_KEY]: JSON.stringify(recent) });
+    // Taken over once: a later list is not replaced by an old one.
+    s.setItem(HISTORY_KEY, '[]');
+    s.setItem('socinus.live.recentVerses', JSON.stringify(recent));
+    expect(loadRecent(s)).toEqual([]);
+    // Storage that refuses writes: the old list is still shown.
+    const full = { ...memory({ 'socinus.live.recentVerses': JSON.stringify(recent) }), setItem: () => { throw new Error('QuotaExceededError'); } };
+    expect(loadRecent(full)).toEqual(recent);
+  });
+
   it('knows every local storage key the app uses (travelling or excluded)', () => {
     const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
     const used = new Set<string>();
@@ -108,11 +127,13 @@ describe('settings hand-over', () => {
         const p = join(dir, e.name);
         if (e.isDirectory()) walk(p);
         else if (/\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name)) {
-          for (const m of readFileSync(p, 'utf8').matchAll(/['"`](sozzini\.[A-Za-z0-9_.-]+)['"`]/g)) used.add(m[1] ?? '');
+          for (const m of readFileSync(p, 'utf8').matchAll(/['"`]((?:sozzini|socinus)\.[A-Za-z0-9_.-]+)['"`]/g)) used.add(m[1] ?? '');
         }
       }
     };
     walk(root);
+    // The key of earlier builds, only read to take its value over (`loadRecent`).
+    used.delete('socinus.live.recentVerses');
     const unknown = [...used].filter((k) => !SETTINGS_KEYS.includes(k) && !SETTINGS_EXCLUDED.includes(k));
     expect(unknown).toEqual([]);
   });
@@ -139,9 +160,10 @@ describe('sizes and space', () => {
 
   it('sums the chosen parts', () => {
     const p = plan();
-    const all = { settings: false, sessions: true, slides: true, books: true, modules: true };
-    expect(selectionBytes(p, all)).toBe(10_000 + 5_000 + 1_000_000 + 40_000_000);
-    expect(selectionBytes(p, { ...all, modules: false, books: false })).toBe(15_000);
+    const all = { settings: false, sessions: true, slides: true, shows: true, books: true, modules: true };
+    expect(selectionBytes(p, all)).toBe(10_000 + 5_000 + 7_000 + 1_000_000 + 40_000_000);
+    expect(selectionBytes(p, { ...all, modules: false, books: false })).toBe(22_000);
+    expect(selectionBytes(p, { ...all, modules: false, books: false, shows: false })).toBe(15_000);
   });
 
   it('rates free space against the uncompressed estimate', () => {
@@ -177,7 +199,9 @@ describe('export and errors', () => {
 describe('restore choices', () => {
   it('offers only what the backup holds', () => {
     expect(restoreChoices(preview())).toEqual(['settings', 'slides', 'books']);
-    expect(restoreInclude(preview())).toEqual({ settings: true, sessions: false, slides: true, books: true, modules: false });
+    expect(restoreInclude(preview())).toEqual({ settings: true, sessions: false, slides: true, shows: false, books: true, modules: false });
+    expect(restoreChoices(preview({ shows: 2 }))).toEqual(['settings', 'slides', 'shows', 'books']);
+    expect(restoreInclude(preview({ shows: 2 })).shows).toBe(true);
     expect(restoreChoices(preview({ kind: 'data' }))).toEqual([]);
   });
 

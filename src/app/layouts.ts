@@ -1,55 +1,12 @@
 /**
- * Mitgelieferte Layouts („Studienplätze“) und Speichern eigener Layouts.
- * Ein Layout ist eine Funktion, die den leeren Arbeitsbereich aufbaut; eigene Layouts sind
- * dockview-JSON im lokalen Speicher.
+ * The workspace layout of a window: saving and restoring it, and the named layouts the user saved
+ * (also listed as "My templates" in the template gallery). The built-in arrangements are workspace
+ * templates (`src/app/templates/`); a template builds the empty workspace, saved layouts are dockview
+ * JSON in local storage.
  */
 import type { DockviewApi, SerializedDockview } from 'dockview-react';
-import { translate } from './i18n';
-import { useSettings } from './store';
 import { sanitizeLayout } from './session';
-
-export interface LayoutPreset {
-  id: string;
-  titleKey: string;
-  build: (api: DockviewApi) => void;
-}
-
-function title(key: string): string {
-  return translate(useSettings.getState().uiLang, key);
-}
-
-export const PRESETS: LayoutPreset[] = [
-  {
-    id: 'study',
-    titleKey: 'layout.study',
-    build: (api) => {
-      api.addPanel({ id: 'home-main', component: 'home', title: title('panel.home'), params: {} });
-      api.addPanel({
-        id: 'reader-main',
-        component: 'reader',
-        title: title('panel.reader'),
-        params: { group: 'A' },
-        position: { referencePanel: 'home-main', direction: 'within' },
-      });
-      api.addPanel({
-        id: 'lexicon-main',
-        component: 'lexicon',
-        title: title('panel.lexicon'),
-        params: { group: 'A' },
-        position: { referencePanel: 'reader-main', direction: 'right' },
-      });
-    },
-  },
-  {
-    id: 'parallel',
-    titleKey: 'layout.parallel',
-    build: (api) => {
-      api.addPanel({ id: 'reader-1', component: 'reader', title: title('panel.reader'), params: { group: 'A', version: 'LUT1912' } });
-      api.addPanel({ id: 'reader-2', component: 'reader', title: title('panel.reader'), params: { group: 'A', version: 'RNT1630' }, position: { referencePanel: 'reader-1', direction: 'right' } });
-      api.addPanel({ id: 'reader-3', component: 'reader', title: title('panel.reader'), params: { group: 'A', version: 'KJV' }, position: { referencePanel: 'reader-2', direction: 'right' } });
-    },
-  },
-];
+import { builtinTemplate } from './templates/builtins';
 
 const KEY = 'sozzini.layout.current';
 const SAVED = 'sozzini.layouts';
@@ -104,11 +61,12 @@ export function resetLayout(api: DockviewApi): void {
   applyPreset(api, 'study');
 }
 
+/** Replaces the panels of the dock with the built-in template `id` (unknown ids change nothing). */
 export function applyPreset(api: DockviewApi, id: string): void {
-  const preset = PRESETS.find((p) => p.id === id);
-  if (!preset) return;
+  const template = builtinTemplate(id);
+  if (!template) return;
   api.clear();
-  preset.build(api);
+  template.build(api);
 }
 
 export interface SavedLayout {
@@ -116,9 +74,15 @@ export interface SavedLayout {
   json: SerializedDockview;
 }
 
+/** The saved layouts in their order; entries that are not a named layout are left out. */
 export function listSaved(): SavedLayout[] {
   try {
-    return JSON.parse(localStorage.getItem(SAVED) ?? '[]') as SavedLayout[];
+    const raw: unknown = JSON.parse(localStorage.getItem(SAVED) ?? '[]');
+    if (!Array.isArray(raw)) return [];
+    return raw.filter((l): l is SavedLayout => {
+      const o = l as Partial<SavedLayout> | null;
+      return typeof o === 'object' && o !== null && typeof o.name === 'string' && o.name.length > 0 && typeof o.json === 'object' && o.json !== null;
+    });
   } catch {
     return [];
   }

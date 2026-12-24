@@ -204,6 +204,12 @@ export interface BackupCounts {
   chains?: number;
   /** Readings of the reading progress (A2). */
   reading?: number;
+  /** Audiobook places (AB4). */
+  audiobooks?: number;
+  /** Audiobook bookmarks (AB4). */
+  audiobookBookmarks?: number;
+  /** Rows of listening statistics, per day, book and chapter (AB4). */
+  listening?: number;
 }
 
 /** What a Socinus Bible backup brings that cannot be placed (per reason) or has no counterpart. */
@@ -244,7 +250,7 @@ export interface UserDataChange {
 }
 
 /** Areas announced by the `user-data-changed` event. */
-export type UserDataArea = 'highlights' | 'notes' | 'documents' | 'tags' | 'collections' | 'bookmarks' | 'history' | 'plans' | 'drill' | 'modules' | 'prayer' | 'memory' | 'searches' | 'books' | 'preaching' | 'topicpaths' | 'illustrations' | 'trainer' | 'quizzes' | 'crosslinks' | 'reading' | 'all';
+export type UserDataArea = 'highlights' | 'notes' | 'documents' | 'tags' | 'collections' | 'bookmarks' | 'history' | 'plans' | 'drill' | 'modules' | 'prayer' | 'memory' | 'searches' | 'books' | 'preaching' | 'topicpaths' | 'illustrations' | 'trainer' | 'quizzes' | 'crosslinks' | 'reading' | 'audiobooks' | 'all';
 
 /** State of `user.db`; `recovery` is set when the start found it damaged and repaired it. */
 export interface UserStatus {

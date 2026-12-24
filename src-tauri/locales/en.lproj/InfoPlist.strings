@@ -1,3 +1,4 @@
 /* Live Studio (docs/livestream/PLAN.md §7): shown by macOS before the first camera or microphone access. */
 "NSCameraUsageDescription" = "The Live Studio window shows your camera as soon as you open it. Its picture goes out only when you go live; you can switch the camera off in the Live Studio.";
 "NSMicrophoneUsageDescription" = "The Live Studio window listens to your microphone as soon as you open it (level meter). Its sound goes out only when you go live; you can switch the microphone off in the Live Studio.";
+"NSScreenCaptureUsageDescription" = "The Live Studio shows a screen or window you pick in the system picker. Its picture goes out only when you go live; you can stop the capture in the Live Studio at any time.";

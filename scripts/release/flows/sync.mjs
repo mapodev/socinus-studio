@@ -27,6 +27,15 @@ const PRE = `
   const ind = () => document.querySelector('[data-testid="sync-indicator"]');
   const state = () => ind()?.dataset.state ?? null;
   const status = () => invoke('sync_status');
+  // Linking is followed by a cycle of its own after the debounce (5 s). A change made just before it
+  // goes out with that cycle, and the empty one of "Sync now" replaces it as the last run before
+  // anyone can read it. The steps therefore change data only after the first cycle.
+  const firstCycle = () => waitFor(async () => (await status()).lastRun, 30000, 'first cycle');
+  // names state (or error code) and waiting changes in the public log when the wait runs out
+  const sentOr = async (wait, what) => wait.catch(async () => {
+    const x = await status();
+    throw new Error('timed out waiting for sent ' + what + ' ' + (x.error ?? x.state) + ' left ' + x.pendingChanges);
+  });
   const details = async () => {
     if (!document.querySelector('[data-testid="sync-details"]')) click(ind().querySelector('.sync-ind-main'));
     return waitFor('[data-testid="sync-details"]', 5000, 'sync details');
@@ -82,9 +91,10 @@ export default {
               await waitFor(() => state() === 'upToDate' || state() === 'idle', 20000, 'indicator');
               const first = state();
               const live = ind().querySelector('[role="status"][aria-live="polite"]');
+              await firstCycle();
               await bookmark(43003016);
               await invoke('sync_now');
-              const s = await waitFor(async () => { const x = await status(); return (x.lastRun?.sent ?? []).some(([e]) => e === 'bookmark') && x; }, 30000, 'sent bookmark');
+              const s = await sentOr(waitFor(async () => { const x = await status(); return (x.lastRun?.sent ?? []).some(([e]) => e === 'bookmark') && x; }, 30000), 'bookmark');
               await waitFor(() => state() === 'upToDate', 10000, 'up to date');
               const d = await details();
               const sent = d.querySelector('[data-testid="sync-sent"]')?.textContent ?? '';

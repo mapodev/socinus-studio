@@ -4,7 +4,7 @@
  * search hits from registered sources. Fuzzy matching; recently used items first.
  * Sources register through `registerPaletteSource` (API unchanged).
  */
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useDialogFocus } from './focusTrap';
 import { useT } from './i18n';
 import { useUi } from './ui';
@@ -83,6 +83,28 @@ export function comboboxProps(listId: string, count: number, index: number) {
   } as const;
 }
 
+/**
+ * The selected row of a result list (palette and start page). A new query starts at the first row;
+ * while the sources publish their results one after another, a row the user picked (keys, mouse)
+ * stays selected by its item, so Enter opens what is highlighted. `reset` goes back to the first row.
+ */
+export function usePaletteIndex(items: readonly PaletteItem[], query: string): { index: number; setIndex: (i: number) => void; reset: () => void } {
+  const [sel, setSel] = useState<{ query: string; index: number; id: string | null }>({ query, index: 0, id: null });
+  let index = 0;
+  if (sel.query === query) {
+    const at = sel.id == null ? -1 : items.findIndex((it) => it.id === sel.id);
+    index = at >= 0 ? at : Math.min(sel.index, Math.max(0, items.length - 1));
+  }
+  const latest = useRef({ items, query });
+  latest.current = { items, query };
+  const setIndex = useCallback((i: number) => {
+    const { items: list, query: q } = latest.current;
+    setSel({ query: q, index: i, id: list[i]?.id ?? null });
+  }, []);
+  const reset = useCallback(() => setSel({ query: latest.current.query, index: 0, id: null }), []);
+  return { index, setIndex, reset };
+}
+
 /** Keyboard handling shared by the palette and the start-page box. */
 export function paletteKeys(
   e: React.KeyboardEvent,
@@ -109,26 +131,24 @@ export function CommandPalette() {
   const initial = useUi((s) => s.palette.query);
   const close = useUi((s) => s.closePalette);
   const [query, setQuery] = useState('');
-  const [index, setIndex] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
   const listId = useId();
   const items = usePaletteItems(query, open);
+  const { index, setIndex, reset } = usePaletteIndex(items, query);
   // Focus goes to the input (below); Tab stays in the dialog, Esc closes, focus returns afterwards.
   useDialogFocus(dialog, open, { onClose: close, modal: true, autoFocus: false });
 
   useEffect(() => {
     if (open) {
       setQuery(initial);
-      setIndex(0);
+      reset();
       setTimeout(() => {
         input.current?.focus();
         input.current?.select();
       }, 0);
     }
-  }, [open, initial]);
-
-  useEffect(() => setIndex(0), [items.length, query]);
+  }, [open, initial, reset]);
 
   if (!open) return null;
 

@@ -1,0 +1,411 @@
+/* Canvas editor of the Live Studio (package B): overlay, toolbar, item menu, scene and layer lists. */
+
+/* The overlay covers the preview's canvas wrap (PreviewPanel). */
+.live-canvas-wrap {
+  position: relative;
+}
+
+.live-editor {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+  user-select: none;
+  outline: none;
+}
+
+.live-editor:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--c-accent);
+}
+
+.live-editor-svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.live-editor-frame {
+  fill: none;
+  stroke: var(--c-separator);
+  stroke-width: 1;
+}
+
+.live-editor-zone {
+  fill: color-mix(in srgb, var(--c-danger) 22%, transparent);
+  stroke: none;
+}
+
+.live-editor-safe {
+  fill: none;
+  stroke: var(--c-success);
+  stroke-width: 1;
+  stroke-dasharray: 6 4;
+}
+
+.live-editor-safe.is-title {
+  stroke-dasharray: 2 4;
+}
+
+.live-editor-hover {
+  fill: none;
+  stroke: var(--c-accent);
+  stroke-width: 1.5;
+}
+
+/* Red frame and handles like OBS, with a dark halo so they show on any picture. */
+.live-editor-selection {
+  fill: none;
+  stroke: var(--c-danger);
+  stroke-width: 2;
+  paint-order: stroke;
+  filter: drop-shadow(0 0 1px var(--c-shadow));
+}
+
+.live-editor-selection.is-inactive {
+  stroke-dasharray: 5 4;
+}
+
+.live-editor-handle {
+  fill: var(--c-sheet);
+  stroke: var(--c-danger);
+  stroke-width: 1.5;
+}
+
+.live-editor-stem {
+  stroke: var(--c-danger);
+  stroke-width: 1.5;
+}
+
+.live-editor-guide {
+  stroke: var(--c-reference);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+}
+
+.live-editor-guide.is-centre,
+.live-editor-guide.is-edge {
+  stroke: var(--c-accent);
+}
+
+.live-editor-guide.is-safe {
+  stroke: var(--c-success);
+}
+
+/* Toolbar above the preview. */
+.live-editor-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-family: var(--font-small);
+  font-size: 12px;
+}
+
+.live-editor-bar button,
+.live-editor-select,
+.live-dock button {
+  font: inherit;
+  font-size: 12px;
+  color: var(--c-text);
+  background: var(--c-surface);
+  border: 1px solid var(--c-separator);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.live-editor-bar button:disabled,
+.live-dock button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.live-editor-bar button[aria-pressed='true'] {
+  background: var(--c-accent-surface);
+  border-color: var(--c-accent);
+  color: var(--c-accent);
+}
+
+.live-editor-formats {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.live-editor-formats button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+}
+
+.live-editor-shape {
+  display: inline-block;
+  width: 14px;
+  height: 8px;
+  border: 1.5px solid currentColor;
+  border-radius: 2px;
+}
+
+.live-editor-shape.is-portrait {
+  width: 8px;
+  height: 14px;
+}
+
+.live-editor-shape.is-square {
+  width: 10px;
+  height: 10px;
+}
+
+.live-editor-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--c-danger);
+}
+
+.live-editor-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 26px;
+  padding: 0;
+}
+
+.live-editor-select {
+  height: 26px;
+  padding: 0 6px;
+}
+
+.live-editor-sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 2px;
+  background: var(--c-separator);
+}
+
+.live-editor-linked {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--c-text-secondary);
+}
+
+/* Item and scene menu (local popup). */
+.live-menu {
+  position: fixed;
+  z-index: 2000;
+  min-width: 200px;
+  max-width: 360px;
+  max-height: calc(100vh - 8px);
+  overflow-y: auto;
+  padding: 5px;
+  background: var(--c-sheet);
+  color: var(--c-text);
+  border: 1px solid var(--c-separator);
+  border-radius: 8px;
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--c-shadow) 24%, transparent);
+  font-family: var(--font-small);
+  font-size: 12.5px;
+  user-select: none;
+}
+
+.live-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 5px 8px;
+  font: inherit;
+  text-align: start;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 5px;
+  outline: none;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.live-menu-item:focus,
+.live-menu-item.is-open,
+.live-menu-item:hover:not(:disabled) {
+  background: var(--c-accent);
+  color: var(--c-on-accent);
+}
+
+.live-menu-item:disabled {
+  opacity: 0.45;
+}
+
+.live-menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--c-separator);
+}
+
+/* Dock under the preview: scenes, transitions, layers, properties, mixer. It takes the height the
+   preview leaves (at least 190 px); when its panels wrap into a second row and there is no room
+   for it, the dock scrolls instead of squeezing every panel to half a row (QA 2026-12-19: at
+   1080–1280 px the mixer kept 8 px for its channels). */
+.live-dock {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-auto-rows: minmax(180px, 1fr);
+  gap: 10px;
+  flex: 1 0 190px;
+  min-height: 190px;
+  overflow-y: auto;
+}
+
+.live-dock-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid var(--c-separator);
+  border-radius: 8px;
+  background: var(--c-surface);
+  overflow: hidden;
+}
+
+.live-dock-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 6px 5px 10px;
+  border-bottom: 1px solid var(--c-separator);
+}
+
+.live-dock-head h2 {
+  margin: 0 auto 0 0;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.live-dock-head button {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+}
+
+.live-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  overflow-y: auto;
+}
+
+.live-list > li {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+}
+
+.live-list > li.is-selected {
+  background: var(--c-accent-surface);
+  border-color: var(--c-accent);
+}
+
+.live-list > li.is-dragged {
+  opacity: 0.5;
+}
+
+.live-list > li.is-drop-before {
+  box-shadow: 0 -2px 0 var(--c-accent);
+}
+
+.live-list > li.is-drop-after {
+  box-shadow: 0 2px 0 var(--c-accent);
+}
+
+.live-list-grip {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  color: var(--c-text-secondary);
+  cursor: grab;
+  touch-action: none;
+}
+
+.live-list .live-list-toggle {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  background: none;
+  border-color: transparent;
+  color: var(--c-text-secondary);
+}
+
+.live-list .live-list-toggle[aria-pressed='true'] {
+  color: var(--c-text);
+}
+
+.live-list .live-list-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+  text-align: start;
+  background: none;
+  border-color: transparent;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.live-list .live-list-name > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.live-list .live-list-name.is-hidden {
+  color: var(--c-text-secondary);
+  font-style: italic;
+}
+
+.live-list .live-list-name[aria-current='true'] {
+  font-weight: 600;
+}
+
+.live-list-badge {
+  display: inline-flex;
+  color: var(--c-text-secondary);
+}
+
+.live-list-onair {
+  margin-left: auto;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  background: var(--c-danger);
+  color: var(--c-on-selection);
+}
+
+.live-list-input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 12px;
+  color: var(--c-text);
+  background: var(--c-background);
+  border: 1px solid var(--c-accent);
+  border-radius: 4px;
+  padding: 2px 5px;
+}
+
+.live-list-empty {
+  margin: 0;
+  padding: 10px;
+  font-size: 12px;
+  color: var(--c-text-secondary);
+}

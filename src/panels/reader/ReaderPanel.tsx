@@ -44,7 +44,7 @@ import { useChapterScroll } from './useChapterScroll';
 import { useReaderHistory } from './useReaderHistory';
 import { edgeLoaded, neighborChapter, stepVerse } from './navigate';
 import { samePassage, type Place } from './history';
-import { formatKeys, IS_MAC } from '../../app/actions';
+import { formatKeys, IS_MAC, isAltGraph } from '../../app/actions';
 import { alignParallel } from './parallel';
 import { verseAnnouncement } from './announce';
 import { alignKey, alignmentIndex, buildLookups, isLikely, linkOf as tokenLink, mergeLookups, type WordEntry } from './words';
@@ -56,7 +56,7 @@ import { useCiteSettings } from '../../app/cite/settings';
 import { useMenuContext } from '../../app/menu/state';
 import { ScrollMarks, type StripMark } from './ScrollMarks';
 import { favouriteChapters, loadSpots, recordSpot, type Spots } from './lastRead';
-import { hebrewDisplay, isHebrew } from '../../core/originalText';
+import { hebrewDisplayVerse, isHebrew } from '../../core/originalText';
 import { anchorPoint, detectTarget, type DomHit } from '../../app/contextmenu/detect';
 import { isContextMenuKey, openContextMenu } from '../../app/contextmenu/open';
 import { useLemmaHighlight } from '../../app/contextmenu/common';
@@ -89,7 +89,12 @@ import { refKey } from './continuous';
 import type { ChapterRef } from './navigate';
 import { ChainBar } from '../../app/crosslinks/ChainBar';
 import { useOwnAt } from '../../app/crosslinks/OwnLinks';
+import { selectionTextIn } from '../../app/selectionGuard';
 import { marksByVerse } from '../../app/crosslinks/model';
+// Split view: several panes in one panel (ADR 0012).
+import { useSplitHost } from './split/useSplitHost';
+import { MAIN } from './split/state';
+import { diffPatch, openDiffMenu, useDiffPane, useReaderDiff } from './diffMarks';
 
 export function ReaderPanel(props: PanelProps) {
   const t = useT();
@@ -177,16 +182,18 @@ export function ReaderPanel(props: PanelProps) {
   const drawn = mode === 'parallel' ? null : (data ?? loaded?.data ?? null);
   const shownData = useMemo(() => {
     if (!drawn || plainHebrew || !isHebrew(versionLang)) return drawn;
-    return { ...drawn, verses: drawn.verses.map((v) => ({ ...v, text: hebrewDisplay(v.text, hebrewOpts) })) };
+    return { ...drawn, verses: drawn.verses.map((v) => ({ ...v, ...hebrewDisplayVerse(v.text, v.tokensJson, hebrewOpts) })) };
   }, [drawn, plainHebrew, versionLang, hebrewOpts]);
   const drawnColumns = loadedCols?.columns ?? NO_COLUMNS;
   const shownColumns = useMemo(
     () =>
       plainHebrew
         ? drawnColumns
-        : drawnColumns.map((c) => (isHebrew(c.lang) ? { ...c, verses: c.verses.map((v) => ({ ...v, text: hebrewDisplay(v.text, hebrewOpts) })) } : c)),
+        : drawnColumns.map((c) => (isHebrew(c.lang) ? { ...c, verses: c.verses.map((v) => ({ ...v, ...hebrewDisplayVerse(v.text, v.tokensJson, hebrewOpts) })) } : c)),
     [drawnColumns, plainHebrew, hebrewOpts],
   );
+  // "Mark differences against …" (CW1b): parallel columns and split panes against a base edition.
+  const diff = useReaderDiff(props.params, versions);
 
   // Menu entries and global shortcuts arrive as actions (`sozzini:action`); only the active reader
   // reacts. The handler is set further down, once everything it calls exists.
@@ -528,6 +535,7 @@ export function ReaderPanel(props: PanelProps) {
     visible: (r) => {
       if (r.book === passage.book && r.chapter === passage.chapter) return;
       stayRef.current = refKey(r);
+      split.noteScroll(r);
       go({ book: r.book, chapter: r.chapter }, false);
     },
   };
@@ -537,7 +545,7 @@ export function ReaderPanel(props: PanelProps) {
   };
   /** Neighbouring chapters drawn as the edition shows them (Hebrew vowels and accents). */
   const asShown = useCallback(
-    (d: ChapterData): ChapterData => (plainHebrew || !isHebrew(versionLang) ? d : { ...d, verses: d.verses.map((v) => ({ ...v, text: hebrewDisplay(v.text, hebrewOpts) })) }),
+    (d: ChapterData): ChapterData => (plainHebrew || !isHebrew(versionLang) ? d : { ...d, verses: d.verses.map((v) => ({ ...v, ...hebrewDisplayVerse(v.text, v.tokensJson, hebrewOpts) })) }),
     [plainHebrew, versionLang, hebrewOpts],
   );
   const contBefore = cont.before?.data;
@@ -764,7 +772,8 @@ export function ReaderPanel(props: PanelProps) {
       openByKeyboard(keyboardHit());
       return;
     }
-    const mod = e.metaKey || e.ctrlKey;
+    // AltGr (Ctrl+Alt on Windows) types `[`, `]`, `\` on many layouts: never a shortcut.
+    const mod = (e.metaKey || e.ctrlKey) && !isAltGraph(e);
     let handled = true;
     if (mod && (e.key === '+' || e.key === '=')) setFontSize(fontSize + 1);
     else if (mod && e.key === '-') setFontSize(fontSize - 1);
@@ -886,11 +895,8 @@ export function ReaderPanel(props: PanelProps) {
     pick: () => setPicker(true),
   });
   /** Text the user selected with the mouse in this reader (offered for copying in free editions). */
-  const textSelection = (): string | undefined => {
-    const s = window.getSelection();
-    const text = s && !s.isCollapsed && s.anchorNode && scrollRef.current?.contains(s.anchorNode) ? s.toString().trim() : '';
-    return text || undefined;
-  };
+  // Never text of a protected view the selection runs into (a split pane, another panel; QA2 #1).
+  const textSelection = (): string | undefined => selectionTextIn(scrollRef.current);
   const ctxTarget = (hit: DomHit | null): Target | null =>
     readerTarget(hit, { mode, columns, data, version, passage, selection, book, uiLang, title, host: ctxHost, textSelection, entriesOf });
   const onContextMenu = (e: ReactMouseEvent) => {
@@ -1005,6 +1011,12 @@ export function ReaderPanel(props: PanelProps) {
       case 'reader-witness-toggle':
         setParams({ witness: witnessKind ? null : 'all', mode: mode === 'parallel' ? 'read' : mode });
         break;
+      case 'reader-diff-toggle':
+        // On: against the primary edition (the first column); a column's or pane's menu picks another base.
+        if (diff) setParams({ diffBase: undefined });
+        else if (mode === 'parallel' || split.active) setParams({ diffBase: mode === 'parallel' ? (parallelVersions[0] ?? version) : version });
+        else setToast({ text: t('reader.diff.needsTwo') });
+        break;
       case 'copy-cited':
         copySelection(false);
         break;
@@ -1024,8 +1036,9 @@ export function ReaderPanel(props: PanelProps) {
       readerSelection: toolVerses.length > 0,
       canBack: history.past.length > 0,
       canForward: history.future.length > 0,
+      readerDiff: diff != null,
     });
-  }, [isActive, patchMenu, mode, version, parallelVersions, toolVerses.length, history]);
+  }, [isActive, patchMenu, mode, version, parallelVersions, toolVerses.length, history, diff]);
 
   // Last-read place: the topmost visible verse, recorded once scrolling settles.
   const recordTimer = useRef<number | undefined>(undefined);
@@ -1086,6 +1099,17 @@ export function ReaderPanel(props: PanelProps) {
   ) : null;
 
   const empty = rowsReady && (mode === 'parallel' ? columns.every((c) => c.verses.length === 0) : data!.verses.length === 0);
+  const split = useSplitHost({
+    raw: props.params.split, panelId: props.api.id, group, scrollRef, version: booksVersion, mode, passage, versions, books, go, setParams,
+    isActive: () => props.api.isActive, grammarFilters: props.params.grammarFilters, ctxHost, title, diff,
+  });
+  // The primary pane's chapter window for the split view's difference marks (read and interlinear mode).
+  const mainDiffText = useMemo(
+    () => (split.active && shownData && (mode === 'read' || mode === 'interlinear') ? { source: version, lang: versionLang, sections: (contOn ? [beforeShown, shownData, afterShown] : [shownData]).flatMap((d) => (d ? [{ data: d }] : [])) } : null),
+    [split.active, shownData, beforeShown, afterShown, contOn, mode, version, versionLang],
+  );
+  useDiffPane({ panelId: props.api.id, paneId: MAIN, scope: scrollRef, text: mainDiffText, diff: split.active ? diff : null });
+  const onParallelDiffMenu = useCallback((code: string, el: HTMLElement) => openDiffMenu(diff, code, el, t, (c) => setParams(diffPatch(diff, c))), [diff, t, setParams]);
 
   return (
     <div ref={rootRef} className="panel reader rd-panel" onKeyDown={onKeyDown}>
@@ -1207,6 +1231,7 @@ export function ReaderPanel(props: PanelProps) {
         {aloud.button}
         {vf.testament && <VisualFilterMenu testament={vf.testament} />}
         {gf.testament && <GrammarFilterMenu testament={gf.testament} filters={gf.filters} save={gf.save} />}
+        {split.button}
         <span className="rd-sep" />
         <button
           type="button"
@@ -1232,15 +1257,17 @@ export function ReaderPanel(props: PanelProps) {
       {picker && <PassagePicker books={books} current={passage} onPick={onPick} onClose={() => setPicker(false)} favourites={favourites} lastRead={spots} editionLang={versions.find((v) => v.code === booksVersion)?.lang} />}
 
       <div className="rd-main">
-      <div className="rd-scrollwrap">
+      <div ref={split.bodyRef} className="rd-scrollwrap">
       <div
         ref={scrollRef}
         className={`rd-scroll${isProtected ? ' protected' : ''}${stale ? ' rd-stale' : ''}${contOn ? ' rd-continuous' : ''}`}
+        // The edition of selected verses dragged onto "On air" or the Live Studio (S9, live/content/drag.ts).
+        data-live-edition={version}
         aria-busy={stale || undefined}
         style={{ fontSize }}
         tabIndex={0}
         role="document"
-        aria-label={title || undefined}
+        aria-label={split.ariaLabel ?? (title || undefined)}
         onCopy={blockCopy}
         onCut={blockCopy}
         onContextMenu={onContextMenu}
@@ -1304,6 +1331,8 @@ export function ReaderPanel(props: PanelProps) {
             highlights={highlights}
             onMark={onParallelMark}
             onWord={onParallelWord}
+            diff={diff}
+            onDiffMenu={onParallelDiffMenu}
           />
         )}
       </div>
@@ -1325,6 +1354,7 @@ export function ReaderPanel(props: PanelProps) {
       )}
       {toast && <ReaderToast toast={toast} />}
       </div>
+      {split.view}
       {rail !== 'hidden' && (
         <aside className={`rd-rail ${rail}`}>
           <ContextRail

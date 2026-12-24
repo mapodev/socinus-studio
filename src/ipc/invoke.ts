@@ -15,9 +15,18 @@ export function setInvokeFailureHook(hook: FailureHook | null): void {
   onFailure = hook;
 }
 
+/**
+ * Hook of the release-test bridge (`src/app/qa/bridge.ts` `ipcWatch`), used only behind
+ * `__SOZZINI_QA__`: the flows count the reads of a pane and answer copies without the pasteboard.
+ * The page cannot patch Tauri's own `invoke` (the app's modules hold their own reference).
+ */
+export const ipcQa: { wrap: (<T>(command: string, args: InvokeArgs | undefined, run: () => Promise<T>) => Promise<T>) | null } = { wrap: null };
+
 export function invoke<T>(command: string, ...rest: [args?: InvokeArgs, options?: InvokeOptions]): Promise<T> {
   // The arguments as given (callers and test doubles see no extra `undefined`).
-  const result = tauriInvoke<T>(command, ...rest);
+  const call = () => tauriInvoke<T>(command, ...rest);
+  const wrap = __SOZZINI_QA__ ? ipcQa.wrap : null;
+  const result = wrap ? wrap(command, rest[0], call) : call();
   // Test doubles may return plain values; the log commands never report themselves.
   if (onFailure && !command.startsWith('log_') && typeof (result as Promise<T> | undefined)?.catch === 'function') {
     const hook = onFailure;

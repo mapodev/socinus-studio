@@ -40,7 +40,7 @@ addTexts({
     'search.conc.byBook': 'Verteilung auf die Bücher',
     'search.conc.strongs': 'Strong-Nummern',
     'search.conc.more': 'Angezeigt: {n} von {total}',
-    'cited.title': 'Zitiert in deinen importierten Büchern',
+    'cited.title': 'Zitiert in Ihren importierten Büchern',
     'cited.open': 'Im Buch öffnen',
   },
   en: {

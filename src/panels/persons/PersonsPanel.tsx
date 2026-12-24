@@ -17,9 +17,9 @@ import {
   personsAt, placeById, portraitOf, type Person, type TimelineEvent,
 } from './history';
 import './texts';
-import './palette';
 import './persons.css';
 import { FIND_ROOT } from '../../app/find/registry';
+import { PersonsOnAir } from './live';
 
 type View = 'persons' | 'timeline' | 'map';
 
@@ -223,6 +223,7 @@ export function PersonsPanel(props: PanelProps) {
       <PanelHeader props={props}>
         <Users size={15} aria-hidden />
         <span className="panel-title">{t('panel.persons')}</span>
+        <PersonsOnAir person={person} />
       </PanelHeader>
       <div className="persons-scroll" {...FIND_ROOT}>
         <div className="persons-page">

@@ -137,6 +137,15 @@ pub struct BackupData {
     /// untouched). JSON values, so one entry this version cannot read is skipped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reading: Option<Vec<serde_json::Value>>,
+    /// Audiobook places and bookmarks (`audiobooks::backup`, the shape of the app's key of the
+    /// same name); absent in older backups (then `Replace` leaves them untouched). JSON values, so
+    /// one entry this version cannot read is kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audiobooks: Option<Vec<serde_json::Value>>,
+    /// Listening statistics `{days, books}` (the app's key of the same name); absent in older
+    /// backups (then `Replace` leaves them untouched).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub listening: Option<serde_json::Value>,
     /// Keys of `data` this version does not know (written by a newer version): kept as they are
     /// and exported again (`user::unread`).
     #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
@@ -193,6 +202,12 @@ pub struct Counts {
     pub chains: usize,
     /// Readings of the reading progress (A2).
     pub reading: usize,
+    /// Audiobook places (AB4).
+    pub audiobooks: usize,
+    /// Audiobook bookmarks (AB4).
+    pub audiobook_bookmarks: usize,
+    /// Days of listening statistics (rows per day, book and chapter; AB4).
+    pub listening: usize,
     /// Entries this version cannot read (from a newer version), kept unchanged and exported again
     /// (`user::unread`); known after the restore.
     pub kept: usize,
@@ -235,6 +250,14 @@ impl BackupData {
             cross_links: self.cross_links.as_ref().map_or(0, Vec::len),
             chains: self.chains.as_ref().map_or(0, Vec::len),
             reading: self.reading.as_ref().map_or(0, Vec::len),
+            audiobooks: self.audiobooks.as_ref().map_or(0, Vec::len),
+            audiobook_bookmarks: self
+                .audiobooks
+                .iter()
+                .flatten()
+                .map(|e| e.get("bookmarks").and_then(serde_json::Value::as_array).map_or(0, Vec::len))
+                .sum(),
+            listening: self.listening.as_ref().and_then(|l| l.get("days")).and_then(serde_json::Value::as_array).map_or(0, Vec::len),
             kept: 0,
         }
     }
@@ -289,6 +312,17 @@ pub fn add_unread(data: &mut BackupData, kept: &super::unread::Unread) {
             "crossLinks" => &mut data.cross_links,
             "chains" => &mut data.chains,
             "reading" => &mut data.reading,
+            "audiobooks" => &mut data.audiobooks,
+            "listening" => {
+                // kept by a version before AB4: its rows join this installation's own
+                let own = data.listening.get_or_insert_with(|| serde_json::json!({"days": [], "books": []}));
+                for part in ["days", "books"] {
+                    if let (Some(more), Some(list)) = (value.get(part).and_then(serde_json::Value::as_array), own.get_mut(part).and_then(serde_json::Value::as_array_mut)) {
+                        list.extend(more.iter().cloned());
+                    }
+                }
+                continue;
+            }
             super::unread::TRAINER => {
                 let own_empty = data
                     .trainer
@@ -411,6 +445,8 @@ fn collect_own(c: &Connection) -> Result<BackupData> {
                 .collect::<std::result::Result<_, _>>()
                 .map_err(|e| UserError::Format(e.to_string()))?,
         ),
+        audiobooks: Some(crate::audiobooks::backup::export(c)?),
+        listening: Some(crate::audiobooks::backup::export_listening(c)?),
         extra: serde_json::Map::new(),
     })
 }
@@ -594,6 +630,7 @@ fn restore_with(c: &mut Connection, data: &BackupData, mode: ImportMode, adoptin
         if data.reading.is_some() {
             super::reading::reset(&tx)?;
         }
+        crate::audiobooks::backup::clear(&tx, data.audiobooks.is_some(), data.listening.is_some())?;
     }
     // Duplicates are found through sets of what was there before the merge (one lookup per row,
     // not a scan of every existing row: a large merge runs inside the user.db lock).
@@ -915,6 +952,14 @@ fn restore_with(c: &mut Connection, data: &BackupData, mode: ImportMode, adoptin
         }
         n.reading += super::reading::import_at_most(&tx, &entries, super::reading::MAX_ROWS as usize)?.added;
     }
+    if let Some(values) = &data.audiobooks {
+        let taken = crate::audiobooks::backup::restore(&tx, values, &mut found)?;
+        n.audiobooks += taken.places;
+        n.audiobook_bookmarks += taken.bookmarks;
+    }
+    if let Some(listening) = &data.listening {
+        n.listening += crate::audiobooks::backup::restore_listening(&tx, listening)?;
+    }
     // A visit that is there already (same place, same time: the same backup merged twice) is not
     // added again; only real inserts are counted (audit F10).
     let visited: HashSet<(Anchor, i64)> = if mode == ImportMode::Merge {
@@ -989,6 +1034,7 @@ pub const KNOWN_KEYS: &[&str] = &[
     "createdAt", "highlights", "notes", "documents", "folders", "collections", "collectionItems", "bookmarks", "history", "plans", "drill",
     "bookmarkCategories", "customPlans", "prayer", "memory", "highlightLabels", "searches", "books", "ranges", "preaching", "topicPaths",
     "illustrations", "trainer", "collectionHeadings", "smartLists", "quizzes", "crossLinks", "chains", "reading",
+    "audiobooks", "listening",
 ];
 
 /// The `data` keys a backup carries that entries can be kept under (a replacing restore clears
@@ -1008,6 +1054,8 @@ fn present_keys(data: &BackupData) -> Vec<String> {
         ("crossLinks", data.cross_links.is_some()),
         ("chains", data.chains.is_some()),
         ("reading", data.reading.is_some()),
+        ("audiobooks", data.audiobooks.is_some()),
+        ("listening", data.listening.is_some()),
         (super::unread::TRAINER, data.trainer.is_some()),
     ];
     let mut keys: Vec<String> = data.extra.keys().cloned().collect();

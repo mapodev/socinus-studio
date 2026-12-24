@@ -8,7 +8,7 @@ import { fold } from './intents';
 export interface Rankable {
   id: string;
   label: string;
-  /** Extra words that should find the item (synonyms, other languages). */
+  /** Extra words that should find the item (synonyms, other languages); each line is matched as a phrase of its own. */
   keywords?: string;
   /** Matched by its source already (search hits, references): always kept, ranked by `score`. */
   fixedScore?: number;
@@ -18,8 +18,11 @@ const isWordStart = (t: string, i: number) => i === 0 || /[\s\-:/(,.·]/.test(t.
 
 /** Score of `query` against `text`; null if it does not match. Higher is better. */
 export function fuzzyScore(query: string, text: string): number | null {
-  const q = fold(query).trim();
-  const t = fold(text);
+  return matchFolded(fold(query).trim(), fold(text));
+}
+
+/** `fuzzyScore` of texts folded already. */
+function matchFolded(q: string, t: string): number | null {
   if (!q) return 0;
   if (t === q) return 1000;
   if (t.startsWith(q)) return 900 - Math.min(t.length - q.length, 99);
@@ -56,11 +59,37 @@ export function fuzzyScore(query: string, text: string): number | null {
   return Math.min(500, 200 + score - Math.min(t.length, 60));
 }
 
+/**
+ * The lines of labels and keywords, folded once: the box ranks the same menu, panel and action
+ * texts on every key and source answer (hits of the sources carry their score and stay out).
+ */
+const foldedLines = new Map<string, readonly string[]>();
+
+function linesOf(text: string): readonly string[] {
+  let lines = foldedLines.get(text);
+  if (!lines) foldedLines.set(text, (lines = text.split('\n').filter((l) => l.trim()).map(fold)));
+  return lines;
+}
+
+/** Best score of the folded query against a text; lines are separate phrases (a label in another language), each matched on its own. */
+function bestLine(q: string, text: string): number | null {
+  let best: number | null = null;
+  for (const line of linesOf(text)) {
+    const s = matchFolded(q, line);
+    if (s !== null && (best === null || s > best)) best = s;
+  }
+  return best;
+}
+
 /** Best score of an item (label counts fully, keywords a little less). */
 export function itemScore(query: string, item: Rankable): number | null {
+  return scoreItem(fold(query).trim(), item);
+}
+
+function scoreItem(q: string, item: Rankable): number | null {
   if (item.fixedScore !== undefined) return item.fixedScore;
-  const own = fuzzyScore(query, item.label);
-  const kw = item.keywords ? fuzzyScore(query, item.keywords) : null;
+  const own = bestLine(q, item.label);
+  const kw = item.keywords ? bestLine(q, item.keywords) : null;
   const kwScore = kw === null ? null : kw - 60;
   if (own === null) return kwScore;
   return kwScore === null ? own : Math.max(own, kwScore);
@@ -85,9 +114,10 @@ export function rankItems<T extends Rankable>(items: readonly T[], query: string
     });
     return withIndex.slice(0, limit).map((x) => x.item);
   }
+  const q = fold(query).trim();
   const scored: { item: T; score: number; i: number }[] = [];
   items.forEach((item, i) => {
-    const s = itemScore(query, item);
+    const s = scoreItem(q, item);
     if (s !== null) scored.push({ item, score: s + boost(item.id), i });
   });
   scored.sort((a, b) => b.score - a.score || a.i - b.i);

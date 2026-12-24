@@ -74,6 +74,16 @@ pub(crate) fn require_main(webview: &Webview) -> Result<()> {
     }
 }
 
+/// The two deck reads (`slides_list`, `slides_load`) are open to the Live Studio too (livestream
+/// PLAN §13.3 "Decks", ADR 0013): they return the user's own deck files, which `sanitize_deck`
+/// keeps free of quote text on save and again on load.
+fn require_main_or_live(webview: &Webview) -> Result<()> {
+    if webview.label() == crate::live::WINDOW_LABEL {
+        return Ok(());
+    }
+    require_main(webview)
+}
+
 // ---------------------------------------------------------------------------------------------
 // Foliensätze speichern und laden
 // ---------------------------------------------------------------------------------------------
@@ -110,6 +120,37 @@ pub fn sanitize_deck(deck: &mut Value) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The Live Studio's deck reads (`slides_load` from its window): what it loads goes on air (since
+/// S9 also a slide dragged from a deck), so verse slides and compare columns of an edition that is
+/// not free (protected, or an unknown code) lose their text too, by Rust's own check
+/// (`policy::version_protection`) whatever the deck file flagged, as `live::bridge` does for
+/// messages (QA1-I6). Only the copy handed to the Live Studio changes: the user's file keeps its
+/// text (a module removed for now would otherwise lose it on the next save).
+pub fn sanitize_deck_for_air(deck: &mut Value) {
+    use crate::live::bridge::{edition_of, free_edition};
+    let Some(slides) = deck.get_mut("slides").and_then(Value::as_array_mut) else { return };
+    for obj in slides.iter_mut().filter_map(Value::as_object_mut) {
+        let kind = obj.get("kind").and_then(Value::as_str);
+        let (verse, compare) = (kind == Some("verse"), kind == Some("compare"));
+        // Flagged as well, so the Live Studio treats the slide as protected (text through the guard).
+        if verse && !free_edition(edition_of(obj)) {
+            obj.remove("text");
+            obj.insert("protected".into(), Value::Bool(true));
+        }
+        if !compare {
+            continue;
+        }
+        if let Some(columns) = obj.get_mut("columns").and_then(Value::as_array_mut) {
+            for column in columns.iter_mut().filter_map(Value::as_object_mut) {
+                if !free_edition(edition_of(column)) {
+                    column.remove("text");
+                    column.insert("protected".into(), Value::Bool(true));
+                }
+            }
+        }
+    }
 }
 
 pub(crate) fn decks_dir(app: &AppHandle) -> Result<PathBuf> {
@@ -235,18 +276,22 @@ pub fn save_deck_in(dir: &Path, id: &str, mut deck: Value) -> Result<()> {
 
 #[tauri::command]
 pub async fn slides_list(app: AppHandle, webview: Webview) -> Result<Vec<DeckMeta>> {
-    require_main(&webview)?;
+    require_main_or_live(&webview)?;
     let dir = decks_dir(&app)?;
     crate::commands::blocking(move || Ok(list_decks_in(&dir))).await
 }
 
 #[tauri::command]
 pub async fn slides_load(app: AppHandle, webview: Webview, id: String) -> Result<Value> {
-    require_main(&webview)?;
+    require_main_or_live(&webview)?;
+    let for_air = webview.label() == crate::live::WINDOW_LABEL;
     let path = deck_path(&decks_dir(&app)?, &id)?;
     crate::commands::blocking(move || {
         let mut deck = read_deck(&path)?;
         sanitize_deck(&mut deck)?;
+        if for_air {
+            sanitize_deck_for_air(&mut deck);
+        }
         Ok(deck)
     })
     .await
@@ -1164,6 +1209,37 @@ mod tests {
         sanitize_deck(&mut deck).unwrap();
         assert_eq!(deck["slides"][0]["columns"][0]["text"], "frei");
         assert!(deck["slides"][0]["columns"][1].get("text").is_none());
+    }
+
+    /// QA2 (security #2): the Live Studio's deck reads decide by the edition, not by the deck's
+    /// `protected` flags (a hand-edited or older deck file may lack them).
+    #[test]
+    fn decks_for_the_air_keep_text_of_free_editions_only() {
+        let mut deck = json!({ "title": "T", "slides": [
+            { "kind": "verse", "text": "In the beginning", "source": { "version": "KJV", "canonIds": [1001001] } },
+            { "kind": "verse", "text": "unflagged", "source": { "version": "NO-SUCH-EDITION", "canonIds": [1001001] } },
+            { "kind": "verse", "text": "no source" },
+            { "kind": "compare", "columns": [
+                { "version": "LUT1912", "text": "frei", "source": { "version": "LUT1912" } },
+                { "version": "NO-SUCH-EDITION", "text": "unflagged column", "protected": false }
+            ] },
+            { "kind": "title", "text": "Own title" }
+        ] });
+        sanitize_deck(&mut deck).unwrap();
+        // The file path trusts the flags (and keeps the user's text).
+        assert_eq!(deck["slides"][1]["text"], "unflagged");
+        sanitize_deck_for_air(&mut deck);
+        let s = deck["slides"].as_array().unwrap();
+        assert_eq!(s[0]["text"], "In the beginning");
+        assert!(s[1].get("text").is_none());
+        assert_eq!(s[1]["protected"], true);
+        assert!(s[2].get("text").is_none());
+        assert_eq!(s[3]["columns"][0]["text"], "frei");
+        assert!(s[3]["columns"][1].get("text").is_none());
+        assert_eq!(s[3]["columns"][1]["protected"], true);
+        assert_eq!(s[4]["text"], "Own title");
+        // Not a deck: nothing to do, no panic.
+        sanitize_deck_for_air(&mut json!({ "title": "x" }));
     }
 
     #[test]

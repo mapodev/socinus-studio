@@ -1,0 +1,85 @@
+/* Screen and window sources of the Live Studio (ScreenProbePanel.tsx). */
+
+.live-screen-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.live-screen-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--c-background);
+}
+
+.live-screen-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.live-screen-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--c-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-screen-state {
+  flex: none;
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  color: var(--c-text-secondary);
+  background: var(--c-surface);
+}
+
+.live-screen-item[data-state='live'] .live-screen-state {
+  color: var(--c-on-selection);
+  background: var(--c-success);
+}
+
+.live-screen-item[data-state='picking'] .live-screen-state {
+  color: var(--c-text);
+  background: var(--c-accent-surface);
+}
+
+.live-screen-item[data-state='ended'] .live-screen-state {
+  color: var(--c-background);
+  background: var(--c-reference);
+}
+
+.live-screen-meta {
+  margin: 0;
+  font-size: 11px;
+  color: var(--c-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-screen-options {
+  font-size: 12px;
+  color: var(--c-text-secondary);
+}
+
+.live-screen-options summary {
+  cursor: pointer;
+  padding: 2px 0;
+}
+
+.live-screen-options[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}

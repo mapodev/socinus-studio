@@ -17,6 +17,7 @@ import { NoteEditor } from './NoteEditor';
 import { BackupDialog } from './BackupDialog';
 import { MeasuredList } from '../../app/virtual/MeasuredList';
 import { openDocument, openPanel } from '../../app/workspaceApi';
+import { afterDiscard, unsavedWork } from '../../app/unsaved';
 import './docTexts';
 import './texts';
 import './notes.css';
@@ -27,6 +28,13 @@ export function NotesPanel(props: PanelProps) {
   const uiLang = useSettings((s) => s.uiLang);
   const setPassage = useLinks((s) => s.setPassage);
   const [selected, setSelected] = useState<number | null>((props.params.documentId as number | undefined) ?? null);
+  // Another note: an editor holding unsaved changes asks first (`unsaved.ts`). A note opened from
+  // outside that the user turns down leaves the panel parameters as they were.
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+  const choose = (next: number | null, keep?: () => void) => {
+    if (next !== selectedRef.current) afterDiscard(unsavedWork(props.api.id), 'leave', () => setSelected(next), keep);
+  };
   const [query, setQuery] = useState('');
   const [tag, setTag] = useState<string | null>(null);
   /** null = all documents, 0 = outside every folder, else a folder id. */
@@ -55,9 +63,10 @@ export function NotesPanel(props: PanelProps) {
 
   // Follow a document opened from outside (new note from the menu or the one box).
   const paramDoc = (props.params.documentId as number | null | undefined) ?? null;
-  useEffect(() => {
-    if (paramDoc !== null) setSelected(paramDoc);
-  }, [paramDoc]);
+  const followParams = useEffectEvent(() => {
+    if (paramDoc !== null) choose(paramDoc, () => props.api.updateParameters({ ...props.params, documentId: selectedRef.current }));
+  });
+  useEffect(() => followParams(), [paramDoc]);
 
   // Remember the open document in the panel parameters (restored with the layout).
   const rememberSelected = useEffectEvent((documentId: number | null) => {
@@ -105,7 +114,7 @@ export function NotesPanel(props: PanelProps) {
 
   /** Notes open here; studies and sermons in their own editors. */
   const openDoc = (id: number, kind: DocumentKind) => {
-    if (kind === 'note') setSelected(id);
+    if (kind === 'note') choose(id);
     else openDocument(id, kind);
   };
 
@@ -168,7 +177,7 @@ export function NotesPanel(props: PanelProps) {
             <input value={query} placeholder={t('notes.search')} aria-label={t('notes.search')} onChange={(e) => setQuery(e.target.value)} />
           </div>
           <div className="notes-new-row">
-            <button type="button" className="notes-new" onClick={() => void create()}>
+            <button type="button" className="notes-new" onClick={() => afterDiscard(unsavedWork(props.api.id), 'leave', () => void create())}>
               <FilePlus2 size={15} /> {t('doc.newNote')}
             </button>
             <button type="button" className="notes-new" title={t('doc.newStudy')} onClick={() => openPanel('study', { documentId: null, nav: Date.now() }, { reuse: true })}>

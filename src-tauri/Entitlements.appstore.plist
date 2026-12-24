@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Mac App Store edition (tauri.appstore.conf.json, docs/STORES.md "Entitlements"): the App Sandbox
+     and exactly what the app needs inside it. scripts/release/build-appstore.sh adds
+     com.apple.application-identifier and com.apple.developer.team-identifier from the provisioning
+     profile when it signs for the store; an ad-hoc test build must not carry them. -->
+<plist version="1.0">
+<dict>
+	<!-- Required for the Mac App Store. -->
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<!-- Outgoing connections only: RTMP/RTMPS streaming of the Live Studio and the module
+	     catalogue download (both started by the user). No listening sockets. -->
+	<key>com.apple.security.network.client</key>
+	<true/>
+	<!-- Files and folders the user picks in an open or save panel, drops on a window or opens with
+	     the app: imports, exports, backups, the sync folder, the Markdown mirror, recordings. -->
+	<key>com.apple.security.files.user-selected.read-write</key>
+	<true/>
+	<!-- Security-scoped bookmarks, so the folders above stay usable after a restart
+	     (src-tauri/src/sandbox.rs). -->
+	<key>com.apple.security.files.bookmarks.app-scope</key>
+	<true/>
+	<!-- The default recording folder of the Live Studio: ~/Movies/Socinus Studio. -->
+	<key>com.apple.security.assets.movies.read-write</key>
+	<true/>
+	<!-- Camera and microphone of the Live Studio window (docs/livestream/PLAN.md §7). -->
+	<key>com.apple.security.device.camera</key>
+	<true/>
+	<key>com.apple.security.device.audio-input</key>
+	<true/>
+</dict>
+</plist>

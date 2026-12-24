@@ -9,6 +9,7 @@ import { inTauri } from '../../../ipc/api';
 import { currentLabel, emitToWindow, MERGE_INTO, windowsApi, type PanelTransfer } from '../../../ipc/windows';
 import { listSaved, restoreLayout, type SavedLayout } from '../../layouts';
 import { bumpMenuData } from '../../menu/dynamic';
+import { afterDiscard, unsavedWork } from '../../unsaved';
 import { getDockApi } from '../../workspaceApi';
 import { recordUi, registerUndoHandler } from '../index';
 import { knownPanels } from './known';
@@ -62,7 +63,7 @@ export async function closeAllRecorded(closeAll: () => void): Promise<void> {
   const api = getDockApi();
   if (!api) return;
   if (!inTauri() || currentLabel() === 'main') {
-    recordLayoutChange('undo.panel.close-all', closeAll);
+    replaceLayout('undo.panel.close-all', closeAll);
     return;
   }
   await windowsApi.saveLayout(api.toJSON()).catch(() => undefined);
@@ -76,6 +77,15 @@ export function recordLayoutSince(labelKey: string, before: SerializedDockview):
   const after = api.panels.length > 0 ? api.toJSON() : null;
   if (JSON.stringify(before) === JSON.stringify(after) || !fits(before, after)) return;
   recordUi({ type: 'layout.snapshot', labelKey, args: {}, scope: 'session', undo: { layout: before }, redo: { layout: after } });
+}
+
+/**
+ * A step that replaces every panel of this window (Close All, Reset Layout, a preset, a saved
+ * layout, a task): an editor holding unsaved changes (`unsaved.ts`) asks first, as closing its
+ * panel alone does; on "keep" nothing changes. Undo would bring the panel back, not its edits.
+ */
+export function replaceLayout(labelKey: string, mutate: (api: DockviewApi) => void, args: Record<string, string | number> = {}): void {
+  afterDiscard(unsavedWork(), 'closePanel', () => recordLayoutChange(labelKey, mutate, args));
 }
 
 /** Runs `mutate` on the dock and records the layout before/after as one step of this window. */
@@ -112,19 +122,55 @@ export function putSaved(name: string, layout: SavedLayout | null): void {
 const applySaved = (p: SavedChange) => putSaved(p.name, p.layout);
 registerUndoHandler<SavedChange>('layout.saved', { undo: applySaved, redo: applySaved });
 
-/** Saves or deletes a named layout (`layout` null) as an undoable step. */
-export function changeSaved(name: string, layout: SavedLayout | null): void {
+/**
+ * Saves or deletes a named layout (`layout` null) as an undoable step (`labelKey`: e.g. an import).
+ * Resolves to the id of that undo entry, or null when none was recorded (too large, or failed).
+ */
+export function changeSaved(name: string, layout: SavedLayout | null, labelKey?: string): Promise<number | null> {
   const before = listSaved().find((l) => l.name === name) ?? null;
   putSaved(name, layout);
-  if (!fits(before, layout)) return;
-  recordUi({
+  if (!fits(before, layout)) return Promise.resolve(null);
+  return recordUi({
     type: 'layout.saved',
-    labelKey: layout ? 'undo.layout.save' : 'undo.layout.delete',
+    labelKey: labelKey ?? (layout ? 'undo.layout.save' : 'undo.layout.delete'),
     args: { name },
     scope: 'app',
     undo: { name, layout: before },
     redo: { name, layout },
   });
+}
+
+interface SavedRename {
+  from: string;
+  to: string;
+}
+
+/** Renames a saved layout in place (its order kept); false when `from` is missing or `to` is taken. */
+function renameIn(from: string, to: string): boolean {
+  const list = listSaved();
+  const i = list.findIndex((l) => l.name === from);
+  if (i < 0 || (from !== to && list.some((l) => l.name === to))) return false;
+  list[i] = { ...list[i]!, name: to };
+  localStorage.setItem(SAVED, JSON.stringify(list));
+  bumpMenuData();
+  return true;
+}
+
+registerUndoHandler<SavedRename>('layout.renamed', {
+  undo: (p) => {
+    if (!renameIn(p.from, p.to)) throw new Error('layout not renamed');
+  },
+  redo: (p) => {
+    if (!renameIn(p.from, p.to)) throw new Error('layout not renamed');
+  },
+});
+
+/** Renames a saved layout (a template of the gallery) as an undoable step; false when not possible. */
+export function renameSaved(from: string, to: string): boolean {
+  if (from === to) return true;
+  if (!renameIn(from, to)) return false;
+  recordUi({ type: 'layout.renamed', labelKey: 'undo.layout.rename', args: { name: to }, scope: 'app', undo: { from: to, to: from }, redo: { from, to } });
+  return true;
 }
 
 // --- Merge All Windows -----------------------------------------------------------------------

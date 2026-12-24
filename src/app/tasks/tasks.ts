@@ -9,6 +9,7 @@ import { translate } from '../i18n';
 import { useLinks, useSettings, type Passage } from '../store';
 import { getDockApi } from '../workspaceApi';
 import { recordLayoutChange } from '../undo/handlers/layout';
+import { afterDiscard, unsavedWork } from '../unsaved';
 import { setSessionTask, useSession } from '../sessions/sessions';
 import { buildTaskLayout } from './layout';
 import { autoTick, newTask, parseTask, taskTitleKey, toggleStep, type TaskDef, type TaskState, type WorkspaceSnapshot } from './model';
@@ -58,6 +59,11 @@ export function evaluateTask(action?: string): void {
  * for a new one), the window gets the task's layout and the session the fresh checklist.
  */
 export function startTask(def: TaskDef, input: string, passage?: Passage): void {
+  // The task's layout replaces every panel: unsaved changes are asked about first (`unsaved.ts`).
+  afterDiscard(unsavedWork(), 'closePanel', () => begin(def, input, passage));
+}
+
+function begin(def: TaskDef, input: string, passage?: Passage): void {
   const links = useLinks.getState();
   if (passage) links.setPassage('A', passage);
   if (links.word.A) links.setWord('A', null);

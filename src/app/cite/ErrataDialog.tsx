@@ -4,6 +4,7 @@
  * proposed fix and a comment and sends the report by e-mail or saves it as a file.
  */
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Mail, Save, Search, X } from 'lucide-react';
 import { version as APP_VERSION } from '../../../package.json';
 import { citeApi, type ErrataContext } from '../../ipc/api';
@@ -124,7 +125,8 @@ export function ErrataDialog({ workId, blockId, onClose, onMessage }: Props) {
   const he = ctx?.contextEnd ?? null;
   const chars = ctx ? [...ctx.context] : [];
 
-  return (
+  // In `document.body`: a dock panel is the containing block of fixed elements and cuts them.
+  return createPortal(
     // a11y-ignore: backdrop click closes; Esc does the same by keyboard
     <div className="errata-backdrop" onMouseDown={onClose}>
       <div className="errata-dialog" role="dialog" aria-modal="true" aria-label={t('errata.title')} onMouseDown={(e) => e.stopPropagation()}>
@@ -206,6 +208,7 @@ export function ErrataDialog({ workId, blockId, onClose, onMessage }: Props) {
           </button>
         </footer>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

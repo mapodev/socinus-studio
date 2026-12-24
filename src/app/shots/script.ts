@@ -31,7 +31,8 @@ export type Step =
   /** Word focus of a link group. */
   | { word: { testament: 'OT' | 'NT'; strong: number; group?: string } }
   /**
-   * Calls an IPC function, e.g. `userApi.addNote`; the result is kept under `as` for `$name.path`.
+   * Calls an IPC function, e.g. `userApi.addNote`, or one of `demo.ts` (`demo.openLive`); the result
+   * is kept under `as` for `$name.path`.
    * With `pick`, the result is a list and the first entry whose fields contain the given values is kept.
    */
   | { call: string; args?: unknown[]; as?: string; pick?: Record<string, string | number> }
@@ -39,8 +40,11 @@ export type Step =
   | { store: string; state?: Record<string, unknown>; fn?: string; args?: unknown[] }
   /** Runs an app action (`actions.ts`), e.g. `palette`. */
   | { action: string }
-  /** DOM click on the first element matching `click` (optionally containing `text`). */
-  | { click: string; text?: string; nth?: number }
+  /**
+   * DOM click on the first element matching `click` (optionally containing `text`). `settle` = the most
+   * milliseconds to wait for the page afterwards, for pages that never come to rest (reading aloud).
+   */
+  | { click: string; text?: string; nth?: number; settle?: number }
   /** Moves the pointer over the first matching element (hover cards, tooltips). */
   | { hover: string; text?: string; nth?: number }
   /** Types a value into an input or textarea (React-compatible input event). */
@@ -49,8 +53,8 @@ export type Step =
   | { key: string; on: string }
   /** Scrolls an element into view (block start or center). */
   | { scroll: string; text?: string; nth?: number; block?: 'start' | 'center' }
-  /** Scrolls a scroll container by pixels (`to` = scrollTop). */
-  | { scrollTop: string; to: number }
+  /** Scrolls a scroll container by pixels (`to` = scrollTop); `settle` as for `click`. */
+  | { scrollTop: string; to: number; settle?: number }
   /** Waits until a selector exists (optionally containing `text`). */
   | { wait: string; text?: string; timeout?: number }
   /** Waits a fixed time (animations, debounced inputs). */
@@ -59,9 +63,15 @@ export type Step =
   | { quick: string }
   /**
    * Snapshot of a window (`window` default `main`) into `<out>/<capture>`; `crop` = selector of the
-   * element to cut out (main window only). Names starting with `_` are intermediates for `compose`.
+   * element to cut out (main window only). Names starting with `_` are intermediates for `compose`; `settle`
+   * as for `click`.
    */
-  | { capture: string; window?: string; crop?: string }
+  | { capture: string; window?: string; crop?: string; settle?: number }
+  /**
+   * Runs steps inside the Live Studio window (open it with `demo.openLive` first): the steps that act
+   * on a page alone, and `call` for the functions of `live.ts` (`stage.show`).
+   */
+  | { live: Step[] }
   /** Logs the visible text of all elements matching `text`, each cut at `max` (audit aid). */
   | { text: string; max?: number }
   /** Dispatches a DOM event (`contextmenu`, `dblclick`, `mousedown`, `keydown` with `k` …) on an element (audit aid). */
@@ -87,6 +97,19 @@ export interface Script {
   setup?: Step[];
   /** `scripts/shots.mjs` puts a demo sync file with two other devices into `~/Dropbox` of the throw-away home. */
   demoSync?: boolean;
+  /**
+   * `scripts/shots.mjs` puts generated audiobooks and a sync file with listening time into the
+   * throw-away home and hands their paths over as `$audiobooks.folder` and `$audiobooks.listening`.
+   */
+  demoAudiobooks?: boolean;
+  /** Values for `$name.path` from the start (set by `scripts/shots.mjs`). */
+  vars?: Record<string, unknown>;
+  /** Window chrome to draw (`?platform=`, `src/app/platform.ts`), e.g. `windows` for Store images; default: this Mac's. */
+  platform?: 'macos' | 'windows' | 'linux';
+  /** Window size in points (`scripts/shots.mjs` hands it to Rust); default 1440 × 900. */
+  window?: [number, number];
+  /** Exact size in pixels of every image before it is reduced (`scripts/shots.mjs`, e.g. `1920x1080`). */
+  resize?: string;
   shots: Shot[];
   compose?: Compose[];
 }
@@ -99,7 +122,9 @@ export function parseScript(raw: unknown): Script {
   for (const shot of s.shots) {
     if (!shot || typeof shot.name !== 'string' || !Array.isArray(shot.steps)) throw new Error('script: every shot needs name and steps');
   }
-  return { setup: Array.isArray(s.setup) ? s.setup : [], shots: s.shots, ...(Array.isArray(s.compose) ? { compose: s.compose } : {}) };
+  const platform = s.platform === 'macos' || s.platform === 'windows' || s.platform === 'linux' ? { platform: s.platform } : {};
+  const vars = s.vars && typeof s.vars === 'object' ? { vars: s.vars } : {};
+  return { setup: Array.isArray(s.setup) ? s.setup : [], shots: s.shots, ...vars, ...platform, ...(Array.isArray(s.compose) ? { compose: s.compose } : {}) };
 }
 
 /** Which shots to run: `only` = comma-separated names (without `.png`), empty = all. */

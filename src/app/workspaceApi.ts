@@ -1,8 +1,8 @@
 /** Zugriff auf den Arbeitsbereich von überall (Befehlspalette, Panels): Panels öffnen, Layouts. */
-import type { DockviewApi } from 'dockview-react';
+import type { DockviewApi, DockviewGroupPanel } from 'dockview-react';
 import { panelDef, type PanelParams } from '../panels/registry';
 import { translate, type UiLang } from './i18n';
-import { useSettings, type LinkGroup } from './store';
+import { useLinks, useSettings, type LinkGroup, type WordFocus } from './store';
 import { recordWork } from './recent';
 
 let dock: DockviewApi | null = null;
@@ -25,8 +25,11 @@ export function retitlePanels(api: Pick<DockviewApi, 'panels'>, from: UiLang, to
   }
 }
 
-/** Öffnet ein Panel; mit `reuse` wird ein vorhandenes gleicher Art aktiviert und aktualisiert. */
-export function openPanel(kind: string, params: PanelParams = {}, opts: { reuse?: boolean; position?: 'right' | 'below' | 'within' } = {}): void {
+/**
+ * Öffnet ein Panel; mit `reuse` wird ein vorhandenes gleicher Art aktiviert und aktualisiert.
+ * `group`: as a new tab of that group (the tab strip's "New Tab"), not next to the active panel.
+ */
+export function openPanel(kind: string, params: PanelParams = {}, opts: { reuse?: boolean; position?: 'right' | 'below' | 'within'; group?: DockviewGroupPanel } = {}): void {
   if (!dock) return;
   const def = panelDef(kind);
   if (!def) return;
@@ -45,10 +48,21 @@ export function openPanel(kind: string, params: PanelParams = {}, opts: { reuse?
     component: kind,
     title: translate(useSettings.getState().uiLang, def.titleKey),
     params: { group: def.linkable ? 'A' : null, ...params },
-    position: active
-      ? { referencePanel: active.id, direction: opts.position === 'below' ? 'below' : opts.position === 'within' ? 'within' : 'right' }
-      : undefined,
+    position: opts.group
+      ? { referenceGroup: opts.group, direction: 'within' }
+      : active
+        ? { referencePanel: active.id, direction: opts.position === 'below' ? 'below' : opts.position === 'within' ? 'within' : 'right' }
+        : undefined,
   });
+}
+
+/**
+ * Shows a word in the lexicon or word study: sets it as the word of link group `group` and opens the
+ * panel in that group, as an open one that is reused may follow another group.
+ */
+export function openWord(kind: 'lexicon' | 'wordstudy', word: WordFocus, group: LinkGroup = 'A'): void {
+  useLinks.getState().setWord(group, word);
+  openPanel(kind, { group }, { reuse: true });
 }
 
 /** Opens a work (panel `work`, an existing one is reused), optionally at a block. */

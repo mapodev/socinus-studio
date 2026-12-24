@@ -32,11 +32,11 @@ function errorDetail(e: string): string {
   return e.replace(/^\[module:[a-z-]+\]\s*/, '');
 }
 
-function StatsLine({ kind, stats }: { kind: ModuleInfo['kind']; stats: ModuleStats }) {
+export function StatsLine({ kind, stats }: { kind: ModuleInfo['kind']; stats: ModuleStats }) {
   const t = useT();
   const parts: string[] = [];
   if (kind === 'bible') {
-    parts.push(stats.books === 1 ? t('modules.stat.book') : t('modules.stat.books', { n: stats.books }), t('modules.stat.verses', { n: stats.verses.toLocaleString() }));
+    parts.push(stats.books === 1 ? t('modules.stat.book') : t('modules.stat.books', { n: stats.books }), stats.verses === 1 ? t('modules.stat.verse') : t('modules.stat.verses', { n: stats.verses.toLocaleString() }));
   } else if (kind === 'book' && stats.pages > 0) {
     parts.push(t('modules.stat.pages', { n: stats.pages }));
   } else {

@@ -8,8 +8,8 @@ import type { Anchor } from './api';
 /** Event to one window: links or packs wait in the inbox (`linksApi.take`). */
 export const DEEPLINK_OPEN = 'deeplink:open';
 
-/** Something the OS asked the app to open. */
-export type Incoming = { kind: 'link'; url: string } | { kind: 'pack'; path: string };
+/** Something the OS asked the app to open (`audiobook`: an `.m4b` opened with the app, AB5). */
+export type Incoming = { kind: 'link'; url: string } | { kind: 'pack'; path: string } | { kind: 'audiobook'; path: string };
 
 export type PackSection = 'document' | 'note' | 'highlight' | 'collection' | 'deck';
 export type PackStatus = 'new' | 'same' | 'duplicate' | 'conflict';

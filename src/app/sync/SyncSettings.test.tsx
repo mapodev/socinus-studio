@@ -95,7 +95,7 @@ describe('Settings › Sync', () => {
     fireEvent.click(screen.getByText('Open an existing sync file'));
     await act(async () => undefined);
     await act(async () => void fireEvent.click(screen.getByRole('button', { name: /iCloud Drive/ })));
-    expect(screen.getByText('4 entries come here, 2 go into the file, 1 already exist on both sides. Nothing is deleted.')).toBeTruthy();
+    expect(screen.getByText('4 entries come here, 2 go into the file, 1 already exists on both sides. Nothing is deleted.')).toBeTruthy();
     expect(screen.getByText('Devices in the file: iPhone')).toBeTruthy();
     await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Start syncing' })));
     expect(invoke).toHaveBeenCalledWith('sync_join', { file: '/Users/x/iCloud/Socinus Sync.sscloud', deviceName: expect.any(String), passphrase: null });

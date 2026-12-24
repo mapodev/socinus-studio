@@ -103,11 +103,31 @@ export function addTexts(texts: Partial<Record<UiLang, Dict>>): void {
 
 const pluralRules = new Map<UiLang, Intl.PluralRules>();
 
-/** Key of the plural form of `base` for `n` (`base.one`, `.few`, `.many`, `.other`). */
-export function plural(base: string, n: number, lang: UiLang): string {
+function category(n: number, lang: UiLang): Intl.LDMLPluralRule {
   let r = pluralRules.get(lang);
   if (!r) pluralRules.set(lang, (r = new Intl.PluralRules(lang)));
-  return `${base}.${r.select(n)}`;
+  return r.select(n);
+}
+
+/** Key of the plural form of `base` for `n` (`base.one`, `.few`, `.many`, `.other`). */
+export function plural(base: string, n: number, lang: UiLang): string {
+  return `${base}.${category(n, lang)}`;
+}
+
+/** The forms of `{n|…}` in a text: German and English one|other, Polish one|few|many. */
+export const PLURAL_FORMS: Readonly<Record<UiLang, readonly Intl.LDMLPluralRule[]>> = { de: ['one', 'other'], en: ['one', 'other'], pl: ['one', 'few', 'many'] };
+
+/** The number a value shows: a number, or one already written with separators ("12,345"). */
+function shownNumber(v: string | number): number {
+  if (typeof v === 'number') return v;
+  return /^\d+$|^\d{1,3}(?:[.,\u0020\u00a0\u202f]\d{3})+$/.test(v) ? Number(v.replace(/\D/g, '')) : NaN;
+}
+
+/** `{n|hit|hits}`: the number and the form that goes with it ("1 hit", "5 hits"). */
+function withForm(value: string | number, forms: string, lang: UiLang): string {
+  const list = forms.split('|');
+  const i = PLURAL_FORMS[lang].indexOf(category(shownNumber(value), lang));
+  return `${value} ${list[i] ?? list[list.length - 1]}`;
 }
 
 /** All registered texts per language (read-only view; used by the i18n completeness check). */
@@ -115,8 +135,14 @@ export function dictionaries(): Readonly<Record<UiLang, Readonly<Dict>>> {
   return DICTS;
 }
 
+/**
+ * The text of `key` with its placeholders filled in: `{name}`, or `{n|hit|hits}` for a number with
+ * the word that goes with it (forms in the order of `PLURAL_FORMS`; a form may hold several words).
+ */
 export function translate(lang: UiLang, key: string, vars?: Record<string, string | number>): string {
-  let s = DICTS[lang][key] ?? de[key] ?? key;
+  const own = DICTS[lang][key];
+  let s = own ?? de[key] ?? key;
+  if (vars && s.includes('|')) s = s.replace(/\{(\w+)\|([^{}]*)\}/g, (all, k: string, forms: string) => (vars[k] === undefined ? all : withForm(vars[k], forms, own === undefined ? 'de' : lang)));
   if (vars) for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, String(v));
   return s;
 }

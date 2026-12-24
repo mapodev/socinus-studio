@@ -43,12 +43,17 @@ export function RefIndex({ workId, onJump }: { workId: number; onJump: (sectionI
   // Formats an error in the current UI language; a language switch must not re-run the load.
   const errorOf = useEffectEvent((e: unknown) => errorText(e, t));
   useEffect(() => {
+    let live = true;
     setEntries(null);
+    setError(null);
     cycle.current.clear();
     api
       .getWorkRefIndex(workId)
-      .then(setEntries)
-      .catch((e) => setError(errorOf(e)));
+      .then((e) => live && setEntries(e))
+      .catch((e) => live && setError(errorOf(e)));
+    return () => {
+      live = false;
+    };
   }, [workId]);
 
   const groups = useMemo(() => groupByBook(entries ?? []), [entries]);

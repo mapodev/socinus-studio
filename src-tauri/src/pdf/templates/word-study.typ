@@ -103,6 +103,52 @@
   )
 }
 
+// Shares of the most frequent renderings per version as stacked bars (`chart-colors` of
+// common.typ, slot 1 = most frequent; the table above names every rendering).
+#let stacked = B.renderings.filter(r => r.total > 0 and r.items.len() > 0)
+#if stacked.len() > 0 {
+  v(0.6em)
+  caption(L.renderingShares)
+  v(0.2em)
+  set par(justify: false)
+  grid(
+    columns: (auto, 1fr),
+    column-gutter: 8pt,
+    row-gutter: 5pt,
+    align: (left + horizon, left + horizon),
+    ..stacked
+      .map(r => {
+        let head = r.items.slice(0, calc.min(5, r.items.len()))
+        let used = head.map(i => i.count).sum()
+        let total = calc.max(r.total, used)
+        let rest = total - used
+        let segs = head.enumerate().map(((k, i)) => (i.count / total, chart-colors.at(k)))
+        if rest > 0 { segs.push((rest / total, chart-other)) }
+        (
+          version-tag(r.code),
+          box(width: 100%, height: 7pt, clip: true, radius: 1.5pt, stack(
+            dir: ltr,
+            ..segs.map(((share, color)) => rect(width: share * 100%, height: 7pt, fill: color, stroke: none)),
+          )),
+        )
+      })
+      .flatten(),
+  )
+  v(0.2em)
+  {
+    set text(font: fonts-small, size: 0.72em, fill: graphite)
+    for (k, c) in chart-colors.enumerate() {
+      box(baseline: 0.1em, rect(width: 6pt, height: 6pt, fill: c, stroke: none))
+      h(2pt)
+      str(k + 1)
+      h(8pt)
+    }
+    box(baseline: 0.1em, rect(width: 6pt, height: 6pt, fill: chart-other, stroke: none))
+    h(2pt)
+    L.otherRenderings
+  }
+}
+
 // Frequent forms.
 #if B.forms.len() > 0 {
   heading(level: 2, L.frequentForms)
@@ -141,6 +187,42 @@
         if r.at(1) { highlight(fill: carmine-wash, text(weight: 600, r.at(0))) } else { r.at(0) }
       }
     })
+  }
+}
+
+// Among the Socinians: work index of the verses with this word (references only; at most three
+// short excerpts, as far as the export rule grants them).
+#if B.works.items.len() > 0 {
+  heading(level: 2, L.worksIndex)
+  caption(str(B.works.totalRefs) + " " + L.worksSummary)
+  v(0.3em)
+  set par(justify: false, spacing: 0.5em, leading: 0.6em)
+  for w in B.works.items {
+    block(above: 0.7em, below: 0.3em, breakable: false, {
+      text(weight: 600, w.title)
+      let meta = (w.author, if w.year == none { none } else { str(w.year) }).filter(x => x != none)
+      if meta.len() > 0 {
+        h(0.5em)
+        caption(meta.join(", "))
+      }
+      h(1fr)
+      text(font: fonts-small, size: 0.8em, fill: graphite, str(w.refs) + "×")
+    })
+    for sec in w.sections {
+      block(above: 0.4em, below: 0.4em, inset: (left: 10pt), {
+        text(size: 0.92em, if sec.title == none { "–" } else { sec.title })
+        h(0.5em)
+        ref-label(text(size: 0.85em, sec.refs))
+      })
+    }
+    if w.moreSections > 0 {
+      block(above: 0.2em, inset: (left: 10pt), caption("+ " + str(w.moreSections) + " " + L.moreSections))
+    }
+    if w.excerpt != none { quote-block(w.excerpt) }
+  }
+  if B.works.more > 0 {
+    v(0.3em)
+    caption("+ " + str(B.works.more) + " " + L.moreWorks)
   }
 }
 

@@ -8,7 +8,10 @@ import { formatReference, type Ref } from '../core/bibleref';
 import { inTauri, userApi } from '../ipc/api';
 import { PLATFORM } from './platform';
 import { translate, type UiLang } from './i18n';
-import { PRESETS, applyPreset, resetLayout } from './layouts';
+import { resetLayout } from './layouts';
+import { applyTemplate } from './templates/apply';
+import { TEMPLATES } from './templates/builtins';
+import { openTemplateGallery } from './templates/store';
 import { FONT_SIZE_DEFAULT, useLinks, useSettings } from './store';
 import { useUi } from './ui';
 import { errorTextNow } from './userData';
@@ -18,8 +21,8 @@ import type { PresentSource } from '../panels/slides/gather';
 import type { ColorScheme } from '../theme/theme';
 import { COLOR_SCHEMES } from '../theme/colors';
 import { stepZoom } from './zoom';
-import { closePanel } from './undo/handlers/panels';
-import { closeAllRecorded, recordLayoutChange } from './undo/handlers/layout';
+import { closePanel, noteClosed, snapshotPanel } from './undo/handlers/panels';
+import { closeAllRecorded, replaceLayout } from './undo/handlers/layout';
 import { openFindInActivePanel } from './find/registry';
 import './find/texts';
 
@@ -39,12 +42,12 @@ const lang = (): UiLang => useSettings.getState().uiLang;
 const tr = (key: string, vars?: Record<string, string | number>) => translate(lang(), key, vars);
 const refLang = () => (lang() === 'en' ? 'en' : 'de'); // de/en: parsed back by the palette (`parseQuery`)
 
-/** Group-A passage as reference text in the UI language ("Joh 3,16" / "John 3:16"). */
+/** Group-A passage as reference text in the UI language ("Joh 3,16" / "John 3:16" / "J 3,16"; the palette reads all three back). */
 export function currentPassageText(): string {
   const p = useLinks.getState().passage.A;
   const from = p.book * 1_000_000 + p.chapter * 1000 + (p.verse ?? 0);
   const to = p.verse != null ? p.book * 1_000_000 + p.chapter * 1000 + (p.verseTo ?? p.verse) : from + 999;
-  return formatReference(from, to, refLang(), 'short');
+  return formatReference(from, to, lang(), 'short');
 }
 
 /** Creates a note document (titled after `ref` if given) and opens it in the notes panel. */
@@ -106,7 +109,10 @@ export function openAtPassage(kind: string, ref: Ref): void {
 export function closeAllPanels(): void {
   const d = getDockApi();
   if (!d) return;
-  for (const panel of [...d.panels]) panel.api.close();
+  for (const panel of [...d.panels]) {
+    noteClosed(snapshotPanel(d, panel));
+    panel.api.close();
+  }
 }
 
 const SCHEMES: readonly ColorScheme[] = COLOR_SCHEMES;
@@ -205,16 +211,22 @@ registerAction('close-all', {
 registerAction('layout-reset', {
   labelKey: 'action.layoutReset',
   keywords: 'reset layout zurücksetzen resetuj workspace arbeitsbereich',
-  run: () => recordLayoutChange('undo.layout.reset', resetLayout),
+  run: () => replaceLayout('undo.layout.reset', resetLayout),
 });
-PRESETS.forEach((p, i) =>
+// Workspace templates (PT2): one action per built-in template (⌘1 … ⌘7 in gallery order), the gallery.
+TEMPLATES.forEach((p, i) =>
   registerAction(`layout-${p.id}`, {
     labelKey: `action.layout.${p.id}`,
     keys: i < 9 ? `mod+${i + 1}` : undefined,
-    keywords: `layout ${p.id}`,
-    run: () => recordLayoutChange('undo.layout.preset', (d) => applyPreset(d, p.id), { name: translate(lang(), p.titleKey) }),
+    keywords: `layout ${p.id} template vorlage szablon workspace arbeitsbereich układ`,
+    run: () => applyTemplate(p.id),
   }),
 );
+registerAction('workspace-templates', {
+  labelKey: 'action.workspaceTemplates',
+  keywords: 'workspace templates gallery layouts arbeitsbereich vorlagen galerie layouts szablony obszaru roboczego galeria układy',
+  run: () => openTemplateGallery(),
+});
 registerAction('zoom-in', { labelKey: 'action.zoomIn', keys: 'mod+=', keywords: 'zoom in interface ui scale vergrößern powiększ', run: () => zoomStep(1) });
 registerAction('zoom-out', { labelKey: 'action.zoomOut', keys: 'mod+-', keywords: 'zoom out interface ui scale verkleinern pomniejsz', run: () => zoomStep(-1) });
 registerAction('zoom-reset', { labelKey: 'action.zoomReset', keys: 'mod+0', keywords: 'zoom reset actual size 100 interface', run: () => useSettings.getState().setZoom(1) });
@@ -295,8 +307,37 @@ export function formatKeys(keys: string, mac = IS_MAC): string {
   return [mods.has('mod') || mods.has('ctrl') ? 'Ctrl' : '', mods.has('alt') ? 'Alt' : '', mods.has('shift') ? 'Shift' : '', name].filter(Boolean).join('+');
 }
 
+/** The character a key types without modifiers on a US layout, for the keys whose code names it. */
+const OWN_CHAR: Record<string, string> = { Equal: '=', Minus: '-', Comma: ',', Period: '.', Slash: '/', Backslash: '\\', BracketLeft: '[', BracketRight: ']', Semicolon: ';', Quote: "'", Backquote: '`' };
+
+/** The key's own character: its letter, its digit, or the punctuation its code names. */
+function ownChar(code: string | undefined): string | undefined {
+  const m = /^(?:Key([A-Z])|(?:Digit|Numpad)(\d))$/.exec(code ?? '');
+  return m ? (m[1]?.toLowerCase() ?? m[2]) : code ? OWN_CHAR[code] : undefined;
+}
+
+/**
+ * AltGr on Windows and Linux (it arrives as Ctrl+Alt on Windows): the key types a character (`\`, `[`,
+ * `@` on a German keyboard, `ł` on a Polish one) and is never a shortcut. Windows treats left Ctrl +
+ * left Alt as AltGr on such layouts, and the web view may report AltGraph for it too: a key that types
+ * no character of its own then (its own letter, digit or punctuation, or a named key such as F5) is
+ * a Ctrl+Alt shortcut as before (QA2 #12).
+ */
+export function isAltGraph(e: { key?: string; code?: string; getModifierState?: (key: 'AltGraph') => boolean }, mac = IS_MAC): boolean {
+  if (mac || typeof e.getModifierState !== 'function' || !e.getModifierState('AltGraph')) return false;
+  const key = e.key ?? '';
+  // Named keys ("F5", "ArrowLeft", "Dead") type no character.
+  if (Array.from(key).length !== 1) return false;
+  return key.toLowerCase() !== ownChar(e.code);
+}
+
 /** Whether a key event matches "mod+shift+x". */
-export function matchesKeys(keys: string, e: Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'>, mac = IS_MAC): boolean {
+export function matchesKeys(
+  keys: string,
+  e: Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'> & { getModifierState?: (key: 'AltGraph') => boolean },
+  mac = IS_MAC,
+): boolean {
+  if (isAltGraph(e, mac)) return false;
   const parts = keys.split('+');
   const key = keys.endsWith('+') ? '+' : parts[parts.length - 1]!;
   const mods = new Set(parts.slice(0, -1));
@@ -314,6 +355,16 @@ export function matchesKeys(keys: string, e: Pick<KeyboardEvent, 'key' | 'code' 
   if (e.altKey && /^[0-9]$/.test(key) && (e.code === `Digit${key}` || e.code === `Numpad${key}`)) return true;
   return key === '=' && k === '+';
 }
+
+/** Shortcuts that also work while typing in a text field. */
+export const GLOBAL_IN_INPUTS = new Set([
+  'zoom-in', 'zoom-out', 'zoom-reset', 'close-all', 'palette', 'settings', 'new-note', 'new-deck', 'search', 'shortcuts', 'home', 'close-panel', 'context-rail',
+  'find-everywhere', 'find-in-panel', 'goto-passage', 'fullscreen', 'next-panel', 'prev-panel', 'print', 'ask', 'notes', 'new-window',
+  // audiobook transport (function keys type nothing): notes can be taken while listening
+  'audiobook-play-pause', 'audiobook-skip-back', 'audiobook-skip-forward', 'audiobook-prev-chapter', 'audiobook-next-chapter',
+  // the panes of the split view (F6): a pane's edition picker keeps the focus after a choice
+  'split-next-pane', 'split-prev-pane',
+]);
 
 /** Action for a key event, if any. */
 export function actionForKey(e: KeyboardEvent): string | null {

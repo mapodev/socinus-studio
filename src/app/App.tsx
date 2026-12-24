@@ -11,6 +11,7 @@ import { PANELS } from '../panels/registry';
 import { CommandPalette } from './CommandPalette';
 import { HintStrip } from './HintStrip';
 import { RecoveryNotice } from './RecoveryNotice';
+import { FolderAccessNotice } from './FolderAccessNotice';
 import { ModuleDrop } from '../panels/modules/ModuleDrop';
 import { RefHoverHost } from './RefHoverCard';
 import { WindowControls, useWindowState } from './WindowControls';
@@ -23,9 +24,10 @@ import { markStartup, setEditionOrder, setEditionTitleLang } from '../ipc/api';
 import { ThemeSwitch } from './ThemeSwitch';
 import { applyZoom } from './zoom';
 import { getDockApi, openPanel, retitlePanels, setDockApi } from './workspaceApi';
-import { connectWindow, flushLayout, restoreWorkspace, startWindowSync, tabContextMenu } from './windows/workspace';
+import { connectWindow, flushLayout, restoreWorkspace, startWindowSync } from './windows/workspace';
+import { connectTabMenus, tabContextMenu } from './windows/tabMenu';
 import { DOCK_THEME, dndStrategyFor } from './windows/tabDrag';
-import { actionForKey, formatKeys, IS_MAC, runAction } from './actions';
+import { actionForKey, formatKeys, GLOBAL_IN_INPUTS, IS_MAC, runAction } from './actions';
 import { AppMenuBar, MenuDialogs } from './menu/AppMenu';
 import { installMenuActions } from './menu/menuActions';
 import { connectDockContext, connectNativeMenu } from './menu/native';
@@ -56,6 +58,8 @@ import { OPEN_DATA_PANELS } from './openData';
 import { ReportHint } from './log/ReportHint';
 import { ForumHint } from './forum/ForumHint';
 import { SyncIndicator } from './sync/SyncIndicator';
+import { NowPlaying } from './audio/NowPlaying';
+import { startLiveEndedNotice } from './liveEnded';
 import { CrashHost } from './crash/CrashReportDialog';
 import { CrashNotice } from './crash/CrashNotice';
 import { pinDockViews } from './dockScroll';
@@ -68,12 +72,6 @@ const components = Object.fromEntries(PANELS.map((p) => [p.id, withBoundary(p.co
 const KNOWN_PANELS: ReadonlySet<string> = new Set(PANELS.map((p) => p.id));
 
 installMenuActions();
-
-/** Shortcuts that also work while typing in a text field. */
-const GLOBAL_IN_INPUTS = new Set([
-  'zoom-in', 'zoom-out', 'zoom-reset', 'close-all', 'palette', 'settings', 'new-note', 'new-deck', 'search', 'shortcuts', 'home', 'close-panel', 'context-rail',
-  'find-everywhere', 'find-in-panel', 'goto-passage', 'fullscreen', 'next-panel', 'prev-panel', 'print', 'ask', 'notes', 'new-window',
-]);
 
 /** Settings (⌘,) load on first open: their code (MCP, sync, backup, licences) is not part of the start chunk. */
 const SettingsDialog = lazy(() => import('./SettingsDialog').then((m) => ({ default: m.SettingsDialog })));
@@ -110,6 +108,7 @@ export function App() {
   const { maximized, fullscreen } = useWindowState();
   const workspace = useRef<HTMLElement>(null);
   useEffect(() => (workspace.current ? pinDockViews(workspace.current) : undefined), []);
+  useEffect(() => startLiveEndedNotice(), []);
 
   useEffect(() => applyTheme(scheme, document.documentElement, true), [scheme]);
   // "Automatic (System)" follows the OS appearance live; "Automatic (time of day)" the local clock:
@@ -216,6 +215,8 @@ export function App() {
     setDockApi(event.api);
     connectDockContext(event.api);
     connectFocusMode(event.api);
+    // Menus of the tab strip: tabs (through `getTabContextMenuItems`) and its empty part.
+    connectTabMenus(event.api);
     // Task checklists (FEATURES L05) tick from the window's panels, link groups and actions.
     connectTasks(event.api);
     // This window's layout from the session; zero-config first run: the study layout at John 1.
@@ -244,6 +245,7 @@ export function App() {
           <kbd>{formatKeys('mod+k')}</kbd>
         </button>
         <div className="topbar-actions">
+          <NowPlaying />
           <UndoButtons />
           <SyncIndicator />
           <ThemeSwitch />
@@ -254,6 +256,7 @@ export function App() {
         </div>
       </header>
       <RecoveryNotice />
+      <FolderAccessNotice />
       <CrashNotice />
       <HintStrip />
       <main className="workspace" ref={workspace}>

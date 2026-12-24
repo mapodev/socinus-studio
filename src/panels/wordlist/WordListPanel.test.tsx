@@ -2,7 +2,8 @@
 /** QA 0.4.0 round 4 (deferred items): filter 0 is reported, the memory deck is asked for first. */
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useSettings } from '../../app/store';
+import { useLinks, useSettings } from '../../app/store';
+import { setDockApi } from '../../app/workspaceApi';
 import type { PanelProps } from '../registry';
 
 const h = vi.hoisted(() => ({ confirm: vi.fn(), add: vi.fn(), list: vi.fn() }));
@@ -15,7 +16,7 @@ vi.mock('../../ipc/api', async (orig) => {
 });
 
 const { WordListPanel } = await import('./WordListPanel');
-const props = () => ({ params: { group: 'A' }, api: { id: 'w', title: 'w', updateParameters: vi.fn() } }) as unknown as PanelProps;
+const props = (group: 'A' | 'C' | null = 'A') => ({ params: { group }, api: { id: 'w', title: 'w', updateParameters: vi.fn() } }) as unknown as PanelProps;
 const entry = { testament: 'NT', strong: 3056, lemma: 'λόγος', translit: null, gloss: null, count: 3, total: 330, first: 43_001_001 };
 
 beforeEach(() => {
@@ -29,6 +30,19 @@ afterEach(() => {
 });
 
 describe('WordListPanel', () => {
+  it.each([
+    ['C', 'C'],
+    [null, 'A'],
+  ] as const)('opens a word of a list in group %s in a word study of group %s', async (own, shown) => {
+    const panel = { params: { group: 'B' } as Record<string, unknown>, api: { component: 'wordstudy', updateParameters: (p: Record<string, unknown>) => void (panel.params = p), setActive: () => {} } };
+    setDockApi({ panels: [panel] } as never);
+    render(<WordListPanel {...props(own)} />);
+    fireEvent.click(await screen.findByText('λόγος'));
+    setDockApi(null);
+    expect(useLinks.getState().word[shown]).toEqual({ testament: 'NT', strong: 3056, canonId: 43_001_001 });
+    expect(panel.params.group).toBe(shown);
+  });
+
   it('says that a filter of 0 is not applied', async () => {
     render(<WordListPanel {...props()} />);
     await screen.findByText('λόγος');

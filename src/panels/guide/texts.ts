@@ -60,7 +60,7 @@ addTexts({
     'guide.original.hint': 'Każde słowo z lematem, transliteracją, znaczeniem i formą – kliknięcie otwiera studium słowa.',
     'guide.original.truncated': 'Tylko pierwsze {n} słów.',
     'guide.original.none': 'Brak tekstu oryginalnego dla tego fragmentu.',
-    'guide.original.showAll': 'Pokaż wszystkie {n} słów',
+    'guide.original.showAll': 'Pokaż wszystkie {n|słowo|słowa|słów}',
     'guide.original.word': '{lemma}: {gloss} – {morph}',
     'guide.repetitions': 'Powtórzenia',
     'guide.repetitions.hint': 'Słowa treściowe i zwroty, które powtarzają się w tym fragmencie. Kliknięcie zaznacza je w tekście oryginalnym.',

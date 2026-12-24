@@ -2,14 +2,16 @@
  * Dispute dossiers (FEATURES D6, B09 light): the list of the 63 dossiers in their eight groups and
  * the dossier page — passage, question, key words of the original text, the received reading and
  * the Socinian answer with their typed arguments, history of interpretation, compare passages,
- * related dossiers and the work passages (three at a time, through the guard).
+ * related dossiers and the work passages (three at a time, through the guard). "Read aloud" speaks
+ * the page as shown, section by section (`speech.ts`, `ReadAloud.tsx`).
  *
  * Full texts come from `dossiers.szdb` (`dossierApi.get`, counted by the read throttle); without
  * the package the page shows the index (title, question) and the work passages.
  */
 import './dossier.css';
 import './texts';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowRight, BookOpen, Compass, GraduationCap, Link2, Scale, ScrollText } from 'lucide-react';
 import { api, inTauri, type PassageText } from '../../ipc/api';
 import { dossierApi, type DossierPage } from '../../ipc/dossier';
@@ -25,6 +27,9 @@ import { KeyTerms, ReadingView, WorkPassages } from './parts';
 import { FIND_ROOT } from '../../app/find/registry';
 import { refAttrs } from '../../app/RefHoverCard';
 import { instantAttrs } from '../../app/instantTargets';
+import { useDossierReadAloud } from './ReadAloud';
+import { dossierSections } from './speech';
+import { DossierOnAir } from './live';
 
 export function openRange(canonFrom: number, canonTo: number): void {
   useLinks.getState().setPassage('A', passageOf(canonFrom, canonTo));
@@ -63,11 +68,15 @@ function DossierList({ filter }: { filter: string }) {
   );
 }
 
-function useVerses(canonFrom: number, canonTo: number, lang: string): PassageText | null {
-  const [text, setText] = useState<PassageText | null>(null);
+/** The passage in the free edition of the UI language; `undefined` while it loads, `null` without one. */
+function useVerses(canonFrom: number, canonTo: number, lang: string): PassageText | null | undefined {
+  const [text, setText] = useState<PassageText | null | undefined>(undefined);
   useEffect(() => {
-    setText(null);
-    if (!inTauri()) return;
+    setText(undefined);
+    if (!inTauri()) {
+      setText(null);
+      return;
+    }
     let alive = true;
     api
       .passageText([bibleVersionForLang(lang)], canonFrom, canonTo)
@@ -80,16 +89,24 @@ function useVerses(canonFrom: number, canonTo: number, lang: string): PassageTex
   return text;
 }
 
-function DossierView({ id }: { id: string }) {
+function DossierView({ id, barSlot }: { id: string; barSlot: HTMLElement | null }) {
   const t = useT();
   const lang = useSettings((s) => s.uiLang);
-  const index = dossierById(id, lang);
+  const index = useMemo(() => dossierById(id, lang), [id, lang]);
   const [page, setPage] = useState<DossierPage | null>(null);
   const [missing, setMissing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const range = page?.dossier ?? index;
   const verses = useVerses(range?.canonFrom ?? 0, range?.canonTo ?? 0, lang);
+  const pageRef = useRef<HTMLElement>(null);
+  // Read aloud speaks what this page shows (no request of its own, see `speech.ts`).
+  const sections = useMemo(
+    () => (index ? dossierSections(index, verses?.verses ?? [], page?.dossier ?? null, t) : []),
+    [index, verses, page, t],
+  );
+  const ready = (page != null || missing || error != null || !inTauri()) && verses !== undefined;
+  const speech = useDossierReadAloud({ sections, lang: page?.dossier.lang ?? lang, ready, rootRef: pageRef });
 
   useEffect(() => {
     setPage(null);
@@ -119,21 +136,27 @@ function DossierView({ id }: { id: string }) {
     });
   };
   return (
-    <article className="ds-page">
+    <article className="ds-page" ref={pageRef}>
       <p className="ds-kicker">
         <Scale size={14} aria-hidden /> {d?.groupTitle ?? ''}
       </p>
-      <h2 className="ds-title">{index.title}</h2>
-      <button type="button" className="ds-ref" onClick={() => openRange(index.canonFrom, index.canonTo)}>
-        {index.label}
-      </button>
-      <p className="ds-question">{index.question}</p>
+      <header className="ds-head" data-speak-section="head">
+        <h2 className="ds-title" data-speak-part="head.title">
+          {index.title}
+        </h2>
+        <button type="button" className="ds-ref" onClick={() => openRange(index.canonFrom, index.canonTo)}>
+          {index.label}
+        </button>
+        <p className="ds-question" data-speak-part="head.question">
+          {index.question}
+        </p>
+      </header>
       {verses && verses.verses.length > 0 && (
-        <blockquote className="ds-verse">
+        <blockquote className="ds-verse" data-speak-section="verse">
           {verses.verses.map((v) => (
             <span key={v.canonId}>
               <sup>{v.verse}</sup>
-              {v.text}{' '}
+              <span data-speak-part={`verse.${v.canonId}`}>{v.text}</span>{' '}
             </span>
           ))}
           <cite>{verses.version}</cite>
@@ -159,21 +182,28 @@ function DossierView({ id }: { id: string }) {
         <button type="button" className="ds-btn" onClick={copy}>
           <Link2 size={14} aria-hidden /> {copied ? t('dossier.copied') : t('dossier.copyLink')}
         </button>
+        {speech.button}
       </div>
       {missing && <p className="ds-notice">{t('dossier.missing')}</p>}
       {error && <p className="error">{error}</p>}
       {d && (
         <>
           {d.keyTerms.length > 0 && (
-            <section className="ds-sec">
-              <h3 className="ds-h">{t('dossier.terms')}</h3>
+            <section className="ds-sec" data-speak-section="terms">
+              <h3 className="ds-h" data-speak-part="terms.h">
+                {t('dossier.terms')}
+              </h3>
               <KeyTerms terms={d.keyTerms} />
             </section>
           )}
           {d.textNote && (
-            <section className="ds-sec">
-              <h3 className="ds-h">{t('dossier.textNote')}</h3>
-              <p className="ds-prose">{d.textNote}</p>
+            <section className="ds-sec" data-speak-section="textNote">
+              <h3 className="ds-h" data-speak-part="textNote.h">
+                {t('dossier.textNote')}
+              </h3>
+              <p className="ds-prose" data-speak-part="textNote.text">
+                {d.textNote}
+              </p>
             </section>
           )}
           <div className="ds-readings">
@@ -181,9 +211,13 @@ function DossierView({ id }: { id: string }) {
             <ReadingView reading={d.socinian} side="socinian" title={t('dossier.socinian')} />
           </div>
           {d.background && (
-            <section className="ds-sec">
-              <h3 className="ds-h">{t('dossier.background')}</h3>
-              <p className="ds-prose">{d.background}</p>
+            <section className="ds-sec" data-speak-section="background">
+              <h3 className="ds-h" data-speak-part="background.h">
+                {t('dossier.background')}
+              </h3>
+              <p className="ds-prose" data-speak-part="background.text">
+                {d.background}
+              </p>
             </section>
           )}
           {d.compare.length > 0 && (
@@ -220,6 +254,10 @@ function DossierView({ id }: { id: string }) {
         </h3>
         <WorkPassages canonFrom={index.canonFrom} canonTo={index.canonTo} />
       </section>
+      <p className="sr-only" aria-live="polite">
+        {speech.announcement}
+      </p>
+      {barSlot && speech.bar ? createPortal(speech.bar, barSlot) : null}
     </article>
   );
 }
@@ -228,12 +266,15 @@ export function DossierPanel(props: PanelProps) {
   const t = useT();
   const id = typeof props.params.id === 'string' ? props.params.id : null;
   const [filter, setFilter] = useState('');
+  // The read-aloud bar of the page sits below the scroll area (always in reach, also by keyboard).
+  const [barSlot, setBarSlot] = useState<HTMLDivElement | null>(null);
   const back = () => props.api.updateParameters({ ...props.params, id: null });
   return (
     <div className="panel dossier">
       <PanelHeader props={props}>
         <Scale size={15} aria-hidden />
         <span className="panel-title">{t('panel.dossier')}</span>
+        <DossierOnAir id={id} />
       </PanelHeader>
       <div className="ds-scroll" {...FIND_ROOT}>
         <div className="ds-wrap">
@@ -242,7 +283,7 @@ export function DossierPanel(props: PanelProps) {
               <button type="button" className="ds-link" onClick={back}>
                 <ArrowLeft size={14} /> {t('dossier.back')}
               </button>
-              <DossierView key={id} id={id} />
+              <DossierView key={id} id={id} barSlot={barSlot} />
             </>
           ) : (
             <>
@@ -261,6 +302,7 @@ export function DossierPanel(props: PanelProps) {
           )}
         </div>
       </div>
+      <div ref={setBarSlot} className="ds-bar-slot" />
     </div>
   );
 }

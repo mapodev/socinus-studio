@@ -24,22 +24,23 @@ addTexts({
     'mcp.enable': 'KI-Zugriff erlauben',
     'mcp.enableHint': 'Ausgeschaltet beantwortet der Dienst keine Anfragen. Änderungen gelten sofort, auch für laufende KI-Programme.',
     'mcp.userData': 'Notizen und Markierungen',
-    'mcp.userDataHint': 'Erlaubt das Lesen deiner eigenen Notizen und Markierungen sowie deiner Studiendaten (Verslisten, Predigten, Themenpfade, Quizze, Lesefortschritt …) – nur lesen, nie ändern.',
+    'mcp.userDataHint': 'Erlaubt das Lesen Ihrer eigenen Notizen und Markierungen sowie Ihrer Studiendaten (Verslisten, Predigten, Themenpfade, Quizze, Lesefortschritt …) – nur lesen, nie ändern.',
     'mcp.write': 'Änderungen an meinen Daten erlauben',
-    'mcp.writeHint': 'KI-Programme dürfen Verse markieren, Notizen, Dokumente, Bibelarbeiten, Predigten, Verslisten, Lesezeichen, Merkverse, Gebetsanliegen und Foliensätze anlegen sowie Ketten, Ablaufpläne und das Üben von Merkversen bearbeiten. Jede Änderung steht im Verlauf und lässt sich rückgängig machen; Foliensätze löschst du im Folien-Panel.',
+    'mcp.writeHint': 'KI-Programme dürfen Verse markieren, Notizen, Dokumente, Bibelarbeiten, Predigten, Verslisten, Lesezeichen, Merkverse, Gebetsanliegen und Foliensätze anlegen sowie Ketten, Ablaufpläne und das Üben von Merkversen bearbeiten. Jede Änderung steht im Verlauf und lässt sich rückgängig machen; Foliensätze löschen Sie im Folien-Panel.',
     'mcp.control': 'Steuerung der App erlauben',
-    'mcp.controlHint': 'KI-Programme dürfen Stellen, Suchen und Dokumente in diesem Fenster öffnen und PDFs in deinem Benutzerordner speichern (Ausgaberegel und Grenzen wie in der App).',
+    'mcp.controlHint': 'KI-Programme dürfen Stellen, Suchen und Dokumente in diesem Fenster öffnen und PDFs in Ihrem Benutzerordner speichern (Ausgaberegel und Grenzen wie in der App).',
     'mcp.connect': 'Verbinden',
     'mcp.claudeDesktop': 'Claude Desktop',
     'mcp.claudeDesktopHint': 'Trägt Socinus Studio in die Einstellungen von Claude Desktop ein. Danach Claude Desktop neu starten.',
     'mcp.claudeDesktopAdd': 'Zu Claude Desktop hinzufügen',
+    'mcp.claudeDesktopSandbox': 'Die Mac-App-Store-Ausgabe darf die Einstellungen anderer Programme nicht ändern. Öffnen Sie in Claude Desktop Einstellungen › Entwickler › Konfiguration bearbeiten, fügen Sie den JSON-Eintrag unten ein und starten Sie Claude Desktop neu.',
     'mcp.claudeDesktopUpdate': 'Eintrag erneuern',
     'mcp.claudeDesktopDone': 'Eingerichtet',
     'mcp.confirmTitle': 'Eintrag „socinus-studio“ schreiben?',
     'mcp.confirmText': 'Die Datei wird geändert; andere Einträge bleiben erhalten. Vorher wird eine Sicherungskopie angelegt.',
     'mcp.confirm': 'Hinzufügen',
     'mcp.cancel': 'Abbrechen',
-    'mcp.installed': 'Hinzugefügt. Starte Claude Desktop neu, dann steht Socinus Studio dort als Werkzeug bereit.',
+    'mcp.installed': 'Hinzugefügt. Starten Sie Claude Desktop neu, dann steht Socinus Studio dort als Werkzeug bereit.',
     'mcp.backup': 'Sicherungskopie',
     'mcp.snippet.claudeCode': 'Claude Code (Terminal)',
     'mcp.snippet.json': 'Claude Desktop, Cursor, Windsurf und andere (JSON)',
@@ -53,12 +54,12 @@ addTexts({
     'mcp.can1': 'Bibeltexte der freien Ausgaben, bis zu drei Kapitel je Anfrage',
     'mcp.can2': 'Lexikon, Grundtext, Wortstudien, Querverweise, Streitstellen-Dossiers',
     'mcp.can3': 'Kurze Auszüge aus den Werken (je höchstens 300 Zeichen) und einzelne Zitate bis 1.200 Zeichen – mit Autor, Werk, Abschnitt und Absatz',
-    'mcp.can4': 'Deine Notizen und Markierungen lesen – nur mit dem zweiten Schalter',
+    'mcp.can4': 'Ihre Notizen und Markierungen lesen – nur mit dem zweiten Schalter',
     'mcp.can5': 'Markieren, Notizen und Dokumente anlegen, PDFs speichern, Stellen öffnen – nur mit den Schaltern dafür; alles rückgängig zu machen',
     'mcp.cannot1': 'Ganze Werke, ganze Kapitel des Rakower NT oder mehr als die Lese- und Kopiergrenzen der App (sie gelten gemeinsam für App und KI)',
     'mcp.cannot2': 'Datenbanken, Dateien, Schlüssel oder SQL',
-    'mcp.cannot3': 'Etwas ändern oder die App steuern, solange die Schalter dafür aus sind; Dateien außerhalb deines Benutzerordners schreiben',
-    'mcp.privacy': 'Was ein KI-Programm abfragt, schickt es samt Antwort an seinen Anbieter. Schalte den Zugriff aus, wenn du das nicht möchtest.',
+    'mcp.cannot3': 'Etwas ändern oder die App steuern, solange die Schalter dafür aus sind; Dateien außerhalb Ihres Benutzerordners schreiben',
+    'mcp.privacy': 'Was ein KI-Programm abfragt, schickt es samt Antwort an seinen Anbieter. Schalten Sie den Zugriff aus, wenn Sie das nicht möchten.',
     'mcp.log': 'Letzte Anfragen',
     'mcp.logEmpty': 'Noch keine Anfragen.',
     'mcp.logHint': 'Nur auf diesem Rechner gespeichert, ohne die zurückgegebenen Texte.',
@@ -82,6 +83,7 @@ addTexts({
     'mcp.claudeDesktop': 'Claude Desktop',
     'mcp.claudeDesktopHint': 'Adds Socinus Studio to Claude Desktop’s configuration. Restart Claude Desktop afterwards.',
     'mcp.claudeDesktopAdd': 'Add to Claude Desktop',
+    'mcp.claudeDesktopSandbox': 'The Mac App Store edition may not change other apps’ settings. In Claude Desktop open Settings › Developer › Edit Config, paste the JSON entry below and restart Claude Desktop.',
     'mcp.claudeDesktopUpdate': 'Update entry',
     'mcp.claudeDesktopDone': 'Set up',
     'mcp.confirmTitle': 'Write the “socinus-studio” entry?',
@@ -131,6 +133,7 @@ addTexts({
     'mcp.claudeDesktop': 'Claude Desktop',
     'mcp.claudeDesktopHint': 'Dodaje Socinus Studio do konfiguracji Claude Desktop. Następnie uruchom ponownie Claude Desktop.',
     'mcp.claudeDesktopAdd': 'Dodaj do Claude Desktop',
+    'mcp.claudeDesktopSandbox': 'Wydanie z Mac App Store nie może zmieniać ustawień innych programów. W Claude Desktop otwórz Ustawienia › Deweloper › Edytuj konfigurację, wklej poniższy wpis JSON i uruchom ponownie Claude Desktop.',
     'mcp.claudeDesktopUpdate': 'Odnów wpis',
     'mcp.claudeDesktopDone': 'Skonfigurowano',
     'mcp.confirmTitle': 'Zapisać wpis „socinus-studio”?',
@@ -340,13 +343,15 @@ export function McpSettings() {
               </span>
             )}
           </div>
-          <div className="set-hint">{t('mcp.claudeDesktopHint')}</div>
+          <div className="set-hint">{t(status?.sandboxed ? 'mcp.claudeDesktopSandbox' : 'mcp.claudeDesktopHint')}</div>
         </div>
-        <div className="set-control">
-          <button type="button" className="set-button" disabled={!status?.claudeDesktopConfig || confirming} onClick={() => setConfirming(true)}>
-            {status?.claudeDesktopInstalled ? t('mcp.claudeDesktopUpdate') : t('mcp.claudeDesktopAdd')}
-          </button>
-        </div>
+        {!status?.sandboxed && (
+          <div className="set-control">
+            <button type="button" className="set-button" disabled={!status?.claudeDesktopConfig || confirming} onClick={() => setConfirming(true)}>
+              {status?.claudeDesktopInstalled ? t('mcp.claudeDesktopUpdate') : t('mcp.claudeDesktopAdd')}
+            </button>
+          </div>
+        )}
       </div>
       {confirming && status?.claudeDesktopConfig && (
         <div ref={confirmRef} className="mcp-confirm" role="dialog" aria-label={t('mcp.confirmTitle')}>

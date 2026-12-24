@@ -1,9 +1,11 @@
 /**
- * Unsaved changes of editors without autosave (the quiz builder, FEATURES N25/A9: owner decision
- * 2026-12-17, warn instead of autosave). Such an editor registers what it holds; quitting, closing
- * its window (`quitSave.ts`, held by Rust while the question is open: `app_quit_hold` /
- * `app_quit_cancel`) and closing its panel (`closePanel`) ask first. Editors with autosave never
- * register here: their last edits are written by the quit-save round.
+ * Unsaved changes that a close would drop: editors without autosave (the quiz builder, FEATURES
+ * N25/A9: owner decision 2026-12-17, warn instead of autosave), and editors with autosave whose
+ * last save failed (full disk, a title over the limit). Such an editor registers what it holds;
+ * quitting, closing its window (`quitSave.ts`, held by Rust while the question is open:
+ * `app_quit_hold` / `app_quit_cancel`), closing its panel (`closePanel`), a step that replaces
+ * every panel (`replaceLayout`) and switching the document in the panel ask first. Edits that were
+ * not tried yet are written by the quit-save round and need no question.
  */
 import { addTexts, translate } from './i18n';
 import { confirmPart, confirmStep } from './confirm';
@@ -90,6 +92,15 @@ export function unsavedQuestion(work: readonly UnsavedWork[], action: UnsavedAct
   const head = translate(lang, 'unsaved.message', { items });
   const ok = action === 'quit' ? 'unsaved.quitAnyway' : action === 'leave' ? 'unsaved.discard' : 'unsaved.closeAnyway';
   return { message: `${head}\n\n${translate(lang, `unsaved.${action}`)}`, ok: translate(lang, ok) };
+}
+
+/**
+ * Runs `go` at once when `work` is empty, otherwise once the user agreed to drop it (`keep` when
+ * the user keeps it).
+ */
+export function afterDiscard(work: readonly UnsavedWork[], action: UnsavedAction, go: () => void, keep?: () => void): void {
+  if (work.length === 0) go();
+  else void confirmDiscard(work, action).then((ok) => (ok ? go() : keep?.()));
 }
 
 /** True when there is nothing unsaved, or the user agrees to drop it. */

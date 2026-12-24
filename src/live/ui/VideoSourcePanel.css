@@ -1,0 +1,101 @@
+/* Video sources (1.0.0 package F); the property rows reuse SourcesPanel.css. */
+
+.live-video-transport {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 2px 0 4px;
+}
+
+.live-dock .live-video-transport button,
+.live-dock .live-video-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 22px;
+  padding: 0;
+  flex: none;
+}
+
+.live-video-clock {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--c-text);
+  white-space: nowrap;
+  margin-left: 4px;
+}
+
+.live-video-state {
+  margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--c-text-secondary);
+}
+
+.live-video-state.is-playing {
+  color: var(--c-accent);
+}
+
+.live-video-state.is-error {
+  color: var(--c-danger);
+}
+
+.live-video-wide {
+  color: var(--c-text-secondary);
+}
+
+.live-video-hint {
+  border-left: 2px solid var(--c-accent);
+  padding-left: 6px;
+}
+
+.live-video-files {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 156px;
+  overflow-y: auto;
+}
+
+.live-dock .live-video-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 4px 6px;
+  text-align: start;
+  border-color: transparent;
+  background: var(--c-background);
+  color: var(--c-text);
+}
+
+.live-dock .live-video-file[aria-pressed='true'] {
+  background: var(--c-accent-surface);
+  border-color: var(--c-accent);
+  color: var(--c-accent);
+}
+
+.live-video-file svg {
+  flex: none;
+}
+
+.live-video-file-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.live-video-file-meta {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  color: var(--c-text-secondary);
+}

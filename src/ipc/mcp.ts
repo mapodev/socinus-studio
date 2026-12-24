@@ -12,6 +12,8 @@ export interface McpStatus {
   serverName: string;
   claudeDesktopConfig: string | null;
   claudeDesktopInstalled: boolean;
+  /** App Sandbox (Mac App Store edition): Claude Desktop is set up by hand with the JSON snippet. */
+  sandboxed: boolean;
 }
 
 export interface McpLogEntry {

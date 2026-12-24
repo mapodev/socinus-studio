@@ -1,6 +1,6 @@
 # Release checklist
 
-How a version of Socinus Studio is released, written for **v0.3.0**, a public preview. Content packing, the release tests stage `source` and the decisions run on the maintainer's Mac; the installers are built only on GitHub's runners by `.github/workflows/release.yml` as a draft release (§4; short version of the steps: [`RELEASING.md`](RELEASING.md)). The local build scripts are for emergencies only. Nothing is published without Marcin's approval. Version semantics: PLAN §1a.
+How a version of Socinus Studio is released (as of 1.0.0). Content packing, the release tests stage `source` and the decisions run on the maintainer's Mac; the installers are built only on GitHub's runners by `.github/workflows/release.yml` as a draft release (§4; short version of the steps: [`RELEASING.md`](RELEASING.md)). The local build scripts are for emergencies only. Nothing is published without Marcin's approval. Version semantics: PLAN §1a.
 
 Placeholders used below:
 
@@ -9,18 +9,15 @@ Placeholders used below:
 | `$PIPELINE_OUT` | `pipeline/out` of a socinus-bible checkout (plaintext source databases; never copied into this repo) |
 | `$WEBSITE` | checkout of the website repository with the Bible reader data (`bibles.szdb`) |
 | `$SOURCE_TEXTS` | output folder of `scripts/source-texts/build.py` (Greek and Hebrew editions) |
+| `$PREVIOUS_CONTENT`, `$PREVIOUS_MATERIAL` | content directory of the last release and its key material (§3) |
 | `$SOCINUS_BIBLE` | socinus-bible checkout with `apps/mobile/src/dossiers` (`dossiers.szdb`) |
-| `$VERSION` | `0.3.0` |
+| `$VERSION` | the version to release, e.g. `1.0.0` |
 
-## 0. Decisions before the first release
+## 0. Standing decisions
 
-These are open for v0.2.0 and block the steps named in brackets.
-
-- [ ] **Repository visibility** [§7]: `mapodev/socinus-studio` is private. Release assets of a private repository cannot be downloaded by the public. Either make the repository public with this release (the "Go" of PLAN §8: then switch `LICENSING.md` from "draft" to final and set `license = "AGPL-3.0-or-later"` in `src-tauri/Cargo.toml`), or publish the installers somewhere else.
-- [ ] **Key material** [§2]: `--reuse` keeps the current key material; `scripts/release.mjs` refuses reused material, and PLAN §4.2 asks for fresh material per release. Decide: fresh material (drop `--reuse`, ~same command) or reuse for this preview.
-- [ ] **Signing** [§3]: ad-hoc signed and not notarised macOS build, unsigned Windows installer (users confirm the first start, see README), or Developer ID + notarisation (`node scripts/release.mjs mac`, needs `APPLE_SIGNING_IDENTITY` and the App Store Connect API key in `APPLE_API_KEY`, `APPLE_API_ISSUER`, `APPLE_API_KEY_PATH`, see `docs/BUILD-INSTALLERS.md`) and an Authenticode certificate.
-- [ ] **Platforms** [§3]: proposal for 0.2.0: macOS universal, Windows x64, Linux x64 (AppImage + deb). ARM64 for Windows and Linux later.
-- [ ] **`main` branch** [§6]: `origin` has no `main` yet (checked 2026-12-07; the default branch is `develop`). Proposal: create it once at the root commit so that the release PR shows all of 0.2.0: `git push origin f18a081:refs/heads/main`.
+- **Repository** [§7]: `mapodev/socinus-studio` is public (AGPL-3.0-or-later, `LICENSING.md`); `main` holds the published versions, `develop` the work.
+- **Signing and platforms** [§3]: as in the table of [`RELEASING.md`](RELEASING.md): macOS signed with the Developer ID and notarised, Windows x64 without an Authenticode certificate (users confirm the first start, see README), Linux amd64 and arm64.
+- [ ] **Key material** [§2], per release: PLAN §4.2 asks for fresh material and `scripts/release.mjs` refuses reused material. `--reuse` keeps the current one; decide before packing.
 
 ## 1. Freeze and check `develop`
 
@@ -46,29 +43,30 @@ These are open for v0.2.0 and block the steps named in brackets.
 | `src-tauri/Cargo.toml` | `[package] version` |
 | `src-tauri/Cargo.lock` | entry `name = "sozzini-studio"` (updated by the next cargo build) |
 
-For v0.3.0 all five say `0.3.0` (bumped on 2026-12-09). For later versions:
+All five say the same version:
 
 ```sh
-npm version $VERSION --no-git-tag-version          # package.json + package-lock.json
-# then edit src-tauri/tauri.conf.json and src-tauri/Cargo.toml by hand
+node scripts/release/ci.mjs version $VERSION       # writes all five
 grep -n '"version"' package.json src-tauri/tauri.conf.json; grep -n '^version' src-tauri/Cargo.toml
 ```
 
-- [ ] `CHANGELOG.md`: the section of `$VERSION` carries the release date (`## [X.Y.Z] – YYYY-MM-DD`) with an empty `## [Unreleased]` above it. The app shows this file under Help › What's New.
-- [ ] Commit on `develop`: `chore(release): 0.3.0`. Note its hash as `$BUILT` — every installer is built from exactly this commit.
+- [ ] `CHANGELOG.md`: the section of `$VERSION` carries the release date (`## [X.Y.Z] – YYYY-MM-DD`) with an empty `## [Unreleased]` above it. The app shows this file under Help › What's New. `ci.mjs plan`, the first job of the release run, refuses a version without a section and a section without a real date (`2026-12-XX`).
+- [ ] Commit on `develop`: `chore(release): $VERSION`. Note its hash as `$BUILT` — every installer is built from exactly this commit.
 
 ## 3. Content packages
 
 The installers bundle `content/` (`bundle.resources` in `tauri.conf.json`), about 0.9 GB. Build the packages on the release machine from the same `$BUILT` checkout:
 
 ```sh
-npm run pack -- --from "$PIPELINE_OUT" --reuse \
+npm run pack -- --from "$PIPELINE_OUT" \
+  --previous "$PREVIOUS_CONTENT" --previous-material "$PREVIOUS_MATERIAL" \
   --website "$WEBSITE" \
   --source-texts "$SOURCE_TEXTS" \
   --dossiers "$SOCINUS_BIBLE" \
   --open-data "$OPEN_DATA"
 ```
 
+- `--previous` is the content of the last release (its installed app's `Contents/Resources/content`, or the release `content-<build id>` of the private content repository) and `--previous-material` the key material of that package (`~/.config/socinus-studio/material/<build id>.rs`, kept there by `ci-prepare.mjs`). Works, sections and paragraphs keep their ids, so highlights, notes and tabs of the users stay where they are (ADR 0014). The packer prints how many were kept, new and gone; look at every id it names as weakly matched. `ci-prepare.mjs` refuses a package without it.
 - Without `--reuse` the packer writes fresh key material (`src-tauri/src/keys/material.generated.rs`) — see decision §0. Packages and binary must come from the same material: after a fresh pack, rebuild every installer.
 - `--source-texts` needs `$SOURCE_TEXTS` from `python3 -I scripts/source-texts/build.py --cache <cache> --out <dir> --download` (pinned sources, SHA-256 checked).
 - Optional `--lexicon-overlay <dir>` adds DE/PL lexicon corrections (`<table>.tsv`).
@@ -167,11 +165,11 @@ What is checked:
 
 - **Import into "My books" (issue #16, 0.3.1):** a document dropped from folders written decomposed (NFD) is found as approved in every spelling the UI or the OS hands back (NFC, other case on macOS/Windows, `./` and doubled separators, a linked folder, the canonical path), compiled with the reference editions of the content package into a book with exactly the expected linked passages, TOC, reverse index and full-text search; the second import (other spelling, or same bytes under another name) is a duplicate; after a restart or for files never chosen the answer is `[module:pick]` (`src-tauri/src/modules/tests_release.rs`). Every shelf format by file and clipboard (docx, odt, epub, pdf, html, md, txt). In the frontend: the shelf never replays the one-shot requests 0.3.1 saved in the workspace, each request runs once, `[module:pick]` opens the dialog at the file again, the duplicate message in DE/EN/PL, NFD names reach Rust unchanged; no panel saves a one-shot request or a file path in the workspace (`src/panels/mybooks/MyBooksPanel.test.tsx`, `src/app/sessionParams.release.test.tsx`).
 - **Import matrix:** the real test documents (DOCX with and without styles, ODT, PDF, EPUB, HTML, Markdown, text, file and clipboard) against `src-tauri/src/modules/import_matrix.golden.json`: no false link, at least the recorded references, the same TOC, footnotes and title (as SHA-256; the documents are private). After a deliberate improvement: `IMPORT_MATRIX_DIR=<dirs> IMPORT_MATRIX_GOLDEN=<file> cargo test --lib write_import_matrix_golden -- --ignored`, review the diff.
-- **Upgrade:** user.db files created by the published 0.2.0 (schema 5) and 0.3.1 (schema 13), with notes, highlights, bookmarks, documents and the rest of what users store (`src-tauri/src/user/fixtures/`, captured with `scripts/release/capture-user-data.sh`), open with the current code: schema current, every row and link still there, the pre-migration snapshot named as `docs/UPDATER.md` §5 says. Add a fixture for every release that changes the schema.
+- **Upgrade:** user.db files of the published 0.2.0 (schema 5), 0.3.1 (schema 13) and 0.5.0 (schema 25), with notes, highlights, bookmarks, documents and the rest of what users store (`src-tauri/src/user/fixtures/`; the first two captured with `scripts/release/capture-user-data.sh`, 0.5.0 built from the migration steps of its tag and invented rows), open with the current code: schema current, every row and link still there, the pre-migration snapshot named as `docs/UPDATER.md` §5 says. Add a fixture for every release that changes the schema.
 - **Content package:** every database present and opening, the open data attached, the reference editions and the RNT 1630, at least 100 works, the build id of the key material equal to `content/manifest.json`; searches in a named range agree with the per-book distribution in five free editions and for Strong numbers; RNT hits are excerpts.
 - **Frontend:** shortcuts without collisions per platform, menu ids ↔ actions ↔ texts, every error code users can see has DE/EN/PL text (a known-missing list may only shrink), the reference parser per UI language.
 - **Bundle:** the MCP server of the built binary answers every tool with expected results (John 3:16 in LUT1912/BSB/PLBG, search, compare_editions, word_study G26/agape, original_text, cross_references, works, get_quote, dispute_dossier, catechism, list_works/authors, meaning search, the free RNT 1630, AI access off/on, `my_notes`/`my_highlights` on a 0.3.1 user.db, and every acting tool — highlights, notes, documents, bookmarks, verse lists, study, sermon, slide deck, memory verse, prayer, reading plan, PDF export — with "Allow changes"/"Allow controlling" on and off) and refuses invalid input of every tool with a readable tool error (`scripts/release/mcp_probe.py`); the GUI reaches a readable chapter; on macOS the bundle also starts on the data folder of 0.3.1 holding the saved shelf drop of issue #16: user.db upgraded with every row and the `-schema13` snapshot, no failed shelf command in the app log, the request gone from the saved workspace, nothing imported (`scripts/release/old_data_probe.py`; the published 0.3.1 fails these shelf checks with `books_create failed: [module:pick]` and the saved drop, besides the schema checks).
-- **Feature flows (`ui`):** in the running debug app through the QA hook (scripts evaluated in the window, no synthetic desktop input; throw-away HOME on macOS/Linux, the debug build's own folders moved aside on Windows), per area (`scripts/release/flows/<area>.mjs`, summary PASS/FAIL/SKIP per flow):
+- **Feature flows (`ui`):** in the running debug app through the QA hook (scripts evaluated in the window, no synthetic desktop input; throw-away HOME on macOS/Linux — on macOS also for WebKit storage, the keychain and preferences (`CFFIXED_USER_HOME`, a keychain of the run's own) —, the debug build's own folders moved aside on Windows; the run waits for and holds the machine-wide app lock, `scripts/applock.mjs`), per area (`scripts/release/flows/<area>.mjs`, summary PASS/FAIL/SKIP per flow):
   - *import* (macOS: the QA hook drops and drags only there): a Finder drop becomes one book with linked references; in-app drags reach the page, other apps' drags the file-drop handler; the NFC spelling of the path is found, the second import is a duplicate. With the byte-exact path comparison of 0.3.1 put back, the NFC and duplicate checks fail.
   - *reader*: ⌘F/Ctrl+F finds a word, Enter goes to the next match, Escape closes; next/previous chapter move link group A, title and verses, Romans 8:28 shows, John 21 → Acts 1; the edition select shows John 3:16 in KJV and LUT1912 as the content package has it; parallel mode shows KJV and LUT1912 side by side and gets a BSB column from "+ Edition".
   - *grammar-filters*: in John 1 (KJV) the preset "Aorist participles" is added through the reader's grammar filter dialog; the legend count equals `grammar_chapter_hits`, KJV words carry the slot, the filter is in the panel parameters; the text form `[G2316]` adds a second filter in its own slot; "Next hit"/"Previous hit" move link group A through the hit verses; a legend toggle hides and shows the marks; the interlinear marks the original words; the command refuses the other testament, chapter 151 and an empty query.
@@ -211,6 +209,8 @@ Not automated (stays in §6 and `docs/QA-CHECKLIST.md`): installing on a fresh a
 
 Every release build runs stages `source` and `ui` on each OS of the build matrix (Windows x64 natively, Linux amd64 and arm64 on the runner with WebKitGTK and Xvfb, macOS Apple silicon and Intel), in parallel to the installer builds, with the content package and key material the build jobs fetch (`ci.mjs material`, `fetch-content`) and `SOZZINI_RELEASE_NO_PRIVATE_DOCS=1` (the import matrix documents are private; the matrix step shows as SKIP). Stage `source` runs with `--no-perf`; the perf gate is the next step of the job, on an otherwise idle runner (see [Performance budgets](#performance-budgets)). The job `release` needs `tests`: a red test or a budget over its limit means no draft (on macOS Intel the budgets are only reported, see [Performance budgets](#performance-budgets)). Material, content and `dist-release-tests/` are removed at the end of the job, the Rust cache is pruned and scanned for the material like the build caches; the only upload of the job is the perf report (artifact `perf-<runner>`: case names and timings, no content), which the cleanup job keeps (30 days) while it deletes the installers of the run. The public log shows only the names of failed checks, steps and tests (`ui-flows:`, `release-tests:`, `smoke:` lines, among them the `why:` facts of a failed flow check; failed cargo, vitest and e2e test names with the file position of a panic or tsc error code, `publicLines` in `release-tests.mjs`; messages and details stay in the log files on the runner); the run page summary lists every step and flow with its result. Added runtime: one job per runner of about 60–120 minutes on a cold tag run (release-profile Rust tests plus a debug build of the app; tag runs get no Rust cache, see `RELEASING.md`), parallel to the builds; the draft waits for the slowest (usually macOS Intel).
 
+**What the runners cannot show.** The virtual machines of GitHub have no graphics card and may lack a video or audio encoder. Before the first flow with `needs: 'live'` the stage opens the Live Studio and reads its own verdict (`flows/live-support.mjs`): on a runner that lacks a part these flows are listed as SKIP with the missing parts, on any other machine they fail. Two smaller allowances hold on runners only: the split view may take one more frame than a single reader, and the import of a template file is left out when the runner's open panel selects no file (the log says so). So the Live Studio is proven by stage `ui` on the maintainer's Mac, which has to pass there in full before a release; if the summary of the Windows job lists the live flows as SKIP, the Live Studio on Windows is checked by hand (`docs/QA-CHECKLIST.md`).
+
 ### Dependency audit
 
 Job `audit` of `.github/workflows/release.yml` (audit 2026-12 F12) checks the dependencies that ship for known vulnerabilities, in parallel to the builds; the job `release` needs it, so a finding means no draft:
@@ -249,7 +249,7 @@ The D5 budgets (cold start, chapter switch, word study, search) and the other us
 
 Every feature that adds or changes a panel, an MCP tool or a user-visible flow comes with its flow in the same commit:
 
-1. Pick the area file `scripts/release/flows/<area>.mjs` (or add one and list it in `flows/index.mjs` before `session.mjs`). A file exports `{ area, covers: { panels: [...], mcp: [...] }, shallow: [], flows: [{ name, platforms?, steps: [{ name, run(ctx) }] }] }`.
+1. Pick the area file `scripts/release/flows/<area>.mjs` (or add one and list it in `flows/index.mjs` before `session.mjs`). A file exports `{ area, covers: { panels: [...], mcp: [...] }, shallow: [], flows: [{ name, platforms?, needs?, steps: [{ name, run(ctx) }] }] }`. A flow that works in the Live Studio carries `needs: 'live'` (next section).
 2. Each step drives the window with ``await ctx.page(`…`)``: an async function body evaluated in the app, with the helpers of `flows/lib.mjs` (`qa()` = the test bridge `src/app/qa/bridge.ts`, compiled only into debug builds made with `SOZZINI_QA_BUILD=1` — stage `ui` sets it, `vite.config.ts` refuses it outside a debug build, `flows/qaBuild.test.mjs` proves release frontends have no bridge: `open`, `element`, `panels`, `run(action)`, `setPassage`, `notice`…; `invoke`, `waitFor`, `settle`, `click`, `key`, `setValue`, `enter`/`leave`, `resetLayout`, `logSeq`/`logErrors`). Drive it the way a user does (actions of menus and palette, the panel's own buttons and forms) and assert what the user sees (DOM) and what is stored (IPC). Do not count on the window having focus (a runner's window may have none, then `focus()`/`blur()` send no events): enter and leave fields with `enter`/`leave` where the app acts on focus, and never let the outcome hang on the system clipboard (stand in for `navigator.clipboard` and check what the app hands over). Return plain JSON; never return the text of a protected work (lengths and flags only).
 3. Assert with `ctx.check('<what the user can rely on>', ok, detail, why)`. `detail` stays in the runner's log file; `why` (optional) holds facts without app text — booleans, counts, error names, tag names, which code path ran (`publicFacts` in `flows/lib.mjs` withholds anything else) — and is printed as `ui-flows:     why: …` under the failed check in the public log, so a CI failure explains itself. A step that throws fails its flow (the public log names how: a `waitFor` that timed out by its label, a page error by its type, `thrownFacts`); a step that opens app-wide UI (a dialog mounted outside the panels) closes it also when it fails, so the next flows start clean. Start from `resetLayout()` and leave the layout as you found it; clean up what you created.
 4. Add the panel ids and MCP tools the flow exercises to `covers`; when a panel gets its first real flow, remove it from `SHALLOW` in `flows/panels.mjs`. A new panel goes into `ALL_PANELS` there. A new MCP tool also needs a valid and an invalid call in `mcp_probe.py` (and its name in `READ_TOOLS`/`WRITE_TOOLS`).
@@ -262,7 +262,7 @@ On a fresh user account per OS (or a VM), with the downloaded file from step 8's
 - [ ] Installs; the first-start confirmation works as the README describes (Gatekeeper "Open Anyway", SmartScreen "Run anyway").
 - [ ] Opens at John 1 in the system language; reader, parallel with RNT 1630 and Nestle 1904, word study G26, passage guide John 1:1, search, a work, a dossier, the witness view.
 - [ ] A study PDF and a slide deck export; quick lookup (⌥Space / Ctrl+Alt+Space) copies a verse with citation.
-- [ ] Settings › About shows version `0.3.0` and the content build id from `content/manifest.json`.
+- [ ] Settings › About shows version `$VERSION` and the content build id from `content/manifest.json`.
 - [ ] Quit and restart: windows and passages come back.
 
 ## 7. Release PR and tag
@@ -290,11 +290,11 @@ On a fresh user account per OS (or a VM), with the downloaded file from step 8's
 cd dist-release
 shasum -a 256 Socinus-Studio-$VERSION-* > SHA256SUMS
 cd ..
-gh release create v$VERSION --repo mapodev/socinus-studio --draft --prerelease \
-  --title "Socinus Studio $VERSION (preview)" --notes-file <notes> dist-release/*
+gh release create v$VERSION --repo mapodev/socinus-studio --draft \
+  --title "Socinus Studio $VERSION" --notes-file <notes> dist-release/*
 ```
 
-- Release notes: the CHANGELOG section of the version, a short install note per OS (Gatekeeper / SmartScreen / AppImage, copied from the README) and the line "Check downloads with `SHA256SUMS`". `node scripts/release.mjs upload` does the same upload when `docs/RELEASE-NOTES.md` exists (it does not add `--prerelease`).
+- Release notes: the CHANGELOG section of the version, a short install note per OS (Gatekeeper / SmartScreen / AppImage, copied from the README) and the line "Check downloads with `SHA256SUMS`". `node scripts/release.mjs upload` does the same upload when `docs/RELEASE-NOTES.md` exists.
 - Each installer is about 1 GB (the encrypted content does not compress); GitHub allows up to 2 GiB per file.
 - [ ] Download every file from the draft and check: `shasum -a 256 -c SHA256SUMS`.
 - [ ] **Updater (since 0.3.0, `docs/UPDATER.md` §3):** the updater packages (`*.app.tar.gz`, setup `.exe`, `.AppImage`) and their `.sig` files are on the release; then `node scripts/release/make-latest-json.mjs` and upload `latest.json` **last** (`gh release upload v$VERSION <release dir>/latest.json --clobber`). Then `npm run test:release updater --release v$VERSION --remote` must pass. Installed copies only see the release once it is published **without** `--prerelease` (`releases/latest` skips drafts and pre-releases).

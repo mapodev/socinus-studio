@@ -71,7 +71,7 @@ type Templates = Record<'observe' | 'interpret' | 'apply', readonly string[]>;
 export const QUESTION_TEMPLATES: Readonly<Record<UiLang, Templates>> = {
   de: {
     observe: [
-      'Lies {ref} langsam zweimal. Welche Wörter oder Wendungen fallen dir auf?',
+      '{ref} zweimal langsam lesen: Welche Wörter oder Wendungen fallen auf?',
       'Wer spricht hier zu wem, und in welcher Lage?',
       'Welche Aufforderungen und welche Zusagen enthält der Abschnitt?',
       'Welche Begriffe werden wiederholt oder einander gegenübergestellt?',

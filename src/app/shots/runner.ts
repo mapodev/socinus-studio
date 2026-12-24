@@ -20,114 +20,14 @@ import { booksApi } from '../../ipc/books';
 import * as bookbuilder from '../../ipc/bookbuilder';
 import { logApi } from '../../ipc/log';
 import { currentLabel } from '../../ipc/windows';
+import { PLATFORM } from '../platform';
 import { shotsCapture, shotsLog, shotsQuick, shotsQuit, shotsScript } from '../../ipc/shots';
+import { demo } from './demo';
+import { find, frame, running, runDomStep, settle, sleep, trackInvokes } from './dom';
+import { askLive } from './link';
 import { parseScript, pickEntry, resolveVars, selectShots, stepKind, type PanelSpec, type Shot, type Step } from './script';
 import type { ThemeMode } from '../../theme/theme';
 import './shots.css';
-
-const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
-
-/** IPC calls still running (the page has not settled while any is open). */
-let pending = 0;
-/** Names of the IPC calls still running (logged when a page does not settle). */
-const running = new Map<string, number>();
-const begin = (cmd: string) => running.set(cmd, (running.get(cmd) ?? 0) + 1);
-const end = (cmd: string) => {
-  const n = (running.get(cmd) ?? 1) - 1;
-  if (n > 0) running.set(cmd, n);
-  else running.delete(cmd);
-};
-
-/** Counts running IPC calls; false if the Tauri bridge cannot be wrapped (then DOM quiet only). */
-function trackInvokes(): boolean {
-  const internals = (window as unknown as { __TAURI_INTERNALS__?: { invoke: (...a: unknown[]) => Promise<unknown> } }).__TAURI_INTERNALS__;
-  if (!internals) return false;
-  const original = internals.invoke.bind(internals);
-  const wrapped = (...args: unknown[]) => {
-    const cmd = String(args[0]);
-    pending += 1;
-    begin(cmd);
-    return original(...args).finally(() => {
-      pending -= 1;
-      end(cmd);
-    });
-  };
-  try {
-    Object.defineProperty(internals, 'invoke', { value: wrapped, configurable: true, writable: true });
-    if (internals.invoke === wrapped) return true;
-  } catch {
-    /* frozen bridge: count its requests instead */
-  }
-  // The bridge posts every call as a request to the IPC protocol (`ipc://` / `http://ipc.localhost`).
-  const fetchOriginal = window.fetch.bind(window);
-  window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    if (!/^(ipc:|http:\/\/ipc\.localhost)/.test(url)) return fetchOriginal(input, init);
-    const cmd = url.replace(/^(ipc:\/\/localhost|http:\/\/ipc\.localhost)\//, '');
-    pending += 1;
-    begin(cmd);
-    return fetchOriginal(input, init).finally(() => {
-      pending -= 1;
-      end(cmd);
-    });
-  };
-  return false;
-}
-
-/** One frame, or 100 ms if frames do not come (a covered window). */
-const frame = () => Promise.race([new Promise<void>((r) => requestAnimationFrame(() => r())), sleep(100)]);
-
-/** Waits until no IPC call runs, nothing is busy and the DOM has been quiet for `quietMs`. */
-async function settle(maxMs = 15000, quietMs = 700): Promise<boolean> {
-  await Promise.race([document.fonts.ready, sleep(3000)]);
-  const start = performance.now();
-  let last = performance.now();
-  const observer = new MutationObserver(() => {
-    last = performance.now();
-  });
-  observer.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
-  try {
-    while (performance.now() - start < maxMs) {
-      await sleep(100);
-      if (pending > 0 || document.querySelector('[aria-busy="true"], .panel-loading')) {
-        last = performance.now();
-        continue;
-      }
-      if (performance.now() - last >= quietMs) return true;
-    }
-    return false;
-  } finally {
-    observer.disconnect();
-    await frame();
-    await frame();
-  }
-}
-
-function find(selector: string, text?: string, nth = 0): HTMLElement {
-  const all = [...document.querySelectorAll<HTMLElement>(selector)].filter((el) => !text || (el.textContent ?? '').includes(text));
-  const el = all[nth];
-  if (!el) throw new Error(`no element ${selector}${text ? ` with "${text}"` : ''}`);
-  return el;
-}
-
-async function waitFor(selector: string, text?: string, timeout = 15000): Promise<HTMLElement> {
-  const start = performance.now();
-  for (;;) {
-    try {
-      return find(selector, text);
-    } catch (e) {
-      if (performance.now() - start > timeout) throw e;
-      await sleep(100);
-    }
-  }
-}
-
-function setValue(el: HTMLElement, value: string): void {
-  const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
-  Object.getOwnPropertyDescriptor(proto, 'value')?.set?.call(el, value);
-  el.dispatchEvent(new Event('input', { bubbles: true }));
-  el.dispatchEvent(new Event('change', { bubbles: true }));
-}
 
 function buildLayout(specs: PanelSpec[], maximize?: number): void {
   const dock = getDockApi();
@@ -178,7 +78,7 @@ function ipcFunction(path: string): (...args: unknown[]) => Promise<unknown> {
   // `modulesApi` lives outside api.ts; scripts import demo modules with it (`modulesApi.stage`).
   // Like every `call`, only reachable in development builds run with `SOZZINI_SHOTS` (main.tsx
   // loads this module under `import.meta.env.DEV`; release bundles do not contain it).
-  let target: unknown = { ...ipc, modulesApi, bookmarksApi, searchesApi, highlightsApi, booksApi, logApi, ...bookbuilder };
+  let target: unknown = { ...ipc, modulesApi, bookmarksApi, searchesApi, highlightsApi, booksApi, logApi, ...bookbuilder, demo };
   for (const key of path.split('.')) {
     target = target != null && typeof target === 'object' ? (target as Record<string, unknown>)[key] : undefined;
   }
@@ -212,37 +112,20 @@ async function runStep(raw: Step, vars: Record<string, unknown>): Promise<void> 
       await (fn as (...a: unknown[]) => unknown)(...(step.args ?? []));
     }
   } else if ('action' in step) runAction(step.action);
-  else if ('click' in step) find(step.click, step.text, step.nth).click();
-  else if ('hover' in step) find(step.hover, step.text, step.nth).dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
-  else if ('input' in step) setValue(find(step.input, undefined, step.nth), step.value);
-  else if ('key' in step) find(step.on).dispatchEvent(new KeyboardEvent('keydown', { key: step.key, bubbles: true, cancelable: true }));
-  else if ('scroll' in step) find(step.scroll, step.text, step.nth).scrollIntoView({ block: step.block ?? 'start' });
-  else if ('scrollTop' in step) find(step.scrollTop).scrollTop = step.to;
-  else if ('wait' in step) await waitFor(step.wait, step.text, step.timeout);
-  else if ('sleep' in step) await sleep(step.sleep);
   else if ('quick' in step) await shotsQuick(step.quick);
-  else if ('capture' in step) await capture(step.capture, step.window ?? 'main', step.crop);
-  else if ('text' in step) {
-    const els = [...document.querySelectorAll<HTMLElement>(step.text)];
-    const text = els.map((el) => el.innerText.replace(/\n{2,}/g, '\n').slice(0, step.max ?? 1500)).join('\n---\n');
-    await shotsLog(`text ${step.text} (${els.length}): ${text}`);
-  } else if ('fire' in step) {
-    if (step.soft && !document.querySelector(step.fire)) return;
-    const el = find(step.fire, step.has, step.nth);
-    const r = el.getBoundingClientRect();
-    const init = { bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: step.type === 'contextmenu' ? 2 : 0 };
-    el.dispatchEvent(step.type.startsWith('key') ? new KeyboardEvent(step.type, { bubbles: true, cancelable: true, key: step.k ?? '' }) : new MouseEvent(step.type, init));
-  } else if ('expect' in step) await waitFor(step.expect, step.has, step.timeout ?? 4000);
-  else throw new Error(`unknown step ${stepKind(step)}`);
+  else if ('capture' in step) await capture(step.capture, step.window ?? 'main', step.crop, step.settle);
+  else if ('live' in step) {
+    for (const line of await askLive(step.live)) await shotsLog(line);
+  } else if (!(await runDomStep(step, shotsLog))) throw new Error(`unknown step ${stepKind(step)}`);
   // Settle after every state change (captures settle before they snap).
-  if (!('capture' in step) && !('sleep' in step) && !('wait' in step)) await settle();
+  if (!('capture' in step) && !('sleep' in step) && !('wait' in step)) await settle('settle' in step ? step.settle : undefined);
 }
 
 /** Blank or black images (a window WebKit did not paint) are retried after a forced repaint. */
 const MIN_SPREAD = 4;
 
-async function capture(name: string, label: string, crop?: string): Promise<void> {
-  if (label === 'main' && !(await settle())) {
+async function capture(name: string, label: string, crop?: string, settleMs?: number): Promise<void> {
+  if (label === 'main' && !(await settle(settleMs)) && settleMs === undefined) {
     const busy = document.querySelector('[aria-busy="true"], .panel-loading');
     const why = [running.size ? `IPC ${[...running.keys()].join(', ')}` : '', busy ? `busy ${busy.className}` : ''].filter(Boolean).join('; ') || 'DOM kept changing';
     void shotsLog(`${name}: page did not settle (${why}), capturing anyway`);
@@ -292,6 +175,15 @@ function trackErrors(): void {
   window.addEventListener('unhandledrejection', (e) => log('unhandledrejection', [e.reason]));
 }
 
+/** Read aloud speaks at volume 0: the word marks follow the voice, the Mac stays quiet. */
+function silenceSpeech(): void {
+  const speak = SpeechSynthesis.prototype.speak;
+  SpeechSynthesis.prototype.speak = function (utterance) {
+    utterance.volume = 0;
+    speak.call(this, utterance);
+  };
+}
+
 /** Starts the mode if Rust handed over a script; otherwise does nothing. */
 export async function startShots(): Promise<void> {
   const raw = await shotsScript().catch(() => null);
@@ -305,17 +197,24 @@ export async function startShots(): Promise<void> {
   if (currentLabel() !== 'main') return;
   const failures: string[] = [];
   trackErrors();
+  silenceSpeech();
   try {
     const tracked = trackInvokes();
     await shotsLog(tracked ? 'IPC calls tracked' : 'IPC calls tracked through fetch');
     const script = parseScript(raw);
+    // Another window chrome: the page reads `?platform=` once when it loads, so load it again with it.
+    if (script.platform && script.platform !== PLATFORM) {
+      await shotsLog(`reloading with ?platform=${script.platform}`);
+      location.replace(`${location.pathname}?platform=${script.platform}`);
+      return;
+    }
     const only = (raw as { only?: string }).only;
     // The workspace restores itself first (fresh profile: the study layout).
     await shotsLog(`page ${document.visibilityState}, waiting for the workspace`);
     for (let i = 0; i < 100 && !getDockApi()?.panels.length; i++) await sleep(100);
     const settled = await settle();
     await shotsLog(`workspace ${settled ? 'settled' : 'not settled'} (${getDockApi()?.panels.length ?? 0} panels)`);
-    const vars: Record<string, unknown> = {};
+    const vars: Record<string, unknown> = { ...script.vars };
     for (const step of script.setup ?? []) await runStep(step, vars);
     const shots = selectShots(script.shots, only);
     for (const shot of shots) {

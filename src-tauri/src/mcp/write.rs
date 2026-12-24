@@ -1176,7 +1176,7 @@ fn create_slide_deck(ctx: &Context, dir: &Path, args: &Args) -> Out {
                         "text": text,
                         "reference": label(v.canon_id, v.canon_id, lang),
                         "edition": info.title,
-                        "verseLabel": if multi { format!("{},{}", v.chapter, v.verse) } else { v.verse.to_string() },
+                        "verseLabel": if multi { format!("{}{}{}", v.chapter, if matches!(lang, Lang::En) { ':' } else { ',' }, v.verse) } else { v.verse.to_string() },
                         "source": { "version": info.code, "canonIds": [v.canon_id], "book": v.book, "chapter": v.chapter, "verse": v.verse },
                         "part": if count > 1 { json!({ "index": i + 1, "count": count }) } else { Value::Null },
                         "protected": false,

@@ -28,6 +28,7 @@ import { describeMorph } from './morphLabels';
 import './texts';
 import './lexicon.css';
 import { ModuleStrongEntries } from '../modules/DictEntries';
+import { selectionTextIn } from '../../app/selectionGuard';
 
 export function strongLabel(testament: 'OT' | 'NT', number: number): string {
   return `${testament === 'OT' ? 'H' : 'G'}${number}`;
@@ -114,8 +115,8 @@ export function LexiconPanel(props: PanelProps) {
             onContextMenu={(e) => {
               if (!word) return;
               e.preventDefault();
-              const sel = window.getSelection();
-              const textSelection = sel && !sel.isCollapsed && sel.anchorNode && e.currentTarget.contains(sel.anchorNode) ? sel.toString().trim() || undefined : undefined;
+              // Never text of a protected view the selection runs into (QA2 #1).
+              const textSelection = selectionTextIn(e.currentTarget);
               void openContextMenu(
                 { kind: 'lexiconEntry', testament: word.testament, strong: word.strong, lemma: entry.lemma ?? null, group, textSelection, quote: async () => lexiconQuotable(entry, uiLang) },
                 { x: e.clientX, y: e.clientY },

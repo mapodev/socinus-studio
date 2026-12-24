@@ -18,7 +18,7 @@ vi.mock('../../ipc/api', async (original) => {
       searchAll: async () => ({
         bible: { hits: [{ canonId: 43001001, book: 43, chapter: 1, verse: 1, segs: [{ t: 'Im Anfang war das Wort' }] }] },
         works: { hits: [] },
-        lexicon: [],
+        lexicon: [{ testament: 'NT', number: 26, lemma: 'ἀγάπη', translit: 'agapē', gloss: { text: 'love', lang: 'en', fallback: false } }],
       }),
     },
   };
@@ -29,7 +29,8 @@ vi.mock('./saved/palette', () => ({}));
 
 const { names } = await import('./paletteSource');
 const { sources } = await import('../../app/palette/sources');
-const { useSettings } = await import('../../app/store');
+const { useLinks, useSettings } = await import('../../app/store');
+const { setDockApi } = await import('../../app/workspaceApi');
 
 afterEach(() => vi.useRealTimers());
 
@@ -55,7 +56,17 @@ describe('palette search source', () => {
     const [x, y, z] = await Promise.all([first, second, third]);
     expect(x.length).toBeGreaterThan(0);
     expect(y.length).toBeGreaterThan(0);
-    expect(y[0]!.label).toMatch(/^John 1,1/);
+    expect(y[0]!.label).toMatch(/^John 1:1 –/);
     expect(z).toEqual([]);
+  });
+
+  it('shows a lexicon hit also when the open lexicon follows another link group', async () => {
+    const hits = await sources[sources.length - 1]!('love', new AbortController().signal);
+    const panel = { params: { group: 'B' } as Record<string, unknown>, api: { component: 'lexicon', updateParameters: (p: Record<string, unknown>) => void (panel.params = p), setActive: () => {} } };
+    setDockApi({ panels: [panel] } as never);
+    hits.find((i) => i.label.includes('ἀγάπη'))!.run();
+    setDockApi(null);
+    expect(useLinks.getState().word.A).toEqual({ testament: 'NT', strong: 26 });
+    expect(panel.params.group).toBe('A');
   });
 });

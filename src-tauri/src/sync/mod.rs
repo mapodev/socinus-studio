@@ -56,6 +56,10 @@ mod tests_vectors;
 mod tests_reading;
 #[cfg(test)]
 mod tests_xref;
+#[cfg(test)]
+mod tests_plans;
+#[cfg(test)]
+mod tests_audiobooks;
 
 use std::fmt;
 

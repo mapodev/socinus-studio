@@ -1,4 +1,5 @@
-//! `socinusstudio://` links and opened study packs (FEATURES N45, N53).
+//! `socinusstudio://` links, opened study packs (FEATURES N45, N53) and audiobooks opened with the
+//! app (`.m4b`, plan 1.0.0 AB5: "Open with", registered as a viewer, never the default).
 //!
 //! Rust only *receives* links and files and hands them to a workspace window; the frontend parses
 //! and routes them (`src/core/deeplink.ts`, `src/app/deeplinks.ts`). Links carry references only.
@@ -31,6 +32,9 @@ use crate::windows;
 pub const SCHEME: &str = "socinusstudio";
 /// File extension of study packs (`user::pack`).
 pub const PACK_EXT: &str = "sstudy";
+/// File extension of audiobooks the OS may open with the app (`tauri.conf.json` ›
+/// `bundle.fileAssociations`; other audio formats come in by dialog, drop or the Downloads watch).
+pub const AUDIOBOOK_EXT: &str = "m4b";
 /// Event to one window: something is waiting in the inbox (payload empty).
 pub const OPEN_EVENT: &str = "deeplink:open";
 /// Longest link accepted (a reference link is far shorter).
@@ -48,10 +52,40 @@ pub enum Incoming {
     Link { url: String },
     /// A study pack file (absolute path as given by the OS).
     Pack { path: String },
+    /// An audiobook file opened with the app (absolute path); the window asks before importing it.
+    Audiobook { path: String },
 }
 
-fn is_pack_path(p: &str) -> bool {
-    Path::new(p).extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(PACK_EXT))
+impl Incoming {
+    /// The file of a pack or an audiobook.
+    fn file(&self) -> Option<&str> {
+        match self {
+            Incoming::Pack { path } | Incoming::Audiobook { path } => Some(path),
+            Incoming::Link { .. } => None,
+        }
+    }
+
+    fn with_file(&self, path: String) -> Incoming {
+        match self {
+            Incoming::Audiobook { .. } => Incoming::Audiobook { path },
+            _ => Incoming::Pack { path },
+        }
+    }
+}
+
+fn has_ext(p: &str, ext: &str) -> bool {
+    Path::new(p).extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(ext))
+}
+
+/// A file path we open: a study pack or an audiobook.
+fn file_item(path: String) -> Option<Incoming> {
+    if has_ext(&path, PACK_EXT) {
+        Some(Incoming::Pack { path })
+    } else if has_ext(&path, AUDIOBOOK_EXT) {
+        Some(Incoming::Audiobook { path })
+    } else {
+        None
+    }
 }
 
 /// Decodes `%xx` escapes of a `file://` URL path (invalid escapes stay as they are).
@@ -74,8 +108,8 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// What a single argument or URL is: a link of our scheme, a study pack (path or `file://` URL)
-/// or nothing we handle.
+/// What a single argument or URL is: a link of our scheme, a study pack or an audiobook (path or
+/// `file://` URL) or nothing we handle.
 pub fn classify(arg: &str) -> Option<Incoming> {
     let arg = arg.trim();
     if arg.is_empty() || arg.len() > MAX_URL {
@@ -93,32 +127,33 @@ pub fn classify(arg: &str) -> Option<Incoming> {
         if cfg!(windows) && path.len() > 2 && path.as_bytes()[0] == b'/' && path.as_bytes()[2] == b':' {
             path.remove(0);
         }
-        return is_pack_path(&path).then_some(Incoming::Pack { path });
+        return file_item(path);
     }
     if arg.starts_with('-') {
         return None;
     }
-    is_pack_path(arg).then(|| Incoming::Pack { path: arg.to_string() })
+    file_item(arg.to_string())
 }
 
-/// The links and packs among the arguments of a launch (`args[0]` is the executable). A pack given
-/// relative to the launching shell is resolved against its working directory `cwd` (the approval
-/// and the import need absolute paths); a pack that is no file is dropped here, with a log line.
+/// The links, packs and audiobooks among the arguments of a launch (`args[0]` is the executable).
+/// A file given relative to the launching shell is resolved against its working directory `cwd`
+/// (the approval and the import need absolute paths); a file that is not there is dropped here,
+/// with a log line.
 pub fn from_args(args: &[String], cwd: &Path) -> Vec<Incoming> {
     args.iter()
         .skip(1)
         .filter_map(|a| classify(a))
-        .filter_map(|item| match item {
-            Incoming::Pack { path } => {
-                let full = cwd.join(&path);
+        .filter_map(|item| match item.file() {
+            Some(path) => {
+                let full = cwd.join(path);
                 if full.is_absolute() && full.is_file() {
-                    Some(Incoming::Pack { path: full.to_string_lossy().into_owned() })
+                    Some(item.with_file(full.to_string_lossy().into_owned()))
                 } else {
-                    log::warn!("study pack argument skipped: not a file");
+                    log::warn!("file argument skipped: not a file");
                     None
                 }
             }
-            link => Some(link),
+            None => Some(item),
         })
         .take(MAX_PENDING)
         .collect()
@@ -145,7 +180,7 @@ impl Inbox {
     pub fn push_at(&self, items: impl IntoIterator<Item = Incoming>, now: Instant) {
         let mut st = self.0.lock();
         for item in items {
-            if let Incoming::Pack { path } = &item {
+            if let Some(path) = item.file() {
                 crate::commands::approved::approve(&[std::path::PathBuf::from(path)]);
             }
             if matches!(item, Incoming::Link { .. }) {
@@ -250,6 +285,13 @@ mod tests {
         assert_eq!(classify("file:///Users/a/Mein%20Kurs.sstudy"), Some(Incoming::Pack { path: "/Users/a/Mein Kurs.sstudy".into() }));
         assert_eq!(classify("https://example.org/x"), None);
         assert_eq!(classify("file:///Users/a/notes.txt"), None);
+        // Audiobooks opened with the app: `.m4b` only, never other audio.
+        assert_eq!(classify("/Users/a/Über die Kirche.M4B"), Some(Incoming::Audiobook { path: "/Users/a/Über die Kirche.M4B".into() }));
+        assert_eq!(classify("file:///Users/a/H%C3%B6rbuch%201.m4b"), Some(Incoming::Audiobook { path: "/Users/a/Hörbuch 1.m4b".into() }));
+        assert_eq!(classify("C:\\Users\\a\\Buch.m4b"), Some(Incoming::Audiobook { path: "C:\\Users\\a\\Buch.m4b".into() }));
+        for other in ["/Users/a/Kapitel 1.mp3", "/Users/a/b.m4a", "/Users/a/c.flac", "file:///Users/a/d.mp3", "/Users/a/e.m4b.part"] {
+            assert_eq!(classify(other), None, "{other}");
+        }
         assert_eq!(classify("--mcp"), None);
         assert_eq!(classify("-psn_0_12345"), None);
         assert_eq!(classify(&format!("socinusstudio://search?q={}", "x".repeat(MAX_URL))), None);
@@ -268,6 +310,11 @@ mod tests {
         assert_eq!(from_args(&s(&["studio", &b]), Path::new("/elsewhere")), vec![Incoming::Pack { path: b.clone() }]);
         assert!(from_args(&s(&["studio", "missing.sstudy"]), &dir).is_empty());
         assert!(from_args(&s(&["studio", "b.sstudy"]), Path::new("")).is_empty(), "no working directory: no guess");
+        // Audiobooks the same way: absolute, existing files only.
+        std::fs::write(dir.join("Buch.m4b"), b"audio").unwrap();
+        let book = dir.join("Buch.m4b").to_string_lossy().into_owned();
+        assert_eq!(from_args(&s(&["studio", "Buch.m4b"]), &dir), vec![Incoming::Audiobook { path: book.clone() }]);
+        assert!(from_args(&s(&["studio", "fehlt.m4b"]), &dir).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -286,9 +333,10 @@ mod tests {
         assert_eq!(got.len(), MAX_PENDING);
         assert_eq!(got[0], link(8));
         assert!(inbox.take().is_empty());
-        // Packs are not throttled.
+        // Packs and audiobooks are not throttled.
         inbox.push_at((0..3).map(|i| Incoming::Pack { path: format!("/a/{i}.sstudy") }), t0);
-        assert_eq!(inbox.take().len(), 3);
+        inbox.push_at((0..7).map(|i| Incoming::Audiobook { path: format!("/a/teil-{i}.m4b") }), t0);
+        assert_eq!(inbox.take().len(), 10);
     }
 
     /// A flood of links (a page opening the scheme in a loop) reaches the app as at most one link

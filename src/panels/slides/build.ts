@@ -2,9 +2,9 @@
  * Loads what the pure builders in `deck.ts` need: verses (and section headings) of passages,
  * Strong entries for word slides, and the text of stored protected slides.
  */
-import { formatReference, type Lang } from '../../core/bibleref';
+import { formatReference, referenceLang, type DisplayLang } from '../../core/bibleref';
 import { api, type QuoteText, type VersionInfo, type VerseRow } from '../../ipc/api';
-import type { WordFocus } from '../../app/store';
+import { useSettings, type WordFocus } from '../../app/store';
 import type { UiLang } from '../../app/i18n';
 import {
   chaptersOf,
@@ -19,9 +19,13 @@ import {
   type WordSlide,
 } from './deck';
 
-/** Reference language of an edition: English names for English editions, German otherwise. */
-export function refLang(edition: Pick<VersionInfo, 'lang'> | undefined): Lang {
-  return edition?.lang === 'en' ? 'en' : 'de';
+/**
+ * Reference language of an edition's verses (slides, Live Studio layers and their labels): the
+ * edition's own book forms for German, English and Polish editions ("Joh 3,16", "John 3:16",
+ * "J 3,16"), the UI language's for any other edition and for none.
+ */
+export function refLang(edition: Pick<VersionInfo, 'lang'> | undefined, uiLang: UiLang = useSettings.getState().uiLang): DisplayLang {
+  return referenceLang(edition?.lang, uiLang);
 }
 
 export async function loadPassage(range: PassageRange, edition: VersionInfo): Promise<PassageInput> {
@@ -52,7 +56,6 @@ export async function loadPassages(ranges: PassageRange[], edition: VersionInfo)
 export async function loadWordSlide(word: WordFocus, uiLang: UiLang): Promise<WordSlide | null> {
   const entry = await api.getStrong(word.testament, word.strong, uiLang);
   if (!entry) return null;
-  const lang: Lang = uiLang === 'en' ? 'en' : 'de';
   return wordSlide({
     testament: word.testament,
     number: word.strong,
@@ -60,7 +63,7 @@ export async function loadWordSlide(word: WordFocus, uiLang: UiLang): Promise<Wo
     translit: entry.translit ?? '',
     gloss: entry.gloss?.text ?? '',
     definition: entry.def?.text ?? '',
-    reference: word.canonId ? formatReference(word.canonId, word.canonId, lang, 'short') : '',
+    reference: word.canonId ? formatReference(word.canonId, word.canonId, uiLang, 'short') : '',
   });
 }
 

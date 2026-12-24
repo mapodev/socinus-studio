@@ -28,11 +28,19 @@ const FORBIDDEN = [
 // base64 form `tauri signer` writes ("untrusted comment: rsign/minisign encrypted secret key").
 const SECRET_KEY = /-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----|encrypted secret key|dW50cnVzdGVkIGNvbW1lbnQ6IHJzaWduIGVuY3J5cHRlZCBzZWNyZXQga2V5|dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIGVuY3J5cHRlZCBzZWNyZXQg/;
 
+// Audio (1.0.0 audiobooks, plan §2.4 step 0): no audiobook, recording or production file ever enters
+// the repository; only small synthetic test fixtures in their own folder.
+const AUDIO = /\.(m4b|m4a|mp3|aac|ogg|oga|opus|flac|wav|aax|aa|mka|webm)$/i;
+const AUDIO_FIXTURES = /^src-tauri\/tests\/fixtures\/audio\/[^/]+$/;
+const AUDIO_FIXTURE_MAX = 200 * 1024;
+
 const problems = [];
 for (const f of files) {
   if (FORBIDDEN.some((re) => re.test(f))) problems.push(`${f}: verbotene Datei (Material/Inhalt)`);
+  if (AUDIO.test(f) && !AUDIO_FIXTURES.test(f)) problems.push(`${f}: Audiodatei außerhalb von src-tauri/tests/fixtures/audio/`);
   if (!existsSync(f)) continue;
   const buf = readFileSync(f);
+  if (AUDIO.test(f) && buf.length > AUDIO_FIXTURE_MAX) problems.push(`${f}: Audio-Testdatei größer als 200 KB`);
   if (buf.length > 5_000_000 && !/\.(ttf|png|icns|ico)$/.test(f)) problems.push(`${f}: größer als 5 MB`);
   if (buf.subarray(0, 16).toString('latin1').startsWith('SQLite format 3')) problems.push(`${f}: SQLite-Datei`);
   const text = buf.length < 2_000_000 ? buf.toString('utf8') : '';

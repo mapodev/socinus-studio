@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Microsoft Store package of Socinus Studio (scripts/release/build-msix.sh, docs/BUILD-INSTALLERS.md
+  "Microsoft Store package"). msix.mjs fills in the four-part package version of the build. Identity, publisher and publisher display name are the ones Partner
+  Center reserved for product 9NQPBBV17BPN (Product identity) and must match them exactly.
+  The program runs as a full-trust desktop app with the same files as the NSIS setup installs.
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap3 desktop rescap">
+  <Identity Name="MarcinPoholski.SocinusStudio" Publisher="CN=B3CB66F4-DE51-4C05-B849-76384185BB1E" Version="{{VERSION}}" ProcessorArchitecture="x64" />
+  <Properties>
+    <DisplayName>Socinus Studio</DisplayName>
+    <PublisherDisplayName>Marcin Poholski</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+    <Description>Bible and Socinian works study</Description>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Resources>
+    <Resource Language="en-us" />
+    <Resource Language="de-de" />
+    <Resource Language="pl-pl" />
+  </Resources>
+  <Applications>
+    <Application Id="SocinusStudio" Executable="sozzini-studio.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="Socinus Studio" Description="Bible and Socinian works study" BackgroundColor="transparent" Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" Square71x71Logo="Assets\SmallTile.png" Square310x310Logo="Assets\LargeTile.png" ShortName="Socinus Studio">
+          <uap:ShowNameOnTiles>
+            <uap:ShowOn Tile="square150x150Logo" />
+            <uap:ShowOn Tile="wide310x150Logo" />
+            <uap:ShowOn Tile="square310x310Logo" />
+          </uap:ShowNameOnTiles>
+        </uap:DefaultTile>
+      </uap:VisualElements>
+      <Extensions>
+        <!-- socinusstudio:// links (tauri.conf.json plugins.deep-link); the NSIS setup registers the same scheme. -->
+        <uap3:Extension Category="windows.protocol">
+          <uap3:Protocol Name="socinusstudio" Parameters="&quot;%1&quot;">
+            <uap:DisplayName>Socinus Studio</uap:DisplayName>
+          </uap3:Protocol>
+        </uap3:Extension>
+        <!-- Study packs (tauri.conf.json bundle.fileAssociations). -->
+        <uap3:Extension Category="windows.fileTypeAssociation">
+          <uap3:FileTypeAssociation Name="sstudy" Parameters="&quot;%1&quot;">
+            <uap:DisplayName>Socinus Study Pack</uap:DisplayName>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.sstudy</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap3:FileTypeAssociation>
+        </uap3:Extension>
+        <!-- Audiobooks: "Open with" for .m4b only (tauri.conf.json bundle.fileAssociations); a
+             packaged app never becomes the default by installing, Windows asks the user. -->
+        <uap3:Extension Category="windows.fileTypeAssociation">
+          <uap3:FileTypeAssociation Name="m4b" Parameters="&quot;%1&quot;">
+            <uap:DisplayName>MPEG-4 Audiobook</uap:DisplayName>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.m4b</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap3:FileTypeAssociation>
+        </uap3:Extension>
+        <!-- socinus-studio.exe on the PATH: starts the packaged program with its arguments (the MCP
+             switch for MCP clients) and environment (scripts/release/smoke-msix.ps1). -->
+        <uap3:Extension Category="windows.appExecutionAlias" Executable="sozzini-studio.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap3:AppExecutionAlias>
+            <desktop:ExecutionAlias Alias="socinus-studio.exe" />
+          </uap3:AppExecutionAlias>
+        </uap3:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+    <!--
+      Camera and microphone of the Live Studio (getUserMedia in WebView2). Microsoft recommends
+      declaring privacy-sensitive capabilities even for full-trust (Medium IL) packaged apps: the
+      package identity then gets its own switch under Settings > Privacy > Camera and Microphone from
+      installation on, and the Store lists both. "webcam" covers the video stream only; the
+      microphone needs its own capability. Device capabilities must follow every Capability element.
+      https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/app-capability-declarations
+      (Privacy-sensitive capabilities; Device capabilities)
+      https://learn.microsoft.com/en-us/windows/apps/develop/camera/handle-device-orientation-with-mediacapture
+      ("Packaged apps: Add the webcam device capability")
+    -->
+    <DeviceCapability Name="webcam" />
+    <DeviceCapability Name="microphone" />
+  </Capabilities>
+</Package>

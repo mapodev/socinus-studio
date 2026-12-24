@@ -12,10 +12,10 @@ import type { QuickTarget } from '../ipc/quick';
 import { translate, type UiLang } from '../app/i18n';
 import { PLATFORM } from '../app/platform';
 import { useLinks, useSettings } from '../app/store';
-import { openPanel } from '../app/workspaceApi';
+import { openPanel, openWord } from '../app/workspaceApi';
 import { registerAction } from '../app/actions';
 import { localDate } from '../panels/home/home';
-import { PLANS, dayLabel, dayNumber, readingPassage, todayReadings } from '../panels/plans/plans';
+import { PLANS, appReadingPlan, dayLabel, dayNumber, readingPassage, todayReadings } from '../panels/plans/plans';
 import { customReadingPlan } from '../panels/plans/builder/generate';
 import { plansApi } from '../ipc/plans';
 import { passageLabel } from './resolve';
@@ -39,8 +39,7 @@ export function openTarget(target: QuickTarget): void {
       break;
     }
     case 'strong':
-      useLinks.getState().setWord('A', { testament: target.testament, strong: target.number });
-      openPanel('wordstudy', {}, { reuse: true });
+      openWord('wordstudy', { testament: target.testament, strong: target.number });
       break;
     case 'word':
       openPanel('search', { query: target.text }, { reuse: true });
@@ -97,8 +96,8 @@ async function verseOfDay(lang: UiLang, version: string, date: string): Promise<
 }
 
 async function planEntries(lang: UiLang): Promise<TrayEntry[]> {
-  const [progress, custom] = await Promise.all([userApi.plans().catch(() => []), plansApi.customList().catch(() => [])]);
-  const plans = [...custom.map((p) => customReadingPlan(p, '')), ...PLANS];
+  const [progress, custom, app] = await Promise.all([userApi.plans().catch(() => []), plansApi.customList().catch(() => []), plansApi.appList().catch(() => [])]);
+  const plans = [...custom.map((p) => customReadingPlan(p, '')), ...app.map((p) => appReadingPlan(p, '')), ...PLANS];
   const out: TrayEntry[] = todayReadings(progress, dayNumber(new Date()), plans).map((r) => {
     const reading = r.day.readings[0];
     const label = translate(lang, 'tray.planLine', { plan: r.plan.title[lang], day: r.status.today, length: r.status.length, reading: dayLabel(r.day, lang) });

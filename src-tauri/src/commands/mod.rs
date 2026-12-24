@@ -72,9 +72,21 @@ pub mod crash;
 pub mod timeline;
 pub mod instant;
 pub mod live;
+pub mod live_show;
 pub mod quitsave;
 pub mod userlane;
 pub mod rntedition;
+pub mod live_bridge;
+pub mod live_record;
+pub mod sandbox;
+pub mod live_hotkeys;
+pub mod live_stats;
+// 1.0.0 features
+pub mod audiobooks;
+// Privacy policy link of the About section (Apple 5.1.1(i))
+pub mod about;
+// Workspace templates (PT2): the open dialog of "Import template…"
+pub mod templates;
 
 /// Runs a command body on the blocking pool. Tauri runs plain (sync) commands on the main thread,
 /// where a slow query, folder scan or file write freezes every window; heavy commands are `async`
@@ -130,6 +142,8 @@ pub const WINDOW_COMMANDS: &[(&str, &[&str])] = &[
         crate::live::WINDOW_LABEL,
         &[
             "live_take_cue",
+            // Why the session ended while the page reloaded (`live::watchdog`).
+            "live_take_ended",
             "live_settings",
             "live_settings_set",
             "live_key_set",
@@ -151,6 +165,47 @@ pub const WINDOW_COMMANDS: &[(&str, &[&str])] = &[
             "preaching_update",
             "preaching_verse_list",
             "preaching_earlier",
+            // Saved shows and the media library (package C): ids and metadata only; files are
+            // picked in a dialog Rust opens and read through the `livemedia:` protocol.
+            "live_show_list",
+            "live_show_load",
+            "live_show_save",
+            "live_show_rename",
+            "live_show_delete",
+            "live_media_list",
+            "live_media_import",
+            "live_media_delete",
+            // Studio content on air (PLAN §13.3, package S1): unacknowledged messages, its state
+            // relayed to the workspace (labels only), and the user's own saved decks
+            // (`sanitize_deck` keeps quote text out of them).
+            "live_take_pending",
+            "live_publish",
+            "slides_list",
+            "slides_load",
+            // Recording of the program (package K): the folder is chosen in a dialog Rust opens;
+            // finished files are revealed by id, never by a path from the window.
+            "live_record_info",
+            "live_record_folder_pick",
+            "live_record_folder_reset",
+            "live_record_start",
+            "live_record_stop",
+            "live_record_pause",
+            "live_record_status",
+            "live_record_reveal",
+            // Closing and quitting while a session runs: the page's answer to a close request
+            // (else it counts as hung) and its last batches handed over before the app quits.
+            "live_close_ack",
+            "live_quit_ready",
+            // Global hotkeys (package L): registered for the window, unregistered when it closes.
+            "live_hotkeys_set",
+            // A show as a file (package N): the paths come from the dialogs Rust opens.
+            "live_show_export",
+            "live_show_import",
+            // A dispute dossier on air (owner decision O9, package S4): index fields and a short
+            // excerpt of the answer through the guard.
+            "live_dossier",
+            // The stats dock (package P): the computer's CPU load, a number only.
+            "live_cpu",
         ],
     ),
 ];
@@ -334,6 +389,7 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         prompter::prompter_close,
         live::live_open,
         live::live_take_cue,
+        live::live_take_ended,
         live::live_settings,
         live::live_settings_set,
         live::live_key_set,
@@ -344,6 +400,29 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         live::live_close,
         live::live_status,
         live::live_quote,
+        live::live_dossier,
+        live_show::live_show_list,
+        live_show::live_show_load,
+        live_show::live_show_save,
+        live_show::live_show_rename,
+        live_show::live_show_export,
+        live_show::live_show_import,
+        live_show::live_show_delete,
+        live_show::live_media_list,
+        live_show::live_media_import,
+        live_show::live_media_delete,
+        live_record::live_record_info,
+        live_record::live_record_folder_pick,
+        live_record::live_record_folder_reset,
+        live_record::live_record_start,
+        live_record::live_record_stop,
+        live_record::live_record_pause,
+        live_record::live_record_status,
+        live_record::live_record_reveal,
+        live::live_close_ack,
+        live::live_quit_ready,
+        live_hotkeys::live_hotkeys_set,
+        live_stats::live_cpu,
         slides::slides_export_target,
         slides::slides_export_write,
         slides::slides_export_pdf,
@@ -459,7 +538,7 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         personal::books_list, personal::books_meta, personal::books_pick, personal::books_pick_many, personal::books_create, personal::books_from_clipboard,
         personal::books_update, personal::books_set_meta, personal::books_delete,
         // Program updates from GitHub releases (V030-PLAN §14)
-        updates::update_check, updates::update_install, updates::update_flushed, updates::update_restart, updates::update_open_page,
+        updates::update_check, updates::update_download, updates::update_install, updates::update_flushed, updates::update_restart, updates::update_open_page, updates::update_mode,
         // Bookmarks with categories and visited places (V030-PLAN F1)
         bookmarks::bookmarks_list, bookmarks::bookmarks_menu, bookmarks::bookmark_add_to, bookmarks::bookmark_update, bookmarks::bookmarks_move,
         bookmarks::bookmarks_reorder, bookmarks::bookmarks_delete, bookmarks::bookmark_categories,
@@ -515,6 +594,33 @@ fn all_commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
         // Screenshot mode (debug builds with SOZZINI_SHOTS only; they refuse otherwise)
         crate::shots::shots_script, crate::shots::shots_log, crate::shots::shots_quit, crate::shots::shots_present,
         crate::shots::shots_quick, crate::shots::shots_capture,
+        // Studio content on air (livestream PLAN §13.3, package S1): workspace → Live messages,
+        // Live → workspace state, pictures into the media library; guard counters (debug only).
+        live_bridge::live_send, live_bridge::live_take_pending, live_bridge::live_publish, live_bridge::live_state,
+        live_bridge::live_media_put, live_bridge::qa_guard_units,
+        // App Sandbox of the Mac App Store edition (docs/STORES.md)
+        sandbox::sandbox_status,
+        // 1.0.0 features
+        // Audiobooks (ADR 0011, AB1): import, library, covers, bookmarks, catalogue
+        audiobooks::audiobooks_pick_files, audiobooks::audiobooks_pick_folder, audiobooks::audiobooks_stage,
+        audiobooks::audiobooks_staged_cover, audiobooks::audiobooks_commit, audiobooks::audiobooks_discard,
+        audiobooks::audiobooks_list, audiobooks::audiobook_get, audiobooks::audiobook_delete, audiobooks::audiobook_cover,
+        audiobooks::audiobook_bookmarks, audiobooks::audiobook_bookmark_add, audiobooks::audiobook_bookmark_note,
+        audiobooks::audiobook_bookmark_delete, audiobooks::audiobooks_catalog, audiobooks::audiobooks_listening_stats,
+        audiobooks::audiobook_offers, audiobooks::audiobook_offer_decline,
+        // Audiobook player (AB2)
+        audiobooks::audiobook_play, audiobooks::audiobook_pause, audiobooks::audiobook_toggle, audiobooks::audiobook_seek,
+        audiobooks::audiobook_skip, audiobooks::audiobook_chapter, audiobooks::audiobook_chapter_step, audiobooks::audiobook_rate,
+        audiobooks::audiobook_sleep, audiobooks::audiobook_stop, audiobooks::audiobook_player_state, audiobooks::audiobook_debug,
+        // Audiobook shop links and the Downloads watch (AB5)
+        audiobooks::audiobooks_shop, audiobooks::audiobooks_shop_open, audiobooks::audiobooks_watch_state,
+        audiobooks::audiobooks_watch_set, audiobooks::audiobooks_watch_offer, audiobooks::audiobooks_watch_take,
+        // Reading plans of Socinus Bible through sync, read-only (PH2, sync format §7.10)
+        plans::custom_plans_app_list,
+        // Privacy policy link of the About section (Apple 5.1.1(i))
+        about::about_open_privacy,
+        // Workspace templates (PT2): import a template file
+        templates::template_pick,
     ]
 }
 
@@ -589,7 +695,7 @@ mod tests {
     /// stream data or touch stream keys (workspace windows only open it and send verses).
     #[test]
     fn live_window_has_its_own_allowlist() {
-        for c in ["live_take_cue", "live_settings", "live_settings_set", "live_key_set", "live_key_delete", "live_start", "live_push", "live_stop", "live_status", "live_quote", "live_close", "list_versions", "get_chapter", "confirm_dialog", "log_write", "preaching_save", "preaching_update", "preaching_verse_list", "preaching_earlier"] {
+        for c in ["live_take_cue", "live_take_ended", "live_settings", "live_settings_set", "live_key_set", "live_key_delete", "live_start", "live_push", "live_stop", "live_status", "live_quote", "live_close", "list_versions", "get_chapter", "confirm_dialog", "log_write", "preaching_save", "preaching_update", "preaching_verse_list", "preaching_earlier", "live_show_list", "live_show_load", "live_show_save", "live_show_rename", "live_show_delete", "live_media_list", "live_media_import", "live_media_delete", "live_record_info", "live_record_folder_pick", "live_record_folder_reset", "live_record_start", "live_record_stop", "live_record_pause", "live_record_status", "live_record_reveal", "live_close_ack", "live_quit_ready", "live_hotkeys_set", "live_show_export", "live_show_import", "live_dossier", "live_cpu"] {
             assert!(command_allowed("live", c), "{c}");
         }
         // The session log: its own save/edit/list commands only; no listing, reading or deleting
@@ -598,7 +704,7 @@ mod tests {
             assert!(!command_allowed("live", c), "{c}");
         }
         for label in ["present", "quick", "backup-quit", "Live", "live2", ""] {
-            for c in ["live_push", "live_key_set", "live_start", "live_quote"] {
+            for c in ["live_push", "live_key_set", "live_start", "live_quote", "live_dossier", "live_record_start", "live_record_reveal", "live_close_ack", "live_quit_ready"] {
                 assert!(!command_allowed(label, c), "{label} {c}");
             }
         }

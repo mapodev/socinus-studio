@@ -15,6 +15,9 @@
 #let ultramarine = rgb("#2A46C0")
 #let hairline = rgb("#E3E6EC")
 #let wash = rgb("#F2F3F7")
+// The Studio's light chart palette (`--c-chart-1…5`, `--c-chart-other` in src/theme): series in order.
+#let chart-colors = (rgb("#2A46C0"), rgb("#F47230"), rgb("#00B894"), rgb("#F2A600"), rgb("#EE7FAC"))
+#let chart-other = rgb("#8C94A3")
 
 #let fonts-text = ("Inter Text", "Noto Sans Hebrew")
 #let fonts-small = ("Inter Small", "Noto Sans Hebrew")

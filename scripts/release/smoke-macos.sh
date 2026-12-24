@@ -14,6 +14,7 @@
 # of 0.3.1 (mcp_probe.py --data-dir/--seed), and a second GUI start runs on the data folder of
 # 0.3.1 with the shelf request that broke every import in 0.3.1 (old_data_probe.py).
 set -eu
+. "$(dirname "$0")/unmount.sh"
 # What the bundle finds must be its own: no content, data folder or screenshot mode from the shell.
 unset SOZZINI_CONTENT_DIR SOZZINI_DATA_DIR SOZZINI_SHOTS SOZZINI_QA_DIR
 target=$1
@@ -23,9 +24,10 @@ limit=${2:-90}
 work=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/smoke-macos.XXXXXX")" && pwd -P)
 mnt=""
 cleanup() {
+  status=$?
   [ -n "${pid:-}" ] && kill "$pid" 2>/dev/null || true
-  [ -n "$mnt" ] && hdiutil detach -quiet "$mnt" 2>/dev/null || true
-  rm -rf "$work"
+  remove_work "$work" "$mnt"
+  require_finished "$status"
 }
 trap cleanup EXIT INT TERM
 
@@ -44,6 +46,13 @@ pgrep -f "Socinus Studio.app/Contents/MacOS/$bin\$" >/dev/null && { echo "smoke:
 echo "smoke: codesign"
 codesign --verify --deep --strict "$app"
 echo "smoke: Gatekeeper (expected to reject ad-hoc signed builds): $(spctl --assess --type execute "$app" 2>&1 || true)"
+
+# The runners are newer than the oldest macOS the app supports, so a start proves nothing about it:
+# functions of CoreAudio from macOS 14.2 (`cpal`) must be weak imports (src-tauri/build.rs).
+if nm -arch all -mu "$app/Contents/MacOS/$bin" 2>/dev/null | grep 'ProcessTap' | grep -v ' weak external '; then
+  echo "smoke: FAILED – the app needs functions that macOS 12 to 14.1 do not have" >&2
+  exit 1
+fi
 
 mkdir -p "$work/home"
 
@@ -112,3 +121,4 @@ wait "$pid" 2>/dev/null || true
 pid=""
 version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")
 python3 -I "$here/old_data_probe.py" check "$odata" "$old/Library/Logs/de.mapodev.socinusstudio" "$version"
+finished=1

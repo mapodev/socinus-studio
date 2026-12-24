@@ -45,6 +45,7 @@
   padding: 6px 10px; border-radius: 8px; border: 1px solid var(--c-separator);
   background: var(--c-surface); color: var(--c-text); font: inherit; font-size: 13px; font-weight: 400;
 }
+.mm-fields input, .mm-fields select { box-sizing: border-box; height: 32px; }
 .mm-fields select { max-width: 260px; }
 .mm-fields input:focus, .mm-fields select:focus, .mm-type:focus { outline: 2px solid var(--c-accent); outline-offset: -1px; }
 

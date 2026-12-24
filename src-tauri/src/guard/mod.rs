@@ -331,6 +331,19 @@ pub fn export_units_recorded() -> u32 {
     state().lock().counters.export.recorded()
 }
 
+/// Debug builds only (QA command `qa_guard_units`, livestream PLAN §13.5 acceptance): the units the
+/// export, dossier-read and dossier-export counters hold now, as `(export, dossier, dossier_export)`,
+/// with the stamps the MCP process wrote taken over first. Release builds have no such reader (the
+/// release tests run in the release profile: there only the test binary has it).
+#[cfg(any(debug_assertions, test))]
+pub fn qa_units() -> (u32, u32, u32) {
+    let mut st = state().lock();
+    let _file = lock_file(&st);
+    sync(&mut st);
+    let c = &mut st.counters;
+    (c.export.recorded(), c.read_bucket(ReadKind::Dossier).recorded(), c.dossier_export.recorded())
+}
+
 /// Opening the same dossier again within this span costs nothing (page, trainer, rebuttal and
 /// the note view may all show it).
 pub const DOSSIER_RECHARGE: Duration = Duration::from_secs(3600);
@@ -420,6 +433,50 @@ pub fn check_dossier_export(chars: usize) -> Result<()> {
     }
     let units = chars.div_ceil(EXPORT_UNIT_CHARS).min(u32::MAX as usize) as u32;
     charge(|c| &mut c.dossier_export, units, export_pause)
+}
+
+/// A dossier excerpt of `chars` characters on air (livestream PLAN §13.8) as one action: the
+/// dossier read throttle ([`check_dossier`]: distinct dossiers), the dossier export pot
+/// ([`check_dossier_export`]) and the export budget ([`check_export_chars`]) are all checked first
+/// and recorded together, so a refusal by any of them counts nothing in the others. Errors in that
+/// order (`[read-pause:…]`, then `[export-pause:…]`).
+pub fn check_dossier_on_air(id: &str, lang: &str, chars: usize) -> Result<()> {
+    let key = format!("{id}\u{1f}{lang}");
+    let units = chars.div_ceil(EXPORT_UNIT_CHARS).min(u32::MAX as usize) as u32;
+    let mut st = state().lock();
+    if !st.blocked.is_empty() {
+        return Err(blocked_error(&st.blocked));
+    }
+    let now = Instant::now();
+    st.dossiers_seen.retain(|_, t| now.saturating_duration_since(*t) < DOSSIER_RECHARGE);
+    // Buckets count at least one unit per call: nothing new read or no text is not checked at all.
+    let read = !st.dossiers_seen.contains_key(&key);
+    if !read && units == 0 {
+        return Ok(());
+    }
+    let _file = lock_file(&st);
+    sync(&mut st);
+    let c = &mut st.counters;
+    if read {
+        c.read_bucket(ReadKind::Dossier).check(now, 1).map_err(read_pause)?;
+    }
+    if units > 0 {
+        c.dossier_export.check(now, units).map_err(export_pause)?;
+        c.export.check(now, units).map_err(export_pause)?;
+    }
+    if read {
+        c.read_bucket(ReadKind::Dossier).record(now, 1);
+    }
+    if units > 0 {
+        c.dossier_export.record(now, units);
+        c.export.record(now, units);
+    }
+    persist(&mut st);
+    if !st.saved {
+        return Err(unsaved_error());
+    }
+    st.dossiers_seen.insert(key, now);
+    Ok(())
 }
 
 /// Export rate limit for protected text that leaves in pieces the export rule does not evaluate:
@@ -884,6 +941,27 @@ mod tests {
         assert!(err.starts_with("[export-pause:"), "{err}");
         // The pot for protected works and the RNT is untouched.
         assert!(state().lock().counters.export.check(Instant::now(), 300).is_ok());
+    }
+
+    /// A dossier on air checks the read throttle, the dossier pot and the export budget before it
+    /// counts anything: a refusal by the last leaves the first two as they were.
+    #[test]
+    fn a_dossier_on_air_counts_all_or_nothing() {
+        let units = |st: &mut GuardState| (st.counters.read_bucket(ReadKind::Dossier).recorded(), st.counters.dossier_export.recorded(), st.counters.export.recorded());
+        // The export budget used up by quotes; the dossier pots are empty.
+        while check_export_chars(EXPORT_UNIT_CHARS).is_ok() {}
+        let before = units(&mut state().lock());
+        assert_eq!((before.0, before.1), (0, 0));
+        let err = check_dossier_on_air("joh-1-1", "de", 600).unwrap_err().to_string();
+        assert!(err.starts_with("[export-pause:"), "{err}");
+        assert_eq!(units(&mut state().lock()), before, "a refusal counts nothing");
+        assert!(!state().lock().dossiers_seen.contains_key("joh-1-1\u{1f}de"), "a refused dossier is not remembered");
+        // With budget it counts once in each, and the same dossier again costs only its text.
+        state().lock().counters.export = throttle::Counters::default().export;
+        check_dossier_on_air("joh-1-1", "de", 600).unwrap();
+        assert_eq!(units(&mut state().lock()), (1, 1, 1));
+        check_dossier_on_air("joh-1-1", "de", 0).unwrap();
+        assert_eq!(units(&mut state().lock()), (1, 1, 1), "seen and no text: nothing counted");
     }
 
     /// Excerpts handed to an AI client draw on the export budget quotes use, so paging through

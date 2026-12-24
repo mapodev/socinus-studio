@@ -1,0 +1,77 @@
+/* Studio content drawer of the Live Studio (ContentPanel.tsx): take controls, on air/next, look. */
+
+.live-content-controls {
+  display: flex;
+  gap: 4px;
+}
+
+/* Stronger than `.live-side button.live-bible-icon` (VersePanel.css), whatever the file order. */
+.live-side .live-content-controls button.live-content-take {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: center;
+  height: auto;
+}
+
+.live-content-status {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 8px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.live-content-status dt {
+  color: var(--c-text-secondary);
+}
+
+.live-content-status dd {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  /* Labels are plain text from the run sheet; bidi stays inside the line. */
+  unicode-bidi: plaintext;
+}
+
+.live-content-status dd.is-on {
+  color: var(--c-danger);
+  font-weight: 600;
+}
+
+.live-content-notes {
+  font-size: 12px;
+  border-left: 3px solid var(--c-accent);
+  padding: 2px 0 2px 8px;
+}
+
+.live-content-notes span {
+  color: var(--c-text-secondary);
+}
+
+.live-content-notes p {
+  margin: 2px 0 0;
+  white-space: pre-wrap;
+  max-height: 120px;
+  overflow: auto;
+  unicode-bidi: plaintext;
+}
+
+.live-content-follow {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.live-content-auto {
+  padding-left: 18px;
+  font-size: 12px;
+}
+
+.live-content-row {
+  display: flex;
+  justify-content: flex-end;
+}

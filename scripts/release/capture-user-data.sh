@@ -14,6 +14,7 @@
 # The fixture (src-tauri/src/user/fixtures/user-<version>.sql) is then `sqlite3 <out>/user.db .dump`
 # after inserting test rows in that version's schema (its header names the steps).
 set -eu
+. "$(dirname "$0")/unmount.sh"
 dmg=$1
 out=$2
 limit=${3:-120}
@@ -25,8 +26,7 @@ pid=""
 locked=""
 cleanup() {
   [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
-  hdiutil detach -quiet "$mnt" 2>/dev/null || true
-  rm -rf "$work"
+  remove_work "$work" "$mnt"
   [ -n "$locked" ] && rmdir "$lock" 2>/dev/null || true
 }
 trap cleanup EXIT INT TERM

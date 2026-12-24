@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { diffAgainstBase, diffGreek, greekKey, greekWords, hebrewDisplay, markedPieces, sameGreekWord } from './originalText';
+import { diffAgainstBase, diffGreek, greekKey, greekWords, hebrewDisplay, hebrewDisplayVerse, markedPieces, sameGreekWord } from './originalText';
+import { decodeTokens, segmentVerse } from './tokens';
 
 const GEN_1_1 = 'בְּרֵאשִׁ֖ית בָּרָ֣א אֱלֹהִ֑ים אֵ֥ת הַשָּׁמַ֖יִם וְאֵ֥ת הָאָֽרֶץ׃';
 
@@ -70,5 +71,32 @@ describe('diffAgainstBase', () => {
   });
   it('is empty without the base column', () => {
     expect(diffAgainstBase(columns, 'XX').marks.size).toBe(0);
+  });
+});
+
+describe('Hebrew display of a verse with its words', () => {
+  it('moves the word offsets onto the text without accents or vowels', () => {
+    // "In the beginning God created" with cantillation (U+0596, U+05A3) and vowel points.
+    const text = 'בְּרֵאשִׁ\u0596ית בָּרָ\u05A3א אֱלֹהִים';
+    const words = text.split(' ');
+    const tokensJson = JSON.stringify([
+      [0, words[0]!.length, 11],
+      [1, words[1]!.length, 2],
+      [1, -words[2]!.length, 2, 0, 90],
+    ]);
+    for (const opts of [{ accents: false, vowels: true }, { accents: false, vowels: false }]) {
+      const shown = hebrewDisplayVerse(text, tokensJson, opts);
+      expect(shown.text).toBe(hebrewDisplay(text, opts));
+      const segs = segmentVerse(shown.text, decodeTokens(shown.tokensJson)).filter((s) => s.kind === 'word');
+      expect(segs.map((s) => s.text)).toEqual(shown.text.split(' '));
+      // Word ids, confidence and the italic sign survive.
+      const toks = decodeTokens(shown.tokensJson);
+      expect(toks.map((t) => [t.srcWordIds, t.confidence, t.italic])).toEqual(decodeTokens(tokensJson).map((t) => [t.srcWordIds, t.confidence, t.italic]));
+    }
+  });
+
+  it('leaves the verse alone when nothing is hidden, and unreadable tokens as they are', () => {
+    expect(hebrewDisplayVerse('אָב', '[[0,3]]', { accents: true, vowels: true })).toEqual({ text: 'אָב', tokensJson: '[[0,3]]' });
+    expect(hebrewDisplayVerse('אָב', 'broken', { accents: false, vowels: false })).toEqual({ text: 'אב', tokensJson: 'broken' });
   });
 });

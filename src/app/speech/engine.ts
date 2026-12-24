@@ -4,6 +4,7 @@
  * text over the network and are never offered (PLAN §4.3, lead decision Q4).
  */
 import { useEffect, useState } from 'react';
+import { WORDS_TO_JUDGE, countWords, noteVoiceWords, speechQa } from './wordHighlight';
 
 /** The part of `SpeechSynthesisVoice` we use (tests pass plain objects). */
 export interface VoiceLike {
@@ -85,8 +86,11 @@ export interface SpeakOptions {
  * own pause is unreliable (a no-op on WebKitGTK; a cancel while paused leaves WebKit paused).
  */
 export interface Synth {
-  /** Speaks `text`; `done(true)` at its end, `done(false)` on an error or cancel. */
-  speak(text: string, opts: SpeakOptions, done: (ok: boolean) => void): void;
+  /**
+   * Speaks `text`; `done(true)` at its end, `done(false)` on an error or cancel. `onWord` gets the
+   * UTF-16 index in `text` of each word the voice starts (where the voice reports words, AB8).
+   */
+  speak(text: string, opts: SpeakOptions, done: (ok: boolean) => void, onWord?: (charIndex: number) => void): void;
   cancel(): void;
 }
 
@@ -114,13 +118,15 @@ const synthesis = (): SpeechSynthesis | null =>
 
 /** Kept alive while speaking: some engines drop the end event of a garbage-collected utterance. */
 let speaking: SpeechSynthesisUtterance | null = null;
+/** Utterances cut off by `cancel` (they say nothing about whether their voice reports words). */
+const cancelled = new WeakSet<SpeechSynthesisUtterance>();
 
 /** The web view's synthesizer, or null where there is none (some WebKitGTK builds). */
 export function webSynth(): Synth | null {
   const s = synthesis();
   if (!s) return null;
   return {
-    speak(text, opts, done) {
+    speak(text, opts, done, onWord) {
       // Only a local voice is ever set, looked up again right now (the list can change); without
       // one nothing is spoken: no fallback to an online default.
       const voice = opts.voice ? s.getVoices().find((v) => v.voiceURI === opts.voice!.voiceURI) : undefined;
@@ -134,19 +140,37 @@ export function webSynth(): Synth | null {
       u.lang = voice.lang;
       u.voice = voice;
       u.rate = opts.rate;
+      if (__SOZZINI_QA__ && speechQa.volume != null) u.volume = speechQa.volume;
       let settled = false;
+      let boundaries = 0;
       const finish = (ok: boolean) => {
         if (settled) return;
         settled = true;
         if (speaking === u) speaking = null;
         done(ok);
       };
-      u.onend = () => finish(true);
+      // Word starts (AB8). Sentence boundaries are not words; `charLength` is not used (WKWebView
+      // sends none), the word's end is found in the text.
+      u.onboundary = (e) => {
+        if (settled || e.name === 'sentence') return;
+        boundaries += 1;
+        noteVoiceWords(voice.voiceURI, true);
+        if (__SOZZINI_QA__) speechQa.probe?.({ kind: 'boundary', name: e.name, charIndex: e.charIndex, charLength: e.charLength ?? 0, voice: voice.voiceURI });
+        onWord?.(e.charIndex);
+      };
+      u.onend = () => {
+        // Only an utterance spoken to its end judges the voice (some engines end a cancelled one).
+        const words = countWords(text);
+        if (!settled && !cancelled.has(u) && boundaries === 0 && words >= WORDS_TO_JUDGE) noteVoiceWords(voice.voiceURI, false);
+        if (__SOZZINI_QA__) speechQa.probe?.({ kind: 'end', ok: !cancelled.has(u), words, boundaries, voice: voice.voiceURI });
+        finish(true);
+      };
       u.onerror = () => finish(false);
       speaking = u;
       s.speak(u);
     },
     cancel: () => {
+      if (speaking) cancelled.add(speaking);
       s.cancel();
       if (s.paused) s.resume();
     },

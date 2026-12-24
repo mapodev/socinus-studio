@@ -4,7 +4,7 @@
 //!
 //! Snapshots are complete SQLite files (`VACUUM INTO`) in `user-backups/` next to `user.db`,
 //! named `user-<unix ms>-<reason>.db`; the newest [`KEEP`] are kept, and besides them the newest
-//! daily, pre-upgrade and pre-import snapshot and one per day of the last [`DAYS_KEPT`] days
+//! daily, pre-migration, pre-upgrade and pre-import snapshot and one per day of the last [`DAYS_KEPT`] days
 //! ([`retained`]), so a burst of snapshots (large sync merges) never takes every clean restore
 //! point. The daily snapshot is taken at start and while the app runs. A damaged `user.db` is moved
 //! aside (never deleted) as `user.db.damaged-<unix ms>` and replaced by the newest snapshot that
@@ -124,14 +124,40 @@ pub fn snapshot(conn: &Connection, db: &Path, reason: &str) -> Result<PathBuf> {
     }
     let target = dir.join(snapshot_name(at, reason));
     let tmp = target.with_extension("tmp");
+    sweep_temps(&dir, at);
     let _ = std::fs::remove_file(&tmp);
-    conn.execute("VACUUM INTO ?1", [tmp.to_string_lossy()])?;
-    // synced before and after the rename: a power loss never leaves a cut or vanished snapshot
-    std::fs::OpenOptions::new().write(true).open(&tmp)?.sync_all()?;
-    std::fs::rename(&tmp, &target)?;
+    let written = (|| -> Result<()> {
+        conn.execute("VACUUM INTO ?1", [tmp.to_string_lossy()])?;
+        // synced before and after the rename: a power loss never leaves a cut or vanished snapshot
+        std::fs::OpenOptions::new().write(true).open(&tmp)?.sync_all()?;
+        std::fs::rename(&tmp, &target)?;
+        Ok(())
+    })();
+    if let Err(e) = written {
+        // a copy cut short (full disk) must not keep the space it took: the app goes on without
+        // the snapshot of an update, and every later write needs that room
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
     crate::fileio::sync_parent_dir(&target);
     prune(db, KEEP);
     Ok(target)
+}
+
+/// A snapshot copy older than this was left by a crash or a failed write, not one being written.
+const STALE_TEMP_MS: i64 = 60 * 60 * 1000;
+
+/// Removes the partial copies (`user-<ms>-<reason>.tmp`) that a crash during a snapshot left
+/// behind; [`snapshots`] and [`prune`] see only finished `.db` files. A copy another process may
+/// still be writing (younger than [`STALE_TEMP_MS`]) stays.
+fn sweep_temps(dir: &Path, now: i64) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for e in entries.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name.ends_with(".tmp") && snapshot_time(&name).is_some_and(|t| now - t > STALE_TEMP_MS) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
 }
 
 /// Deletes the snapshots [`retained`] does not keep.
@@ -152,11 +178,14 @@ fn snapshot_reason(name: &str) -> &str {
 }
 
 /// Snapshots of these kinds are restore points of their own: the newest of each is kept however
-/// many others came after it. Pre-upgrade snapshots (`before-<version>`) form one kind.
+/// many others came after it. Pre-upgrade snapshots (`before-<version>`) form one kind, and so do
+/// those before a migration (`schema<N>`), the only ones an earlier version can still read.
 fn protected_kind(reason: &str) -> Option<&'static str> {
+    let number = |v: &str| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit());
     match reason {
         "daily" => Some("daily"),
         "before-import" => Some("before-import"),
+        r if r.strip_prefix("schema").is_some_and(number) => Some("schema"),
         r if r.strip_prefix("before-").is_some_and(|v| v.starts_with(|c: char| c.is_ascii_digit())) => Some("before-version"),
         _ => None,
     }
@@ -403,22 +432,35 @@ fn open_and_prepare(db: &Path, app_version: &str) -> Result<Connection> {
     let mut conn = Connection::open(db)?;
     configure(&mut conn)?;
     let current = super::schema_version(&conn)?;
+    // Before any snapshot: a program that cannot read the file must not push out the restore
+    // points it could read, one failed start after another.
+    super::known_schema(current)?;
     let target = super::schema::current_version();
     let version_file = backup_dir(db).join(VERSION_FILE);
     let last_version = std::fs::read_to_string(&version_file).ok().map(|s| s.trim().to_string());
+    // The restore point before a migration is required; the one after an update without a schema
+    // change is best effort: a full disk or an unwritable `user-backups/` must not make every note
+    // unavailable at the first start of a new version. The next start tries again (the version
+    // file is only written once that snapshot exists).
+    let mut noted = true;
     if existed && current > 0 {
         if current < target {
             snapshot(&conn, db, &format!("schema{current}"))?;
         } else if last_version.as_deref().is_some_and(|v| v != app_version) {
-            snapshot(&conn, db, &format!("before-{app_version}"))?;
+            if let Err(e) = snapshot(&conn, db, &format!("before-{app_version}")) {
+                log::warn!("user.db: snapshot before {app_version} not taken: {e}");
+                noted = false;
+            }
         }
     }
     super::migrate(&mut conn)?;
     super::undo::install(&conn)?;
     crate::sync::db::install(&conn)?;
-    if last_version.as_deref() != Some(app_version) {
-        std::fs::create_dir_all(backup_dir(db))?;
-        std::fs::write(&version_file, app_version)?;
+    if noted && last_version.as_deref() != Some(app_version) {
+        let written = std::fs::create_dir_all(backup_dir(db)).and_then(|_| std::fs::write(&version_file, app_version));
+        if let Err(e) = written {
+            log::warn!("user.db: app version not noted: {e}");
+        }
     }
     Ok(conn)
 }
@@ -537,8 +579,87 @@ mod tests {
         assert!(snaps[0].1.to_string_lossy().ends_with("-before-0.2.0.db"));
     }
 
-    /// A burst of large sync merges keeps the last clean points: the newest daily, pre-upgrade
-    /// and pre-import snapshot and one per recent day survive however many merges follow.
+    /// The MCP server (`--mcp`) of an updated binary that migrates user.db before the app ever ran
+    /// takes the same restore point as the app (`schema<old>`).
+    #[test]
+    fn the_mcp_connection_snapshots_before_a_migration() {
+        let dir = temp_dir("mcp-migrate");
+        let db = dir.join("user.db");
+        {
+            let mut c = Connection::open(&db).unwrap();
+            let tx = c.transaction().unwrap();
+            for ddl in crate::user::schema::MIGRATIONS[0] {
+                tx.execute_batch(ddl).unwrap();
+            }
+            tx.execute("INSERT INTO schema_version (version) VALUES (1)", []).unwrap();
+            tx.commit().unwrap();
+            add_note(&mut c, "before the migration");
+        }
+        let c = crate::user::open_db_shared(&db).unwrap();
+        assert_eq!(crate::user::schema_version(&c).unwrap(), crate::user::schema::current_version());
+        let snaps = snapshots(&db);
+        assert_eq!(snaps.len(), 1, "{snaps:?}");
+        assert!(snaps[0].1.to_string_lossy().ends_with("-schema1.db"));
+        assert_eq!(note_count(&Connection::open(&snaps[0].1).unwrap()), 1);
+        drop(c);
+        // Current schema: no snapshot, no write.
+        drop(crate::user::open_db_shared(&db).unwrap());
+        assert_eq!(snapshots(&db).len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A partial copy that a crash or a full disk left during a snapshot is removed by the next
+    /// snapshot once it is old; one another process may still be writing stays, as do other files.
+    #[test]
+    fn partial_snapshot_copies_are_swept() {
+        let dir = temp_dir("sweep-temps");
+        let db = dir.join("user.db");
+        let (c, _) = open_checked(&db, "0.1.0").unwrap();
+        let backups = backup_dir(&db);
+        std::fs::create_dir_all(&backups).unwrap();
+        let partial = |age: i64| backups.join(snapshot_name(now_ms() - age, "before-0.6.0")).with_extension("tmp");
+        let (old, young, other) = (partial(2 * STALE_TEMP_MS), partial(1_000), backups.join("notes.tmp"));
+        for p in [&old, &young, &other] {
+            std::fs::write(p, vec![7u8; 4096]).unwrap();
+        }
+        snapshot(&c, &db, "manual").unwrap();
+        assert!(!old.exists(), "a stale partial copy is removed");
+        assert!(young.exists(), "a copy being written stays");
+        assert!(other.exists(), "files that are no snapshot copies stay");
+        drop(c);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The first start of a new version with a full disk or an unwritable `user-backups/` still
+    /// opens the notes; the snapshot it could not take is tried again at the next start.
+    #[cfg(unix)]
+    #[test]
+    fn an_update_snapshot_that_cannot_be_written_does_not_lock_the_user_data() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = temp_dir("readonly-backups");
+        let db = dir.join("user.db");
+        {
+            let (mut c, _) = open_checked(&db, "0.1.0").unwrap();
+            add_note(&mut c, "kept");
+        }
+        let backups = backup_dir(&db);
+        let before = snapshots(&db).len();
+        std::fs::set_permissions(&backups, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let opened = open_checked(&db, "0.2.0");
+        std::fs::set_permissions(&backups, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let (c, _) = opened.expect("user data stays available");
+        assert_eq!(note_count(&c), 1);
+        assert_eq!(snapshots(&db).len(), before, "nothing could be written");
+        drop(c);
+        // Writable again: the next start takes the missed snapshot and notes the version.
+        drop(open_checked(&db, "0.2.0").unwrap());
+        assert!(snapshots(&db).iter().any(|(_, p)| p.to_string_lossy().ends_with("-before-0.2.0.db")));
+        assert_eq!(std::fs::read_to_string(backups.join(VERSION_FILE)).unwrap().trim(), "0.2.0");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A burst of large sync merges keeps the last clean points: the newest daily, pre-migration,
+    /// pre-upgrade and pre-import snapshot and one per recent day survive however many merges follow.
     #[test]
     fn a_burst_of_snapshots_keeps_the_older_restore_points() {
         let day = DAILY_MS;
@@ -553,15 +674,19 @@ mod tests {
         snaps.push((now - 4 * day, format!("user-{:013}-daily.db", now - 4 * day)));
         snaps.push((now - 30 * day, format!("user-{:013}-daily.db", now - 30 * day)));
         snaps.push((now - 31 * day, format!("user-{:013}-before-0.3.0.db", now - 31 * day)));
+        // Audit C7: the last file an earlier version can read, and the one of the update before.
+        snaps.push((now - 40 * day, format!("user-{:013}-schema25.db", now - 40 * day)));
+        snaps.push((now - 90 * day, format!("user-{:013}-schema13.db", now - 90 * day)));
         let keep = retained(&snaps, KEEP, now);
         let kept: Vec<&str> = (0..snaps.len()).filter(|i| keep.contains(i)).map(|i| snapshot_reason(&snaps[i].1)).collect();
         assert_eq!(kept.iter().filter(|r| **r == "sync-merge").count(), KEEP, "{kept:?}");
-        for r in ["daily", "before-0.4.1", "before-import"] {
+        for r in ["daily", "before-0.4.1", "before-import", "schema25"] {
             assert!(kept.contains(&r), "{r} kept: {kept:?}");
         }
         assert_eq!(kept.iter().filter(|r| **r == "daily").count(), 2, "the newest daily and the one of day 4 (one per day)");
         assert!(!kept.contains(&"before-0.3.0"), "an older pre-upgrade snapshot goes");
-        assert!(keep.len() <= KEEP + 3 + DAYS_KEPT as usize);
+        assert!(!kept.contains(&"schema13"), "an older pre-migration snapshot goes");
+        assert!(keep.len() <= KEEP + 4 + DAYS_KEPT as usize);
     }
 
     #[test]
@@ -716,6 +841,25 @@ mod tests {
         assert!(open_checked(&db, "0.1.0").is_err());
         assert!(db.exists(), "the file stays where it is");
         assert!(std::fs::read_dir(&dir).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().contains("damaged")));
+    }
+
+    /// Audit C7: after an update and back, the older version refuses the file at every start and
+    /// takes no snapshot of it: the restore points stay as they are.
+    #[test]
+    fn a_program_too_old_for_the_file_takes_no_snapshot() {
+        let dir = temp_dir("too-old");
+        let db = dir.join("user.db");
+        let (c, _) = open_checked(&db, "99.0.0").unwrap();
+        c.execute("UPDATE schema_version SET version = 999", []).unwrap();
+        snapshot(&c, &db, "schema25").unwrap();
+        drop(c);
+        let before = snapshots(&db);
+        for _ in 0..=KEEP {
+            let e = open_checked(&db, "0.1.0").unwrap_err().to_string();
+            assert!(e.contains("newer version"), "{e}");
+        }
+        assert_eq!(snapshots(&db), before);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A file another process holds (here: exclusive locking) is not damage: the probe says it

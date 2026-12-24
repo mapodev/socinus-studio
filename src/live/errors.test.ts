@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { translate } from '../app/i18n';
 import { liveErrorKey, liveErrorText, mediaErrorText } from './errors';
+import { mediaError } from './sources/video';
 
 describe('live error texts', () => {
   it('maps every LiveError category of the Rust side', () => {
@@ -10,6 +11,10 @@ describe('live error texts', () => {
     expect(liveErrorKey('[live] server closed the connection')).toEqual({ key: 'live.err.closed', detail: '' });
     expect(liveErrorKey('[live] TLS: invalid peer certificate')?.key).toBe('live.err.tls');
     expect(liveErrorKey('[live] keychain: locked')?.key).toBe('live.err.keychain');
+    // A refused or cancelled keychain dialog (another build wrote the key) is not "no key" (QA 2026-12-19).
+    expect(liveErrorKey('[live] keychain: access refused: YouTube')).toEqual({ key: 'live.err.keychainRefused', detail: 'YouTube' });
+    // QA 2026-12-19: a damaged last show said only "an error occurred while live streaming".
+    expect(liveErrorKey('[live] show: damaged file: expected `:` at line 1 column 3003')).toEqual({ key: 'live.err.showDamaged', detail: 'expected `:` at line 1 column 3003' });
     expect(liveErrorKey('[live] command only in the Live Studio window')?.key).toBe('live.err.window');
     expect(liveErrorKey('[live] settings: server URL: query not allowed')).toEqual({ key: 'live.err.serverUrl', detail: 'query not allowed' });
     expect(liveErrorKey('[live] settings: already live')?.key).toBe('live.err.alreadyLive');
@@ -25,9 +30,15 @@ describe('live error texts', () => {
     expect(liveErrorKey('[live] video unsupported: avc1.640028 1920×1080')?.key).toBe('live.err.videoUnsupported');
     expect(liveErrorKey('[live] audio unsupported: mp4a.40.2 44100 Hz')?.key).toBe('live.err.audioUnsupported');
     expect(liveErrorKey('[live] microphone rate: 44100 Hz, stream 48000 Hz')?.key).toBe('live.err.micRate');
+    expect(liveErrorKey('[live] microphone: the microphone was disconnected')?.key).toBe('live.err.micEnded');
     expect(liveErrorKey('[live] compositor: GL context lost')?.key).toBe('live.err.compositor');
     expect(liveErrorKey('[live] engine timeout: stop')?.key).toBe('live.err.engineTimeout');
     expect(liveErrorKey('[live] push: not live')?.key).toBe('live.err.push');
+    // A video that cannot play its file says why in words, never "media error 4" (QA 2026-12-19).
+    expect(liveErrorText(mediaError(4, 'x'), (k, v) => translate('de', k, v))).toBe('Dieses Format oder dieser Codec wird hier nicht abgespielt (am sichersten: MP4 mit H.264).');
+    expect(liveErrorText(mediaError(3), (k, v) => translate('en', k, v))).toBe('The file is damaged and cannot be played.');
+    expect(liveErrorText(mediaError(2), (k, v) => translate('pl', k, v))).toBe('Nie udało się odczytać pliku.');
+    expect(liveErrorText(mediaError(undefined), (k, v) => translate('en', k, v))).not.toMatch(/media error|\(/);
     const pl = liveErrorText('[live] video encoder: GPU process lost', (k, v) => translate('pl', k, v));
     expect(pl).toBe('Koder wideo przestał działać. (GPU process lost)');
   });
@@ -53,5 +64,17 @@ describe('live error texts', () => {
     expect(de).toBe('Der Streaming-Server hat die Sendung abgelehnt (Streamschlüssel prüfen). (NetStream.Publish.BadName)');
     expect(de).not.toContain('[live]');
     expect(liveErrorText('[live] server closed the connection', (k, v) => translate('pl', k, v))).toBe('Serwer transmisji zakończył połączenie.');
+  });
+
+  it('a key still in use is retried, not refused: no advice to check the key (QA2 Live #3)', () => {
+    const answer = '[live] key in use: NetStream.Publish.BadName: Already publishing';
+    expect(liveErrorKey(answer)).toEqual({ key: 'live.err.keyInUse', detail: 'NetStream.Publish.BadName: Already publishing' });
+    for (const lang of ['de', 'en', 'pl'] as const) {
+      const text = liveErrorText(answer, (k, v) => translate(lang, k, v));
+      expect(text).not.toBe(liveErrorText('[live] server refused: x', (k, v) => translate(lang, k, v)));
+      expect(text).not.toContain('live.err');
+    }
+    expect(liveErrorText(answer, (k, v) => translate('en', k, v))).toMatch(/^The stream key is still in use .*trying again/);
+    expect(liveErrorText(answer, (k, v) => translate('en', k, v))).not.toContain('check the stream key');
   });
 });

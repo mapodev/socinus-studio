@@ -31,7 +31,7 @@ const SUBS: readonly [Sub, RegExp][] = [
 
 const lang = () => useSettings.getState().uiLang;
 const tr = (key: string, vars?: Record<string, string | number>) => translate(lang(), key, vars);
-const refLang = () => (lang() === 'en' ? 'en' : 'de');
+const refLang = () => (lang() === 'en' ? 'en' : 'de'); // parsed back by `parseCanonRanges` (Polish forms: by the UI language)
 
 function item(id: string, label: string, source: PresentSource): PaletteItem {
   return { id: `slides-gen-${id}`, label, hint: tr('panel.slides'), section: 'command', run: () => void presentFrom(source) };

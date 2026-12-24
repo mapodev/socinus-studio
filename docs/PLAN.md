@@ -1,6 +1,6 @@
 # Socinus Studio (DE: Sozzini Studio) — Gesamtplan
 
-**Stand:** Fassung 2, 2026-12-07 · **Version:** 0.4.0 (Vorabfassungen 0.x, Ziel 1.0.0; Versionsschema §1a) · **Repo:** `~/Projekte/sozzini-studio` (privat: `mapodev/socinus-studio`)
+**Stand:** Fassung 2, 2026-12-07 · **Version:** 1.0.0 (nach den Vorabfassungen 0.x; Versionsschema §1a) · **Repo:** `mapodev/socinus-studio` (öffentlich)
 **Vorläufer:** `socinus-bible/docs/plan/desktop.md` (Desktop-Fassung der Bibel-App, Namensoption „Studio“). Dieser Plan ersetzt ihn: Sozzini Studio ist **kein Ableger**, sondern ein eigenständiges Produkt.
 
 > Ziel: eine vollwertige **Logos-Alternative** für das Studium von Bibel und sozinianischer Literatur — auf macOS, Windows und Linux, schlicht und modern im Erscheinungsbild der Socinus Bible, mit allem, was die App kann, und deutlich mehr: Arbeitsbereich mit Panels, Stellenführer, Wortstudium, Konkordanz, PDF-Satz, automatische Präsentationen, Predigt-Editor. Die Inhalte (vor allem Marcins Übersetzungen) liegen verschlüsselt im Paket und sind nur über das Programm lesbar.
@@ -265,7 +265,7 @@ Prüfregel (Marcins Vorgabe „Prüfrunden straff“): je Phase Codetests + eine
 
 ## 8. Open Source und mitgelieferte Inhalte (Entscheidung Marcin 2026-12-07)
 
-- **Code** wird Open Source (AGPL-3.0-or-later, © mapodev, Beitragsvereinbarung `CLA.md`, Namen vorbehalten `TRADEMARKS.md`) — Veröffentlichung erst nach ausdrücklichem „Go“. Bis dahin bleibt `mapodev/socinus-studio` privat.
+- **Code** ist Open Source (AGPL-3.0-or-later, © mapodev, Beitragsvereinbarung `CLA.md`, Namen vorbehalten `TRADEMARKS.md`) — `mapodev/socinus-studio` ist seit 0.2.0 (2026-12-08) öffentlich.
 - **Inhalte** (Übersetzungen, RNT, Zuordnungen, Indizes) werden **mit dem Programm ausgeliefert**, damit sie sich verbreiten, aber **nur verschlüsselt** (`*.szdb`). Sie stehen unter `CONTENT-LICENSE.md` (alle Rechte vorbehalten) und sind nicht Teil der Open-Source-Lizenz.
 - **Schlüsselmaterial und Klartext-DBs nie im Repo** (`.gitignore`, Prüfung vor jedem Commit über `scripts/check-repo.mjs`). Wer den öffentlichen Code selbst baut, bekommt ein Programm ohne Inhalte; Inhalte gibt es nur in den signierten Fassungen von mapodev.
 - Das Verfahren selbst ist öffentlich (Kerckhoffs): Die Sicherheit hängt am Material im signierten Binary und an den Schutzschichten §4.3, nicht am Geheimhalten des Codes.
