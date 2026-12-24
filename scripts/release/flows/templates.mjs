@@ -14,7 +14,7 @@
  *    imported as a second template, numbered, with the same arrangement; the file is removed again.
  *  - restart: a saved template survives a restart of the app.
  */
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { sleep } from './lib.mjs';
 
@@ -267,6 +267,11 @@ export default {
           name: 'export a template and import the file again',
           async run(ctx) {
             const panel = (button) => writeFileSync(join(ctx.qa, 'panel.txt'), button);
+            // The export goes to a folder of this run. The panel opens where it was used last, on a
+            // GitHub Mac's second run a place the app cannot write to (1.0.0-rc.2 and rc.3).
+            const folder = join(ctx.work, 'template-export');
+            mkdirSync(folder, { recursive: true });
+            writeFileSync(join(ctx.qa, 'save-folder.txt'), folder);
             // OK of the save/open panel once it shows: on a loaded machine it opens late, and a press
             // before that goes nowhere (QA2: the import then timed out and left the gallery open).
             const okUntil = async (word) => {
@@ -309,8 +314,8 @@ export default {
             `, 30000);
             const path = /exported: (\/.+\.json)/.exec(r1.text)?.[1] ?? null;
             const written = !!path && existsSync(path);
-            ctx.check('Export… writes the template file through the save panel', exported === true && r1.error === false && written, r1, {
-              error: r1.error, named: !!path, written, noSuchFolder: /os error 2\b/.test(r1.text), refused: /os error (1|13)\b/.test(r1.text),
+            ctx.check('Export… writes the template file through the save panel', exported === true && r1.error === false && written && path.includes('/template-export/'), r1, {
+              error: r1.error, named: !!path, written, inFolder: !!path && path.includes('/template-export/'), osError: Number(/os error (\d+)/.exec(r1.text)?.[1] ?? 0), exists: /already exists/.test(r1.text),
             });
             let file = null;
             try {
