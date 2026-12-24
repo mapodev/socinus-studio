@@ -88,10 +88,10 @@ beforeEach(() => {
 
 const work = (id: number, title: string, lang: string, slug = 'x', author: string | null = null) => ({ id, slug, lang, title, author, yearOrig: null, edition: null, status: 'ok' }) as WorkInfo;
 
-/** Moves the clock past the plans source's 5-second cache. */
-let clock = Date.now();
+/** Moves the clock past the plans source's 5-second cache (which a slow machine may have filled just now, on the real clock). */
+let clock = 0;
 function skipPlanCache() {
-  clock += 6_000;
+  clock = Math.max(clock, Date.now()) + 6_000;
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(clock);
 }

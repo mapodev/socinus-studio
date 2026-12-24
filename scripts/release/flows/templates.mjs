@@ -41,6 +41,9 @@ const NAME = `${RUN} template`;
 const RENAME_FROM = `${RUN} rename me`;
 const RENAME_TO = `${RUN} renamed`;
 
+/** Whether the import was checked: not on runners whose open panel selects no file (below). */
+let imported = false;
+
 /** Page snippet: removes this run's templates from the stored ones. */
 const FORGET = `
   localStorage.setItem('sozzini.layouts', JSON.stringify(JSON.parse(localStorage.getItem('sozzini.layouts') ?? '[]').filter((l) => !String(l?.name).startsWith(${JSON.stringify(RUN)}))));
@@ -305,7 +308,10 @@ export default {
               return { text: n.text, error: n.error };
             `, 30000);
             const path = /exported: (\/.+\.json)/.exec(r1.text)?.[1] ?? null;
-            ctx.check('Export… writes the template file through the save panel', exported === true && r1.error === false && !!path && existsSync(path), r1);
+            const written = !!path && existsSync(path);
+            ctx.check('Export… writes the template file through the save panel', exported === true && r1.error === false && written, r1, {
+              error: r1.error, named: !!path, written, noSuchFolder: /os error 2\b/.test(r1.text), refused: /os error (1|13)\b/.test(r1.text),
+            });
             let file = null;
             try {
               file = path && existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null;
@@ -345,7 +351,8 @@ export default {
                 await closeGallery();
                 return { text: n.text, error: n.error, both, original: panelsOf(${JSON.stringify(NAME)}), imported: panelsOf(${JSON.stringify(`${NAME} (2)`)}) };
               `, 30000);
-              ctx.check('Import… adds the file as a numbered second template', r2.error === false && r2.both.includes(`${NAME} (2)`), r2);
+              imported = r2.error === false && r2.both.includes(`${NAME} (2)`);
+              ctx.check('Import… adds the file as a numbered second template', imported, r2);
               ctx.check('the imported template has the same panels', JSON.stringify(r2.imported) === JSON.stringify(KINDS.wordstudy) && JSON.stringify(r2.original) === JSON.stringify(r2.imported), r2);
             } finally {
               if (path) rmSync(path, { force: true });
@@ -404,7 +411,9 @@ export default {
               ${FORGET}
               return { names, kinds };
             `, 60000);
-            ctx.check('the gallery still lists the saved and the imported template', r.names.includes(NAME) && r.names.includes(`${NAME} (2)`), r);
+            ctx.check(`the gallery still lists the saved ${imported ? 'and the imported ' : ''}template`, r.names.includes(NAME) && (!imported || r.names.includes(`${NAME} (2)`)), r, {
+              saved: r.names.includes(NAME), imported: r.names.includes(`${NAME} (2)`),
+            });
             ctx.check('applying the saved template builds its panels', JSON.stringify(r.kinds) === JSON.stringify(KINDS.wordstudy), r);
           },
         },

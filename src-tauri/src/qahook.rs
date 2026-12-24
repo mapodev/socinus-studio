@@ -189,6 +189,23 @@ unsafe fn png(image: &objc2::runtime::AnyObject) -> Result<Vec<u8>, String> {
     Ok(std::slice::from_raw_parts(bytes, len).to_vec())
 }
 
+/// Makes the folder of a save panel's file again if it is gone: the panel opens in the folder used
+/// last, which was deleted with the throw-away home of an earlier test run. The panel's own button
+/// would not take such a folder; `endSheet` does.
+#[cfg(target_os = "macos")]
+unsafe fn folder_again(url: &objc2::runtime::AnyObject) {
+    use objc2::msg_send;
+    use objc2::rc::Retained;
+    let path: Option<Retained<objc2_foundation::NSString>> = msg_send![url, path];
+    let Some(folder) = path.map(|p| std::path::PathBuf::from(p.to_string())).and_then(|p| p.parent().map(|d| d.to_path_buf())) else {
+        return;
+    };
+    if !folder.is_dir() {
+        let made = std::fs::create_dir_all(&folder).is_ok();
+        log::warn!("qa hook: the folder of the save panel was gone (made again: {made})");
+    }
+}
+
 /// Presses OK or Cancel of the open/save panel that is showing. The dialog plugin shows its panels
 /// as sheets of a window (rfd's async dialogs), so the main thread stays free: the panel is the
 /// visible `NSSavePanel` (or `NSOpenPanel`) among the app's windows. The panel itself runs out of
@@ -220,6 +237,10 @@ fn panel<R: Runtime>(app: &AppHandle<R>, ok: bool) {
             if ok && url.is_none() {
                 log::warn!("qa hook: nothing chosen in the panel");
                 return;
+            }
+            let opens: bool = msg_send![&*w, isKindOfClass: class!(NSOpenPanel)];
+            if let (true, false, Some(url)) = (ok, opens, &url) {
+                folder_again(url);
             }
             // NSModalResponseOK = 1, NSModalResponseCancel = 0.
             let code: isize = if ok { 1 } else { 0 };
@@ -473,5 +494,24 @@ mod tests {
         assert_eq!(super::page_size(NSSize::new(1080.0, 820.0), inset(32.0)), Some(NSSize::new(1080.0, 788.0)), "Live Studio: title bar of 32 pt");
         assert_eq!(super::page_size(NSSize::new(1440.0, 901.0), inset(0.0)), None, "main window: overlay title bar, bounds as they are");
         assert_eq!(super::page_size(NSSize::new(100.0, 20.0), inset(32.0)), None, "nothing would remain");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_folder_of_a_save_panel_is_made_again() {
+        use objc2::rc::Retained;
+        use objc2::runtime::AnyObject;
+        use objc2::{class, msg_send};
+        let gone = std::env::temp_dir().join(format!("sozzini-qahook-{}", std::process::id())).join("Documents");
+        assert!(!gone.exists());
+        let file = objc2_foundation::NSString::from_str(&gone.join("QA template.json").to_string_lossy());
+        // SAFETY: a file URL made from a valid string; the call only reads its path.
+        unsafe {
+            let url: Retained<AnyObject> = msg_send![class!(NSURL), fileURLWithPath: &*file];
+            super::folder_again(&url);
+        }
+        assert!(gone.is_dir(), "the save panel's folder is there again");
+        assert!(!gone.join("QA template.json").exists(), "the file itself is written by the export");
+        std::fs::remove_dir_all(gone.parent().unwrap()).unwrap();
     }
 }

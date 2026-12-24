@@ -62,7 +62,7 @@ const RA = String.raw`
     return h ? ([...h][0] ?? null) : null;
   };
   const isStarted = () => document.querySelector('.sp-bar') != null;
-  /** Starts reading (start()) and waits until n words were painted (or boundaries, when nothing paints). */
+  /** Starts reading (start()) and waits for n word boundaries and, unless nothing paints, n painted words. */
   const listen = async (start, n, painted = true, timeout = 40000) => {
     const q = await qa();
     q.speechVolume(0);
@@ -71,7 +71,8 @@ const RA = String.raw`
     const t0 = performance.now();
     while (performance.now() - t0 < timeout) {
       const log = q.speechLog();
-      const got = painted ? log.filter((e) => e.kind === 'word' && e.painted).length : log.filter((e) => e.kind === 'boundary').length;
+      const heard = log.filter((e) => e.kind === 'boundary').length;
+      const got = painted ? Math.min(heard, log.filter((e) => e.kind === 'word' && e.painted).length) : heard;
       if (got >= n) break;
       await sleep(150);
     }
@@ -142,7 +143,9 @@ export default {
             report('first boundaries', r.boundaries.map((b) => ({ name: b.name, i: b.charIndex, len: b.charLength })));
             report('painted words', r.words.slice(0, 12));
             ctx.check('read aloud starts in the reader', r.started, r);
-            ctx.check('the system voice sends word boundaries (WKWebView)', r.nBoundaries >= 8 && r.boundaries.every((b) => b.name === 'word'), r.boundaries);
+            // The first ten: a single one without a name says nothing about the voice.
+            const named = r.boundaries.filter((b) => b.name === 'word').length;
+            ctx.check('the system voice sends word boundaries (WKWebView)', named >= 8, r.boundaries, { boundaries: r.nBoundaries, named });
             ctx.check('boundary indexes rise within each utterance', r.rising, r.boundaries);
             ctx.check('the painted word follows the voice in reading order', r.words.length >= 8 && r.words.every((w) => /\p{L}/u.test(w)) && r.inOrder, r.words);
             ctx.check('the word is painted inside the verse being read, which steps back to a wash', r.marked.wordIn != null && r.marked.speaking.includes(r.marked.wordIn) && r.marked.stepsBack >= 1, r.marked);
