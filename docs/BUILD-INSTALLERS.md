@@ -25,6 +25,7 @@ emergencies only, when GitHub Actions cannot build.
 | `build-msix.ps1` | draws the tile and icon images from `src-tauri/icons/icon.png`, `makepri` (resources.pri), `makeappx pack` (Windows SDK); unsigned |
 | `smoke-msix.ps1 <.msix>` | on a throw-away Windows machine: test-signed install, MCP and GUI through the alias `socinus-studio.exe`, user data and log in the package's private AppData, removal |
 | `mcp_probe.py [launcher] <binary>` | runs `<binary> --mcp`: John 3:16 and a search in the works must come back |
+| `unmount.sh` | sourced by the scripts that mount a `.dmg`: detaches it (waits while macOS still uses it, then forces) and deletes the work folder without changing the result of the check; a check that ended before its last line fails; tested by `unmount.test.mjs` |
 | `common.sh` | shared preflight (versions, key material ↔ content, `Assets.car`), updater signing after the build (`updater_signing`, `sign_update`) and `publish` (copy + `SHA256SUMS`) |
 | `make-latest-json.mjs` | writes `latest.json` (update manifest) from the signed updater packages in the release dir ([`UPDATER.md`](UPDATER.md) §3) |
 | `ci-prepare.mjs` | on the Mac: uploads the content package to the private content repository, stores the key material as secret, starts the release workflow |

@@ -14,6 +14,7 @@
 # of 0.3.1 (mcp_probe.py --data-dir/--seed), and a second GUI start runs on the data folder of
 # 0.3.1 with the shelf request that broke every import in 0.3.1 (old_data_probe.py).
 set -eu
+. "$(dirname "$0")/unmount.sh"
 # What the bundle finds must be its own: no content, data folder or screenshot mode from the shell.
 unset SOZZINI_CONTENT_DIR SOZZINI_DATA_DIR SOZZINI_SHOTS SOZZINI_QA_DIR
 target=$1
@@ -23,9 +24,10 @@ limit=${2:-90}
 work=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/smoke-macos.XXXXXX")" && pwd -P)
 mnt=""
 cleanup() {
+  status=$?
   [ -n "${pid:-}" ] && kill "$pid" 2>/dev/null || true
-  [ -n "$mnt" ] && hdiutil detach -quiet "$mnt" 2>/dev/null || true
-  rm -rf "$work"
+  remove_work "$work" "$mnt"
+  require_finished "$status"
 }
 trap cleanup EXIT INT TERM
 
@@ -119,3 +121,4 @@ wait "$pid" 2>/dev/null || true
 pid=""
 version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")
 python3 -I "$here/old_data_probe.py" check "$odata" "$old/Library/Logs/de.mapodev.socinusstudio" "$version"
+finished=1

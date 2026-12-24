@@ -11,6 +11,7 @@
 # (SOZZINI_LIBRARY_DB) or, on CI runners, from the encrypted needles file SOZZINI_CHECK_NEEDLES.
 # Exit code 1 on any finding.
 . "$(dirname "$0")/common.sh"
+. "$ROOT/scripts/release/unmount.sh"
 cd "$ROOT"
 if [ -n "$CHECK_NEEDLES" ]; then
   [ -f "$CHECK_NEEDLES" ] || die "needles file not found: $CHECK_NEEDLES"
@@ -29,8 +30,9 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/check-bundle.XXXXXX")
 if command -v cygpath >/dev/null 2>&1; then work=$(cygpath -m "$work"); fi
 mnt=""
 cleanup() {
-  [ -n "$mnt" ] && hdiutil detach -quiet "$mnt" 2>/dev/null || true
-  rm -rf "$work"
+  status=$?
+  remove_work "$work" "$mnt"
+  require_finished "$status"
 }
 trap cleanup EXIT INT TERM
 
@@ -110,3 +112,4 @@ else
   node scripts/check-package.mjs "$dir" --library "$LIBRARY_DB" --samples "${SOZZINI_CHECK_SAMPLES:-300}"
 fi
 echo "check-bundle: $target clean ($n_szdb encrypted content files)"
+finished=1
