@@ -85,8 +85,25 @@ A tag run takes about 90 minutes (0.4.1: Linux 21–24 minutes, Windows 46, Mac 
 silicon) and 52 (Intel), signing and notarisation 8–12, Gatekeeper and release tests 3–8, the draft
 7). It builds without a Rust cache: GitHub lets a run restore only caches of its own ref and of the
 default branch (`main`), and every tag is a new ref. With warm caches (the probe build 0.4.1-ci.1
-on a branch) the same run took 63 minutes. The jobs `tests` (release tests `source` and `ui` on every OS, parallel to the builds) add about 30–60 minutes to a cold tag run: the draft waits for the slowest of them (macOS Intel compiles the release-profile tests and a debug app). A failed job can be re-run from the run page. If it
+on a branch) the same run took 63 minutes. The jobs `tests` (release tests `source` and `ui` on every OS, parallel to the builds) add about 30–60 minutes to a cold tag run: the draft waits for the slowest of them (macOS Intel compiles the release-profile tests and a debug app). If a run
 fails, nothing is published, and a later run replaces the draft.
+
+**A job failed or was cancelled** (GitHub cancels a job that finds no free Apple silicon runner within
+15 minutes): repeat only what is missing. The finished packages of the run stay for one day and are
+reused; the re-run builds the same commit with the same workflow.
+
+```sh
+gh run rerun <run id> --failed --repo mapodev/socinus-studio
+```
+
+A fix in the repository needs a new run, which builds every package again. The packages of a run that
+will not be continued need not wait for their day; delete them (the `perf-*` reports may stay):
+
+```sh
+gh api --paginate "repos/mapodev/socinus-studio/actions/runs/<run id>/artifacts?per_page=100" \
+  -q '.artifacts[] | select(.name | startswith("perf-") | not) | .id' |
+  while read -r id; do gh api -X DELETE "repos/mapodev/socinus-studio/actions/artifacts/$id"; done
+```
 
 ## 5. Check the draft
 
@@ -131,9 +148,9 @@ Updates… and Settings › Updates say that the Microsoft Store updates it) and
 Before the draft exists it was package-checked, installed test-signed on the runner, started (MCP,
 first readable chapter, data in the package's private AppData) and removed again.
 
-The package is attached to the draft, not kept as a workflow artifact: the last job of every run deletes
-all build artifacts (installers must not stay downloadable from the public run page), and an artifact
-lives one day at most, while a Store submission may come days later. On the release it is the exact file
+The package is attached to the draft, not kept as a workflow artifact: the last job of a complete run
+deletes all build artifacts (installers must not stay downloadable from the public run page), and an
+artifact lives one day at most, while a Store submission may come days later. On the release it is the exact file
 of the tagged build, listed in `SHA256SUMS`. It is unsigned: Windows does not install it by double-click,
 and the download page of studio.socinianism.com does not list it (it picks files by name).
 

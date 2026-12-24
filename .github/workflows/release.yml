@@ -7,7 +7,8 @@
 # never publishes: a person reviews and publishes the draft.
 # The Windows job also builds the Microsoft Store package of the Store edition (unsigned .msix,
 # scripts/release/build-msix.sh); it rides on the draft for the Partner Center upload, because the
-# job cleanup deletes every build artifact of the run (docs/RELEASING.md §8).
+# job cleanup deletes every build artifact of a complete run (docs/RELEASING.md §8). After a failed
+# or cancelled job they stay for one day, so that a re-run of the failed jobs reuses them (§4).
 # The Mac App Store edition (jobs appstore-*, docs/STORES.md) is built only when its signing
 # secrets exist; it goes to App Store Connect, never onto the draft.
 #
@@ -1306,12 +1307,14 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   cleanup:
-    # Also after a failed build or release job: the installers of this run must not stay
-    # downloadable from the public run page. The performance reports (perf-*: case names and
-    # timings only) stay for comparing runs.
+    # The installers of a run must not stay downloadable from the public run page: once the draft
+    # exists and no job is left to repeat, they go. After a failed or cancelled job (a red test, no
+    # free Apple silicon runner) they stay, so that "Re-run failed jobs" builds only what is missing;
+    # retention-days: 1 of every upload removes them after one day at the latest. The performance
+    # reports (perf-*: case names and timings only) stay for comparing runs.
     name: Delete build artifacts
     needs: [build, build-macos, sign-macos, verify-macos, appstore-compile, appstore-sign, tests, release]
-    if: always()
+    if: ${{ always() && needs.release.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
