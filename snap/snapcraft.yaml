@@ -14,13 +14,9 @@ issues: https://github.com/mapodev/socinus-studio/issues
 icon: snap/local/icon.png
 summary: Bible study with the library of the Socinians
 description: |
-  Socinus Studio is a free desktop app for studying the Bible together with the writings of the
-  Socinians, the Polish Brethren and the early Unitarian tradition. Bible editions, Greek and Hebrew
-  texts, lexica and a library of 221 translated works come with the app. It works offline and needs
-  no account.
+  Socinus Studio is a free desktop app for studying the Bible together with the writings of the Socinians, the Polish Brethren and the early Unitarian tradition. Bible editions, Greek and Hebrew texts, lexica and a library of 221 translated works come with the app. It works offline and needs no account.
 
-  * 27 Bible editions in more than ten languages, among them the King James Version, the Berean
-    Standard Bible, Luther 1912, Biblia Gdańska and the Septuagint
+  * 27 Bible editions in more than ten languages, among them the King James Version, the Berean Standard Bible, Luther 1912, Biblia Gdańska and the Septuagint
   * Greek and Hebrew source texts, and the Racovian New Testament of 1630 with its marginal notes
   * Parallel, interlinear and split views; word study by Strong number with full lexica
   * 221 works by Fausto Sozzini, Johannes Crell, Jonas Schlichting and others, with footnotes
@@ -30,10 +26,7 @@ description: |
   * Slides with presenter view, book-quality PDFs, audiobooks with chapters and bookmarks
   * Imports MyBible, Zefania, e-Sword, theWord, OSIS, USFM, SWORD, EPUB, PDF, Word and Markdown
 
-  No telemetry and no advertising. The program code is open source (GNU AGPL 3.0 or later). The
-  translations of the works are protected: you can read everything in the app and quote it with
-  citations. The Live Studio (streaming) is not available on Linux. Interface in English, German and
-  Polish.
+  No telemetry and no advertising. The program code is open source (GNU AGPL 3.0 or later). The translations of the works are protected: you can read everything in the app and quote it with citations. The Live Studio (streaming) is not available on Linux. Interface in English, German and Polish.
 
 platforms:
   amd64:
@@ -104,3 +97,15 @@ parts:
     organize:
       asound.conf: etc/asound.conf
     prime: [etc/asound.conf]
+
+  # Stage packages bring older copies of libraries the GNOME platform snap already has (librsvg broke
+  # its SVG loader). The platform's copies win: drop ours.
+  cleanup:
+    after: [socinus-studio, alsa-pulse]
+    plugin: nil
+    build-snaps: [gnome-46-2404]
+    override-prime: |
+      craftctl default
+      lib="usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR"
+      cd "/snap/gnome-46-2404/current/$lib"
+      for f in *.so*; do rm -f "$CRAFT_PRIME/$lib/$f"; done

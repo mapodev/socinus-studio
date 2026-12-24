@@ -53,6 +53,15 @@ fi
 pkill -f sozzini-studio || true
 sleep 2
 
+echo "smoke-snap: audio through the confinement (ALSA default device, as the audiobook player opens it)"
+sudo apt-get install -y -qq --no-install-recommends pulseaudio pulseaudio-utils >/dev/null
+pulseaudio --start --exit-idle-time=-1 || true
+pactl load-module module-null-sink sink_name=smoke >/dev/null && pactl set-default-sink smoke
+cp "$here/smoke_snap_audio.py" "$HOME/snap/socinus-studio/common/"
+if timeout 60 systemd-run --user --scope --quiet snap run --shell socinus-studio \
+  -c 'python3 -I "$SNAP_USER_COMMON/smoke_snap_audio.py"' > "$out/audio.log" 2>&1; then :; else ok=0; fi
+tail -5 "$out/audio.log"
+
 echo "smoke-snap: MCP probe"
 data="$HOME/snap/socinus-studio/current/.local/share/de.mapodev.socinusstudio"
 ls -la "$data" || true
@@ -62,5 +71,14 @@ tail -5 "$out/mcp.log"
 
 sudo journalctl -k --since "-15 min" --no-pager | grep -E "apparmor=\"DENIED\"|type=1326" | grep socinus > "$out/denied.txt" || true
 echo "smoke-snap: denials"; sed 's/.*apparmor/apparmor/' "$out/denied.txt" | sed 's/pid=[0-9]*//' | sort | uniq -c | sort -rn | head -30
+echo "smoke-snap: checks of the Snap Store (findings here mean a manual review, not a failed build)"
+sudo snap install review-tools >/dev/null
+mkdir -p "$HOME/snap/review-tools/common"
+cp "$snap" "$HOME/snap/review-tools/common/check.snap"
+timeout 600 review-tools.snap-review "$HOME/snap/review-tools/common/check.snap" > "$out/review.txt" 2>&1 || true
+rm -f "$HOME/snap/review-tools/common/check.snap"
+cat "$out/review.txt"
+grep -h "g_module_open() failed" "$out/gui.log" && { echo "smoke-snap: a loader of the platform does not load"; ok=0; }
+
 [ $ok = 1 ] || { echo "smoke-snap: FAILED"; tail -40 "$out/gui.log"; exit 1; }
 echo "smoke-snap: OK – first chapter readable in the strict confinement"
